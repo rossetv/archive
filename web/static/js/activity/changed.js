@@ -113,7 +113,8 @@ export function stack(changes, { desk = false, tilt = 0, line = whole(changes) }
   const text = title(changes, n);
   if (desk) {
     const press = h('button', { type: 'button', class: 'dk-nb', 'data-f': `n-${key}`, 'data-act': 'fold', 'aria-label': `Show ${n}: ${text}`,
-      onclick: () => openLately({ show: 'changes', group: first.id, from: first.at }) }, `Show ${n}`);
+      // The list splits a run that passes midnight in two, and each part is found by its own changes.
+      onclick: () => openLately({ show: 'changes', group: first.id, also: changes.map((c) => c.id), from: first.at }) }, `Show ${n}`);
     const el = pack(line, tilt, desk, press);
     Object.assign(el.dataset, { key: `n-${key}`, k: `n-${key}`, as: JSON.stringify([line, shortWhen(first.at), tilt]) });
     return el;

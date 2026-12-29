@@ -329,10 +329,10 @@ export function turnTo(hash) {
 }
 
 // Opens "Everything lately", with what it shows and the group spread out in it.
-// from: the list holds everything since then, so that a group of old changes is in it.
-export function openLately({ show: what = 'all', group, from = null } = {}) {
+// from: the list holds everything since then, so that a group of old changes is in it. also: more of its changes.
+export function openLately({ show: what = 'all', group, also = [], from = null } = {}) {
   if (!A.st) return;
-  A.st.wish = { show: what, from, group, open: group ? [[group, true]] : [] };
+  A.st.wish = { show: what, from, group, open: group ? [group, ...also].map((id) => [id, true]) : [] };
   A.st.ctx.navigate('#/activity/lately');
 }
 

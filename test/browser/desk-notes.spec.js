@@ -214,6 +214,16 @@ test('changes made together are one stack, which says what waits inside and open
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/activity/lately');
 });
 
+test('a group that runs past midnight is opened whole from its note on the desk', async ({ page }) => {
+  const night = (id, day, hour, minute) => change(id, 0, { at: new Date(2026, 0, day, hour, minute).toISOString() });
+  const changes = [night('c3', 6, 0, 3), night('c2', 6, 0, 2), night('c1', 5, 23, 58)];
+  await desk(page, [line(changes)], changes.map((c) => ({ at: c.at, change: c })));
+  await ready(page);
+  await note(page, '3 changes in Settings').getByRole('button', { name: /^Show 3/ }).click();
+  await expect(page.locator('.of-lately [data-change="c2"]')).toBeVisible();
+  await expect(page.locator('.of-lately [data-change="c1"]')).toBeVisible();
+});
+
 test('what a change is called stays text, and somebody who may not see changes gets no notes', async ({ page }) => {
   const server = await desk(page, [change('c1', 0, { what: '<img src=x onerror=alert(1)> ‘Acme’', who: '<b>Alex</b>' })]);
   await expect(note(page, '<img src=x')).toContainText('<b>Alex</b>');

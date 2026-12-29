@@ -10,7 +10,7 @@ import { trayRows, redrawDesk, questionLeft } from './desk.js';
 import { learnNames } from './more.js';
 import { drawBand } from './band.js';
 import { drawPaper } from './view.js';
-import { setList, getPlace, setPlace, setAnswer, getAnswer, setDesk, getDesk } from './context.js';
+import { setList, getPlace, setPlace, setSaid, getSaid, setAnswer, getAnswer, setDesk, getDesk } from './context.js';
 import { matchTicked, awaitingIds, heal, end as endPicking } from './pick.js';
 import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
 import { reveal } from './spread.js';
@@ -111,7 +111,10 @@ export function openView() {
   // The words left in the box may have been taken after the entry was last written: the place, kept as the page
   // goes, has them.
   const left = asked && place?.query === withoutPaper(query) && place.asked?.q === asked.q && place.asked.left;
-  readAddress(query, left ? { ...asked, left } : asked);
+  // What an entry was given may be lost in a reload: what was said of the words is noted beside it.
+  const said = asked ? null : getSaid();
+  const lost = said?.query === withoutPaper(query) ? { q: said.q, ask: null, left: '', note: said.note } : asked;
+  readAddress(query, left ? { ...asked, left } : lost);
   // What an earlier visit or an old link picked may be of an attribute that has since gone.
   prune(names(query));
   return place && place.query === addressQuery(null) ? place : null;
@@ -227,6 +230,7 @@ export function writeAddress() {
   if (!mine()) return Promise.resolve();
   const target = addressQuery();
   const asked = asking();
+  setSaid(S.note && { query: addressQuery(null), q: S.q, note: S.note });
   T.want = target;
   return queue(() => write(target, asked));
 }

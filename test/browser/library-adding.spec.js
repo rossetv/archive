@@ -5,7 +5,7 @@ const { account } = require('./support/session');
 test.describe.configure({ mode: 'parallel' });
 
 const message = (page) => page.locator('.toast:not(.leaving):not(.tray)');
-const tray = (page) => page.getByRole('region', { name: 'Files being added' });
+const tray = (page) => page.locator('.tray:not(.leaving)').and(page.getByRole('region', { name: 'Files being added' }));
 const add = (page, ...files) => page.evaluate(async (list) => (await window.appModule('upload.js')).uploadFiles(list.map(({ name, bytes }) => new File([new Uint8Array(bytes)], name, { type: 'application/pdf' }))),
   files.map((f) => ({ name: f.name, bytes: [...f.buffer] })));
 const at = async (page, hash) => {

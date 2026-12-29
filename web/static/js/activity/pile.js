@@ -778,8 +778,9 @@ function see(value) {
   const el = sheet();
   const m = place.box && page.querySelector('.rv-mark.cur');
   const [r, room, lid] = [rect(m || page), rect(el), rect(V.over)];
-  // In sight already: nothing moves.
-  if (m && r.width && r.top > room.top + 24 && r.bottom < lid.top - 8 && r.left >= room.left && r.right <= room.right || !m && place.page - 1 === V.at) return;
+  // In sight already: nothing moves. Pages part way through a slide are not yet where they will be.
+  const still = !el.querySelector('.rv-pages').getAnimations().length;
+  if (still && (m && r.width && r.top > room.top + 24 && r.bottom < lid.top - 8 && r.left >= room.left && r.right <= room.right || !m && place.page - 1 === V.at)) return;
   V.home ??= standing(el);
   V.zoomed = frame(el, q, { smooth: true, at: place.page });
   requestAnimationFrame(paged);
@@ -1235,6 +1236,7 @@ function onResize() {
   if (!V.scrolled && !S.editing) settle();
   else if (turned) {
     const { place } = V;
+    sheet().classList.remove('close');
     sheet().querySelector('.rv-pages')?.removeAttribute('style');
     V.zoomed = false;
     goTo(sheet(), place);

@@ -320,6 +320,30 @@ test('an email with no words and nothing with it says both', async ({ page }) =>
   await expect(panel(page)).toContainText('Nothing came with this email.');
 });
 
+test('what is chosen once a filing is answered stays chosen, though the desk is still being read again', async ({ page }) => {
+  await holds(page, () => [{ subject: 'Hello' }]);
+  await page.route('**/api/held/9000/accept', (route) => route.fulfill({ json: { documents_filed: 0 } }));
+  await page.goto('/#/activity/9000');
+  const open = panel(page);
+  await expect(button(open, 'File once')).toBeEnabled();
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
+    await held;
+    await route.fallback();
+  });
+  const always = radio(open, 'This sender from now on');
+  await press(page, button(open, 'File once'));
+  await expect(toast(page)).toContainText('so it stays held');
+  await always.click();
+  await expect(always).toBeChecked();
+  const read = page.waitForResponse(/\/api\/activity(\?|$)/);
+  release();
+  await read;
+  await expect(button(open, 'Allow and file')).not.toHaveAttribute('aria-busy');
+  await expect(always).toBeChecked();
+});
+
 test('filing once and allowing a sender send the chosen person and say only what happens', async ({ page }) => {
   await holds(page, () => [{ subject: 'Hello' }]);
   const sent = [];

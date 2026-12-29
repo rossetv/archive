@@ -5,7 +5,7 @@ import { clear, h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
 import { close, load, turnTo } from '../activity.js';
-import { ask, deciding, drop, file, forged, fullWhy, mayAllow, people } from './held.js';
+import { ask, deciding, drop, file, forged, fullWhy, mayAllow, people, unanswered } from './held.js';
 import { away, fly, spring, still } from './motion.js';
 import { envelope, face } from './things.js';
 import { A, lettersOf, newlyThere, guarded } from './ui.js';
@@ -157,9 +157,10 @@ function choice() {
   };
 }
 
-// While a decision is on its way it can no longer be changed, so what was sent stays shown as chosen.
+// While a decision is on its way it can no longer be changed, so what was sent stays shown as chosen. Once it is
+// answered, what is chosen is for the next one.
 function choose(change) {
-  if (!deciding(view.id)) Object.assign(view, change, { error: '' });
+  if (!unanswered(view.id)) Object.assign(view, change, { error: '' });
   said();
 }
 

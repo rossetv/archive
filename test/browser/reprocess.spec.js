@@ -481,11 +481,6 @@ test('a start refused because an attribute went says nothing about instructions'
 });
 
 test('an estimate that gets no answer in time lets the next one go', async ({ page, expectError }) => {
-  // The page's minute is made a moment.
-  await page.addInitScript(() => {
-    const real = AbortSignal.timeout.bind(AbortSignal);
-    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
-  });
   let first = true;
   await page.route('**/api/reprocess/estimate', (r) => {
     if (!first) return r.fulfill({ json: { documents: 5, agreed: 'x' } });
@@ -497,6 +492,9 @@ test('an estimate that gets no answer in time lets the next one go', async ({ pa
   await mount(page);
   const got = await page.evaluate(async () => {
     const { m } = window.rp;
+    // An estimate's minute is made a moment, only now: what the page reads as it loads is given a minute too.
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
     m.estimate([{ key: 'amount', way: 'fill' }]).catch(() => {});
     return (await m.estimate([{ key: 'due', way: 'fill' }])).documents;
   });

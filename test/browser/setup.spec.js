@@ -510,6 +510,9 @@ test('choosing the gateway in setup makes signing out end its session too', asyn
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await finishPicks(page);
   await page.getByRole('link', { name: 'Open the library' }).click();
+  await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
+  // What the desk asks for is answered before the session ends.
+  await page.waitForLoadState('networkidle');
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
 });

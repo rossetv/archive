@@ -71,8 +71,9 @@ function todoRow(todo, lead) {
   return row('warn', title, rest && capital(rest), link(guide ? 'Read how' : ACTS[todo.key] || 'Do it', todo.link, lead && !guide && 'primary'));
 }
 
-function working(parts, wrong) {
-  const by = Object.fromEntries(parts.filter((x) => x.state === 'ok' || x.key === 'signin').map((x) => [x.key, x]));
+// connected: somebody has connected Claude. Unused for a month it is not told as connected, but is still listed.
+function working(parts, wrong, connected) {
+  const by = Object.fromEntries(parts.filter((x) => x.state === 'ok' || x.key === 'signin' || (x.key === 'claude' && x.state === 'info' && connected)).map((x) => [x.key, x]));
   const shows = (part) => link('Show', part.link, 'ghost');
   const rows = [];
   const add = (where, part, title, hint) => { if (part && !wrong.has(where)) rows.push(row('ok', title, hint, part.link && shows(part))); };
@@ -80,7 +81,7 @@ function working(parts, wrong) {
   if (email) add('email', email, 'Post is coming in', confirmations ? `${email.summary} · confirmation emails are on` : email.summary);
   else add('email', confirmations, 'Confirmation emails are on');
   add('ai', ai, 'The AI answers', ai?.summary === 'Working' ? 'Reads, files and searches' : ai?.summary);
-  add('claude', claude, 'Claude is connected', claude && [claude.summary, claude.at && midSentence(claude.at)].filter(Boolean).join(', '));
+  add('claude', claude, claude?.state === 'ok' ? 'Claude is connected' : 'Claude', claude && [claude.summary, claude.at && midSentence(claude.at)].filter(Boolean).join(', '));
   add('signin', signin, 'Sign-in is safe', signin?.summary);
   add('files', files, 'Files open safely', files?.summary);
   return rows;
@@ -104,7 +105,8 @@ async function fill(p) {
   p.body.append(h('div', { class: 'sb-one' }, h('div', { class: 'items' },
     [...wrong].map(([where, found]) => problemRow(where, found, mail)),
     left.map((t, i) => todoRow(t, !wrong.size && !i)),
-    working(parts, wrong))));
+    // The server asks for a connection only while there is none.
+    working(parts, wrong, !(told.todo || []).some((t) => t.key === 'claude')))));
 }
 
 export const panel = { title: () => title, width: 620, height: 440, styles: ['overview'], fill };

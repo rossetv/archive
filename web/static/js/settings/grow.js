@@ -11,7 +11,7 @@ const CLOSE_MS = 340;
 const TOP = 76; // under the app's bar
 const GAP = 24;
 
-const phone = matchMedia('(width < 700px)');
+export const phone = matchMedia('(width < 700px)');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
 

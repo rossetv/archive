@@ -82,6 +82,37 @@ test('an instruction deleted while it waits its turn to be checked is not asked 
   expect(asked).not.toContain(before.at(-2));
 });
 
+for (const refused of [false, true]) {
+  test(`a deleted line is not asked about while its deletion is being saved${refused ? ', and is once that is refused' : ''}`, async ({ page, expectError }) => {
+    if (refused) expectError(422, '/api/rules');
+    await page.route('**/api/rule-advice?list=filing', async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      await route.fulfill({ response: res, json: { ...body, ready: true, advice: body.advice.map((a) => ({ ...a, verdict: '', due: true })) } });
+    });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    const asked = [];
+    await page.route('**/api/rule-advice/check', async (route) => {
+      asked.push(route.request().postDataJSON().text);
+      await gate;
+      await route.fulfill({ json: { verdict: 'works' } });
+    });
+    const next = await holdSaves(page);
+    await open(page);
+    const before = await texts(page);
+    await expect.poll(() => asked.length).toBeGreaterThan(0);
+    await line(page, before.length - 1).click();
+    await press(page, 'Delete').click();
+    release();
+    // The one below it has its turn later, so by then the deleted one's has passed.
+    await expect.poll(() => asked).toContain(before.at(-1));
+    expect(asked).not.toContain(before.at(-2));
+    await next(refused);
+    if (refused) await expect.poll(() => asked).toContain(before.at(-2));
+  });
+}
+
 // Holds back every save of the list. next() lets the oldest one go, or refuses it, and resolves once it is answered.
 async function holdSaves(page) {
   const waiting = [];
@@ -326,6 +357,25 @@ test('nothing stands in the place of the instructions while they are on their wa
   await expect(tileField(page)).toBeVisible();
 });
 
+test('a line whose heading is followed by two spaces can be closed', async ({ page, standin }) => {
+  await open(page);
+  await theirs(page, standin, (rules) => [{ text: 'Money:  Keep the currency.' }, ...rules.slice(1)]);
+  await page.reload();
+  await line(page, 1).click();
+  await press(page, 'Done').click();
+  await expect(line(page, 1)).toBeVisible();
+});
+
+test('a line deleted near the top of a long sheet brings "Put it back" into view', async ({ page, standin }) => {
+  await open(page);
+  await theirs(page, standin, (rules) => [...rules, ...Array.from({ length: 15 }, (_, i) => ({ text: `Rule of thumb ${i}` }))]);
+  await page.reload();
+  await line(page, 2).click();
+  await press(page, 'Delete').click();
+  await expect(press(page, 'Put it back')).toBeFocused();
+  await expect(press(page, 'Put it back')).toBeInViewport();
+});
+
 test('an address naming a line opens it for writing', async ({ page }) => {
   const second = (await held(page)).rules[1];
   await open(page, `rules/${second.id}`);
@@ -367,7 +417,7 @@ test('a finger drags a line by its grip, and a drag the browser takes back moves
   expect(sent).toHaveLength(0);
   await drag('touchEnd');
   await expect.poll(() => texts(page)).toEqual([before[1], before[0], ...before.slice(2)]);
-  expect(sent).toHaveLength(1);
+  await expect.poll(() => sent.length).toBe(1);
 });
 
 test('a list emptied says so, and takes Archive’s own back at once', async ({ page, standin }) => {
@@ -519,6 +569,7 @@ test.describe("the AI's advice", () => {
     await write(page, 1, 'Add the policy number as an identifier.');
     await advice(page, 1).getByRole('button', { name: 'Keep mine' }).click();
     await expect(advice(page, 1)).toHaveCount(0);
+    await expect(line(page, 1)).toBeFocused();
     const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
     await page.reload();
     await read;

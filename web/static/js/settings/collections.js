@@ -96,7 +96,7 @@ export const panel = {
     // rule: as the server last had it. at: where it last stood, which tells two that say the same apart. draft: what
     // stands in its fields. gone: deleted here.
     let opened = null;
-    let sending = ''; // which press is saving a rule's words
+    const sending = {}; // which press is saving a rule's words, in the open rule and in the form that adds one
     let adding = false; // the form for a new collection
     let fresh = -1; // the rule that has just moved or come
     let sought = '';
@@ -113,6 +113,7 @@ export const panel = {
       const a = document.activeElement;
       if (adding && one.querySelector('.new-one')) return;
       if (a?.matches('.title-field') && one.contains(a) && a.value !== a.defaultValue) return;
+      if (!adding && find(at) && refusedName()?.dataset.of === String(at)) return;
       one.draw();
     };
     const drawChosen = () => { drawOne(); slot.draw(); };
@@ -185,23 +186,39 @@ export const panel = {
     };
     // One at a time, or a form would save the words it had over those just saved. what tells a second press of the same,
     // which needs no answer, from another, which is told that nothing came of it.
-    const alone = async (what, send) => {
-      if (sending) {
-        if (sending !== what) p.ctx.toast('Not saved: the change before it was still being saved. Press again.', { kind: 'bad' });
+    const alone = async (form, what, send) => {
+      if (sending[form]) {
+        if (sending[form] !== what) p.ctx.toast('Not saved: the change before it was still being saved. Press again.', { kind: 'bad' });
         return;
       }
-      sending = what;
-      try { await send(); } finally { sending = ''; }
+      sending[form] = what;
+      try { await send(); } finally { sending[form] = ''; }
     };
     // As leaving the panel does, before something typed here is dropped. A second press closes the first question.
-    const mayDrop = (beside) => askLeave(p.ctx, 'What you typed here is not saved.', undefined, { at: beside }).answer;
+    let asks = 0;
+    // stay() runs when the answer is to go on editing, not when a newer question has taken this one's place.
+    const mayDrop = async (beside, stay) => {
+      const mine = ++asks;
+      const yes = await askLeave(p.ctx, 'What you typed here is not saved.', undefined, { at: beside }).answer;
+      if (!yes && mine === asks) stay();
+      return yes;
+    };
 
-    const newName = () => one.querySelector('.new-one input')?.value.trim();
+    // The field of a collection's name that was refused, while the refused words stand in it.
+    const refusedName = () => {
+      const field = one.querySelector('.title-field[aria-invalid]');
+      return field && field.value.trim() !== field.defaultValue ? field : null;
+    };
+    // Resolves to whether a name typed here, for a new collection or refused for this one, may go.
+    const leaveName = async () => {
+      const field = adding ? one.querySelector('.new-one input') : refusedName();
+      if (!field?.value.trim()) return true;
+      if (!await mayDrop(slot, () => field.focus())) return false;
+      p.clean(one);
+      return true;
+    };
     const choose = async (id) => {
-      if (adding && newName()) {
-        if (!await mayDrop(slot)) { one.querySelector('.new-one input')?.focus(); return; }
-        p.clean(one);
-      }
+      if (!await leaveName()) return;
       at = id;
       adding = false;
       p.at(`#/settings/collections/in-${id}`);
@@ -228,8 +245,13 @@ export const panel = {
         !found.length && h('p', { class: 'hint' }, 'Nothing matches.'),
         may && !sought && h('button', {
           type: 'button', class: 'stand', 'aria-label': 'New collection', 'aria-pressed': String(adding),
-          onclick: () => {
-            if (!adding) { adding = true; shelf.draw(); drawChosen(); }
+          onclick: async () => {
+            if (!adding) {
+              if (!await leaveName()) return;
+              adding = true;
+              shelf.draw();
+              drawChosen();
+            }
             one.querySelector('.new-one input').focus();
           },
         }, h('span', { class: 'art-folder art-big blank', 'aria-hidden': 'true' }, icon('plus', 'l')), h('b', null, 'New')),
@@ -354,6 +376,7 @@ export const panel = {
           mine.name = text;
         }, (answer) => { cols = answer; again(); })
         : h('h3', { class: 'big wraps' }, f.name);
+      if (may) name.dataset.of = f.id;
       const held = !counts ? '' : `${f.documents ? documents(f.documents) : 'Empty'}${may ? '' : ' you can see'}${f.in_trash ? `, and ${f.in_trash.toLocaleString('en-GB')} in the Trash` : ''}`;
       return [name, held && h('p', { class: 'hint' }, held), h('h4', null, 'Who can open it'), openers(f)];
     });
@@ -386,7 +409,7 @@ export const panel = {
             list: hinted ? 'accepted-addresses' : null, autocomplete: 'off', oninput: (e) => { into.value = e.target.value; },
           }), ...(hinted ? [h('datalist', { id: 'accepted-addresses' }, accepted.map((a) => h('option', { value: a })))] : []));
         } else if (manage) {
-          held.replaceChildren(menu('Who', [['', 'Choose a person'], ...people.filter((x) => !x.invited).map((x) => [String(x.id), x.name])], into.user,
+          held.replaceChildren(menu('Who', [['', 'Choose a person'], ...people.map((x) => [String(x.id), x.name])], into.user,
             (v) => { into.user = v; }, ''));
         } else {
           held.replaceChildren(h('input', { class: 'field', readonly: true, 'aria-label': 'Who', value: rule?.user?.name || 'A removed person' }));
@@ -412,7 +435,7 @@ export const panel = {
           field.toggleAttribute('aria-invalid', Boolean(why));
           if (why) { field.focus(); return; }
           const made = { kind, value: kind === 'uploader' ? '' : value, user: kind === 'uploader' ? { id: who.id, name: who.name } : undefined, collection: { id: Number(into.to) } };
-          alone(`${label} ${said(into)}`, () => done(made, field));
+          alone(into === add ? 'add' : 'open', `${label} ${said(into)}`, () => done(made, field));
         },
       },
       menu('Kind', KINDS.filter(([k]) => k !== 'uploader' || manage || into.kind === 'uploader'), into.kind,
@@ -432,7 +455,7 @@ export const panel = {
     const lineOf = (r) => [...goes.querySelectorAll('.routes > li')].find((li) => li.rule && sameRule(li.rule, r));
     const openRule = async (i, r) => {
       if (changed()) {
-        if (!await mayDrop()) { goes.querySelector('li.open .value > *')?.focus(); return; }
+        if (!await mayDrop(undefined, () => goes.querySelector('li.open .value > *')?.focus())) return;
         p.clean(goes.querySelector('li.open'));
       }
       const now = whereIs(rules, i, r);
@@ -514,7 +537,7 @@ export const panel = {
     };
 
     // "Use this" under a rule. it: the opened one, or { rule, at } of one that is not.
-    const use = (it) => (rewrite) => alone(`Use ${said(draftOf(it.rule))}`, () => {
+    const use = (it) => (rewrite) => alone('open', `Use ${said(draftOf(it.rule))}`, () => {
       const was = it.rule;
       let mine;
       let rule;

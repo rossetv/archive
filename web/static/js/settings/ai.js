@@ -114,6 +114,8 @@ export const panel = {
       delete lastLists[provider];
       stale.delete(provider);
       keepLists();
+      // Nor does what a job was tried with hold for another key.
+      for (const [step] of JOBS) if (chosen(step).provider === provider) rows[step].said.replaceChildren();
     };
 
     /* ---------- the jobs ---------- */

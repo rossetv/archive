@@ -1130,7 +1130,7 @@ test.describe('complete at once', () => {
     await tile(page, 'Log').click({ position: { x: 14, y: 14 } });
     await expect(panel(page, 'Log')).toBeVisible();
     // It waits before it shows itself.
-    expect(await page.locator('.filling .spinner').evaluate((el) => el.getAnimations().find((a) => a.animationName === 'fade-in').effect.getTiming().delay)).toBeGreaterThan(0);
+    expect(await page.locator('.filling .spinner').evaluate((el) => { const { animationName, animationDelay } = getComputedStyle(el); return parseFloat(animationDelay.split(', ')[animationName.split(', ').indexOf('fade-in')]); })).toBeGreaterThan(0);
     await expect(inside).toHaveText('One half');
     await expect(inside).toHaveCSS('opacity', '0');
     await free(page, 'fill');

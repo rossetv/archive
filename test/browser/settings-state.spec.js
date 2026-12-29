@@ -72,6 +72,9 @@ test('a connection left unused for a month is not told as connected', async ({ p
   await answer(page, { parts: [part('claude', 'info', 'Last used for Alex', { at: '2026-01-05T10:00:00Z' }), part('files', 'ok', 'Closed off')] });
   await expect(title(page)).toHaveText('Everything is working');
   await expect(panel(page)).not.toContainText('Claude is connected');
+  const quiet = items(page).filter({ has: page.locator('b', { hasText: /^Claude$/ }) });
+  await expect(quiet).toContainText('Last used for Alex');
+  await expect(quiet.getByRole('link', { name: 'Show' })).toBeVisible();
 });
 
 test('a mail password the mailbox refuses is said as that, with a way to enter it again', async ({ page }) => {

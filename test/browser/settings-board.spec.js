@@ -212,6 +212,16 @@ test('in light, nothing is wider than the window, and on a phone each panel fill
   }
 });
 
+test('an open panel is placed anew when the window jumps between a phone’s width and a wide one', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s window does not change its width');
+  await board(page);
+  await openAt(page, '/#/settings/log');
+  for (const [width, fills] of [[390, true], [1440, false], [390, true]]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(async () => Math.round((await dialog(page).boundingBox()).width) === width, `${width} wide`).toBe(fills);
+  }
+});
+
 /* ---------- questions ---------- */
 
 const isPhone = (page) => page.viewportSize().width < 700;

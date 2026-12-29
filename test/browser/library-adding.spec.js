@@ -252,6 +252,8 @@ test.describe('on the desk', () => {
     await expect(page.locator('.l-desk .art-bigfold').first()).toBeVisible();
     // The tray's first place: a paper with a question stands as a card of its own, before the tray.
     await expect(page.locator('.l-desk-paper').first()).toBeVisible();
+    // The question comes a moment after the papers, which then make room for it.
+    await expect(page.locator('.l-desk-asked')).toBeVisible();
     const first = await page.locator('.l-desk-paper').first().boundingBox();
     const all = await others(page);
     // The arriving paper lies over the first place, so that place's own paper is the one box to go.

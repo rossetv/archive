@@ -443,9 +443,10 @@ export function drawPicked() {
 /* ---------- acting on them ---------- */
 
 // undo: whether the message offers Undo (a re-run cannot be taken back; a trash only by someone who may restore).
-// message is told how many changed and which ids did not. refused takes the words of a change the server turns
-// down, which answers false; else they are a message.
-async function bulk(body, message, undo = true, refused) {
+// message is told how many changed and which ids did not. already says, of as many papers and their ids, that they
+// are so as they stand. refused takes the words of a change the server turns down, which answers false; else they
+// are a message.
+async function bulk(body, message, { undo = true, already, refused } = {}) {
   const ids = sendable();
   if (waiting() || !ids.length) return false;
   const lib = T.lib;
@@ -467,7 +468,7 @@ async function bulk(body, message, undo = true, refused) {
     const reasons = {};
     for (const s of r.skipped || []) reasons[s.why] = (reasons[s.why] || 0) + 1;
     const why = Object.entries(reasons).map(([w, n]) => `${fmtN(n)} ${n === 1 ? 'is' : 'are'} ${w}`).join(', ');
-    if (!r.count) M.ctx.toast(why || 'Nothing to change');
+    if (!r.count) M.ctx.toast(why || already?.(ids.length, ids) || 'Nothing to change');
     else {
       const rest = ids.length - r.count;
       const left = new Set((r.skipped || []).map((s) => s.id));
@@ -531,11 +532,11 @@ function subject(n, ids) {
 }
 
 function trash() {
-  bulk({ op: 'trash' }, (n, ids) => `${subject(n, ids)} in the Trash${until()}`, M.ctx.can('restore'));
+  bulk({ op: 'trash' }, (n, ids) => `${subject(n, ids)} in the Trash${until()}`, { undo: M.ctx.can('restore') });
 }
 
 function rerun(what, said) {
-  bulk({ op: 'rerun', what }, (n) => said(papers(n)), false);
+  bulk({ op: 'rerun', what }, (n) => said(papers(n)), { undo: false });
 }
 
 /* ---------- menus ---------- */
@@ -663,10 +664,18 @@ function several(a) {
     tag: (c) => `Tag “${name}” removed from ${papers(c)}`,
     person: (c) => `${name} taken off ${papers(c)}`,
   }[a.builtin] || ((c) => `${label} “${name}” removed from ${papers(c)}`));
+  const has = (name) => ({
+    tag: (c, ids) => `${subject(c, ids)} already tagged “${name}”`,
+    person: (c, ids) => `${subject(c, ids)} already for ${name}`,
+  }[a.builtin] || ((c) => `${label} “${name}” is already on ${papers(c)}`));
+  const lacks = (name) => ({
+    tag: (c, ids) => `${subject(c, ids)} not tagged “${name}”`,
+    person: (c, ids) => `${subject(c, ids)} not for ${name}`,
+  }[a.builtin] || ((c) => `${label} “${name}” is not on ${papers(c)}`));
   return {
-    add: (id, name) => bulk({ op: addOp, attribute, value: { id } }, said(name)),
-    create: (name) => bulk({ op: addOp, attribute, value: { name } }, said(name)),
-    remove: (id, name) => bulk({ op: removeOp, attribute, value: { id } }, gone(name)),
+    add: (id, name) => bulk({ op: addOp, attribute, value: { id } }, said(name), { already: has(name) }),
+    create: (name) => bulk({ op: addOp, attribute, value: { name } }, said(name), { already: has(name) }),
+    remove: (id, name) => bulk({ op: removeOp, attribute, value: { id } }, gone(name), { already: lacks(name) }),
   };
 }
 
@@ -707,7 +716,8 @@ function moveMenu(at) {
     fn: () => {
       const to = goal(c.id);
       if (to) [...(T.openEl?.querySelectorAll('.l-card.picked .l-card-page') || [])].slice(0, 6).forEach((page) => send(page, to));
-      bulk({ op: 'set_collection', value: { id: c.id } }, (n) => `Moved ${papers(n)} to ${c.name}`);
+      bulk({ op: 'set_collection', value: { id: c.id } }, (n) => `Moved ${papers(n)} to ${c.name}`,
+        { already: (n, ids) => `${subject(n, ids)} already in ${c.name}` });
     },
   })));
 }
@@ -739,8 +749,12 @@ function setOne(at, a, n) {
     type: (name, c, ids) => `${subject(c, ids)} now “${name}”`,
   }[a.builtin] || ((name, c) => `${label} set to “${name}” for ${papers(c)}`);
   const cleared = core ? (c) => `${label} taken off ${papers(c)}` : (c) => `${label} cleared for ${papers(c)}`;
-  const set = (v, name, refused, keep) => bulk({ ...change(v), keep }, (c, ids) => said(name, c, ids), true, refused);
-  const clear = () => bulk(change(named ? {} : { clear: true }), cleared);
+  const has = {
+    sender: (name, c, ids) => `${subject(c, ids)} already from ${name}`,
+    type: (name, c, ids) => `${subject(c, ids)} already “${name}”`,
+  }[a.builtin] || ((name, c) => `${label} is already “${name}” for ${papers(c)}`);
+  const set = (v, name, refused, keep) => bulk({ ...change(v), keep }, (c, ids) => said(name, c, ids), { already: (c, ids) => has(name, c, ids), refused });
+  const clear = () => bulk(change(named ? {} : { clear: true }), cleared, { already: (c) => (core ? `${papers(c)} ${c === 1 ? 'has' : 'have'} no ${word}` : `${label} is already empty for ${papers(c)}`) });
   const heading = `${label} of ${papers(n)}`;
   const hint = ready(a) ? `Find or add a ${word}` : findWords(a);
   if (a.kind === 'id') finder(at, { a, heading, hint, choose: (id, name, keep) => set({ id }, name, undefined, keep), create: (id) => set({ id }, id), none: { label: `No ${word}`, fn: clear } });

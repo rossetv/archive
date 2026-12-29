@@ -294,6 +294,23 @@ test('For finds a person by the letters typed', async ({ page }) => {
   await expect.poll(() => sent).toMatchObject([{ op: 'add_people', value: { id: 1 } }]);
 });
 
+test('where the papers have it already, that is what is said', async ({ page }) => {
+  await people(page);
+  await page.route('**/api/bulk', (route) => route.fulfill({ json: { batch: '', count: 0 } }));
+  await open(page);
+  const title = (await cards(page).first().locator('.l-card-title').textContent()).trim();
+  const said = page.locator('.toast .msg');
+  await pickCards(page, 0);
+  await button(page, 'For').click();
+  await item(page, 'Sam Example').click();
+  await expect(said).toHaveText(`“${title}” is already for Sam Example`);
+  await cards(page).nth(1).click();
+  await button(page, 'More').click();
+  await item(page, 'Who sent them…').click();
+  await item(page, /^Globex Water/).click();
+  await expect(said).toHaveText('2 papers are already from Globex Water');
+});
+
 test('Move takes a folder, and is not offered with only one', async ({ page }) => {
   await open(page);
   await pickCards(page, 0);

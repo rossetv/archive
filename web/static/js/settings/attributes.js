@@ -5,7 +5,9 @@ import { icon } from '../icons.js';
 import { api, busy } from '../api.js';
 import { KINDS, kindWords, valueText } from '../attributes.js';
 import { button, labelled, menu, part, textButton } from './parts.js';
-import { read, saveNow } from './save.js';
+import { held, read, saveNow } from './save.js';
+import { holder } from './motion.js';
+import { lineAbout } from './subject.js';
 import { offer } from './reprocess.js';
 import { noteSaved, attributeRule, draftAdvice } from './advice.js';
 import { detailPage } from './attribute.js';
@@ -14,14 +16,14 @@ const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 const LIST = '#/settings/attributes';
 const OWN = ['Title', 'Date', 'Collection'];
+// What the line on top can be asked to add as a detail, and what it is for.
+const IDEAS = { 'Country of issue': 'Where it was issued, such as Ireland' };
 // The kinds in the words of this form, which are not the Library's.
 const CHOICES = { text: 'A few words', id: 'A number that comes back' };
 // A few words first: it is what a new one starts as.
 const ORDER = ['text', ...KINDS.filter((k) => k !== 'text')];
 
-// runs is what goes through the filed documents. It stands under the list and is never moved, so that a redraw takes
-// nothing from a question asked in it.
-export async function details(el, p, { key, changed, runs } = {}) {
+export async function details(el, p, { key, changed, slot, ideas, idea, openLine, turned, read: told } = {}) {
   let data;
   // Not read yet: nothing is said of an example until it is.
   let examples = null;
@@ -43,15 +45,12 @@ export async function details(el, p, { key, changed, runs } = {}) {
     const got = await read('attributes');
     if (mine !== asked || !p.open) return false;
     data = got;
+    told?.(got.attributes);
     return true;
   };
 
-  const anchor = h('span', { hidden: true });
-  // The offer to fill in stands under the anchor, and stays over a redraw.
-  const offers = h('div', { class: 'sb-offers' }, anchor);
-
   const offerFill = (a) => offer(p.ctx, {
-    subject: { key: a.key, way: 'fill' }, documents: data.filed, text: `${a.name} is on for new documents`, label: 'Fill in older ones', name: a.name, at: anchor,
+    subject: { key: a.key, way: 'fill' }, documents: data.filed, text: `${a.name} is on for new documents`, label: 'Fill in older ones', name: a.name, at: slot,
   });
 
   // Reads all anew after a change, and tells whoever else shows it.
@@ -71,16 +70,22 @@ export async function details(el, p, { key, changed, runs } = {}) {
   };
 
   // done also runs where it is Try again that gets the save through.
-  const turnOn = (a, chip) => saveNow(p, `attribute/${a.key}`, (c) => { c.on = true; }, {
-    at: chip,
-    done: async (got) => {
-      await reread();
-      if (p.open) offerFill(got);
-    },
-  });
+  const turnOn = (a, chip) => {
+    // The row it gains stands above the tile pressed, which stays where it is.
+    const hold = holder();
+    return saveNow(p, `attribute/${a.key}`, (c) => { c.on = true; }, {
+      at: chip,
+      done: async (got) => {
+        await reread();
+        hold();
+        if (p.open) offerFill(got);
+      },
+    });
+  };
 
   const putBack = async (ready, chip) => {
     let a;
+    const hold = holder();
     try {
       a = await api.post('/api/attributes/put-back', { builtin: ready.builtin });
     } catch (e) {
@@ -90,42 +95,52 @@ export async function details(el, p, { key, changed, runs } = {}) {
     p.saved();
     p.changed('filing');
     await reread();
+    hold();
     if (a.on) offerFill(a);
     else p.ctx.toast(`${a.name} is back, turned off: ${data.most} details are on already.`, { kind: 'ok' });
   };
 
   const row = (a) => {
-    const verdict = a.advice && !a.advice.kept && { improve: ['warn', 'its rule could be better'], broken: ['bad', 'its rule can’t work'] }[a.advice.verdict];
+    const verdict = a.advice && !a.advice.kept && { improve: ['warn', 'Could be clearer'], broken: ['bad', 'Can’t work'] }[a.advice.verdict];
     const example = valueText(examples?.[a.key]);
     // Where they could not be read, a row does not say there is none.
-    const none = examples === null ? '' : examples ? 'Nothing yet' : 'Not shown just now';
+    const none = examples === null ? '' : examples ? 'None yet' : 'Not shown just now';
     const only = where(a);
+    const line = lineAbout(rules(), a.name);
     return h('div', null,
-      h('dt', null, h('span', { class: 'cut' }, a.name), verdict && h('span', { class: ['dot', verdict[0]], role: 'img', 'aria-label': verdict[1], title: verdict[1] })),
-      h('dd', { class: example ? 'cut' : 'sb-none' }, example || none,
-        h('button', { type: 'button', class: 'sb-open', 'aria-label': `Open ${a.name}`, onclick: () => show(a.key) })),
-      only && h('small', { class: 'cut' }, only),
+      h('dt', { class: 'cut' }, a.name),
+      h('dd', { class: ['cut', !example && 'sb-none'] }, example || none),
+      (only || line >= 0) && h('small', { class: 'cut' }, [only, line >= 0 && `also line ${line + 1}`].filter(Boolean).join(' · ')),
+      verdict && h('small', { class: ['sb-verdict', verdict[0]] }, h('span', { class: ['dot', verdict[0]] }), verdict[1]),
+      h('button', { type: 'button', class: 'sb-open', 'aria-label': `Open ${a.name}`, onclick: () => show(a.key) }),
       icon('chevron-right', 's'));
   };
+  const rules = () => held('rules')?.rules || [];
+  const reach = () => { rest.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); rest.querySelector('button:not(:disabled)')?.focus({ preventScroll: true }); };
 
   const noted = () => [
-    h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'What it notes on each one'), h('span', { class: 'hint' }, `${data.on} of up to ${data.most}`)),
-    h('dl', { class: 'index-card' }, data.attributes.filter((a) => a.on).map(row)),
+    h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'Details it fills in'), textButton('Add a detail', reach)),
+    h('p', { class: 'hint' }, 'Each has a rule of its own. Where your sheet says otherwise, the sheet wins.'),
+    h('div', { class: 'index' },
+      h('p', { class: 'index-cap', 'aria-hidden': 'true' }, h('span', null, 'Detail'), h('span', null, 'Latest one, as an example')),
+      h('dl', { class: 'index-card' }, data.attributes.filter((a) => a.on).map(row))),
   ];
+  const option = (glyph, name, line, press, attrs) => h('button', { type: 'button', class: 'sb-option', title: line, onclick: press, ...attrs }, icon(glyph, 's'), h('span', null, h('b', null, name), h('small', null, line)));
   const could = () => {
     const off = data.attributes.filter((a) => !a.on);
-    const full = data.on >= data.most;
+    const room = data.most - data.on;
+    const full = room <= 0;
     const kept = off.filter((a) => a.documents);
+    const named = (x) => data.attributes.some((a) => a.name.toLowerCase() === x.toLowerCase());
     return [
-      h('h4', null, 'It could also note'),
-      full && h('p', { class: 'hint' }, 'Twelve are on already. Turn one off to add another.'),
-      h('div', { class: 'chips' },
-        off.map((a) => h('button', {
-          type: 'button', class: 'chip small', title: a.line, disabled: full, 'aria-label': `Note the ${a.name}`,
-          onclick: (e) => busy(e.currentTarget, () => turnOn(a, e.currentTarget)),
-        }, icon('plus', 's'), a.name)),
-        h('button', { type: 'button', class: 'chip small outline', disabled: full, onclick: newDetail }, icon('edit', 's'), 'Something of your own')),
-      kept.length > 0 && h('p', { class: 'hint sb-off' }, 'Turned off, they keep what they hold: ',
+      h('div', { class: 'side-head' }, h('h3', { class: 'big' }, 'It could also fill in')),
+      h('p', { class: 'hint' }, full ? `${data.most} are on, which is the most. Turn one off to add another.`
+        : `Room for ${room} more. Each one the AI fills in adds a little to the cost of every document.`),
+      h('div', { class: 'sb-options' },
+        off.map((a) => option('plus', a.name, a.documents ? `Turned off. ${docs(a.documents)} still ${a.documents === 1 ? 'has' : 'have'} it.` : a.line, (e) => busy(e.currentTarget, () => turnOn(a, e.currentTarget)), { disabled: full, 'aria-label': `Fill in the ${a.name}` })),
+        (ideas?.() || []).filter((x) => IDEAS[x] && !named(x)).map((x) => option('plus', x, IDEAS[x], () => idea(x), { disabled: full })),
+        option('edit', 'Something of your own', 'Anything else your documents say', newDetail, { disabled: full })),
+      kept.length > 0 && h('p', { class: 'hint sb-off' }, 'See what is kept: ',
         kept.map((a) => textButton(`${a.name} · ${docs(a.documents)}`, () => show(a.key)))),
       data.put_back.length > 0 && [
         h('h4', null, 'You deleted these. They come back empty.'),
@@ -138,14 +153,20 @@ export async function details(el, p, { key, changed, runs } = {}) {
 
   const list = part('sb-noted', () => (data ? noted() : []));
   const rest = part('sb-could', () => (data ? could() : []));
-  const card = h('div', { class: 'card-of' }, list, offers, runs, rest);
+  const card = h('div', { class: 'card-of' }, list, rest);
   card.draw = () => { list.draw(); rest.draw(); };
   // Redrawn under a turned page, the row that opened it would no longer be there to give the keyboard back to.
   card.redraw = () => {
     if (el.hidden) stale = true;
     else card.draw();
   };
+  // The sheet has changed, which the rows and a detail's page both speak of.
+  const sheetChanged = () => {
+    card.redraw();
+    if (shown?.el.isConnected) shown.el.sheetChanged?.();
+  };
   new MutationObserver(() => {
+    if (!el.hidden) turned?.();
     if (el.hidden || !stale) return;
     stale = false;
     card.draw();
@@ -160,9 +181,10 @@ export async function details(el, p, { key, changed, runs } = {}) {
     }
     if (shown?.key === name && shown.el.isConnected) return;
     if (shown?.el.isConnected && !await p.back()) return;
-    const page = await p.turn('All details', (side) => detailPage(side, p, name, { changed: reread }));
+    const page = await p.turn('All details', (side) => detailPage(side, p, name, { changed: reread, openLine }));
     if (!page) return;
     shown = { key: name, el: page };
+    turned?.();
     p.at(`${LIST}/${name}`);
   };
 
@@ -173,7 +195,7 @@ export async function details(el, p, { key, changed, runs } = {}) {
     const hint = h('p', { class: 'hint', id: 'kind-hint' });
     const sayKind = (k) => { hint.textContent = `${kindWords(k).hint} You can’t change this later.`; };
     let advised;
-    const kind = menu('It is', ORDER.map((k) => [k, CHOICES[k] || kindWords(k).name]), 'text', (k) => { sayKind(k); advised.changed(); }, '', { form: true });
+    const kind = menu('What goes in it', ORDER.map((k) => [k, CHOICES[k] || kindWords(k).name]), 'text', (k) => { sayKind(k); advised.changed(); }, '', { form: true });
     kind.setAttribute('aria-describedby', 'kind-hint');
     sayKind('text');
     const wrong = h('p', { class: 'warn-line', role: 'alert' });
@@ -181,7 +203,18 @@ export async function details(el, p, { key, changed, runs } = {}) {
     const here = () => p.open && page.isConnected;
     const check = h('div', { class: 'sb-make-check' });
     // Keeping the rule is the choice the add waited for, so it is made at once.
-    advised = draftAdvice(check, () => ({ name: name.value, kind: kind.value, rule: rule.value }), (text) => { rule.value = text; }, () => { if (here()) add.click(); });
+    // The way back from a suggestion to the words it replaced, until they are typed over.
+    let was;
+    const took = h('p', { class: 'hint', hidden: true }, 'Changed. ', textButton('Put the wording back', () => {
+      rule.value = was;
+      took.hidden = true;
+      advised.changed();
+      rule.focus({ preventScroll: true });
+    }));
+    const use = (text) => { was = rule.value; rule.value = text; took.hidden = false; };
+    rule.addEventListener('input', () => { took.hidden = true; });
+    advised = draftAdvice(check, () => ({ name: name.value, kind: kind.value, rule: rule.value }), use, () => { if (here()) add.click(); });
+    check.append(took);
     // A provider may take minutes to answer, and the detail does not wait for it.
     let skip;
     const skipper = button('Add without checking', () => skip(true), 'small ghost');
@@ -247,7 +280,7 @@ export async function details(el, p, { key, changed, runs } = {}) {
       labelled('What is it called?', name),
       labelled('What should Archive look for?', rule),
       check,
-      labelled('It is', kind), hint,
+      labelled('What goes in it', kind), hint,
       wrong,
       h('div', { class: 'sb-foot' }, add, button('Cancel', () => { p.clean(page); p.back(); }, 'ghost')),
     ]);
@@ -255,9 +288,10 @@ export async function details(el, p, { key, changed, runs } = {}) {
   };
 
   el.append(card);
-  if (!await load()) return { redraw: () => {}, show: async () => {} };
+  if (!await load()) return { redraw: () => {}, show: async () => {}, again: () => {}, ran: () => {}, turnedTo: () => undefined };
   card.draw();
   // Not waited for: its page fills itself, and may first ask about what is typed on another.
   if (key) show(key);
-  return { redraw: reread, show };
+  // A run that ends may have filled in what had no example.
+  return { redraw: reread, show, again: sheetChanged, ran: () => sample(asked), turnedTo: () => (shown?.el.isConnected ? shown.key : undefined) };
 }

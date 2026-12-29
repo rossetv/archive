@@ -9,6 +9,11 @@ test.describe.configure({ mode: 'parallel' });
 const LONG = 30_000;
 const COUNTRY = 'I want all documents to have an attribute with their country of issue';
 const BRITISH = 'Always write in British English';
+// Asked in words, as the box takes it.
+const ORIGIN = 'I want all documents to be classified whether they’re a digital born document, or scanned document';
+// The ideas, each where what it adds will stand.
+const country = (page) => page.getByRole('button', { name: /^Country of issue/ });
+const british = (page) => page.getByRole('button', { name: 'Add this', exact: true });
 
 const api = (page, method, path, body) => page.evaluate(async ([m, p, b]) => (await window.appModule('api.js')).api[m](p, b), [method, path, body]);
 const attributes = async (page) => (await api(page, 'get', '/api/attributes')).attributes;
@@ -47,7 +52,7 @@ test('pressing "new ones" while the cost is still worked out frees the button', 
   let free;
   const costed = new Promise((resolve) => { free = resolve; });
   await page.route('**/api/reprocess/estimate', async (route) => { await costed; await route.fallback(); });
-  await press(page, 'Scanned or digital');
+  await request(page, ORIGIN);
   await expect(main(page)).toBeDisabled();
   await chooseNew(page);
   await expect(main(page)).toBeEnabled();
@@ -91,7 +96,7 @@ test('origin is turned on, its values renamed, and the filed ones chosen since t
   const costed = new Promise((resolve) => { free = resolve; });
   await page.route('**/api/rule-request', async (route) => { await answered; await route.continue(); });
   await page.route('**/api/reprocess/estimate', async (route) => { await costed; await route.continue(); });
-  await press(page, 'Scanned or digital');
+  await request(page, ORIGIN);
   // The keyboard waits in the box, so the card that comes takes it.
   await box(page).focus();
   answer();
@@ -317,7 +322,7 @@ test('a question or a suggestion that waits is asked about on leaving', async ({
 
 test('closing asks nothing about a suggestion for an idea that was only pressed', async ({ page }) => {
   await home(page);
-  await page.getByRole('button', { name: 'Country of issue', exact: true }).click();
+  await country(page).click();
   await expect(card(page)).toBeVisible();
   await press(page, 'Close');
   await expect(card(page)).toHaveCount(0);
@@ -474,7 +479,7 @@ test('a suggestion that was edited stays while something else is typed in the bo
   const words = card(page).getByLabel('Instruction');
   await words.fill('Words edited in the card.');
   await box(page).fill('');
-  await press(page, 'Scanned or digital');
+  await country(page).click();
   await expect(words).toHaveValue('Words edited in the card.');
   await expect(page.getByText('press “Not now”')).toBeVisible();
   const typed = await box(page).inputValue();
@@ -569,18 +574,17 @@ const openLine = async (page, n) => {
 
 test('an idea the sheet already has is not offered, until its line is deleted', async ({ page }) => {
   await home(page);
-  const british = page.getByRole('button', { name: 'British English', exact: true });
-  await expect(british).toBeVisible();
+  await expect(british(page)).toBeVisible();
   await box(page).fill(BRITISH);
   await press(page, 'Add as written');
-  await expect(page.getByRole('button', { name: 'Country of issue', exact: true })).toBeVisible();
-  await expect(british).toHaveCount(0);
+  await expect(country(page)).toBeVisible();
+  await expect(british(page)).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Country of issue', exact: true })).toBeVisible();
-  await expect(british).toHaveCount(0);
+  await expect(country(page)).toBeVisible();
+  await expect(british(page)).toHaveCount(0);
   await openLine(page, 1);
   await press(page, 'Delete');
-  await expect(british).toBeVisible();
+  await expect(british(page)).toBeVisible();
 });
 
 test('an answer that arrives while something else is typed takes neither the keyboard nor the next key', async ({ page }) => {
@@ -595,6 +599,7 @@ test('an answer that arrives while something else is typed takes neither the key
     await expect(arrived).toBeVisible();
     await page.keyboard.type(' and two');
     await expect(typing).toHaveValue('One and two');
+    await press(page, 'Cancel');
     await page.unroute('**/api/rule-request');
   }
   expect(adds).toEqual([]);
@@ -622,7 +627,7 @@ test('an add that ends while something else is typed leaves the keyboard there',
     await expect(page.locator(':focus')).toHaveValue('One and two');
     await expect(box(page)).not.toBeFocused();
     await page.unroute('**/api/rules/add');
-    await press(page, 'Done');
+    await press(page, 'Cancel');
   }
 });
 

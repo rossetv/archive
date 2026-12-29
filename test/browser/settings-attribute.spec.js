@@ -137,28 +137,36 @@ test.describe('changing', () => {
     expect(await stored()).toEqual([false, [hidden.id]]);
   });
 
-  test('a rule is saved when it is left, checked, and the filed documents offered', async ({ page }) => {
-    await open(page, 'Team');
+  test('a new name and a new rule typed together are sent by Save alone, in one save and one check', async ({ page }) => {
+    const key = await open(page, 'Team');
+    const sent = [];
+    page.on('request', (r) => {
+      const { pathname } = new URL(r.url());
+      if (r.method() === 'PATCH' || pathname === '/api/attributes/check') sent.push([r.method(), pathname, r.postDataJSON()]);
+    });
     const text = 'The sports team or school club the document is about. Leave it empty for anything else.';
+    await nameField(page).fill('Squad');
     await rule(page).fill(text);
-    await rule(page).press('Enter');
-    await expect.poll(async () => (await byName(page, 'Team')).rule).toBe(text);
+    await rule(page).blur();
+    await panel(page).locator('.sb-typed').getByRole('button', { name: 'Save', exact: true }).click();
     await expect(page.getByText('Your rule: This rule looks good')).toBeAttached();
-    await expect(page.getByRole('button', { name: /Check .*filed/ }).first()).toBeVisible();
+    expect(sent).toEqual([
+      ['PATCH', `/api/attributes/${key}`, expect.objectContaining({ name: 'Squad', rule: text })],
+      ['POST', '/api/attributes/check', expect.objectContaining({ name: 'Squad', rule: text })],
+    ]);
+    await expect(page.getByRole('group', { name: 'Saved for new documents' })).toBeInViewport({ ratio: 0.99 });
   });
 
-  test('one press after typing the rule does what it is aimed at, though the rule is saved before it is let go', async ({ page }) => {
+  test('what is pressed is saved at once, and leaves a typed rule waiting for Save', async ({ page }) => {
     await open(page, 'Team');
+    const { rule: was } = await byName(page, 'Team');
     await rule(page).fill('The sports team the document is about.');
-    const saved = page.waitForResponse((r) => r.request().method() === 'PATCH' && r.url().includes('/api/attributes/'));
-    await page.getByRole('button', { name: 'Ask me' }).hover();
-    await page.mouse.down();
-    await (await saved).finished();
-    await page.waitForTimeout(150);
-    await page.mouse.up();
-    await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Ask me' }).click();
     await expect.poll(async () => (await byName(page, 'Team')).ask).toBe(true);
-    await expect(page.getByRole('group', { name: 'Saved for new documents' })).toBeInViewport({ ratio: 0.99 });
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
+    expect((await byName(page, 'Team')).rule).toBe(was);
+    await expect(rule(page)).toHaveValue('The sports team the document is about.');
+    await expect(panel(page).locator('.sb-typed').getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
   });
 
   test('advice on a rule stands open with what can be done, and a press goes on under it as it comes', async ({ page }) => {
@@ -184,8 +192,17 @@ test.describe('changing', () => {
     const advice = page.locator('.sb-advised');
     await expect(advice).toContainText('It is short.');
     await expect(advice.getByRole('button', { name: 'Keep mine' })).toBeVisible();
+    // The suggestion is for the rule: a name being typed beside it waits for Save.
+    await nameField(page).fill('Squad');
     await advice.getByRole('button', { name: 'Use this' }).click();
-    await expect.poll(async () => (await byName(page, 'Team')).rule).toBe('The sports team named in it.');
+    await expect.poll(async () => (await byName(page, 'Team'))?.rule).toBe('The sports team named in it.');
+    await expect(nameField(page)).toHaveValue('Squad');
+    await expect(panel(page).locator('.sb-typed').getByRole('button', { name: 'Save', exact: true })).toBeEnabled();
+    // The rule before the suggestion is a press away.
+    const { rule: was } = await byName(page, 'Team');
+    await panel(page).getByRole('button', { name: 'Put the wording back' }).click();
+    await expect.poll(async () => (await byName(page, 'Team')).rule).not.toBe(was);
+    expect((await byName(page, 'Team')).rule).toBe('The team.');
   });
 
   test('once the rule is edited, filling the empty ones stays beside checking them all, each its own way', async ({ page }) => {
@@ -215,12 +232,13 @@ test.describe('changing', () => {
     expect((await byName(page, 'Team')).rule).toBe('Theirs.');
   });
 
-  test('a detail is renamed as its heading is left, and a taken name is refused', async ({ page, expectError }) => {
+  test('a detail is renamed by Enter, and a taken name is refused and stays in the field', async ({ page, expectError }) => {
     const key = await open(page, 'Team');
     expectError(400, `/api/attributes/${key}`);
     await nameField(page).fill('Club');
     await nameField(page).press('Enter');
     await expect(panel(page).getByRole('alert')).toContainText('“Club”');
+    await expect(nameField(page)).toHaveValue('Club');
     await nameField(page).fill('Squad');
     await nameField(page).press('Enter');
     await expect.poll(async () => (await all(page)).find((a) => a.key === key).name).toBe('Squad');
@@ -346,5 +364,92 @@ test.describe('changing', () => {
     await expect(panel(page)).toContainText('Its values are kept');
     await expect(page.getByRole('button', { name: /Fill in/ })).toHaveCount(0);
     expect((await byName(page, 'Team')).on).toBe(false);
+  });
+});
+
+test.describe('a detail\'s page', () => {
+  test.use({ ownStandin: true });
+
+  test('Escape asks before words typed in the rule are dropped', async ({ page }) => {
+    await open(page, 'Team');
+    await rule(page).fill('Typed and not saved.');
+    await page.keyboard.press('Escape');
+    await expect(question(page, 'Leave without saving?')).toBeVisible();
+    await question(page, 'Leave without saving?').getByRole('button', { name: 'Keep editing' }).click();
+    await expect(rule(page)).toHaveValue('Typed and not saved.');
+  });
+
+  test('closing while Save still reads what stands says that the words are being saved', async ({ page }) => {
+    await open(page, 'Team');
+    await rule(page).fill('The sports team the document is about.');
+    const release = await held(page, /\/api\/attributes$/);
+    const asked = page.waitForRequest(/\/api\/attributes$/);
+    await rule(page).press('Enter');
+    await asked;
+    await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(question(page, 'Leave without saving?')).toContainText('still being saved');
+    release();
+    await expect(panel(page)).toHaveCount(0);
+    expect((await byName(page, 'Team')).rule).toBe('The sports team the document is about.');
+  });
+
+  test('the wording before a suggestion is not offered beside what somebody else has saved since', async ({ page }) => {
+    await page.route('**/api/attributes/check', (route) => route.fulfill({ json: { text: 'The team.', verdict: 'improve', reason: 'It is short.', rewrite: 'The sports team named in it.' } }));
+    const key = await open(page, 'Team');
+    await rule(page).fill('The team.');
+    await rule(page).press('Enter');
+    await page.locator('.sb-advised').getByRole('button', { name: 'Use this' }).click();
+    const back = panel(page).getByRole('button', { name: 'Put the wording back' });
+    await expect(back).toBeVisible();
+    await nameField(page).fill('Squad');
+    await expect(back).toBeVisible();
+    await api(page, 'patch', `/api/attributes/${key}`, { name: 'Side', rule: 'Theirs.' });
+    await nameField(page).press('Enter');
+    await expect(panel(page).getByRole('alert')).toContainText('The name is now “Side”');
+    await expect(back).toBeHidden();
+    expect((await byName(page, 'Side')).rule).toBe('Theirs.');
+  });
+
+  test('All details goes back to where one was in the list, on that detail', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.goto('/#/settings/rules');
+    const row = panel(page).getByRole('button', { name: 'Open Team' });
+    // The examples draw the rows anew as they come.
+    await expect(panel(page).locator('.index-card dd').first()).not.toBeEmpty();
+    await row.scrollIntoViewIfNeeded();
+    const top = () => row.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    // As it stood when it was pressed, after whatever the press itself scrolled.
+    await row.evaluate((el) => el.addEventListener('click', () => { window.was = Math.round(el.getBoundingClientRect().top); }, { once: true, capture: true }));
+    await row.click();
+    await expect(nameField(page)).toHaveValue('Team');
+    await panel(page).getByRole('button', { name: 'All details' }).click();
+    await expect(row).toBeFocused();
+    await expect.poll(top).toBe(await page.evaluate(() => window.was));
+  });
+
+  test('a date detail is renamed and checked without a list of names to read anew', async ({ page }) => {
+    await page.goto('/#/library');
+    const { key } = (await all(page)).find((a) => a.kind === 'date');
+    await api(page, 'patch', `/api/attributes/${key}`, { on: true });
+    await page.goto(`/#/settings/attributes/${key}`);
+    await rule(page).fill('The date by which this has to be paid.');
+    await nameField(page).fill('Pay by');
+    await nameField(page).press('Enter');
+    await page.getByRole('group', { name: 'Saved for new documents' }).getByRole('button', { name: 'Check them' }).click();
+    await expect(page.locator('.p-filing .rp-job.done')).toBeVisible({ timeout: 20_000 });
+    const { documents } = (await all(page)).find((a) => a.key === key);
+    await expect(panel(page).locator('.side-head .hint')).toContainText(documents ? `on ${documents} document` : 'for new documents');
+  });
+
+  test('added again after somebody else deleted it, a detail is set as it was', async ({ page }) => {
+    const key = await open(page, 'Team');
+    await page.getByRole('button', { name: 'Ask me' }).click();
+    await expect.poll(async () => (await byName(page, 'Team')).ask).toBe(true);
+    await rule(page).fill('Mine.');
+    await api(page, 'del', `/api/attributes/${key}?confirm=1`);
+    await rule(page).press('Enter');
+    await expect(panel(page).getByRole('alert')).toContainText('deleted');
+    await panel(page).locator('.sb-typed').getByRole('button', { name: 'Save', exact: true }).click();
+    await expect.poll(async () => (await byName(page, 'Team'))?.ask).toBe(true);
   });
 });

@@ -350,9 +350,9 @@ func undoneWords(set attributes.Set, u taxonomy.Undone) string {
 	}
 	switch {
 	case u.Restored == 1:
-		out += " on 1 document"
+		out += " on 1 paper"
 	case u.Restored > 1:
-		out += fmt.Sprintf(" on %d documents", u.Restored)
+		out += fmt.Sprintf(" on %d papers", u.Restored)
 	}
 	if u.Skipped == 1 {
 		out += ". 1 was changed since and stays as it is"
@@ -360,9 +360,9 @@ func undoneWords(set attributes.Set, u taxonomy.Undone) string {
 		out += fmt.Sprintf(". %d were changed since and stay as they are", u.Skipped)
 	}
 	if u.OutOfReach == 1 {
-		out += ". 1 document is not yours to change"
+		out += ". 1 paper is not yours to change"
 	} else if u.OutOfReach > 1 {
-		out += fmt.Sprintf(". %d documents are not yours to change", u.OutOfReach)
+		out += fmt.Sprintf(". %d papers are not yours to change", u.OutOfReach)
 	}
 	return out
 }

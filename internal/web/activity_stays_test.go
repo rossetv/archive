@@ -82,7 +82,7 @@ func TestAPaperPutBackInPartIsNotSaidToStayAsItIs(t *testing.T) {
 	if rec := e.json(e.Alex, "PATCH", docPath(e.AlexDoc, ""), api.PatchRequest{Note: &mine}); rec.Code != 200 {
 		t.Fatal(rec.Body)
 	}
-	if said := e.pressAll(t, 2, 2); !strings.Contains(said, `"Took back all 2 changes. 1 paper was changed since and comes back only in part"`) {
+	if said := e.pressAll(t, 2, 2); !strings.Contains(said, `"Took back both changes. 1 paper was changed since and comes back only in part"`) {
 		t.Error(said)
 	}
 	e.titled(t, e.AlexDoc, alexTitle)

@@ -90,7 +90,7 @@ test('the row’s Undo leaves a value changed since, and says so', async ({ page
     await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     // The document put back in part is counted and named, and both are true of it.
-    await expect(toast(page, `Put back ${documents.length} documents. 1 has a later change, which stays`)).toBeVisible();
+    await expect(toast(page, `Put back ${documents.length} papers. 1 has a later change, which stays`)).toBeVisible();
     await expect(row(page)).toContainText('Undone');
     expect((await filled(call, keys)).sort()).toEqual([0, 1]);
   });
@@ -237,7 +237,7 @@ test('an undo from Activity by somebody with limited sight says that more may be
     await openList(page);
     await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
-    await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
+    await expect(toast(page, 'Put back 46 papers, and any in collections you can’t see')).toBeVisible();
   });
 });
 

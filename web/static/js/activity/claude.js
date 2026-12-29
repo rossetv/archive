@@ -12,7 +12,7 @@ import { seeLine } from './line.js';
 import { sheet } from './things.js';
 import { A, guarded } from './ui.js';
 
-const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
+const plural = (n) => (n === 1 ? '1 paper' : `${n} papers`);
 
 // What is left to take up in a run.
 export function stops(r) {
@@ -265,7 +265,7 @@ async function see(r, from) {
         await undone(ctx, r, out);
         await load();
       } catch (e) {
-        if (e.status === 403) { undoAll.replaceWith(h('span', { class: 't2' }, 'Some documents are not yours to change')); return; }
+        if (e.status === 403) { undoAll.replaceWith(h('span', { class: 't2' }, 'Some papers are not yours to change')); return; }
         ctx.toast(e.message, { kind: 'bad' });
         await load();
       }

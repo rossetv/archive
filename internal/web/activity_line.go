@@ -593,6 +593,7 @@ type unit struct {
 	other  string // the new name, or what it was merged into or split off
 	kind   string // the list's attribute
 	paper  *paperNet
+	turned string // "on" or "off" where that was saved with other settings
 }
 
 const (
@@ -760,6 +761,13 @@ func editUnit(saves []*attrchange.Change) unit {
 			}
 		}
 	case len(words) > 1:
+		if slices.Contains(words, "on") && now.On != nil && !equal(was.On, now.On) {
+			u.turned = "off"
+			if *now.On {
+				u.turned = "on"
+			}
+			words = slices.DeleteFunc(words, func(w string) bool { return w == "on" })
+		}
 		// "The on of" an attribute says nothing: only these read as parts of it.
 		if !slices.ContainsFunc(words, func(w string) bool { return w != "name" && w != "rule" && w != "collections" }) {
 			u.other = join(words)
@@ -1003,6 +1011,9 @@ func (f *lineFacts) say(units []unit, listed bool) string {
 	case "edit.many":
 		if n > 1 {
 			return "Changed " + attrs
+		}
+		if u.turned != "" {
+			return "Turned " + u.turned + " " + inQuotes(u.name) + " and changed its " + cmp.Or(u.other, "settings")
 		}
 		if u.other == "" {
 			return "Changed the attribute " + inQuotes(u.name)
@@ -1638,7 +1649,8 @@ func (d *Docs) thing(ctx context.Context, f *lineFacts, t lineThing) (changedThi
 	case len(t.changes) > 1:
 		out.Tally = fmt.Sprintf("%d saves", len(t.changes))
 	default:
-		if n := len(f.lineDocuments(t.changes)); n > 1 || n == 1 && newest.batchOfNames() {
+		// A sentence that counts the papers is not followed by the count.
+		if n := len(f.lineDocuments(t.changes)); (n > 1 || n == 1 && newest.batchOfNames()) && !strings.Contains(out.What, papersTally(n)) {
 			out.Tally = papersTally(n)
 		}
 	}
@@ -1852,6 +1864,8 @@ func does(things []standing, got takenBack, partly bool) (words string, timed bo
 		words = "Puts back what still stands."
 	case rules && len(able) == 1:
 		words, timed = "Puts the rule back as it was.", true
+	case rules && len(able) == 2:
+		words, timed = "Puts both rules back as they were.", true
 	case rules:
 		words, timed = fmt.Sprintf("Puts all %d rules back as they were.", len(able)), true
 	case trash && papers == 1:
@@ -1870,6 +1884,8 @@ func does(things []standing, got takenBack, partly bool) (words string, timed bo
 		words = fmt.Sprintf("Brings the %d %s back on the papers that had them.", len(able), called)
 	case len(able) == 1:
 		words, timed = "Puts it back as it was.", true
+	case len(able) == 2:
+		words, timed = "Puts both back as they were.", true
 	default:
 		words, timed = fmt.Sprintf("Puts all %d back as they were.", len(able)), true
 	}

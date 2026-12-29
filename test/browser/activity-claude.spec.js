@@ -41,7 +41,7 @@ test.describe('on an Archive of its own', () => {
     const undo = rows.first().getByRole('button', { name: /^Undo/ });
     await undo.focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('.toasts')).toContainText('Brought back 1 document from Trash');
+    await expect(page.locator('.toasts')).toContainText('Brought back 1 paper from Trash');
     // The sheet stays, and the keyboard goes to what it is about.
     await expect(rows.first()).toContainText('Undone');
     await expect(rows.first().getByRole('button')).toHaveCount(0);

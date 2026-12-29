@@ -52,12 +52,18 @@ func TestSettingsThatAreNoPartOfAnAttributeAreNotNamedAsOne(t *testing.T) {
 	yes, no, rule, was := true, false, "The day it ends.", "The end."
 	here, there := []int64{1}, []int64{2}
 	for want, now := range map[string]attrchange.Patch{
-		"Changed the attribute ‘Expires’":               {Rule: &rule, On: &yes},
+		"Turned on ‘Expires’ and changed its rule":      {Rule: &rule, On: &yes},
+		"Turned off ‘Expires’ and changed its settings": {On: &no, Ask: &yes},
 		"Changed the rule and collections of ‘Expires’": {Rule: &rule, Collections: &there},
 	} {
 		old := attrchange.Patch{Rule: &was}
 		if now.On != nil {
-			old.On = &no
+			was := !*now.On
+			old.On = &was
+		}
+		if now.Ask != nil {
+			was := !*now.Ask
+			old.Ask = &was
 		}
 		if now.Collections != nil {
 			old.Collections = &here
@@ -66,6 +72,22 @@ func TestSettingsThatAreNoPartOfAnAttributeAreNotNamedAsOne(t *testing.T) {
 		if got := (&lineFacts{}).sentence([]claudeEntry{edit}); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+func TestAThingThatSaysHowManyPapersIsNotCountedAgainAndTwoAreBoth(t *testing.T) {
+	e := newDocsEnv(t)
+	other, title := e.other(t), "Gas bill"
+	e.claudeBulk(t, "add_tag", &api.SetRef{Name: "travel"}, e.AlexDoc, other)
+	e.claudePatch(t, other, api.PatchRequest{Title: &title})
+	got := e.detail(t, e.Alex, e.claudeLine(t))
+	for _, thing := range got.Things {
+		if thing.Tally != "" {
+			t.Errorf("%s, and again %q", thing.What, thing.Tally)
+		}
+	}
+	if got.Undo == nil || got.Undo.Does != "Puts both back as they were." {
+		t.Errorf("%+v", got.Undo)
 	}
 }
 

@@ -53,7 +53,7 @@ test.describe('on an Archive of its own', () => {
     await ready(page);
     await trashed.getByRole('button', { name: 'Undo' }).focus();
     await page.keyboard.press('Enter');
-    await expect(said(page, 'Brought back 1 document from Trash')).toBeVisible();
+    await expect(said(page, 'Brought back 1 paper from Trash')).toBeVisible();
     await expect(trashed.getByText('Undone')).toBeFocused();
     await expect(trashed.getByRole('button')).toHaveCount(0);
     expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
@@ -253,7 +253,7 @@ test('a run offers carrying on at its price, what it changed, and its undo', asy
 
   await see.click();
   await dialog.getByRole('button', { name: 'Undo all' }).click();
-  await expect(said(page, 'Put back 64 documents')).toBeVisible();
+  await expect(said(page, 'Put back 64 papers')).toBeVisible();
   expect(undone).toBe(1);
   expect(carried).toEqual([{ rest: '$0.20' }]);
 });

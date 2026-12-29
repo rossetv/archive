@@ -664,6 +664,8 @@ func takenBackWords(goes told, got takenBack) string {
 		out = fmt.Sprintf("Brought back %d names", n)
 	case n == 1:
 		out = "Put it back as it was"
+	case n == 2:
+		out = "Took back both changes"
 	default:
 		out = fmt.Sprintf("Took back all %d changes", n)
 	}

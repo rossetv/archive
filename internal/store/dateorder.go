@@ -341,13 +341,17 @@ func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, e
 
 // tookBack reports whether a person undid what Archive took the date of the
 // document to be, which is then theirs to say. Undone together with the answer
-// that filed it, or after that, it is not.
+// that filed it, or after that, it is not. Where the date was only accepted, the
+// answer stands while a correction given with it still settles its document.
 func (e *editor) tookBack(id int64) (yes bool, err error) {
 	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
 		WHERE h.document_id = ? AND h.note IS NOT NULL AND h.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history a
 			WHERE a.batch = h.batch AND a.document_id <> h.document_id AND a.note IS NULL AND a.undone_at <= h.undone_at
 				AND NOT EXISTS (SELECT 1 FROM history o WHERE o.batch = a.batch AND o.document_id = a.document_id
-					AND o.field IN ('date', 'confirmed') AND (o.undone_at IS NULL OR o.undone_at > h.undone_at))))`, id).Scan(&yes)
+					AND (o.undone_at IS NULL OR o.undone_at > h.undone_at) AND (o.field IN ('date', 'confirmed')
+						OR EXISTS (SELECT 1 FROM history s WHERE s.document_id = o.document_id AND s.field = ? AND s.new = o.id)
+							AND NOT EXISTS (SELECT 1 FROM history x WHERE x.batch = o.batch AND x.document_id = o.document_id
+								AND x.field IN ('date', 'confirmed'))))))`, id, fieldSettled).Scan(&yes)
 	return yes, err
 }
 

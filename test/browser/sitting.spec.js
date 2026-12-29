@@ -1063,3 +1063,30 @@ test('a paper opened by its address stays alone when another of its cause arrive
   });
   expect(got).toEqual([['1', '2'], ['1+3']]);
 });
+
+test('papers that start waiting for the key join the one step it has', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1);
+    w.paper(2, { cause: 'no_key' });
+    await w.open({});
+    w.paper(3, { cause: 'no_key' });
+    w.paper(4, { cause: 'no_key' });
+    await w.read();
+    return w.order();
+  });
+  expect(got).toEqual(['1', '2+4+3']);
+});
+
+test('the last paper of one’s own put in Trash turns to those only an admin can settle', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.admin = false;
+    w.paper(1);
+    w.paper(2, { cause: 'no_key' });
+    await w.open({ others: true });
+    w.docs.get(1).in_trash = true;
+    w.s.drop(1);
+    await w.rest();
+    return w.show();
+  });
+  expect(got).toBe('2');
+});

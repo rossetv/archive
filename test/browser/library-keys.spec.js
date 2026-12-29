@@ -211,3 +211,35 @@ test('j goes down all papers to the last row before the desk at the foot, and k 
   const { ids } = await get(page, '/api/documents/ids?sort=newest');
   expect(ids.slice(-14).map(String)).toContain(last);
 });
+
+test('the picking bar is one Tab and Enter from a picked paper, and Tab goes on where it was', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  await expect(cards(page).nth(3)).toBeVisible();
+  const jump = page.getByRole('button', { name: 'To the picking bar' });
+  const bar = page.getByRole('toolbar', { name: 'Picked papers' });
+  await cards(page).first().focus();
+  // Where a plain Tab goes from there differs between browsers.
+  await page.keyboard.press('Tab');
+  const next = await page.evaluateHandle(() => document.activeElement);
+  await cards(page).first().focus();
+  await page.keyboard.press('x');
+  await page.keyboard.press('Tab');
+  await expect(jump).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect.poll(() => next.evaluate((el) => el === document.activeElement)).toBe(true);
+  await cards(page).first().focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(bar.locator(':focus')).toHaveCount(1);
+});
+
+test('a narrow window’s Select leaves the keyboard on the way to the picking bar', async ({ page }) => {
+  await page.setViewportSize({ width: 600, height: 800 });
+  await page.goto('/#/library?sort=newest');
+  await expect(cards(page).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Select', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: 'To the picking bar' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(page.locator('.l-open-order')).toBeFocused();
+});

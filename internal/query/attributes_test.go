@@ -262,6 +262,15 @@ func TestNothingOfAHiddenDocumentIsCounted(t *testing.T) {
 	if _, currency := hasRange(t, d, reader, query.Filter{}, attribute(t, set, "amount")); currency != "GBP" {
 		t.Errorf("currency %q", currency)
 	}
+	// Document 4 is the one dated paper the reader sees; hidden ones are dated before and after it.
+	var first, last string
+	sql, args := query.DateRangeSQL(reader, query.Filter{})
+	if err := d.R.QueryRow(sql, args...).Scan(&first, &last); err != nil {
+		t.Fatal(err)
+	}
+	if first != "2024-04-04" || last != "2024-04-04" {
+		t.Errorf("dates from %s to %s", first, last)
+	}
 }
 
 func TestAnAccountIsNotNamedByAnIDOfAHiddenDocument(t *testing.T) {

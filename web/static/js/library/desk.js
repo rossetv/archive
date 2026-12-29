@@ -39,7 +39,7 @@ function build() {
   return {
     root: T.deskEl, groups, noteWrap, main, low, lowGroup: low.lastElementChild,
     head: el('head', 'header'), top: el('top'), left: el('left', 'section'), soon: el('soon', 'section'), bottom: el('bottom'),
-    kept: new Map(), needs: '', ...visit(),
+    kept: new Map(), needs: '', late: false, patience: 0, ...visit(),
   };
 }
 
@@ -254,14 +254,22 @@ function comingRow(c, i, among) {
     h('i', null, doc.amount && [amountText(doc.amount), h('br')], `${c.name} ${inDays(c.date)}`))));
 }
 
-function comingPart(coming) {
+// all: how many dates lie ahead, of which only the first are sent.
+function comingPart(coming, all) {
   const total = coming.length;
   const among = coming.map((c) => c.document);
   const rows = phone() || ui.all ? coming : coming.slice(0, 3);
   const toggle = !phone() && total > 3 && button('l-desk-link', 'all-coming', {
     'aria-expanded': String(ui.all), onclick: () => { ui.all = !ui.all; redrawDesk(); },
-  }, ui.all ? 'Fewer' : `All ${fmtN(total)}`);
-  const list = kept('coming-list', [], () => h('div', { class: 'l-desk-soon-list' }));
+  }, ui.all ? 'Fewer' : all > total ? `Next ${fmtN(total)} of ${fmtN(all)}` : `All ${fmtN(total)}`);
+  const list = kept('coming-list', [], () => {
+    const el = h('div', { class: 'l-desk-soon-list' });
+    // The dates fade out at the foot while more of them follow.
+    const fade = () => el.classList.toggle('l-desk-more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
+    el.addEventListener('scroll', fade, { passive: true });
+    new ResizeObserver(fade).observe(el);
+    return el;
+  });
   list.classList.toggle('l-desk-all', ui.all);
   fill(list, rows.map((c, i) => comingRow(c, i, among)));
   return [lab('Coming up', toggle), list];
@@ -287,6 +295,23 @@ function paperSlot(row, x, among, fresh, roomy, width) {
 // The question the desk was left with, until this visit has read what is asked. In one column it stands above most of
 // the desk, which would move as it came.
 const held = () => (stacked() && awaited() ? T.deskHeld : null);
+
+// How long the tray keeps a place for a question that is still being read.
+const PATIENCE = 1500;
+
+// Whether a question may still come, for a moment at most: drawn before it, the papers just in would move as it came.
+function expecting() {
+  const reading = can('edit') && !ui.late && !ui.asked && !asking() && !T.error && (!T.deskArrivals || awaited());
+  if (reading && !ui.patience) {
+    const mine = ui;
+    ui.patience = setTimeout(() => {
+      const still = ui === mine && M.ctx.me() && expecting();
+      mine.late = true;
+      if (still) redrawDesk();
+    }, PATIENCE);
+  }
+  return reading;
+}
 
 // What is asked, or was as the desk was left: its papers, and how tall the note's place is.
 export function questionLeft() {
@@ -364,7 +389,8 @@ function weekButton() {
 function trayParts(dates) {
   const front = can('edit') ? asking() ?? held()?.front : null;
   if (front) ui.asked = true;
-  const mode = front ? 'ask' : ui.asked ? 'done' : 'none';
+  const expected = !front && expecting();
+  const mode = front || expected ? 'ask' : ui.asked ? 'done' : 'none';
   const hard = front && !['doubt', 'no_date', 'no_sender'].includes(front.paper.cause);
   const heading = mode === 'ask' ? (hard ? 'Needs a hand' : 'A quick question') : mode === 'done' ? 'Nothing to answer' : null;
 
@@ -382,22 +408,25 @@ function trayParts(dates) {
   ui.noteWrap.classList.toggle('l-desk-done', mode === 'done');
   ui.noteWrap.hidden = mode === 'none';
 
+  const ask = front ? askGroup(front) : expected ? kept('ask-ghost', [], () => h('span', { class: 'l-desk-ghost l-desk-ghost-asked' })) : [];
   const slots = justIn(mode, dates);
   const week = weekButton();
+  // The one paper that just came may be the one asked about, and then there is none to head.
+  const came = slots.some(Boolean);
   if (!stacked()) {
-    fill(ui.groups.ask, front ? askGroup(front) : []);
+    fill(ui.groups.ask, ask);
     fill(ui.groups.in, slots);
     fill(ui.lowGroup);
     ui.main.classList.remove('l-desk-empty-tray');
-    const labs = kept('labs', [heading, T.desk.added_week], () => h('div', { class: ['l-desk-labs', !heading && 'l-desk-one'] }, heading && lab(heading), lab('Just in', week)));
+    const labs = kept('labs', [heading, T.desk.added_week, came], () => h('div', { class: ['l-desk-labs', !heading && 'l-desk-one'] }, heading && lab(heading), came && lab('Just in', week)));
     return [labs, ui.main];
   }
-  fill(ui.groups.ask, front ? askGroup(front) : []);
+  fill(ui.groups.ask, ask);
   fill(ui.groups.in);
   fill(ui.lowGroup, slots);
   const askLab = heading && kept('ask-lab', [heading], () => lab(heading));
-  const inLab = kept('in-lab', [T.desk.added_week], () => lab('Just in', week));
-  return [askLab, mode !== 'none' && ui.main, inLab, ui.low];
+  const inLab = came && kept('in-lab', [T.desk.added_week], () => lab('Just in', week));
+  return [askLab, mode !== 'none' && ui.main, inLab, came && ui.low];
 }
 
 /* ---------- the states ---------- */
@@ -489,8 +518,10 @@ function render() {
     keepOrder(d);
     // The desk may stand open past midnight.
     const coming = nothing ? [] : d.coming.filter((c) => c.date >= today());
-    const soon = coming.length ? comingPart(coming) : [];
-    parts = nothing ? emptyParts() : { left: trayParts(soon.length > 0), soon };
+    const soon = coming.length ? comingPart(coming, d.coming_total - (d.coming.length - coming.length)) : [];
+    // Until the arrivals are there, nobody knows whether anything is asked.
+    const left = nothing ? null : !T.deskArrivals && !slot() && expecting() ? waiting().left : trayParts(soon.length > 0);
+    parts = nothing ? emptyParts() : { left, soon };
   }
   const failed = !d && Boolean(T.error);
   T.deskEl.classList.toggle('l-desk-wide', !parts.soon.length);
@@ -508,9 +539,10 @@ function render() {
   ui.bottom.inert = failed;
 
   const needs = JSON.stringify([T.deskArrivals?.needs_look_total, T.deskArrivals?.needs_look.map((p) => p.id)]);
-  if (needs !== ui.needs) {
+  // A list kept from before is not one to ask about: what it holds is fed once it has been read.
+  if (T.deskAsked != null && needs !== ui.needs) {
     ui.needs = needs;
-    if (can('edit') && T.deskArrivals) feed(held()?.front.paper.id);
+    if (can('edit') && T.deskArrivals) feed(T.deskHeld?.front.paper.id);
   }
 }
 

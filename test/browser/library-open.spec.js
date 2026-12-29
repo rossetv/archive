@@ -49,7 +49,7 @@ test('a pile’s link opened afresh is headed by the name the server gives it', 
   answer();
   await expect(heading(page)).toHaveText('ACME Energy bill');
   await expect(page.getByRole('button', { name: 'Take off ACME Energy bill' })).toBeVisible();
-  await expect(page.locator('#q')).toHaveAttribute('placeholder', 'Search in ACME Energy bill');
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', /^Search these \d+ papers$/);
 });
 
 test('a year tab narrows to its year, and pressed again comes off', async ({ page }) => {
@@ -82,6 +82,18 @@ test('an order lays the piles out, "In piles" brings them back and "As lines" la
   await pick('As lines');
   await expect(piles(page)).toHaveCount(0);
   await expect.poll(() => hash(page)).toContain('view=lines');
+});
+
+test('“As lines” outlasts a folder, which comes out in piles', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  await order(page).click();
+  await page.getByRole('menuitemradio', { name: 'As lines' }).click();
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await page.getByRole('button', { name: /^Household, / }).click();
+  await expect(piles(page)).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Put away' }).click();
+  await page.locator('.l-desk [data-key="all"]').click();
+  await expect(page.locator('.l-card-lines')).toBeVisible();
 });
 
 test('a pile pressed lies newest first whatever order was picked, and one picked in it holds there', async ({ page }) => {

@@ -329,8 +329,8 @@ const look = (page, root) => page.evaluate((sel) => {
 
 // Its pictures are in, and two looks a moment apart are the same.
 async function still(page, root = 'body') {
-  // Those further down are not fetched until they are near, and have their size already.
-  await page.waitForFunction(() => [...document.images].every((i) => i.complete || i.getBoundingClientRect().top > innerHeight));
+  // Those further down, or not shown, are not fetched until they are near, and take no room that could change.
+  await page.waitForFunction(() => [...document.images].every((i) => i.complete || !i.checkVisibility() || i.getBoundingClientRect().top > innerHeight));
   await settled(page);
   let last;
   await expect.poll(async () => {

@@ -756,7 +756,8 @@ test('Enter twice on "Back" at the second question of the only paper stays at th
   await expect(grown(page).locator(':focus-visible')).toBeVisible();
 });
 
-test('Enter on "Next page" at the last page files nothing', async ({ page, standin }) => {
+// One paper of twelve pages waits, and nothing else.
+async function twelvePages(page, standin) {
   await standin.control('/ai', { mode: 'error400' });
   const buffer = fs.readFileSync(path.join(standin.info.samples, 'born-digital-12pages.pdf'));
   const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'long.pdf', mimeType: 'application/pdf', buffer } } });
@@ -764,6 +765,10 @@ test('Enter on "Next page" at the last page files nothing', async ({ page, stand
   await filed(page, id);
   await asks(page, id, { field: 'title' });
   await rows(page, (docs) => docs.filter((d) => d.id === id));
+}
+
+test('Enter on "Next page" at the last page files nothing', async ({ page, standin }) => {
+  await twelvePages(page, standin);
   const sent = answers(page);
   await page.goto('/#/review');
   await readIt(page);
@@ -789,13 +794,7 @@ test('a scroll of the grown pile that is told of after it has been left does not
 
 test('"Next page" pressed while a tap’s zoom is still moving goes to the top of the next page', async ({ page, standin }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await standin.control('/ai', { mode: 'error400' });
-  const buffer = fs.readFileSync(path.join(standin.info.samples, 'born-digital-12pages.pdf'));
-  const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'long.pdf', mimeType: 'application/pdf', buffer } } });
-  const [{ document_id: id }] = (await added.json()).results;
-  await filed(page, id);
-  await asks(page, id, { field: 'title' });
-  await rows(page, (docs) => docs.filter((d) => d.id === id));
+  await twelvePages(page, standin);
   await page.goto('/#/review');
   await readIt(page);
   await expect(page.locator('.rv-page[data-page="1"]:not(.loading), .rv-page[data-page="2"]:not(.loading)')).toHaveCount(2);
@@ -809,6 +808,21 @@ test('"Next page" pressed while a tap’s zoom is still moving goes to the top o
   });
   // How far under the top of the screen the second page comes to rest.
   await expect.poll(() => page.locator('.rv-sheet').evaluate((el) => Math.round(el.querySelector('[data-page="2"]').getBoundingClientRect().top - el.getBoundingClientRect().top))).toBe(16);
+});
+
+test('Space pressed twice on "Next page" while the first page still glides turns two pages', async ({ page, standin }) => {
+  await twelvePages(page, standin);
+  await page.goto('/#/review');
+  await readIt(page);
+  // In one go, so that the glide has only just begun. The browser presses the button as Space is let go.
+  await page.getByRole('button', { name: 'Next page' }).evaluate((el) => {
+    el.focus();
+    for (let i = 0; i < 2; i++) {
+      el.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, cancelable: true }));
+      el.click();
+    }
+  });
+  await expect(page.locator('.rv-pageno span')).toHaveText('Page 3 of 12');
 });
 
 test('a second Enter at once on what makes the paper larger files nothing', async ({ page, standin }) => {

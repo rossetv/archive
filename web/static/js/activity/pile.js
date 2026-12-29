@@ -1201,7 +1201,8 @@ function onKey(e) {
   if (e.target.closest?.('.rv-key, .rv-find')) return;
   const pressed = e.target.closest?.('button, a');
   const take = () => { e.preventDefault(); e.stopPropagation(); };
-  if (V.grown && SCROLL_KEYS.includes(e.key)) {
+  // Space on a button presses it and scrolls nothing.
+  if (V.grown && SCROLL_KEYS.includes(e.key) && !(e.key === ' ' && e.target.closest?.('button'))) {
     V.scrolled = true;
     V.bound = null;
   }

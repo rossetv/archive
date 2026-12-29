@@ -610,6 +610,17 @@ test('a link to another paper followed while an answer is on its way is answered
   await expect.poll(async () => (await read(page, first)).title).toBe('Gas bill');
 });
 
+test('pressing the small paper of a skipped one is not said to be coming round again', async ({ page, standin }) => {
+  const [first, second] = await papers(page, standin, 2);
+  await page.goto('/#/review');
+  await readIt(page);
+  await button(grown(page), 'Skip').click();
+  await at(page, `#/review/${second}`);
+  await small(page).nth(0).click();
+  await at(page, `#/review/${first}`);
+  await expect(toast(page)).not.toContainText('Back to what you skipped', { timeout: 2000 });
+});
+
 // What may bring another question on show, or take away what the keyboard is on, and is no answer. waits: how many
 // papers there are; go opens the pile and does it, and gives the ids of those that were answered on the way.
 const strays = {

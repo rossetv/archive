@@ -489,7 +489,8 @@ function turnTo(which) {
   if (!step) return false;
   if (step === cur() && !R.ended && !R.problem && (step.data || unopened(step) || step.done)) return true;
   keepTyped();
-  visit(step, 'next');
+  // Picked out by the person, which is not coming round to it.
+  visit(step, 'to');
   return true;
 }
 

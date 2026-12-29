@@ -297,7 +297,7 @@ function draw(how) {
     }
     const [doc, doubts] = step.data ? [step.data.doc, step.data.doubts] : [{ ...step.docs[0], pages: Math.min(1, step.docs[0].pages) }, [{}]];
     // One more question about the same paper leaves its page alone.
-    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how, !V.grown && angleOf(step));
+    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how === 'to' ? 'next' : how, !V.grown && angleOf(step));
     question(how);
     show();
     // The doubt is found once its page has a size; pages that load after that one move nothing.

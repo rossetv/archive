@@ -1016,3 +1016,32 @@ test('“Only these” puts back the folders another admin has chosen since', as
   await one.getByRole('button', { name: 'Only these' }).click();
   await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[1].id] });
 });
+
+// Holds the first save of this person back, then refuses it.
+async function refuseFirst(page, id) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let n = 0;
+  await page.route(`**/api/users/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || n++) return route.fallback();
+    await held;
+    return route.fulfill({ status: 400, json: { error: 'Not this one.' } });
+  });
+  return release;
+}
+
+test('a refused press leaves the ones pressed after it to be saved', async ({ page, standin, playwright, expectError }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Queue Person', []), a: await group(api, 'Queue first'), b: await group(api, 'Queue second') }));
+  expectError(400, `/api/users/${them.id}`);
+  const release = await refuseFirst(page, them.id);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, a.name).click();
+  await chip(page, b.name).click();
+  release();
+  await expect.poll(() => groupsOf(page, them.id)).toEqual([b.id]);
+  await expect(panel(page).getByRole('alert')).toHaveText('Not this one.');
+  await quiet(page);
+  await expect(chip(page, a.name)).toHaveAttribute(...pressed(false));
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(true));
+  await expect(panel(page).getByRole('alert')).toHaveText('Not this one.');
+});

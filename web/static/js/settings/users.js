@@ -282,8 +282,9 @@ async function fill(p, arg) {
   const PLACES = { user: [spot, h('span', { class: 'sb-spot' })], group: [groupSpot, h('span', { class: 'sb-spot' })] };
   const placesOf = (resource) => PLACES[resource.split('/')[0]];
 
-  function unwish(resource) {
-    wishes.delete(resource);
+  // only: the presses to drop, those that were sent. Without it, all of them.
+  function unwish(resource, only) {
+    wishes.set(resource, only ? (wishes.get(resource) || []).filter((w) => !only.includes(w)) : []);
     doubted.delete(resource);
     showDoubt();
     take();
@@ -344,7 +345,7 @@ async function fill(p, arg) {
     doubt = h('div', { class: 'notice', role: 'alert' }, icon('warning'),
       h('p', null, h('b', null, 'No answer came back.'), ` What you pressed${names.length ? ` for ${andList(names)}` : ''} may or may not have been saved.`),
       h('div', { class: 'acts' }, act('Try again', () => left.forEach((x) => send(x)), 'small'),
-        act('Show what Archive holds', () => { left.forEach(unwish); again(); }, 'small ghost')));
+        act('Show what Archive holds', () => { left.forEach((x) => unwish(x)); again(); }, 'small ghost')));
     p.body.before(doubt);
   }
   p.onClose(() => doubt?.remove());
@@ -358,6 +359,7 @@ async function fill(p, arg) {
     const [where, at] = placesOf(resource);
     let sent = [];
     let asSent;
+    let refused;
     changes += 1;
     try {
       // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
@@ -384,27 +386,37 @@ async function fill(p, arg) {
           }
           doubted.delete(resource);
           // Refused, it is off the screen at once: the line that says so may give way to another.
-          if (!e.newSignIn) { unwish(resource); return false; }
+          // Its line says that it drops yours.
+          if (e.stale) { unwish(resource); return false; }
+          if (!e.newSignIn) {
+            // Said once what was pressed since is saved, which would otherwise take the reason away.
+            refused = e;
+            unwish(resource, sent);
+            return true;
+          }
           const asked = sent;
           ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
           return true;
         },
       });
-      if (!answer) return;
-      doubted.delete(resource);
-      wishes.set(resource, (wishes.get(resource) || []).filter((w) => !sent.includes(w)));
-      if (asSent.before) had.set(asSent.id, asSent.before);
-      answered(resource, answer);
-      told = ended(answer) || told;
-      drawAll();
-      // What this person may see has changed: Settings is drawn anew by it.
-      if (sent.some((w) => w.own)) await ctx.refreshMe().catch(() => {});
+      if (!answer && !refused) return;
+      if (answer) {
+        doubted.delete(resource);
+        wishes.set(resource, (wishes.get(resource) || []).filter((w) => !sent.includes(w)));
+        if (asSent.before) had.set(asSent.id, asSent.before);
+        answered(resource, answer);
+        told = ended(answer) || told;
+        drawAll();
+        // What this person may see has changed: Settings is drawn anew by it.
+        if (sent.some((w) => w.own)) await ctx.refreshMe().catch(() => {});
+      }
     } finally {
       going.delete(resource);
       showDoubt();
     }
     if (wishes.get(resource)?.length) await send(resource);
-    else if (p.open) await again();
+    else if (p.open && !refused) await again();
+    if (refused) p.refuse(refused.message, where);
   }
 
   /* ----- people ----- */

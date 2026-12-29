@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="394" viewBox="0 0 830 394" role="img" aria-label="A school’s note with no date is filed under “No date” and nothing is asked. A filled-in PDF form shows its name, tick and typed note, and a search for “nuts” finds it."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:7.4s linear infinite}
+@keyframes k0{0%,6.79%{opacity:0}9.5%,20.36%{opacity:1}23.07%,100%{opacity:0}}@keyframes k1{0%,19%{opacity:0;stroke-dashoffset:30}19.27%{opacity:1;stroke-dashoffset:30}22.16%,26.23%{opacity:1;stroke-dashoffset:0}30.3%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,19%{transform:translate(206px,226px);opacity:0}19.41%{transform:translate(206px,226px);opacity:1}22.16%{transform:translate(236px,226px);opacity:1}24.87%,100%{transform:translate(236px,226px);opacity:0}}@keyframes k3{0%,22.16%{opacity:0}24.87%,39.8%{opacity:1}42.52%,100%{opacity:0}}@keyframes k4{0%,43.87%{opacity:0}46.59%,61.52%{opacity:1}64.23%,100%{opacity:0}}@keyframes k5{0%,60.16%{opacity:0}62.87%,71.01%{opacity:1}73.73%,100%{opacity:0}}@keyframes k6{0%,69.66%{opacity:0;stroke-dashoffset:32}69.93%{opacity:1;stroke-dashoffset:32}72.86%,76.93%{opacity:1;stroke-dashoffset:0}81%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k7{0%,69.66%{transform:translate(675px,224px);opacity:0}70.06%{transform:translate(675px,224px);opacity:1}72.86%{transform:translate(675px,256px);opacity:1}75.57%,100%{transform:translate(675px,256px);opacity:0}}@keyframes k8{0%,72.86%{opacity:0}75.57%,90.5%{opacity:1}93.22%,100%{opacity:0}}@keyframes k9{0%,6.79%{opacity:0}9.5%,39.8%{opacity:1}42.52%,100%{opacity:0}}@keyframes k10{0%,43.87%{opacity:0}46.59%,90.5%{opacity:1}93.22%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="393" rx="14" class="page"/>
+<text x="24" y="40" textLength="406.3" class="f-title c-ink">No date, no question. Filled in, and read.</text>
+<text x="24" y="63" textLength="496.3" class="f-sub c-quiet">What you see when a paper has no date, or somebody has written on a PDF</text>
+<circle cx="29" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k9">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="90" textLength="198.7" class="f-label c-blue">No date on it: filed, nothing asked</text>
+<circle cx="272.7" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k10">
+<circle cx="272.7" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="286.7" y="90" textLength="173.6" class="f-label c-blue">Written on: shown, and found</text>
+<g transform="translate(0 28)">
+<rect x="24" y="92" width="383" height="256" rx="14" class="tint-grey"/>
+<rect x="423" y="92" width="383" height="256" rx="14" class="tint-grey"/>
+<rect x="42" y="123.5" width="164" height="208" rx="4" class="shade"/>
+<rect x="42" y="122" width="164" height="208" rx="4" class="card"/>
+<text x="56" y="154" textLength="113.7" class="f-head c-ink">Oakfield School</text>
+<path d="M56 168h136" class="line"/>
+<text x="56" y="196" textLength="114" class="f-text c-ink">Fridays are packed</text>
+<text x="56" y="213.5" textLength="112.1" class="f-text c-ink">lunch days. Please</text>
+<text x="56" y="231" textLength="101.2" class="f-text c-ink">send a drink too.</text>
+<text x="56" y="306" textLength="97.9" class="f-small c-quiet">The school office</text>
+<rect x="236" y="123.5" width="153" height="208" rx="10" class="shade"/>
+<rect x="236" y="122" width="153" height="208" rx="10" class="tint-blue marked"/>
+<rect x="250" y="140" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(255.4 145.4) scale(0.8)" class="icon s-white"><path d="M5.2 12.6l4.4 4.4 9.2-9.8"/></g>
+<text x="250" y="196" textLength="81" class="f-head c-ink">Filed under</text>
+<text x="250" y="215.5" textLength="72" class="f-head c-ink">“No date”</text>
+<text x="250" y="244" textLength="97.6" class="f-small c-ink">Nothing is asked.</text>
+<text x="250" y="260.5" textLength="105.3" class="f-small c-ink">Papers that waited</text>
+<text x="250" y="277" textLength="116" class="f-small c-ink">only for this are filed</text>
+<text x="250" y="293.5" textLength="84.9" class="f-small c-ink">by themselves.</text>
+<path d="M206 226L236 226" class="line"/>
+<path d="M231.2 222.4L236 226L231.2 229.6" class="line"/>
+<rect x="441" y="123.5" width="164" height="208" rx="4" class="shade"/>
+<rect x="441" y="122" width="164" height="208" rx="4" class="card"/>
+<text x="455" y="154" textLength="78.5" class="f-head c-ink">School trip</text>
+<text x="455" y="191" textLength="32.8" class="f-small c-ink">Name</text>
+<rect x="493" y="173" width="98" height="28" rx="3" class="tint-blue"/>
+<text x="501" y="191.5" textLength="69.6" class="f-bold c-blue">Sam Taylor</text>
+<rect x="455" y="220" width="20" height="20" rx="3" class="tint-blue"/>
+<g transform="translate(457 222) scale(0.667)" class="icon s-blue"><path d="M5.2 12.6l4.4 4.4 9.2-9.8"/></g>
+<text x="485" y="234.5" textLength="58.3" class="f-text c-ink">Can swim</text>
+<rect x="455" y="266" width="136" height="40" rx="3" class="tint-blue"/>
+<text x="465" y="290.5" textLength="95.7" class="f-bold c-blue">Allergic to nuts</text>
+<text x="635" y="136" textLength="130" class="f-bold c-ink">All of it shows, and a</text>
+<text x="635" y="153.5" textLength="77.8" class="f-bold c-ink">search finds</text>
+<text x="635" y="171" textLength="62.7" class="f-bold c-ink">the words</text>
+<rect x="635" y="189.5" width="153" height="36" rx="18" class="shade"/>
+<rect x="635" y="188" width="153" height="36" rx="18" class="card"/>
+<g transform="translate(647 198) scale(0.667)" class="icon s-quiet"><circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4l5 5"/></g>
+<text x="671" y="210.5" textLength="26.3" class="f-text c-ink">nuts</text>
+<rect x="635" y="257.5" width="153" height="74" rx="10" class="shade"/>
+<rect x="635" y="256" width="153" height="74" rx="10" class="tint-blue marked"/>
+<rect x="646" y="278" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(651.4 283.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="684" y="290" textLength="68.7" class="f-bold c-ink">School trip</text>
+<text x="684" y="308" textLength="85" class="f-small c-ink">Allergic to nuts</text>
+<path d="M675 224L675 256" class="line"/>
+<path d="M671.4 251.2L675 256L678.6 251.2" class="line"/>
+<g class="play" style="animation-name:k0">
+<rect x="41" y="121" width="166" height="210" rx="5" class="ring l-grey"/>
+</g>
+<path d="M206 226L236 226" stroke-dasharray="30" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="235" y="121" width="155" height="210" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k4">
+<rect x="440" y="121" width="166" height="210" rx="5" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k5">
+<rect x="634" y="187" width="155" height="38" rx="19" class="ring l-blue"/>
+</g>
+<path d="M675 224L675 256" stroke-dasharray="32" class="play hot l-blue" style="animation-name:k6"/>
+<g class="play" style="animation-name:k7"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k8">
+<rect x="634" y="255" width="155" height="76" rx="11" class="ring l-blue"/>
+</g>
+<rect x="40" y="81" width="206.2" height="22" rx="11" class="on-page"/>
+<text x="50" y="96.2" textLength="166.2" class="f-label c-grey">A school’s note with no date</text>
+<rect x="439" y="81" width="151.2" height="22" rx="11" class="on-page"/>
+<text x="449" y="96.2" textLength="117.1" class="f-label c-grey">A PDF form, filled in</text>
+<rect x="329.9" y="111" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="339.9" y="126.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="545.9" y="111" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="555.9" y="126.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="728.9" y="245" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="738.9" y="260.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

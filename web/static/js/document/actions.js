@@ -249,29 +249,25 @@ export async function noDate() {
   const doc = url();
   const path = url('/no-date');
   const mine = st;
-  let had;
+  let wrote;
   const send = async (opts) => {
-    had = new Set(mine.doc.history.map((e) => e.id));
-    await api.post(path, undefined, opts);
+    ({ wrote } = await api.post(path, undefined, opts));
     // Sent and taken: what failed to come back is only the reading of it.
     return api.get(doc, opts).catch((e) => { throw Object.assign(e, { unanswered: true }); });
   };
-  const done = (d) => saidSaved(mine, d, had, 'date');
+  const done = (d) => saidSaved(mine, d, wrote, 'date');
   if (await save(null, null, send, (d) => !(d.status === 'needs' && d.fix === 'date'), done)) refreshMe();
 }
 
-// The entry this person's own change to a field made since had. Never somebody else's, which may be as new to the page.
-function ownEntry(ctx, doc, had, field) {
-  const { name, email } = ctx.me().user;
-  return had && doc.history?.find((e) => !had.has(e.id) && e.field === field && e.can_undo && !e.by_claude && e.who === (name || email));
-}
+// The entry of a field that a save wrote. wrote is what its answer named: nothing where no answer came back.
+const writtenBy = (doc, wrote, field) => doc.history?.find((e) => wrote?.includes(e.id) && e.field === field && e.can_undo);
 
 // Says what a save changed, with the Undo of just that.
-export function saidSaved(mine, doc, had, field, words) {
+export function saidSaved(mine, doc, wrote, field, words) {
   const { ctx } = mine;
   const key = field === 'tags' ? 'tag' : field;
   const label = { title: 'Title', date: 'Date', collection: 'Collection' }[key] || byKey(ctx, key)?.name;
-  const entry = ownEntry(ctx, doc, had, field);
+  const entry = writtenBy(doc, wrote, field);
   // A save that wrote nothing has nothing to say, unless the screen has words for it.
   const text = words?.(doc) || (entry && `${label} saved`);
   if (!text) return;
@@ -347,7 +343,7 @@ export async function looksRight() {
   if (mine.confirming) return;
   const { api, toast, refreshMe } = mine.ctx;
   const path = url();
-  let before;
+  let wrote;
   // The button is redrawn, which would drop the keyboard's place.
   const redraw = () => {
     if (st !== mine) return;
@@ -358,10 +354,11 @@ export async function looksRight() {
   redraw();
   let changed = false;
   const ok = await save(null, null, async (opts) => {
-    before = new Set(mine.doc.history.map((e) => e.id));
     try {
       // Read when sent, after the person's own saves before it.
-      return await api.patch(path, { confirm: true, seen: seenIn(mine.ctx, mine.doc) }, opts);
+      const doc = await api.patch(path, { confirm: true, seen: seenIn(mine.ctx, mine.doc) }, opts);
+      ({ wrote } = doc);
+      return doc;
     } catch (e) {
       if (e.status !== 409) throw e;
       changed = true;
@@ -383,7 +380,7 @@ export async function looksRight() {
   }
   // Also left as it is when something else is now asked first, which the callout says.
   if (changed || mine.doc.status === 'needs') return;
-  const entry = ownEntry(mine.ctx, mine.doc, before, 'confirmed');
+  const entry = writtenBy(mine.doc, wrote, 'confirmed');
   toast('Marked as looking right', { undo: entry && (() => takeSaved(mine, entry.id)) });
 }
 

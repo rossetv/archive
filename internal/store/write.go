@@ -137,6 +137,8 @@ type editor struct {
 	stays map[idKey]int64
 	// kept are the added attributes the last edit marked without changing them.
 	kept []int64
+	// wrote are the history entries of changes, as they were logged.
+	wrote []int64
 	// trashed is set while the undo of a reprocessing is at a document in the Trash.
 	trashed bool
 }
@@ -346,8 +348,13 @@ func (e *editor) logMarked(doc int64, field string, oldJSON, newJSON any, was sq
 	if e.batch != "" {
 		batch = e.batch
 	}
-	_, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
+	res, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch, was)
+	if err != nil {
+		return err
+	}
+	id, err := res.LastInsertId()
+	e.wrote = append(e.wrote, id)
 	return err
 }
 
@@ -798,6 +805,7 @@ func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.Do
 	if err := need(p, authz.Edit); err != nil {
 		return api.DocumentResponse{}, err
 	}
+	var wrote []int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		e := s.newEditor(ctx, tx, p, "")
 		d, err := e.load(id, authz.Live)
@@ -807,12 +815,21 @@ func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.Do
 		if d.status != "needs_look" || d.step != "date" {
 			return invalid("this document is not waiting on a date")
 		}
-		return e.noDate(d)
+		err = e.noDate(d)
+		wrote = e.wrote
+		return err
 	})
 	if err != nil {
 		return api.DocumentResponse{}, err
 	}
-	return s.Get(ctx, p, id)
+	return s.saved(ctx, p, id, wrote)
+}
+
+// saved is Get as the answer to a change, which names the entries it wrote.
+func (s *Store) saved(ctx context.Context, p authz.Principal, id int64, wrote []int64) (api.DocumentResponse, error) {
+	doc, err := s.Get(ctx, p, id)
+	doc.Wrote = wrote
+	return doc, err
 }
 
 // Edit changes the fields of one live document that r names, records each
@@ -821,8 +838,11 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 	if err := need(p, authz.Edit); err != nil {
 		return api.DocumentResponse{}, err
 	}
+	var wrote []int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		e := s.newEditor(ctx, tx, p, "")
+		// Taken wherever the write below returns.
+		defer func() { wrote = e.wrote }()
 		if r.Seen != nil {
 			if err := e.unchanged(id, *r.Seen, r.Confirm); err != nil {
 				return err
@@ -851,7 +871,7 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 	if r.Confirm {
 		s.wake()
 	}
-	return s.Get(ctx, p, id)
+	return s.saved(ctx, p, id, wrote)
 }
 
 // unchanged answers ErrChanged when a value in seen is no longer the document's,

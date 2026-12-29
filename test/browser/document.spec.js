@@ -215,3 +215,13 @@ test('an Undo whose answer is lost after leaving the paper is said to have gone 
   await expect(message(page, /^Undone$/)).toBeVisible();
   expect((await read()).title).toBe(title);
 });
+
+test('a title already saved on another of the person’s screens is not said to be saved, nor undone', async ({ page, standin }) => {
+  const { id, title, read, rename } = await openOwn(page, standin);
+  const theirs = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { title: `${title}, from the phone` } });
+  expect(theirs.ok(), await theirs.text()).toBe(true);
+  await rename(`${title}, from the phone`);
+  await expect(page.locator('#savepill').getByText('Saved')).toBeAttached();
+  await expect(page.locator('.toast')).toHaveCount(0);
+  expect((await read()).title).toBe(`${title}, from the phone`);
+});

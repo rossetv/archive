@@ -1030,8 +1030,8 @@ test('“It has no date” is said, with an Undo', async ({ page, standin }) => 
   await shownAs(page, id, { status: 'needs', fix: 'date', reason: 'The date is missing', date: '' });
   // The stand-in has no paper without a date: the press takes the date off, which is what it writes down.
   await page.route(`**/api/documents/${id}/no-date`, async (route) => {
-    await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '' } });
-    await route.fulfill({ status: 200, json: {} });
+    const response = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '' } });
+    await route.fulfill({ response });
   });
   await page.goto(`/#/doc/${id}`);
   await openQuestion(page);

@@ -208,24 +208,26 @@ export function patch(body, key, typed, seen, words) {
   const kind = SET_KEY.exec(key)?.[2];
   const id = (kind ? body.add_people || body.add_tags || body.attributes?.[kind]?.add : [body[key]])?.[0]?.id;
   let was = seen;
-  // What the history held as the change was sent, to tell this save's own entry from older ones.
-  let had;
+  // The history entries the save wrote, as its answer names them: none for one that found all as typed already.
+  let wrote;
   const send = (opts) => {
-    had = new Set(mine.doc.history.map((e) => e.id));
     const all = seen === undefined ? body : { ...body, seen: { attributes: { [key]: was ?? textOf(mine.doc, key) } } };
     const unseen = {};
     const full = withPicks(mine, all, key, typed, unseen);
     const sending = Object.keys(unseen).length
       ? api.get(path, opts).then((now) => { refuseMoved(now, unseen); return api.patch(path, full, opts); })
       : api.patch(path, full, opts);
-    return sending.catch((e) => {
+    return sending.then((doc) => {
+      wrote = doc?.wrote;
+      return doc;
+    }, (e) => {
       // By the time of a Retry the person has been shown what it reads now.
       if (e.status === 409) was = null;
       throw e;
     });
   };
   const field = kind === 'tag' ? 'tags' : kind || key;
-  return save(key, typed, send, (doc) => holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, had, field, words));
+  return save(key, typed, send, (doc) => holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, wrote, field, words));
 }
 
 export function pill() {

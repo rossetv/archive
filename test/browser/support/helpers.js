@@ -126,6 +126,8 @@ const pastMoment = (page) => page.evaluate(() => new Promise((read) => requestAn
 
 // What has just come into its place on Activity drops a press for a moment, as it was meant for what stood there before.
 async function ready(page) {
+  // Activity shows its heading before it has been read.
+  await expect(page.locator('.dk-main > .wait')).toHaveCount(0);
   // The pile shows before its question has been read: an empty card for the first one, then Skip marked busy.
   await expect(page.locator('.rv-bar:not([hidden]) .rv-hold, .rv-skip[aria-busy="true"]')).toHaveCount(0);
   await pastMoment(page);

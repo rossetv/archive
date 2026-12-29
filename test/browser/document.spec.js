@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { addDocument, filed } = require('./support/documents');
-const { noSidewaysScroll, settled, besidePaper, openDetails, openQuestion, pastMoment } = require('./support/helpers');
+const { noSidewaysScroll, settled, besidePaper, openDetails, closeDetails, openQuestion, pastMoment } = require('./support/helpers');
 
 test('a document opens and shows its page', async ({ page, standin }) => {
   const { id, title } = await addDocument(page, standin);
@@ -174,4 +174,44 @@ test('the Undo of an answered collection leaves what somebody else changed befor
   await expect(message(page, 'Undone')).toBeVisible();
   const now = await (await page.request.get(`/api/documents/${doc.id}`)).json();
   expect([now.collection.id, now.title]).toEqual([household.id, `${doc.title}, theirs`]);
+});
+
+// The document's own Undo in the details, rather than the one in a message.
+async function undoInHistory(page) {
+  const details = await openDetails(page);
+  await details.locator('.history-h').click();
+  await details.locator('.history button', { hasText: 'Undo' }).first().click();
+}
+
+test('a change already undone from the history is called that by the message, not changed since', async ({ page, standin, expectError }) => {
+  const { title, field, read, rename } = await openOwn(page, standin);
+  await rename(`${title}, mine`);
+  const undo = message(page, 'Title saved').getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  const mine = (await read()).history.find((e) => e.field === 'title');
+  await undoInHistory(page);
+  await expect.poll(async () => (await read()).title).toBe(title);
+  await closeDetails(page);
+  await expect(field).toHaveValue(title);
+  expectError(400, `/api/history/${mine.id}/undo`);
+  await undo.click();
+  await expect(message(page, '“Title” was already undone')).toBeVisible();
+});
+
+test('an Undo whose answer is lost after leaving the paper is said to have gone through', async ({ page, standin, expectError }) => {
+  const { title, read, rename } = await openOwn(page, standin);
+  await rename(`${title}, mine`);
+  const undo = message(page, 'Title saved').getByRole('button', { name: 'Undo' });
+  await expect(undo).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0);
+  await page.route('**/api/history/*/undo', async (route) => {
+    await route.fetch();
+    await route.abort();
+  });
+  const mine = (await read()).history.find((e) => e.field === 'title');
+  expectError(0, `/api/history/${mine.id}/undo`);
+  await undo.click();
+  await expect(message(page, /^Undone$/)).toBeVisible();
+  expect((await read()).title).toBe(title);
 });

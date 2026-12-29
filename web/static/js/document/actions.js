@@ -278,25 +278,27 @@ export function saidSaved(mine, doc, had, field, words) {
   const note = ctx.toast(text, { kind: 'ok', undo: entry && (() => takeSaved(mine, entry.id, label, note)) });
 }
 
-// Takes one saved change back, after the saves before it. The server refuses one that a later change replaced,
-// and says no more than that it refused: the document tells which it was.
+// Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a
+// later change replaced, and says no more than that it refused: the document tells which it was.
 async function takeSaved(mine, entry, label, note) {
   const { api, toast, navigate, refreshMe } = mine.ctx;
   const path = `/api/history/${entry}/undo`;
   const at = `/api/documents/${encodeURIComponent(mine.id)}`;
-  const refused = async (e, opts) => {
-    const now = await api.get(at, opts);
-    if (!now.history.find((x) => x.id === entry)?.can_undo) {
-      note?.close();
-      toast(`${label ? `“${label}”` : 'The document'} was changed since, so nothing was undone`, { kind: 'bad' });
-    } else toast(`Not undone: ${said(e)}`, { kind: 'bad' });
-    return now;
+  // now is the document as read after e, null where it could not be read.
+  const refused = (e, now) => {
+    const found = now?.history.find((x) => x.id === entry);
+    if (!now || found?.can_undo) return toast(`Not undone: ${said(e)}`, { kind: 'bad' });
+    note?.close();
+    if (found?.undone) toast(label ? `“${label}” was already undone` : 'Already undone');
+    else toast(`${label ? `“${label}”` : 'The document'} was changed since, so nothing was undone`, { kind: 'bad' });
   };
   if (st !== mine) {
     try {
       await api.post(path);
     } catch (e) {
-      return refused(e).catch(() => toast(`Not undone: ${said(e)}`, { kind: 'bad' }));
+      const now = await api.get(at).catch(() => null);
+      // Only the answer was lost where the entry now reads as undone.
+      if (!(e.unanswered && now?.history.some((x) => x.id === entry && x.undone))) return refused(e, now);
     }
     refreshMe();
     toast('Undone');
@@ -311,7 +313,9 @@ async function takeSaved(mine, entry, label, note) {
     } catch (e) {
       if (e.status !== 400) throw e;
       changed = true;
-      return refused(e, opts);
+      const now = await api.get(at, opts);
+      refused(e, now);
+      return now;
     }
     toast('Undone');
     // No document back: the undo applied and it is no longer ours to see.

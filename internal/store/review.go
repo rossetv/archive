@@ -6,8 +6,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -18,6 +22,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/money"
+	"github.com/rossetv/archive/internal/wholeword"
 )
 
 // ReasonOtherSender asks which account a document is on where the one it prints
@@ -198,7 +203,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 	if out.Cause == "unread_pages" && len(pages) > 0 {
 		out.Doubts = append(out.Doubts, api.Doubt{Field: "read", Why: r.Reason, Page: pages[0], Others: []api.Candidate{}})
 	}
-	if err := s.locate(ctx, id, &out); err != nil {
+	if err := s.locate(ctx, id, set, &out); err != nil {
 		return out, err
 	}
 	return out, s.apart(ctx, p, set, &out)
@@ -423,82 +428,199 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 	return out, withheld, nil
 }
 
-// locate sets the page each candidate is printed on, where one holds it.
-func (s *Store) locate(ctx context.Context, id int64, out *api.ReviewResponse) error {
-	var all []*api.Candidate
-	for i := range out.Doubts {
-		all = append(all, out.Doubts[i].Candidates()...)
-	}
-	if len(all) == 0 {
+// locate sets the page each candidate is printed on, where one holds it whole.
+func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, out *api.ReviewResponse) error {
+	if !slices.ContainsFunc(out.Doubts, func(d api.Doubt) bool { return len(d.Candidates()) > 0 }) {
 		return nil
 	}
-	rows, err := s.db.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ? ORDER BY page`, id)
+	var pages []readPage
+	err := s.each(ctx, "SELECT page, text, source FROM pages WHERE document_id = ? ORDER BY page", []any{id}, func(scan func(...any) error) error {
+		var p readPage
+		var source string
+		err := scan(&p.number, &p.text, &source)
+		p.folded, p.scanned = wholeword.New(p.text), source != "layer"
+		pages = append(pages, p)
+		return err
+	})
 	if err != nil {
 		return err
 	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var page int
-		var text string
-		if err := rows.Scan(&page, &text); err != nil {
-			return err
-		}
-		on := spell(text)
-		for _, c := range all {
-			if c.Printed == "" {
-				c.Printed = c.Value
+	for i := range out.Doubts {
+		field := out.Doubts[i].Field
+		a, _ := set.ByKey(field)
+		// A title, type, tag, note or list value need not stand on the paper, so
+		// only the words the model quoted are evidence of it.
+		need := field == "date" || field == "sender" || field == "person" ||
+			a.Kind == attributes.ID || a.Kind == attributes.Date || a.Kind == attributes.Amount ||
+			a.Kind == attributes.Text && a.Builtin != "note"
+		for _, c := range out.Doubts[i].Candidates() {
+			kind := a.Kind
+			if field == "date" {
+				kind = attributes.Date
 			}
-			// One or two letters are found anywhere and show nothing.
-			if want := spell(c.Printed).folded; c.Page == 0 && len(want) > 2 {
-				// The mark is searched for as the page spells it.
-				if found, ok := on.find(want); ok {
-					c.Page, c.Printed = page, found
+			place(c, pages, need, kind, a.Kind == attributes.ID || a.Builtin == "number")
+		}
+	}
+	return nil
+}
+
+type readPage struct {
+	number  int
+	text    string
+	folded  wholeword.Text
+	scanned bool
+}
+
+// place sets where c is printed: the words quoted for it first, then, for a value
+// that need stand on the paper, any form it is written in.
+func place(c *api.Candidate, pages []readPage, need bool, kind attributes.Kind, isID bool) {
+	var tries []func(string) []string
+	// One or two letters are found anywhere and show nothing.
+	usable := func(forms ...string) []string {
+		return slices.DeleteFunc(forms, func(f string) bool { return utf8.RuneCountInString(strings.TrimSpace(f)) <= 2 })
+	}
+	quoted := c.Printed
+	if quoted != "" {
+		tries = append(tries, func(string) []string { return usable(quoted) })
+	}
+	if need {
+		id := cmp.Or(c.ID, c.Value)
+		tries = append(tries, func(page string) []string {
+			forms := writtenForms(kind, id)
+			if isID || c.ID != "" {
+				for _, x := range []string{quoted, id} {
+					forms = append(forms, idmatch.Find(page, []string{x})...)
+				}
+			}
+			return usable(forms...)
+		})
+	}
+	for _, forms := range tries {
+		for _, p := range pages {
+			from, to := -1, 0
+			for _, form := range forms(p.text) {
+				if f, t, ok := p.folded.Find(form); ok && (from < 0 || f < from || f == from && t > to) {
+					from, to = f, t
+				}
+			}
+			if from < 0 {
+				continue
+			}
+			// The mark is searched for as the page spells it.
+			c.Page, c.Printed = p.number, oneSpaced(p.text[from:to])
+			if p.scanned {
+				c.Place = api.Scanned
+			}
+			return
+		}
+	}
+	if !need {
+		c.Place = api.NotPrinted
+	}
+}
+
+var spaceRuns = regexp.MustCompile(`[\s\p{Z}]+`)
+
+// oneSpaced makes each run of spaces one, keeping the line break a hyphen may
+// stand before.
+func oneSpaced(s string) string {
+	return spaceRuns.ReplaceAllStringFunc(s, func(run string) string {
+		if strings.Contains(run, "\n") {
+			return "\n"
+		}
+		return " "
+	})
+}
+
+// writtenForms are the ways a value may be printed: itself and, for a date or an
+// amount of money, the other ways of writing it.
+func writtenForms(kind attributes.Kind, value string) []string {
+	switch kind {
+	case attributes.Date:
+		if d, err := time.Parse("2006-01-02", value); err == nil {
+			return append(dateForms(d), value)
+		}
+	case attributes.Amount:
+		if thousandths, code, err := money.Parse(value, ""); err == nil {
+			// A round number alone may be anything, so it needs its currency.
+			return amountForms(max(thousandths, -thousandths), code)
+		}
+	}
+	return []string{value}
+}
+
+func dateForms(d time.Time) (forms []string) {
+	day, month, year := d.Day(), int(d.Month()), d.Year()
+	ordinal := "th"
+	if day%10 >= 1 && day%10 <= 3 && day/10 != 1 {
+		ordinal = [...]string{"st", "nd", "rd"}[day%10-1]
+	}
+	days := []string{strconv.Itoa(day), fmt.Sprintf("%02d", day), strconv.Itoa(day) + ordinal}
+	months := []string{strconv.Itoa(month), fmt.Sprintf("%02d", month)}
+	years := []string{strconv.Itoa(year), fmt.Sprintf("%02d", year%100)}
+	names := []string{d.Month().String(), d.Month().String()[:3], d.Month().String()[:3] + "."}
+	if d.Month() == time.September {
+		names = append(names, "Sept", "Sept.")
+	}
+	for _, y := range years {
+		for _, m := range names {
+			for _, x := range days {
+				forms = append(forms, x+" "+m+" "+y, x+" "+m+", "+y, x+"-"+m+"-"+y, m+" "+x+" "+y, m+" "+x+", "+y)
+			}
+		}
+		for _, sep := range []string{"/", ".", "-"} {
+			for _, x := range days[:2] {
+				for _, m := range months {
+					forms = append(forms, x+sep+m+sep+y)
+					// Month first reads as another date where the day could be a month.
+					if day > 12 || day == month {
+						forms = append(forms, m+sep+x+sep+y)
+					}
 				}
 			}
 		}
 	}
-	return rows.Err()
-}
-
-// spelt is a text with its spaces made single, the form it is compared in, and
-// where in the text each rune of that form stands.
-type spelt struct {
-	text, folded string
-	at           []int
-}
-
-func spell(s string) spelt {
-	words := strings.Fields(s)
-	out := spelt{text: strings.Join(words, " ")}
-	folded := make([]string, len(words))
-	start := 0
-	for i, w := range words {
-		folded[i] = strings.ToLower(db.Straight(w))
-		if i > 0 {
-			out.at = append(out.at, start-1)
-		}
-		// db.Straight only drops runes from the end of a word.
-		n := utf8.RuneCountInString(folded[i])
-		for j := range w {
-			if n == 0 {
-				break
-			}
-			out.at, n = append(out.at, start+j), n-1
-		}
-		start += len(w) + 1
+	for _, sep := range []string{"/", ".", "-"} {
+		forms = append(forms, d.Format("2006"+sep+"01"+sep+"02"))
 	}
-	out.folded = strings.Join(folded, " ")
-	return out
+	return forms
 }
 
-// find returns the part of the text that reads as want, itself a folded form.
-func (s spelt) find(want string) (string, bool) {
-	i := strings.Index(s.folded, want)
-	if i < 0 {
-		return "", false
+func amountForms(thousandths int64, code string) (forms []string) {
+	number := strconv.FormatInt(thousandths/1000, 10)
+	decimals := fmt.Sprintf("%03d", thousandths%1000)
+	if thousandths%10 == 0 {
+		decimals = decimals[:2]
 	}
-	first := utf8.RuneCountInString(s.folded[:i])
-	last := s.at[first+utf8.RuneCountInString(want)-1]
-	_, size := utf8.DecodeRuneInString(s.text[last:])
-	return s.text[s.at[first] : last+size], true
+	group := func(mark string) string {
+		out := number
+		for i := len(out) - 3; i > 0; i -= 3 {
+			out = out[:i] + mark + out[i:]
+		}
+		return out
+	}
+	var full, round []string
+	for _, x := range [][2]string{{"", "."}, {"", ","}, {",", "."}, {".", ","}, {" ", "."}, {" ", ","}, {"'", "."}} {
+		n := group(x[0])
+		full = append(full, n+x[1]+decimals)
+		if thousandths%1000 == 0 {
+			round = append(round, n, n+x[1]+"-")
+		}
+	}
+	forms = append(forms, full...)
+	if code == "" {
+		return forms
+	}
+	units := []string{code}
+	for _, sign := range []string{"£", "€", "$", "¥"} {
+		if strings.HasPrefix(money.Format(0, code), sign) {
+			units = append(units, sign)
+		}
+	}
+	for _, n := range append(full, round...) {
+		for _, u := range units {
+			forms = append(forms, u+n, u+" "+n, n+u, n+" "+u)
+		}
+	}
+	return forms
 }

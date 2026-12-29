@@ -173,6 +173,15 @@ func (d *Doubt) Candidates() []*Candidate {
 	return all
 }
 
+// Why a candidate has no box.
+const (
+	// NotPrinted is on a value that need not stand on the paper (a title, type,
+	// tag, note or other list value) and was worked out from the whole of it.
+	NotPrinted = "not_printed"
+	// Scanned is on a value found on a page whose words have no known place.
+	Scanned = "scan"
+)
+
 // Candidate is a value a field could take. Page is the page it is printed on
 // and Box where on that page, each absent when not known.
 type Candidate struct {
@@ -181,6 +190,9 @@ type Candidate struct {
 	ID   string `json:"id,omitempty"`
 	Page int    `json:"page,omitempty"`
 	Box  *Box   `json:"box,omitempty"`
+	// Place is NotPrinted or Scanned, else absent: with a Page and no Box, the
+	// value is on that page and its place there is not known.
+	Place string `json:"place,omitempty"`
 	// Printed is the value as the page words it.
 	Printed string `json:"-"`
 }

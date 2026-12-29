@@ -30,7 +30,7 @@ func TestReviewAsksForTheMissingFieldFirstAndPlacesEachValueOnItsPage(t *testing
 	got, _ := json.Marshal(r)
 	want := `{"cause":"no_date","can_retry":false,"reason":"why","doubts":[` +
 		`{"field":"date","why":"two dates","guess":{"value":"2026-01-10"},"others":[{"value":"2026-02-02","page":2}]},` +
-		`{"field":"title","why":"cut off","guess":{"value":"alpha","page":2},"others":[{"value":"gamma","page":2}]}]}`
+		`{"field":"title","why":"cut off","guess":{"value":"alpha","page":2},"others":[{"value":"gamma","place":"not_printed"}]}]}`
 	if string(got) != want {
 		t.Errorf("review = %s\nwant     %s", got, want)
 	}
@@ -140,7 +140,7 @@ func TestADoubtOffersOneSpellingOfAName(t *testing.T) {
 
 func TestReviewFindsANameThePagePrintsWithAnotherApostrophe(t *testing.T) {
 	s := newStore(t)
-	exec(t, s, `UPDATE documents SET doubt = 1, doubts = '[{"field":"title","why":"w","others":[
+	exec(t, s, `UPDATE documents SET doubt = 1, doubts = '[{"field":"sender","why":"w","others":[
 		{"value":"Kim O''Dell"},{"value":"Sam O’Brien"},{"value":"Alex`+"\u0d4d"+` D''Example"}]}]' WHERE id = 9`)
 	exec(t, s, `INSERT INTO pages (document_id, page, text, source) VALUES
 		(9, 1, 'Ann’s note to KIM  O’DELL, paid', 'layer'), (9, 2, 'From Sam O''Brien.', 'layer'),

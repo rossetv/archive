@@ -1203,6 +1203,7 @@ type skipped struct {
 const (
 	whyNotFound = "not found"
 	whyTrashed  = "in the Trash"
+	whySame     = "already like that, so nothing changed"
 )
 
 type bulkOut struct {
@@ -1276,7 +1277,7 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	}
 	// Why the store left one says more than that it did not change.
 	for _, s := range r.Skipped {
-		if i := slices.IndexFunc(left, func(l skipped) bool { return l.ID == s.ID }); i >= 0 {
+		if i := slices.IndexFunc(left, func(l skipped) bool { return l.ID == s.ID && l.Why == whySame }); i >= 0 {
 			left[i].Why = s.Why
 		}
 	}
@@ -1343,7 +1344,7 @@ func (t *tools) unchanged(ctx context.Context, batch string, ids []int64) ([]ski
 			continue
 		}
 		done[id] = true
-		why := "already like that, so nothing changed"
+		why := whySame
 		switch d, err := t.Store.Get(ctx, t.p, id); {
 		case errors.Is(err, store.ErrNotFound):
 			why = whyNotFound

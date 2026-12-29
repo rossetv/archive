@@ -25,7 +25,8 @@ type BulkRequest struct {
 // cannot be undone (a rerun); it is left out otherwise. Skipped lists the
 // documents an undo or a rerun left as they are, or that a change left because
 // its attribute does not cover their collection, and only those the caller may
-// hear of.
+// hear of. A change also lists each id it found no document for, in words that do
+// not say whether there is one.
 type BulkResponse struct {
 	Batch    string            `json:"batch"`
 	Count    int               `json:"count"`

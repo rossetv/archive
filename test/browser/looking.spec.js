@@ -110,8 +110,8 @@ for (const grown of [false, true]) {
 }
 
 test('a page’s picture that comes while the pages glide does not stop them on their way', async ({ page }) => {
-  // Shorter than the room kept for it, so what lies under it moves.
-  await page.route('**/api/documents/*/pages/2*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600"/>' }));
+  // Taller than the room kept for it by less than a pixel: the pages stop, and where they go to stays the same.
+  await page.route('**/api/documents/*/pages/2*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6400" height="9055"/>' }));
   // The page hears of it only once the third page fills the middle of the screen, however fast it came.
   await page.addInitScript(() => {
     let late;

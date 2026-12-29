@@ -731,7 +731,12 @@ function toPage(at, moving) {
   const to = el?.querySelectorAll('.rv-page')[at];
   if (!to) return;
   // Not where the pages are drawn, which is elsewhere while a zoom is moving.
-  el.scrollTo({ top: to.offsetParent.offsetTop + to.offsetTop - 16, behavior: calm() || !moving ? 'auto' : 'smooth' });
+  const top = to.offsetParent.offsetTop + to.offsetTop - 16;
+  const behavior = calm() || !moving ? 'auto' : 'smooth';
+  // Stopped on their way there, Chromium takes the pages to be going still and drops the call, unless one for another
+  // place comes between.
+  if (behavior === 'smooth') el.scrollTo({ top: (el.scrollTop + top) / 2, behavior });
+  el.scrollTo({ top, behavior });
 }
 
 // On the desk the card lies over the foot of the paper: the wheel slides the paper up from under it, and past either

@@ -606,7 +606,13 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       // The screen may not have read its instructions yet, and says so with undefined.
       if (subject === undefined && onEdit) unread.push(run);
       // The question stands under the rows as a whole, which a later look draws anew.
-      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name, at: el }); }));
+      // Read again at the press: the instruction may have been changed since the row was drawn.
+      const press = () => {
+        const now = subjectOf(run);
+        if (now) ask(ctx, now, { name: run.name, at: el });
+        else ctx.toast('That instruction has been changed or taken off since.');
+      };
+      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', press));
       // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
       const who = ctx.me().user.id;
       if (!key || !takeable(run)) close = h('button', { type: 'button', class: 'round rp-close', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, title: 'Close', onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's'));

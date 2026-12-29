@@ -471,6 +471,24 @@ test('a run of a deleted instruction offers no other one to check, and one that 
   await expect(job(page, 'Stopped: Use the date').getByRole('button', { name: /filed ones? too$/ })).toHaveCount(0);
 });
 
+test('a stopped row asks about the words its instruction has now, not those it was drawn with', async ({ page }) => {
+  const stopped = made({ way: 'redo', key: '', name: BRITISH, rules: ['Money: keep the currency symbol.'], state: 'stopped', why: 'rule_changed' });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [stopped] } }));
+  await home(page);
+  const sent = estimates(page);
+  await page.evaluate(async () => {
+    const [m, t] = await Promise.all(['settings/reprocess.js', 'toast.js'].map(window.appModule));
+    const ctx = { me: () => ({ all_collections: true, user: { id: 1 } }), can: () => true, toast: t.toast, sheet: (await window.appModule('sheet.js')).sheet };
+    window.words = ['Money: first words.'];
+    document.querySelector('.spage').replaceChildren(m.strips(ctx, { onEdit: () => ({ rules: window.words }) }));
+  });
+  const check = page.locator('.job').getByRole('button', { name: /filed ones? too$/ });
+  await expect(check).toBeVisible();
+  await page.evaluate(() => { window.words = ['Money: newer words.']; });
+  await check.click();
+  await expect.poll(() => sent.at(-1)?.subjects).toEqual([{ rules: ['Money: newer words.'] }]);
+});
+
 test('a start refused because an attribute went says nothing about instructions', async ({ page, expectError }) => {
   await page.route('**/api/reprocess', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { error: 'not_stored' } }) : r.continue()));
   expectError(409, '/api/reprocess');

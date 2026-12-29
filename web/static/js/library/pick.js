@@ -573,6 +573,9 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     more && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); more.fn(); } }, icon('plus', 's'), h('span', null, more.label))]);
   let timer;
   let latest = 0;
+  let drawn = null; // the text the rows stand for
+  let sure = false; // whether the first of them is just what was typed
+  let enter = 0; // the Enter that may still choose: typing or another Enter ends it
   const hit = (lead, label, count, fn) => h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); fn(); } },
     lead, h('span', null, label), counts && count != null && h('span', { class: 'c' }, fmtN(count)));
   const account = a.kind === 'id';
@@ -585,13 +588,17 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     try {
       values ||= (await M.ctx.api.get(`/api/values/${a.key}?q=${encodeURIComponent(typed)}`)).values || [];
     } catch (err) {
+      if (mine !== latest) return;
+      drawn = null;
       return put(out, h('p', { class: 'm-title' }, err.message));
     }
     if (mine !== latest || !head.isConnected) return;
     if (account) values = values.filter((v) => v.ids?.length);
     if (rows) values = values.filter((v) => v.name.toLowerCase().includes(typed.toLowerCase()));
-    const fresh = create && (account ? bare(typed) : typed) && !values.some((v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed)));
-    values = [...values].sort((x, y) => y.count - x.count);
+    const exact = (v) => (account ? v.ids.some((id) => bare(id) === bare(typed)) : sameName(v.name, typed));
+    const fresh = create && (account ? bare(typed) : typed) && !values.some(exact);
+    // What was typed stands first, where Enter looks for it.
+    values = [...values].sort((x, y) => (typed ? exact(y) - exact(x) : 0) || y.count - x.count);
     if (!typed && top) values = values.slice(0, top);
     const row = (v) => {
       if (!account) return hit(picture?.(v), v.name, v.count, () => choose(v.id, v.name));
@@ -604,19 +611,40 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     put(out, values.map(row),
       fresh && hit(icon('plus', 's'), `Add “${typed}”`, null, () => create(typed)),
       !values.length && !fresh && h('p', { class: 'm-title' }, typed ? 'Nothing matches.' : 'Nothing yet.'));
+    drawn = typed;
+    sure = Boolean(typed) && (values.length ? exact(values[0]) : Boolean(fresh));
     raise(anchorEl);
   };
+  // Enter takes at once only what was typed, or the adding of it where that is all there is. A row that merely holds
+  // the words gets the keyboard, for a second Enter.
+  const takeFirst = async () => {
+    const typed = input.value.trim();
+    if (!typed) return;
+    clearTimeout(timer);
+    const mine = ++enter;
+    if (drawn !== typed) await fill();
+    // A menu that has closed stays a moment while it fades.
+    if (mine !== enter || drawn !== typed || !head.isConnected || head.closest('.leaving')) return;
+    const first = out.querySelector('button');
+    if (sure) first?.click();
+    else first?.focus();
+  };
   if (input) {
-    input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(fill, 150); });
+    input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
     input.addEventListener('keydown', (e) => {
-      // Enter takes the first that was found. Tab stays in the menu, which has no row for the arrows to go to until the values have come.
+      // Tab stays in the menu, and so do the arrows in the field until the values have come.
       if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
       if (e.key === 'Enter') {
         e.preventDefault();
-        if (input.value.trim()) out.querySelector('button')?.click();
+        // A key held down is one press.
+        if (!e.repeat) takeFirst();
       }
     });
   }
+  // Typing on from a row goes into the field, where a space would else press the row.
+  out.addEventListener('keydown', (e) => {
+    if (input && !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace')) input.focus();
+  });
   openAt(anchorEl, [], head);
   // A touch screen keeps the keyboard down until the field is pressed.
   if (input && !matchMedia('(pointer: coarse)').matches) input.focus();

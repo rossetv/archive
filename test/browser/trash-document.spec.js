@@ -574,6 +574,34 @@ test('a put back that ends once the person is in the Trash takes the paper off i
   await expect(paper(page, id)).toHaveCount(0);
 });
 
+// Which folders a paper put back goes into, noted as it does: each is gone again at once.
+const watchFlights = (page) => page.evaluate(() => {
+  window.took = [];
+  new MutationObserver((all) => all.flatMap((m) => [...m.addedNodes]).forEach((n) => {
+    if (n.matches?.('.td-flyer')) window.took.push(n.closest('.td-rise') ? 'risen' : 'own');
+  })).observe(document.body, { childList: true, subtree: true });
+});
+const flownInto = async (page) => [...new Set(await page.evaluate(() => window.took))];
+// What flies is the page's picture, so there is no flight before it is drawn.
+const pictured = (page) => expect.poll(() => page.locator('.reader img').first().evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+
+test('a paper put back flies to its folder though the folder has not been read yet', async ({ page, standin }) => {
+  const [{ id }] = await addTrashed(page, standin, 1);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(/\/api\/(facets|documents\?collection)/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/#/doc/${id}`);
+  await pictured(page);
+  await watchFlights(page);
+  await page.getByRole('button', { name: 'Put it back' }).filter({ visible: true }).click();
+  await expect(said(page, 'is back in')).toBeVisible();
+  expect(await flownInto(page)).toEqual(['risen']);
+  release();
+});
+
 for (const scrolled of [false, true]) {
   test(`a paper put back flies to ${scrolled ? 'a folder that rises, where its own is scrolled away' : 'its own folder, where that is in view'}`, async ({ page, standin }) => {
     await page.setViewportSize({ width: 900, height: 900 });
@@ -583,20 +611,15 @@ for (const scrolled of [false, true]) {
     await page.goto(`/#/doc/${id}`);
     const folder = page.locator('.td-kept .td-fold');
     await expect(folder).toBeInViewport({ ratio: 0.99 });
+    await pictured(page);
     if (scrolled) {
       await page.locator('.reader img').first().evaluate((el) => el.scrollIntoView({ block: 'end' }));
       await expect(folder).not.toBeInViewport();
     }
-    // Which folder the paper went into, noted as it does: it is gone again at once.
-    await page.evaluate(() => {
-      window.took = [];
-      new MutationObserver((all) => all.flatMap((m) => [...m.addedNodes]).forEach((n) => {
-        if (n.matches?.('.td-flyer')) window.took.push(n.closest('.td-rise') ? 'risen' : 'own');
-      })).observe(document.body, { childList: true, subtree: true });
-    });
+    await watchFlights(page);
     await page.getByRole('toolbar', { name: 'Document' }).getByRole('button', { name: 'Put it back' }).click();
     await expect(said(page, 'is back in')).toBeVisible();
-    expect([...new Set(await page.evaluate(() => window.took))]).toEqual([scrolled ? 'risen' : 'own']);
+    expect(await flownInto(page)).toEqual([scrolled ? 'risen' : 'own']);
   });
 }
 

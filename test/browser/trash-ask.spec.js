@@ -1,6 +1,6 @@
 // Claude's question: what the note stands for, who is offered which answer, where the focus goes, and the leaf row.
 const { test, expect } = require('./support/fixtures');
-const { trashAs, paper, tray } = require('./support/trash');
+const { holdMessage, trashAs, paper, tray } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -130,6 +130,7 @@ test('the focus goes to the first paper that stepped in, and after Undo to the f
   await trashAs(page);
   await open(page);
   await yes(page).click();
+  await holdMessage(page);
   await expect(paper(page, CAR).locator('[data-role="name"]')).toBeFocused();
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
   await expect(asks(page).locator(`.td-p[data-id="${CAR}"] [data-role="name"]`)).toBeFocused();

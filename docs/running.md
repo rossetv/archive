@@ -2,7 +2,7 @@
 
 ![People and Claude reach Archive through your HTTPS proxy. Archive is one container on port 8080, keeps everything in the /data folder, and calls out to your AI provider and, if you use it, to your email: a mailbox or Amazon SES. If you switch confirmations on, it emails them to users through your own mail provider.](images/setup.svg)
 
-`/data` must be writable by user 65532. A named volume is; for a folder of your own, run `chown 65532:65532` on it. Reading a large photo or PDF briefly takes up to about 650 MB of memory.
+`/data` must be writable by user 65532. A named volume is; for a folder of your own, run `chown 65532:65532` on it. Give the container 2 CPUs. Reading a large photo or PDF briefly takes up to about 650 MB of memory.
 
 Give `/data` its own volume with a size limit, so that uploads cannot fill the rest of the disk. Archive stops taking files when about 1 GB is left.
 

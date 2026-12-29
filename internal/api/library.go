@@ -31,8 +31,9 @@ type Line struct {
 // DocumentRow is one document in a list: Library, arrivals, Activity.
 // Title is empty until the document has been read. Status is "ready",
 // "processing" or "needs". Step (0-3: reading, text, classifying, filing)
-// is set while processing; Reason and Fix ("date", "sender", "retry", ...)
-// when the status is needs. Photo is true for an image source.
+// is set while processing, and Queued when no job of it runs just then; Reason and
+// Fix ("date", "sender", "retry", ...) when the status is needs. Photo is true for
+// an image source.
 type DocumentRow struct {
 	ID         int64  `json:"id"`
 	Title      string `json:"title,omitempty"`
@@ -45,6 +46,7 @@ type DocumentRow struct {
 	Pages      int    `json:"pages"`
 	Status     string `json:"status"`
 	Step       *int   `json:"step,omitempty"`
+	Queued     bool   `json:"queued,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Fix        string `json:"fix,omitempty"`
 	// Cause says why a document needs a look: "doubt", "no_date", "no_sender",

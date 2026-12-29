@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rossetv/archive/internal/attributes"
 )
 
 func TestALongRunOfDigitGroupsIsSearchedQuickly(t *testing.T) {
@@ -16,5 +18,106 @@ func TestALongRunOfDigitGroupsIsSearchedQuickly(t *testing.T) {
 	}
 	if took := time.Since(start); took > 20*time.Second {
 		t.Errorf("took %v", took)
+	}
+}
+
+// doubt is a doubt as the model writes one.
+func doubt(field, why string, offered ...string) map[string]any {
+	others := []any{}
+	for _, v := range offered {
+		others = append(others, map[string]any{"value": v, "printed": v})
+	}
+	return map[string]any{"field": field, "names": []any{}, "why": why, "printed": "", "others": others}
+}
+
+func TestADateDetailIsAskedAboutWhereTheModelGaveOrOfferedOne(t *testing.T) {
+	set := change(household(), "expires", func(a *attributes.Attribute) { a.Ask = true })
+	month := "Only a month is printed"
+	for name, c := range map[string]struct {
+		answer map[string]any
+		asks   bool
+	}{
+		"given":        {map[string]any{"expires": "03/2027", "doubts": []any{doubt("expires", month)}}, true},
+		"only offered": {map[string]any{"doubts": []any{doubt("expires", month, "03/2027")}}, true},
+		"on a low reading of an undated paper": {map[string]any{"confidence": "low",
+			"doubts": []any{doubt("date", "No date is printed"), doubt("expires", month, "03/2027")}}, true},
+		"not there at all": {map[string]any{"doubts": []any{doubt("expires", "No end is printed", " ")}}, false},
+	} {
+		r := filed(t, Input{Attributes: set}, "Card 03/2027", c.answer)
+		r.Undated = true
+		if got := r.Settle(everywhere, nobody); got != c.asks || c.asks && (len(r.Doubts) != 1 || r.Doubts[0].Field != "expires") {
+			t.Errorf("%s: asks %v, %+v", name, got, r.Doubts)
+		}
+	}
+}
+
+func TestAnUndatedPaperIsFiledUnlessSomethingBesideItsDateIsUnclear(t *testing.T) {
+	const illegible = "Half of the page is illegible"
+	date := doubt("date", "No issue day appears on the pages provided", "2026-02-03", "2026-03-04")
+	person, sender := doubt("person", "Two people are named"), doubt("sender", "The letterhead is torn")
+	for name, c := range map[string]struct {
+		reason string
+		doubts []any
+		waits  bool
+		want   string // the reason it waits with
+		asks   string
+	}{
+		"the fixed sentence":          {"The date is missing", nil, false, "", ""},
+		"unreadable, with the date":   {"Most of the page is unreadable, including the date", nil, true, "Most of the page is unreadable, including the date", ""},
+		"a reason in other words":     {"No issue date is shown, and pages 4 and 5 are not in the text.", []any{date}, false, "", ""},
+		"in capitals":                 {"Neither signed nor DATED", []any{date}, false, "", ""},
+		"the doubt's own words":       {"No issue day appears on the pages provided", []any{date}, false, "", ""},
+		"no reason but the doubt":     {"", []any{date}, false, "", ""},
+		"nothing said at all":         {"", nil, true, "", ""},
+		"about something else":        {illegible, []any{date}, true, illegible, ""},
+		"something not up to date":    {"The meter reading is not up to date", []any{date}, true, "The meter reading is not up to date", ""},
+		"something out of date":       {"The certificate is out-of-date and torn", []any{date}, true, "The certificate is out-of-date and torn", ""},
+		"totals of the year to date":  {"The year-to-date totals are smudged", []any{date}, true, "The year-to-date totals are smudged", ""},
+		"a person doubted too":        {"The date is unclear", []any{date, person}, true, "", "person"},
+		"a sender doubted, no date":   {"The date is unclear", []any{sender}, true, "", "sender"},
+		"a type that is not asked of": {illegible, []any{date, doubt("type", "It may be a bill")}, true, illegible, ""},
+	} {
+		set := change(household(), "type", func(a *attributes.Attribute) { a.Ask = false })
+		set = change(set, "person", func(a *attributes.Attribute) { a.Ask = true })
+		answer := map[string]any{"confidence": "low", "reason": c.reason}
+		if c.doubts != nil {
+			answer["doubts"] = c.doubts
+		}
+		r := filed(t, Input{Attributes: set}, "x", answer)
+		r.Undated = true
+		waits, asks := r.Settle(everywhere, nobody), ""
+		for _, d := range r.Doubts {
+			asks += d.Field
+		}
+		if waits != c.waits || r.Reason != c.want || asks != c.asks {
+			t.Errorf("%s: waits %v with %q, asking %q", name, waits, r.Reason, asks)
+		}
+	}
+}
+
+func TestALowReadingOverADetailThatIsNotPrintedIsFiled(t *testing.T) {
+	const illegible = "Half of the page is illegible"
+	total, end := doubt("amount", "No total is printed"), doubt("expires", "No end is printed")
+	set := household()
+	for _, key := range []string{"amount", "expires"} {
+		set = change(set, key, func(a *attributes.Attribute) { a.Ask = true })
+	}
+	set = change(set, "tag", func(a *attributes.Attribute) { a.Ask = false })
+	for name, c := range map[string]struct {
+		reason string
+		doubts []any
+		waits  bool
+	}{
+		"the doubt's own words": {"No total is printed", []any{total, end}, false},
+		"its name in passing":   {"Unreadable, including the amount", []any{total}, true},
+		"a date in passing":     {"Unreadable, including the date it expires", []any{end}, true},
+		"no reason given":       {"", []any{total, end}, false},
+		"about something else":  {illegible, []any{total, end}, true},
+		"tags left empty too":   {"", []any{total, doubt("tag", "Two tags fit")}, true},
+	} {
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": c.reason, "doubts": c.doubts})
+		if got := r.Settle(everywhere, nobody); got != c.waits || len(r.Doubts) != 0 || got && r.Reason != c.reason {
+			t.Errorf("%s: waits %v with %q, %+v", name, got, r.Reason, r.Doubts)
+		}
 	}
 }

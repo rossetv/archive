@@ -137,7 +137,7 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	}
 	var res classify.Result
 	// All fills count as one document towards a provider refusing several.
-	err = p.withLimit(ctx, 0, cfg, cfg.Classify.Provider, c, func() (err error) {
+	ask := func() (err error) {
 		call, cancel := context.WithTimeout(ctx, p.fillWait)
 		defer cancel()
 		res, err = classify.Classify(call, c, cfg.Classify.Model, in)
@@ -147,6 +147,9 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 			return fmt.Errorf("%w: %w", errNoAnswer, err)
 		}
 		return err
+	}
+	err = p.reportCalls(ctx, 0, cfg, cfg.Classify.Provider, c, func() error {
+		return p.request(ctx, cfg.Classify.Provider, 0, ask)
 	})
 	if !providerDown(err) {
 		p.fillPause = 0
@@ -413,7 +416,7 @@ func (a *applier) fillAccount(x attributes.Attribute, senderOn bool, res classif
 		return err
 	}
 	// Who may see a near account matters only to a question, which is not put.
-	pick, why, _, err := a.account(cases[0], text, res.Values[x.Key], nil, senderOn, authz.Principal{})
+	pick, why, _, err := a.account(cases[0], text, res.Values[x.Key], nil, false, senderOn, authz.Principal{})
 	if err != nil || why != "" || pick.id == "" {
 		return err
 	}

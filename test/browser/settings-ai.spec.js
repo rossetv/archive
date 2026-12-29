@@ -497,3 +497,12 @@ test('a model saved only on trying again is the one Try it tries', async ({ page
   await panel(page).getByRole('button', { name: `Try it: ${FILES}` }).click();
   await expect.poll(() => tried.map((t) => t.model)).toEqual(['gpt-4.1']);
 });
+
+test('a spend limit reached is told on the tile and in the panel', async ({ page }) => {
+  const summary = 'Anthropic has reached a spend limit you set; raise or remove it at Anthropic, then press Test in Settings, AI.';
+  await page.route('**/api/health', (route) => route.fulfill({ json: { parts: [{ key: 'ai', title: 'AI', state: 'bad', summary, link: '#/settings/ai' }], todo: [] } }));
+  await page.goto('/#/settings');
+  await expect(page.getByText('Spend limit reached', { exact: true })).toBeVisible();
+  await page.goto('/#/settings/ai');
+  await expect(panel(page)).toContainText('Documents wait until you press Test.');
+});

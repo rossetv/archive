@@ -4,11 +4,13 @@
 
 Press **Upload** (**Add** on a phone), drop files on the page, [send them from Claude](claude.md#send-files), or [forward them by email](email.md). PDF, JPEG, PNG and HEIC, up to 100 MB each. Uploads stop while the disk is nearly full (about 1 GB left). A PDF of more than 500 pages is kept but not read. One document gets at most 1,000 page pictures sent to the AI and 30 minutes of work on its pages; at either limit it names the pages it could not read, and **Retry now** on the document carries on with a new allowance.
 
+Several papers are read at once, the newest first, so one you just added does not wait behind a large batch. One still in the queue says **Waiting its turn**. If your AI provider asks Archive to slow down, it waits and carries on by itself; a paper needs a look only if that goes on for more than 6 hours. A spend limit or an empty account at the provider stops the work until you sort it out there and press **Test** in **Settings, AI**.
+
 On a phone, **Trash** and **Settings** are under your initials.
 
 ## Browse
 
-The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates from today on, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
+The **Library** is a desk. Its tray holds the papers that have just come in and a question on a note; press an answer. **Coming up** shows the next dates, of the 12 months from today, by Due, Expires or a date attribute of your own, where one is on: three at first, and **All** shows up to 50 (on a phone, swipe through them). There are folders, one per collection, faces for people, **All … papers, newest first**, and a search field at the foot.
 
 Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself, and a pile opens newest first. **Put away** brings back the desk. What is open holds still: papers that come in meanwhile are counted in its heading at once, and shown when you next open it.
 
@@ -22,13 +24,17 @@ Keys: `/` searches, the arrows or J and K move between papers, Enter opens one a
 
 Scroll from the first page to the last. Press a page to enlarge it, and press it again to go back. **Pages** and **Text** are in the bar at the foot; on a phone they are at the top, with **Enlarge** and the page number.
 
+Typed notes, stamps, highlights and filled-in form fields on a PDF show in the page's picture. A page with a typed note, a stamp, a drawing, a struck-out line, a filled field or a ticked box is also read from that picture, as a scan is; highlights, underlining and comment icons alone do not do that. A note saved without an appearance of its own (nothing in the file says how to draw it) may not show, and typed text saved that way does not. For a paper filed before Archive could do this, open it and press **More actions**, **Read the text again**.
+
 To jump to a page, press the page number and type one, or use the line beside the page. On a phone, drag the handle that shows at the edge as you scroll through more than three pages. Left and Right move a page at a time. Opened from a search, you can also step through the matches, in the text.
 
 The details are beside the page; on a phone, press the line under the title. Opened from the Library, the arrows above the title, or N and P, go to the previous and next document. Reload, or come back with your browser's Back, and you are where you were.
 
 ## Check
 
-When Archive is not sure, can hardly read a scan or finds no date, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
+When Archive is not sure or can hardly read a scan, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
+
+A paper with no date of its own is filed without one, under **No date**, with no question; one the AI is unsure of for another reason still needs a look. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. If it was unsure whether a date on the paper is its own, and took none, the paper's **History** names those it weighed, and **Undo** there asks you.
 
 In **Activity**, point at an answer to see the page it was read on, marked where Archive knows the place; on a touch screen, press the page number beside it (**Show** on a one-page paper). **Back** asks the question before again, and takes back a paper already filed.
 
@@ -49,19 +55,19 @@ Press Enter, and Archive answers with what it would add, here an attribute calle
 
 **Add as written** adds your words as an instruction, word for word. With no working AI key, that is all the box does. The box on the Filing tile only ever does that, then for a few seconds offers **Also the 218 filed?** (your number) beside **Undo**, which shows the cost before going through [those](#documents-already-filed).
 
-The panel has two parts. **How to file** is the sheet of instructions, which hold for every document. **What it notes on each one**, beside it, lists the attributes, each with a rule of its own. Where an instruction disagrees with an attribute's rule, the instruction wins.
+The panel has two parts. **How to file** is the sheet of instructions, which hold for every document. **Details it fills in**, beside it, lists the attributes, each with a rule of its own. Where an instruction disagrees with an attribute's rule, the instruction wins.
 
 ### Instructions
 
 Each is numbered and written in plain words. By default the AI writes a full date in a title or note as 2026-03-14 (date fields still show 3 Dec 2026); that is an instruction you can edit or delete. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so you may speak of past or future dates.
 
-What the box adds goes to the top, so it wins where two disagree. Edits, moves and deletions save by themselves. Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
+What the box adds goes to the top, so it wins where two disagree. A move or a deletion saves at once, as does anything else you press. Words you type hold only once you press **Save** (or Enter). Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
 
 When you save an instruction or an attribute's rule, the AI checks it:
 
-- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this** or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**.
+- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this**, **Use both** where both lines change, or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**. **Put the wording back**, under the line, undoes a suggestion you accepted.
 - Two that ask for the same thing are marked **Says the same as line N**, with one offered for both.
-- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber; **This could be clearer** under a rule), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
+- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. **Put the wording back** then returns your own words. On the sheet, press that row to see them; it opens by itself after a save. Under an attribute’s rule they stand open, headed **Can't work** or **This could be clearer**. An instruction in a clash shows only the clash until you change or keep it.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
 Clashes and those that can't work also wait in **Activity**, as a note on the pile, for those who may change settings (for collection rules, who also see every collection).
@@ -70,7 +76,7 @@ The check never blocks a save. It uses your own AI key and the model you chose f
 
 ## Attributes
 
-Every document has a title, a date and a collection. Everything else is an attribute that you choose, during setup or later in **Settings, Filing**, under **What it notes on each one** and **It could also note**.
+Every document has a title, a date and a collection. Everything else is an attribute that you choose, during setup or later in **Settings, Filing**, under **Details it fills in** and **It could also fill in**.
 
 | Ready-made | |
 |---|---|
@@ -81,7 +87,7 @@ Every document has a title, a date and a collection. Everything else is an attri
 
 On an attribute's own page you can:
 
-- rename it and reword its rule (**What to write here**), ready-made ones included;
+- rename it and reword its rule (**What to write here**), ready-made ones included, then press **Save**;
 - limit it to some collections, under **On documents in**, **Only some**. The AI fills it in only there;
 - under **When it isn't sure**, choose **Ask me**, so that a document waits for your answer in **Activity**, or **Leave it empty**;
 - rename, merge (**Same as…**) and delete the names it knows. Archive remembers a merged or renamed name, so you do not merge it twice;
@@ -99,9 +105,9 @@ To change several documents at once, [pick them](#browse) in the Library: tags a
 
 ### Digital or scanned
 
-Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also note** only offers it, with **Fill in**.
+Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also fill in** turns it on and only offers those, with **Fill in**.
 
-- A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. A PDF locked with a password stays empty.
+- A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. Notes and filled fields added to a file do not change which it is. A PDF locked with a password stays empty.
 
 ### Accounts
 
@@ -109,7 +115,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - Spaces, dashes, dots and capitals make no difference: `1234-5678` is the same ID.
 - An account is named after its sender until you give it a name of your own.
-- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. Answer **Both, it is one account** and either number finds it from then on.
+- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. Answer **Both, it is one account** and either number finds it from then on.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
 - An account has a wrong ID? On **Account**'s page, press the account and remove the ID under **Its numbers**, after **Add a number** for the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.
 

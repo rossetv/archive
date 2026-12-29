@@ -7,20 +7,32 @@ import { toast } from '../toast.js';
 import { loadStyles } from '../shell.js';
 import { say } from './ui.js';
 import { released } from './save.js';
+import { diff } from './diff.js';
+import * as motion from './motion.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
 // A rule's advice stands alone under its field, where the sheet's lines carry the label above.
-const heading = (noun, verdict) => (noun === 'rule' && verdict === 'improve' ? 'This could be clearer:' : `${LABEL[verdict]}.`);
+const heading = (noun, { verdict, from }) => (from === 'review' ? `${FROM_REVIEW}:` : noun === 'rule' && verdict === 'improve' ? 'This could be clearer:' : `${LABEL[verdict]}.`);
+// A suggestion worked out from what was answered in Activity, not from the words alone.
+const FROM_REVIEW = 'From your answers';
 const TONE = { broken: 'bad', improve: 'warn' };
 const UNCHECKED = 'Not checked yet';
 const PROVIDERS = 'Settings, AI';
+// A provider refuses to be paid for one of two reasons. Its answer to a request names neither, so the words come
+// from what Health last heard of the AI.
+export const UNPAID = /out of credit|reached a spend limit/;
+const NO_CREDIT = { short: 'Out of credit', is: 'is out of credit', fix: 'Add credit at your provider' };
+const CAPPED = { short: 'Spend limit reached', is: 'has reached a spend limit', fix: 'Get the limit raised at your provider or wait until it starts anew' };
+let heard = '';
+export const unpaid = (summary = heard) => (/spend limit/.test(summary) ? CAPPED : NO_CREDIT);
+export const readUnpaid = () => api.get('/api/health').then((r) => { heard = r.parts.find((x) => x.key === 'ai')?.summary; }, () => {});
 // Why a rule was not checked: the words, or those on either side of the link to where it is put right.
 const NO_AI = ['Saved, but not checked: no AI is set up. Set one up in ', '.'];
 const UNANSWERED = ['Saved, but not checked: the AI didn’t answer.'];
 const FAILURES = {
   busy: ['Saved, but not checked: Archive is busy.'],
   key: ['Saved, but not checked: the AI key can’t be used. Replace it in ', '.'],
-  billing: ['Saved, but not checked: the AI account is out of credit. Add credit, then press Test in ', '.'],
+  get billing() { return [`Saved, but not checked: the AI account ${unpaid().is}. ${unpaid().fix}, then press Test in `, '.']; },
 };
 // Failures the next check would meet too.
 const FAULTS = ['key', 'billing', 'unreachable'];
@@ -29,6 +41,13 @@ const BUSY_TRIES = 3;
 const BUSY_WAIT = 2000;
 // Longer than the server gives a check.
 const CHECK_LIMIT = 90_000;
+
+// A suggestion that keeps most of a line has what is new in it marked, so that the whole need not be compared.
+function newIn(was, now) {
+  const runs = diff(was, now);
+  const kept = runs.reduce((n, r) => n + (r.tag ? 0 : r.text.length), 0);
+  return kept * 2 < now.length ? now : runs.filter((r) => r.tag !== 'del').map((r) => (r.tag ? h('mark', null, r.text) : r.text));
+}
 
 const providers = () => h('a', { href: '#/settings/ai' }, PROVIDERS);
 const linked = ([words, end]) => [words, end && [providers(), end]];
@@ -131,8 +150,9 @@ function ask(key, source, text) {
 // One for each visit of a page. of is "filing", "collection" or an attributeRule(). The page calls attach
 // for every plain-language rule it draws, load once, and stop as it is left. found(pairs) is given the clashes
 // of the filing list, at the load and after each check.
-// flat: what is said of a rule stands open beneath it, with nothing to press to see it, and a good rule says nothing.
-export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {}) {
+// flat: what is said of a rule stands open beneath it, with nothing to press to see it.
+// silent: a rule that is good or was kept says nothing.
+export function advice(of, found = () => {}, noun = 'rule', { flat = false, silent = flat } = {}) {
   const checkingWords = `Checking this ${noun}…`;
   const goodWords = `This ${noun} looks good`;
   const keptWords = `You kept this ${noun} as it is`;
@@ -183,6 +203,8 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
   const toggle = (text) => {
     open = open === text ? null : text;
     paintAll();
+    // It may open below what is in sight.
+    if (open) [...slots].find((s) => s.text === text && s.el.isConnected)?.el.scrollIntoView({ block: 'nearest' });
   };
 
   const keep = async (text, slot) => {
@@ -191,7 +213,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
       Object.assign(entries.get(text), { a });
       open = null;
       say(keptWords);
-      paintAll();
+      motion.close(slot.el, paintAll);
       // The button pressed has gone: the keyboard goes to the rule it stood under, unless it is elsewhere by now.
       if (document.activeElement === document.body || slot.el.contains(document.activeElement)) {
         const rule = slot.row.closest('.sb-line, li') || slot.row.parentElement;
@@ -220,26 +242,26 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
   const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
     const { id, text } = slot;
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), checkingWords)];
-    if (kind === 'good') return flat ? [] : [h('div', { class: 'adv-line good' }, icon('check', 's'), goodWords)];
+    if (kind === 'good') return silent ? [] : [h('div', { class: 'adv-line good' }, icon('check', 's'), goodWords)];
     if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
     if (kind === 'noai') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(NO_AI)))];
     if (kind === 'failed') {
       return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, linked(failure(a)), ' ',
         h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: () => retry(text) }, 'Try again')))];
     }
-    if (!kind || (flat && kind === 'kept')) return [];
+    if (!kind || (silent && kind === 'kept')) return [];
     const line = (cls, ...inner) => h('button', {
       type: 'button', class: ['adv-line', cls], 'data-k': 'line', 'aria-expanded': String(Boolean(isOpen)), 'aria-controls': id, onclick: () => toggle(text),
     }, inner, icon(isOpen ? 'chevron-up' : 'chevron-down', 's'));
     if (kind === 'kept') return [line('', icon('info', 's'), h('span', null, keptWords)), h('div', { id, hidden: true })];
     return [
-      !flat && line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
-      h('div', { class: ['adv', flat && TONE[a.verdict]], id, hidden: !flat && !isOpen },
-        h('p', null, flat && [h('b', null, heading(noun, a.verdict)), ' '], a.reason),
-        a.rewrite && [!flat && h('div', { class: 'adv-k' }, `Suggested ${noun}`), h('div', { class: 'adv-fix' }, flat ? `“${a.rewrite}”` : a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
+      !flat && line(TONE[a.verdict], icon(a.verdict === 'broken' ? 'warning' : 'sparkle', 's'), h('b', null, a.from === 'review' ? FROM_REVIEW : LABEL[a.verdict]), !isOpen && h('span', { class: 'cut' }, a.reason)),
+      h('div', { class: ['adv', silent && TONE[a.verdict]], id, hidden: !flat && !isOpen },
+        h('p', null, flat && [h('b', null, heading(noun, a)), ' '], a.reason),
+        a.rewrite && [!flat && h('div', { class: 'adv-k' }, `Suggested ${noun}`), h('div', { class: 'adv-fix' }, flat ? `“${a.rewrite}”` : silent ? newIn(text, a.rewrite) : a.rewrite), a.note && h('p', { class: 'adv-more' }, a.note)],
         none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
-          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, flat ? 'Use this' : `Use this ${noun}`),
+          a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, silent ? 'Use this' : `Use this ${noun}`),
           !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text, slot)) }, 'Keep mine'),
           // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
@@ -256,7 +278,11 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
     if (now === slot.drawn) return;
     slot.drawn = now;
     const at = slot.el.contains(document.activeElement) && document.activeElement;
-    slot.el.replaceChildren(...nodes(slot, v));
+    const fill = () => slot.el.replaceChildren(...nodes(slot, v));
+    // What the AI says comes late, under what may since have been pressed.
+    if (slot.was === 'checking' && v.kind === 'verdict') motion.open(slot.el, fill);
+    else fill();
+    slot.was = v.kind;
     // The control pressed has been drawn anew, or has gone.
     if (at) (slot.el.querySelector(`[data-k="${at.dataset.k}"]`) || slot.el.querySelector('[data-k]') || slot.el).focus({ preventScroll: true });
   }
@@ -304,6 +330,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
     paintAll();
     if (e.wanted && !quiet(text)) say(`Checking ${numberOf(text) ? `${noun} ${numberOf(text)}` : `your ${noun}`}…`);
     const { a, status } = await ask(keyOf(text), source, text);
+    if (a?.fault === 'billing') await readUnpaid();
     // What is said of a rule moves all that is under it.
     await released();
     e.checking = false;
@@ -433,6 +460,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
       // Without advice the rules work as they did: a refusal or a failure says nothing, and whoever must say it
       // is told false.
       try { body = await source.load(); } catch { return false; }
+      if (body.fault === 'billing') await readUnpaid();
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;

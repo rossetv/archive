@@ -63,10 +63,12 @@ const otherCollection = "another collection"
 const statusNeeds = "needs"
 
 // rowSelect lists the columns scanRow reads; callers add the key column after it.
+// The last asks for queued or running too, which lets the index of active jobs serve it.
 const rowSelect = `d.id, d.title, d.doc_date, d.collection_id, c.name, d.status, d.step, d.reason,
 	d.pages, d.mime, d.filename, d.size, d.source, d.source_detail, d.created_at, d.note, d.trashed_at,
 	d.sender_id, s.name, d.type_id, t.name, o.name, o.email, d.awaiting_rules,
-	d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.text_cut, d.unread_retried`
+	d.ai_blocked, d.doubt, d.missed_pages <> '[]', d.text_cut, d.unread_retried,
+	d.status = 'processing' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.state = 'running')`
 
 const rowFrom = ` FROM documents d
 	JOIN collections c ON c.id = d.collection_id
@@ -108,12 +110,12 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		sName, tName                         sql.NullString
 		owner, email                         string
 		blocked                              int
-		doubt, unread, retried               bool
+		doubt, unread, retried, queued       bool
 	)
 	dst := []any{&out.ID, &out.Title, &doc, &out.Collection.ID, &out.Collection.Name, &status, &step, &reason,
 		&out.Pages, &out.mime, &out.File, &out.SizeBytes, &source, &detail, &created, &out.note, &out.trashedAt,
 		&sID, &sName, &tID, &tName, &owner, &email, &out.waiting,
-		&blocked, &doubt, &unread, &out.textCut, &retried}
+		&blocked, &doubt, &unread, &out.textCut, &retried, &queued}
 	if withKey {
 		dst = append(dst, &out.key)
 	}
@@ -131,7 +133,7 @@ func scanRow(r scanner, withKey bool) (docRow, error) {
 		out.Cause, out.CanRetry = cause(step, reason, blocked, doubt, unread)
 		out.Retried = retried
 	case "processing":
-		out.Status = status
+		out.Status, out.Queued = status, queued
 		n := -1
 		for i, s := range stepNames {
 			if s == step {

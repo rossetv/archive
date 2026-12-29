@@ -6,12 +6,12 @@ import { looksRightButton } from '../document/callout.js';
 import { S as library } from '../library/state.js';
 import { folder } from '../activity/things.js';
 import { answerButtons, askOf, labelOf, likeliest, placeOfValue, valueOf } from './answers.js';
-import { attributeOf, current, isAdded, labelFor, plural, said, shown } from './step.js';
+import { attributeOf, current, isAdded, labelFor, plural, said, shown, unpaidTitle } from './step.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
 const HEADLINE = {
   no_text: 'No text could be read', locked: 'This file is locked', unreadable: 'This file can’t be read', too_large: 'Too large to read',
-  ai_down: 'The AI didn’t answer', ai_refused: 'The AI wouldn’t read it', no_credit: 'The AI account has no credit', failed: 'Filing it failed',
+  ai_down: 'The AI didn’t answer', ai_refused: 'The AI wouldn’t read it', failed: 'Filing it failed',
 };
 const TOGETHER = { ...HEADLINE, ai_refused: 'The AI wouldn’t read them', failed: 'Filing them failed', unread_pages: 'Some pages can’t be read' };
 
@@ -126,7 +126,7 @@ function groupParts({ docs, key, group, others }, on) {
   }
   const credit = group === 'no_credit';
   return {
-    title, label: 'Not finished', ask: TOGETHER[group], why: credit ? reasonText(docs[0].reason) : `It happened to ${papers}. Nothing is lost.`,
+    title, label: 'Not finished', ask: credit ? unpaidTitle(docs[0].reason) : TOGETHER[group], why: credit ? reasonText(docs[0].reason) : `It happened to ${papers}. Nothing is lost.`,
     answers: [primary(`Retry all ${n}`, on.retryAll), credit && link('Open AI', '#/settings/ai'), apart],
   };
 }
@@ -210,7 +210,7 @@ function asked({ step, data, edit, on, me }, q) {
     const accept = step.accepts;
     const retry = review.can_retry;
     return {
-      ask: field === 'read' ? `Page ${q.page} can’t be read` : HEADLINE[review.cause] || 'It needs a look',
+      ask: field === 'read' ? `Page ${q.page} can’t be read` : review.cause === 'no_credit' ? unpaidTitle(review.reason) : HEADLINE[review.cause] || 'It needs a look',
       ...(review.cause === 'locked' && { why: accept ? LOCKED : LOCKED.replace(/, or .*$/, '.') }),
       answers: [
         retry ? primary('Try again', on.retry) : accept ? primary('File it as it is', on.asIs) : primary('Open the document', on.open),

@@ -23,7 +23,6 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
-	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/store"
@@ -96,7 +95,8 @@ func (p *Pipeline) Scope(ctx context.Context, rules []string) (reprocess.Scope, 
 		return found, nil
 	}
 	var raw json.RawMessage
-	err = p.withLimit(ctx, 0, cfg, cfg.Classify.Provider, c, func() (err error) {
+	// A person waits for this answer, so it takes no slot and waits out no pause.
+	err = p.reportCalls(ctx, 0, cfg, cfg.Classify.Provider, c, func() (err error) {
 		call, cancel := context.WithTimeout(ctx, p.fillWait)
 		defer cancel()
 		raw, _, err = c.Classify(call, cfg.Classify.Model, ask.System, ask.Rules, ask.User, ask.Schema)
@@ -231,9 +231,8 @@ func (p *Pipeline) Size(ctx context.Context, pr authz.Principal, s reprocess.Sub
 	}
 	var text int64
 	err = p.DB.R.QueryRowContext(ctx, `SELECT COALESCE(sum(min(?, COALESCE((SELECT sum(length(CAST(g.text AS BLOB))) FROM pages g
-		WHERE g.document_id = d.id AND (g.page IN (SELECT page FROM pages WHERE document_id = d.id ORDER BY page LIMIT ?)
-		OR g.page IN (SELECT page FROM pages WHERE document_id = d.id ORDER BY page DESC LIMIT ?))), 0))), 0) FROM documents d`+where, //nolint:gosec // conditions are fixed text and numbers
-		append([]any{classify.MaxTextChars, limits.ClassifyHeadPages, limits.ClassifyTailPages}, args...)...).Scan(&text)
+		WHERE g.document_id = d.id), 0))), 0) FROM documents d`+where, //nolint:gosec // conditions are fixed text and numbers
+		append([]any{classify.MaxTextChars}, args...)...).Scan(&text)
 	out.Bytes = int64(out.Documents)*int64(ask.Bytes()) + text
 	return out, err
 }
@@ -673,7 +672,8 @@ func (p *Pipeline) Client(ctx context.Context, provider ai.Provider) (*ai.Client
 	return p.Deps.Client(ctx, string(provider))
 }
 
-// Call is one full-price call for a document of a run, within the limiter.
+// Call is one full-price call for a document of a run, within the limiter; a
+// provider that asks to be waited for is, however long ctx allows.
 func (p *Pipeline) Call(ctx context.Context, run reprocess.Run, _ int64, c *ai.Client, ask ai.Ask) (json.RawMessage, ai.Usage, error) {
 	cfg, err := p.Settings.AI(ctx)
 	if err != nil {
@@ -682,12 +682,19 @@ func (p *Pipeline) Call(ctx context.Context, run reprocess.Run, _ int64, c *ai.C
 	var raw json.RawMessage
 	var usage ai.Usage
 	// All runs count as one document towards a provider refusing several.
-	err = p.withLimit(ctx, 0, cfg, string(run.Provider), c, func() (err error) {
+	send := func() (err error) {
 		call, cancel := context.WithTimeout(ctx, p.fillWait)
 		defer cancel()
 		raw, usage, err = c.Classify(call, run.Model, ask.System, ask.Rules, ask.User, ask.Schema)
 		return err
+	}
+	err = p.reportCalls(ctx, 0, cfg, string(run.Provider), c, func() error {
+		return p.request(ctx, string(run.Provider), 0, send)
 	})
+	// The wait alone returns ctx's own error, and nothing is in flight during it.
+	if err != nil && err == ctx.Err() {
+		err = errors.Join(err, &ai.Error{Kind: ai.Temporary, Unsent: true, Message: "stopped while waiting for the AI provider"})
+	}
 	p.used(ctx, run.Provider, run.Model, run.Way, ask.Bytes(), usage)
 	return raw, usage, err
 }

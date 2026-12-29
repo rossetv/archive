@@ -129,6 +129,10 @@ func renameForDesk() {
 // board's household files every paper known by then, so it comes after that.
 func addDeskPapers() {
 	for _, p := range slices.Concat(deskLately, deskWaiting) {
+		// Only a date that cannot be used is asked for where none is believed.
+		if p.file == "science-museum.pdf" {
+			p.answer["date"] = "Friday 14"
+		}
 		householdPapers = append(householdPapers, p.kept)
 	}
 	for _, p := range deskLong {

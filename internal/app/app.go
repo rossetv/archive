@@ -87,7 +87,7 @@ const (
 	publicRatePerMinute = 60
 	// jobWorkers is how many jobs run at once; the AI limiter and the shared
 	// decode slot bound the heavy parts further.
-	jobWorkers = 2
+	jobWorkers = 8
 )
 
 // App is the wired archive.
@@ -153,6 +153,11 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		return nil, err
 	}
 	if err := classify.FileUnread(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
+	// Before the workers start, so that no job of this start holds a paper back.
+	if err := pipeline.ReleaseDates(ctx, d, time.Now()); err != nil {
 		_ = d.Close()
 		return nil, err
 	}

@@ -302,7 +302,15 @@ test('a reason stored with advice to open the document is shown without it', asy
   await expect(bar(page)).toContainText('OpenAI refused this document. OpenAI said: nope');
 });
 
-test('the box for another sender does not offer again what the question offered', async ({ page, standin }) => {
+test('a paper stopped by a spend limit is not said to be out of credit', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  const reason = 'OpenAI has reached a spend limit you set; raise or remove it at OpenAI, then press Test in Settings, AI.';
+  await doubts(page, id, [], { cause: 'no_credit', can_retry: true, reason });
+  await page.goto(`/#/review/${id}`);
+  await expect(bar(page)).toContainText('The AI account has reached a spend limit');
+});
+
+test('the box for another sender does not offer again what the question offered',async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   await doubts(page, id, [doubt('sender', 'Someone else signed it', null, 'Oakridge School')]);
   await page.goto(`/#/review/${id}`);
@@ -1373,7 +1381,14 @@ for (const [how, settle] of Object.entries({
 
 const fileElsewhere = (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) });
 // From here on the page's own looks at what waits get no answer, so that it is the person's own answer that finds out.
-const unheard = (page) => page.route(/\/api\/activity(\?|$)/, () => {});
+async function unheard(page) {
+  const looks = /\/api\/activity(\?|$)/;
+  const cut = new Set();
+  await page.route(looks, (route) => { cut.add(route.request()); });
+  // A look already on its way is answered first, or it could still tell of what the test does next.
+  const sent = (await page.requests()).filter((r) => looks.test(r.url()));
+  await expect.poll(() => sent.filter((r) => !cut.has(r) && !r.existingResponse() && !r.failure()).length).toBe(0);
+}
 const typeAndEnter = async (page) => (await typeTitle(page, 'Mine')).press('Enter');
 // The field is still open with what was typed.
 const enterAgain = async (page) => { await read_it(page); await bar(page).getByRole('textbox').press('Enter'); };

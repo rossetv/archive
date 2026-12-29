@@ -158,8 +158,11 @@ func shape(a attributes.Attribute) object {
 	case attributes.Several:
 		return append(list, hint("as many as the rules say, one name each; empty when none"))
 	case attributes.ID:
-		return closed(object{{"id", str}, {"others", list}},
-			hint("the main one as printed, or empty, and any others that are printed"))
+		what := "the main one as printed, or empty, and any others that are printed"
+		if a.Builtin == "account" {
+			what += ". A direct debit mandate reference (UMR) is not an account"
+		}
+		return closed(object{{"id", str}, {"others", list}}, hint(what))
 	case attributes.Amount:
 		return closed(object{{"figure", str}, {"currency", str}},
 			hint("the figure as printed, without its currency, or empty; the currency as its three-letter ISO 4217 code, from the sign or word printed and, "+
@@ -180,7 +183,7 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 	var fields []string
 	if only == "" {
 		add("title", str)
-		add("date", typed("string", described("YYYY-MM-DD or empty")))
+		add("date", typed("string", described("YYYY-MM-DD, or empty where the document prints no date of its own. Then doubt nothing about the date and never call confidence low for it. A doubt about the date lists only dates that could be the document's own")))
 		fields = []string{"title", "date"}
 	}
 	for _, a := range asked(set, only) {

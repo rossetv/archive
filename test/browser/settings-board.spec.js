@@ -51,7 +51,7 @@ async function addresses(page, standin) {
     ['collections', '.p-collections'], ['ai', '.p-ai'], ['email', '.p-email'], ['claude', '.p-claude'],
     ['signin', '.p-signin'], ['log', '.p-log'], ['rules', '.p-filing'], ['attributes', '.p-filing'], ['taxonomy', '.p-filing'],
     ['confirmations', '.p-email'],
-    [`rules/${rules[0].id}`, '.p-filing', role('button', /^All instructions|^Done|^Cancel/)],
+    [`rules/${rules[0].id}`, '.p-filing', (panel) => panel.locator('li.open').getByRole('button', { name: 'Delete', exact: true })],
     ['attributes/amount', '.p-filing', value('Name of the detail'), 'Amount'],
     ['collections/1', '.p-collections', has('What goes where')],
     [`collections/in-${car.id}`, '.p-collections', (panel) => panel.getByRole('button', { name: /^Car,/, pressed: true })],
@@ -494,6 +494,8 @@ async function unmoved(page, root, slow, path) {
   let last;
   await expect.poll(async () => {
     before = last;
+    // A panel still growing can stand still between two looks where frames are slow to come.
+    await settled(page);
     last = await shown(page, root);
     return JSON.stringify(before) === JSON.stringify(last);
   }, { intervals: [500] }).toBe(true);

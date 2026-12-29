@@ -6,6 +6,7 @@ import { held } from './save.js';
 import { dot } from './parts.js';
 import { NAMES, standing } from './board.js';
 import { midSentence } from './ui.js';
+import { UNPAID, unpaid } from './advice.js';
 
 const PLACES = { confirmations: 'email', rules: 'filing', attributes: 'filing', taxonomy: 'filing' };
 const ACTS = { ai_key: 'Add a key', ai_models: 'Choose them', public_url: 'Set it', mail: 'Set it up', mail_sender: 'Say who', claude: 'Show me how' };
@@ -50,7 +51,7 @@ function aiFault({ summary }) {
   if (/^Add the/.test(summary)) return is(pageless(summary), 'Documents wait until there is one.', 'Add the key');
   if (/model/.test(summary)) return is(pageless(summary), 'Documents wait, and start again once another model is saved.', 'Choose a model', '#/settings/ai');
   if (/refused the key|refused this key|key was refused|refused access/.test(summary)) return is(pageless(summary), 'Documents wait until there is a new one.', 'Replace the key');
-  if (/out of credit/.test(summary)) return is(`${provider} is out of credit`, 'Documents wait, and start again once there is credit and you press Test.', undefined, '#/settings/ai');
+  if (UNPAID.test(summary)) return is(`${provider} ${unpaid(summary).is}`, `${unpaid(summary).fix}, then press Test. Documents wait until you do.`, undefined, '#/settings/ai');
   return is(pageless(summary), 'Nothing is lost; documents waiting for the AI are tried again.', undefined, '#/settings/ai');
 }
 

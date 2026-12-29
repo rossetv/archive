@@ -216,7 +216,12 @@ export async function showAdded() {
   return open({ sort: 'added' });
 }
 
-const GAPS = [2000, 4000, 8000, 15000, 30000, 60000];
+// How often the server is asked while files are being read: often, as Activity does, and seldom once nothing has
+// moved for long.
+const SOON = 2000;
+const OFTEN = 4000;
+const LONG = 120_000;
+const SELDOM = 30_000;
 const LIST_WAIT = 3000;
 // The newest the server is asked for; one further down is asked for by itself, a few at a time.
 const NEWEST = 100;
@@ -233,6 +238,8 @@ const unsettled = (r) => r.state === 'needs' || r.answered;
 
 let asking = false;
 let askAgain = false;
+// When a file being read last got further.
+let movedAt = 0;
 
 // Asks once what became of the files being read, and of those that need a look.
 async function ask(answered) {
@@ -247,22 +254,40 @@ async function ask(answered) {
   const mine = era;
   try {
     let docs = open.length === 1 ? [] : (await api.get(`/api/documents?sort=added&limit=${NEWEST}`)).documents;
-    const far = open.filter((r) => !docs.some((d) => d.id === r.id)).slice(0, ALONE);
+    // The newest is read first, so of those too far down the last added are asked about, and those still being read
+    // before those already answered.
+    const far = open.filter((r) => !docs.some((d) => d.id === r.id)).sort((a, b) => (a.state === 'read') - (b.state === 'read')).slice(-ALONE);
     docs = docs.concat(await Promise.all(far.map((r) => one(r.id))));
     if (mine !== era) return;
-    const news = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([r, d]) => d && (d.in_trash || d.unseen || stateOf(d) !== r.state));
+    const found = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([, d]) => d);
+    const news = found.filter(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued));
+    // Said on the first answer too: a list may have been read while the paper still waited.
+    const turned = found.filter(([r, d]) => d.status === 'processing' && r.queued !== Boolean(d.queued));
+    for (const [r, d] of turned) r.queued = Boolean(d.queued);
+    if (turned.length) dispatchEvent(new CustomEvent('archive:queued', { detail: turned.map(([, d]) => d) }));
+    // A new step is movement too, though the tray says nothing of it.
+    if (news.length || found.some(([r, d]) => d.step !== r.step)) {
+      for (const [r, d] of found) r.step = d.step;
+      movedAt = Date.now();
+      const slow = rows.filter((r) => r.slow);
+      for (const r of slow) r.slow = false;
+      if (slow.length && !news.length) changed();
+    }
     if (!news.length) return;
-    // The Library shows them first, so that the tray and the new rows come together.
-    const shown = [];
-    dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
-    // A list that is slow to answer holds the tray only so long.
-    await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
-    if (mine !== era) return;
+    // A paper that only begins to be read, or goes back to the queue, is not worth reading the Library again for.
+    if (news.some(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state)) {
+      // The Library shows them first, so that the tray and the new rows come together.
+      const shown = [];
+      dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
+      // A list that is slow to answer holds the tray only so long.
+      await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
+      if (mine !== era) return;
+    }
     for (const [r, d] of news) {
       if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
       else if (d.unseen) Object.assign(r, { state: 'added', answered: false });
-      else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, slow: false });
+      else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, queued: Boolean(d.queued) });
     }
     changed();
     if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) sayAll();
@@ -277,20 +302,22 @@ async function ask(answered) {
 
 let following = 0;
 
-// A few requests with growing gaps, none while the tab is hidden. A file still being read after them is asked about
-// only when the page moves or hears something itself.
+// Asks again and again while files are being read, not while the tab is hidden. Once nothing has moved for long they
+// are said to be still being read, which lets the tray be closed.
 async function follow() {
   const mine = ++following;
-  const reading = () => rows.some((r) => r.state === 'read');
-  for (const gap of GAPS) {
-    if (!reading()) return;
+  const reading = () => rows.filter((r) => r.state === 'read');
+  const still = () => Date.now() - movedAt >= LONG;
+  movedAt = Date.now();
+  for (let gap = SOON; reading().length; gap = still() ? SELDOM : OFTEN) {
     await new Promise((resolve) => setTimeout(resolve, gap));
     if (document.hidden) await new Promise((resolve) => document.addEventListener('visibilitychange', resolve, { once: true }));
     if (mine !== following) return;
     await ask();
+    const fresh = still() ? reading().filter((r) => !r.slow) : [];
+    for (const r of fresh) r.slow = true;
+    if (fresh.length) changed();
   }
-  for (const r of rows) if (r.state === 'read') r.slow = true;
-  changed();
 }
 
 function hearNews() {
@@ -346,10 +373,16 @@ async function send() {
   sending = true;
   const mine = era;
   const sent = [];
+  let followed = false;
   for (let row; (row = rows.find((r) => r.state === 'wait'));) {
     await sendOne(row);
     if (mine !== era) return;
     if (row.id) sent.push(row);
+    // Followed from the first one being read: many files take a while to send.
+    if (row.state === 'read' && !followed) {
+      followed = true;
+      follow();
+    }
     changed();
   }
   sending = false;

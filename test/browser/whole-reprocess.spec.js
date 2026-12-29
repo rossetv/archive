@@ -95,7 +95,8 @@ test('digital or scanned is turned on from the box for nothing, with no AI calle
   test.slow();
   await home(page);
   const before = await batches(standin);
-  await page.getByRole('button', { name: 'Scanned or digital', exact: true }).click();
+  await box(page).fill('I want all documents to be classified whether they’re a digital born document, or scanned document');
+  await box(page).press('Enter');
   await expect(card(page).getByText('Costs nothing.')).toBeVisible();
   await expect(filed(page)).toBeChecked();
   await expect(main(page)).toHaveText('Turn on and start');
@@ -116,8 +117,8 @@ test('a reworded instruction says its cost before anything is sent, and then red
   page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/api/reprocess') starts.push(r.url()); });
   await line(page, 4).click();
   await words(page).fill('Always write in British English.');
-  await panel(page).getByRole('button', { name: 'Done' }).click();
-  const offer = page.getByRole('group', { name: 'Saved for new documents' });
+  await panel(page).locator('li.open').getByRole('button', { name: 'Save', exact: true }).click();
+  const offer = page.getByRole('group', { name: /is saved for new documents$/ });
   await offer.getByRole('button', { name: /filed ones? too$/ }).click();
   const asked = panel(page).getByRole('group', { name: /documents already filed\?$/ });
   await expect(asked).toContainText(/(About|Less than) \$\d/);

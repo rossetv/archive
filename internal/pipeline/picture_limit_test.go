@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/ai"
-	"github.com/rossetv/archive/internal/limits"
 )
 
 // nearLimit leaves room for no further call once the first is made.
@@ -156,13 +155,19 @@ func TestPicturesOfRefusedAndRepeatedCallsAreCounted(t *testing.T) {
 }
 
 func TestARefusedAnswerLengthCountsNoPictureTwice(t *testing.T) {
+	const pages = 9
 	e := newEnv(t, 0)
 	refused := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if bytes.Contains(body, []byte(`"max_output_tokens":32000`)) && bytes.Contains(body, []byte("input_image")) {
 			e.fake.mu.Lock()
-			refused++
+			if refused++; refused == 1 {
+				// Room for each page once and no more.
+				if _, err := e.db.W.Exec(`UPDATE documents SET ai_pictures = ai_pictures + ?`, maxDocumentPictures-pages); err != nil {
+					t.Error(err)
+				}
+			}
 			e.fake.mu.Unlock()
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":{"param":"max_output_tokens"}}`)
@@ -175,10 +180,10 @@ func TestARefusedAnswerLengthCountsNoPictureTwice(t *testing.T) {
 	e.p.Deps.Client = func(context.Context, string) (*ai.Client, error) {
 		return ai.New(ai.OpenAI, "test-key", ai.WithBaseURL(srv.URL)), nil
 	}
-	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, limits.MaxPages)...))
+	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, pages)...))
 	e.status(t, id, "ready")
 	e.jobsIdle(t)
-	if n, got := e.ocrImages(), e.pictures(t, id); n != limits.MaxPages || got != strconv.Itoa(limits.MaxPages) {
+	if n, got := e.ocrImages(), e.pictures(t, id); n != pages || got != strconv.Itoa(maxDocumentPictures) {
 		t.Errorf("%d pictures read, count %s, want each page once", n, got)
 	}
 	e.fake.mu.Lock()

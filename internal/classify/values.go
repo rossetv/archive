@@ -114,7 +114,7 @@ func newReading(in Input, list attributes.Set) reading {
 	r := reading{offered: map[string][]offer{}}
 	var pages []string
 	for _, p := range pickPages(in.Pages) {
-		pages = append(pages, pageText(p.Text))
+		pages = append(pages, p.Text)
 	}
 	r.text = strings.Join(pages, "\n")
 	if in.Attributes == nil {
@@ -320,6 +320,15 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 			r.drop(a)
 		}
 	}
+	// No date is asked for where the model gave none that could not be used.
+	undated := r.Undated && !r.BadDate
+	var date *Doubt
+	if undated {
+		if i := slices.IndexFunc(r.Doubts, func(d Doubt) bool { return d.Field == "date" }); i >= 0 {
+			forgot := r.Doubts[i]
+			date, r.Doubts = &forgot, slices.Delete(r.Doubts, i, i+1)
+		}
+	}
 	// What it says of the document as a whole is no reason to ask about one detail.
 	if !r.Low {
 		r.Reason = ""
@@ -327,6 +336,9 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	var kept []Doubt
 	for _, d := range r.Doubts {
 		if byPerson(d.Field) {
+			if r.Reason == d.Why {
+				r.Reason = ""
+			}
 			continue
 		}
 		// The title and the date have no setting of their own, so a slight doubt
@@ -352,11 +364,72 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
+	overDate := undated && aboutDate(r.Reason, date)
+	if date != nil || overDate {
+		r.NoDate = &DateQuestion{Doubt: date}
+		if overDate {
+			r.NoDate.Reason = r.Reason
+		}
+	}
+	switch {
+	case len(kept) > 0 && undated:
+		// The questions left speak for themselves.
+		r.Reason = ""
+	case len(kept) == 0 && (overDate || r.lowOverNothing(undated, byPerson)):
+		r.Low, r.Reason = false, ""
+	}
 	// A low reading waits even where nothing of it is asked about, unless a
 	// person has answered every doubt it named.
 	answered := len(r.named) > 0 && !slices.ContainsFunc(r.named, func(key string) bool { return !byPerson(key) })
 	r.NeedsLook = len(kept) > 0 || r.Low && !answered
 	return r.NeedsLook
+}
+
+// DateMissing is why a document without a date waits where nothing else was said.
+const DateMissing = "The date is missing"
+
+var dateWord = regexp.MustCompile(`(?i)\b(dates?|dated|undated)\b`)
+
+// notADate speaks of how current something is, not of a date.
+var notADate = regexp.MustCompile(`(?i)\b(up[ -]to|out[ -]of|(year|month)[ -]to)[ -]date\b`)
+
+// aboutDate reports whether reason, why a document without a date was to wait,
+// is about that date. date is the doubt about it: without one, a reason that
+// mentions a date may be about anything.
+func aboutDate(reason string, date *Doubt) bool {
+	if date == nil {
+		return reason == DateMissing
+	}
+	return reason == "" || reason == DateMissing || reason == date.Why || dateWord.MatchString(notADate.ReplaceAllString(reason, ""))
+}
+
+// lowOverNothing reports whether all that made the reading low is what the
+// document does not print, so that there is nothing to look at.
+func (r *Result) lowOverNothing(undated bool, byPerson func(key string) bool) bool {
+	isSilent := func(is func(Doubt) bool) bool { return slices.ContainsFunc(r.silent, is) }
+	if len(r.silent) == 0 || slices.ContainsFunc(r.named, func(key string) bool {
+		return !byPerson(key) && (!undated || key != "date") && !isSilent(func(d Doubt) bool { return d.Field == key })
+	}) {
+		return false
+	}
+	return r.Reason == "" || isSilent(func(d Doubt) bool { return r.Reason == d.Why })
+}
+
+// Stored is the reading that a filed document without a date waits on, for Settle
+// to judge as it would a new one.
+func Stored(set attributes.Set, reason string, doubts []Doubt) Result {
+	r := Result{Low: true, Undated: true, Reason: reason, asked: asked(set, "")}
+	for _, d := range doubts {
+		r.named = append(r.named, d.Field)
+		a, ok := r.asked.ByKey(d.Field)
+		switch {
+		case ok && d.Value == "" && d.Printed == "" && len(d.Others) == 0 && len(d.Accounts) == 0 && unprintedIsSilent(a, given{}, nil):
+			r.silent = append(r.silent, d)
+		case ok || d.Field == "title" || d.Field == "date":
+			r.Doubts = append(r.Doubts, d)
+		}
+	}
+	return r
 }
 
 // naming is why d is asked, saying which names it is about where that is only
@@ -435,8 +508,8 @@ var fieldOf = map[string]Field{
 }
 
 // cleanDoubts keeps one doubt for each field that is still open, bounded like
-// the values themselves.
-func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
+// the values themselves. It returns apart those with nothing to ask about.
+func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, silent []Doubt) {
 	open := map[string]bool{"title": true, "date": true}
 	for _, x := range list {
 		open[x.Key] = !slices.Contains(in.ByHand, x.Key)
@@ -446,7 +519,6 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 		delete(open, "tag")
 		delete(open, "note")
 	}
-	var out []Doubt
 	for _, d := range a.Doubts {
 		field := strings.ToLower(d.Field)
 		if !open[field] || in.SetByPerson&fieldOf[field] != 0 {
@@ -480,13 +552,14 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 			}
 			if ok {
 				clipped.Value = v.word()
-			} else if unprintedIsSilent(x) && len(clipped.Others) == 0 {
+			} else if len(clipped.Others) == 0 && unprintedIsSilent(x, g, d.Others) {
+				silent = append(silent, clipped)
 				continue
 			}
 		}
 		out = append(out, clipped)
 	}
-	return out
+	return out, silent
 }
 
 // doubtedNames are those of the names held for x that any of its doubts gives.
@@ -503,7 +576,11 @@ func (r reading) doubtedNames(doubts []Doubt, x attributes.Attribute, held []str
 }
 
 // unprintedIsSilent reports whether x holds only what the document prints, so
-// that with nothing printed there is no question to put.
-func unprintedIsSilent(a attributes.Attribute) bool {
+// that with nothing printed there is no question to put. A date the model gave or
+// offered is on the paper, though not one that can be stored.
+func unprintedIsSilent(a attributes.Attribute, g given, offered []Alternative) bool {
+	if a.Kind == attributes.Date {
+		return strings.TrimSpace(g.s) == "" && !slices.ContainsFunc(offered, func(o Alternative) bool { return strings.TrimSpace(o.Value) != "" })
+	}
 	return a.Kind == attributes.ID || a.Kind == attributes.Amount || a.Builtin == "number"
 }

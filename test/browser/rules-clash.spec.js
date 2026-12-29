@@ -19,7 +19,7 @@ test.describe.configure({ mode: 'parallel' });
 const PATH = '/#/settings/rules';
 const rows = (page) => page.locator('.sheet-of li.sb-line');
 const row = (page, n) => rows(page).nth(n - 1);
-const foot = (page) => page.locator('.clash-foot');
+
 const dialog = (page) => page.getByRole('dialog', { name: 'Filing' });
 const clash = (page, n, other) => row(page, n).getByRole('button', { name: `Clashes with line ${other}` });
 const press = (scope, name) => scope.getByRole('button', { name, exact: true }).click();
@@ -57,6 +57,9 @@ test.describe('a clash with a suggestion', () => {
     await open(page, await named(page, 3, 5));
     await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
     await expect(clash(page, 5, 3)).toHaveAttribute('aria-expanded', 'false');
+    // The other line is called by its heading too.
+    const [, heading] = /^([^:]+):/.exec((await texts(page))[4]);
+    await expect(clash(page, 3, 5)).toHaveText(`Clashes with line 5, ${heading}`);
     await expect(row(page, 3).locator('.clash-quote mark')).toHaveText(['Spell out the currency in a note', 'keep the currency symbol or code the document uses and its own number format']);
     await expect(row(page, 3)).toContainText('If you do nothing, line 3 wins, because it is nearer the top.');
     await expect(row(page, 3).locator('.clash-instead')).toHaveCount(2);
@@ -70,10 +73,12 @@ test.describe('a clash with a suggestion', () => {
     const before = await texts(page);
     await clash(page, 3, 5).click();
     expect(writes).toEqual([]);
-    await press(row(page, 3), 'Use this');
+    await press(row(page, 3), 'Use both');
     await expect.poll(async () => (await texts(page))[2]).not.toBe(before[2]);
     expect((await texts(page))[4]).not.toBe(before[4]);
-    await press(foot(page), 'Put the wording back');
+    // Once, under the line the press was made on.
+    await expect(page.getByRole('button', { name: 'Put the wording back' })).toHaveCount(1);
+    await press(row(page, 3), 'Put the wording back');
     await expect.poll(() => texts(page)).toEqual(before);
     // The words are checked again, so the server knows of the clash once more and the sheet marks it. Waited for
     // there first: the mark flashes up from what the page held until the sheet has read anew.
@@ -115,6 +120,20 @@ test.describe('a clash with a suggestion', () => {
     expect(await texts(page)).toEqual(before);
   });
 
+  test('keeping both, answered after the keyboard has gone elsewhere, leaves it there', async ({ page }) => {
+    let free;
+    const answered = new Promise((resolve) => { free = resolve; });
+    await page.route('**/api/rule-advice/keep-both', async (route) => { await answered; await route.continue(); });
+    await open(page);
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Keep both as they are');
+    const box = page.getByRole('textbox', { name: 'Tell Archive how to file, in your own words' });
+    await box.focus();
+    free();
+    await expect(row(page, 3)).toContainText('You kept this and line 5 as they are.');
+    await expect(box).toBeFocused();
+  });
+
   test('a deleted line takes its clash along', async ({ page }) => {
     await open(page);
     await expect(clash(page, 5, 3)).toBeVisible();
@@ -127,19 +146,73 @@ test.describe('a clash with a suggestion', () => {
     await open(page);
     const before = await texts(page);
     await clash(page, 3, 5).click();
-    await press(row(page, 3), 'Use this');
+    await press(row(page, 3), 'Use both');
     await expect.poll(async () => (await texts(page))[4]).not.toBe(before[4]);
     await edit(page, 5).click();
     await page.getByRole('textbox', { name: 'Heading' }).fill('');
     await words(page).fill('Keep the made-up typed words.');
-    await press(page.getByRole('dialog'), 'Done');
+    await press(page.getByRole('dialog'), 'Save');
     await expect.poll(async () => (await texts(page))[4]).toBe('Keep the made-up typed words.');
-    await press(foot(page), 'Put the wording back');
+    await press(row(page, 3), 'Put the wording back');
     await expect.poll(async () => (await texts(page))[2]).toBe(before[2]);
     expect((await texts(page))[4]).toBe('Keep the made-up typed words.');
   });
 
-  test('a clash the server still holds after a refusal stays on the sheet', async ({ page, expectError }) => {
+  test('putting one line back leaves the way back of the other, open and typed in, for when it is cancelled', async ({ page }) => {
+    await open(page);
+    const before = await texts(page);
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Use both');
+    await expect.poll(async () => (await texts(page))[4]).not.toBe(before[4]);
+    await edit(page, 5).click();
+    await words(page).fill('Typed and then given up.');
+    // Read anew only once the putting back is saved.
+    const read = page.waitForResponse('**/api/rule-advice?list=filing');
+    await press(row(page, 3), 'Put the wording back');
+    await (await read).finished();
+    expect((await texts(page))[2]).toBe(before[2]);
+    await press(row(page, 5), 'Cancel');
+    await press(row(page, 5), 'Put the wording back');
+    await expect.poll(() => texts(page)).toEqual(before);
+  });
+
+  test('a line whose deletion is refused comes back with a clash that opens', async ({ page, expectError }) => {
+    await open(page);
+    await expect(clash(page, 3, 5)).toBeVisible();
+    expectError(422, '/api/rules');
+    await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.fallback()));
+    await edit(page, 3).click();
+    await press(row(page, 3), 'Delete');
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    await expect(words(page)).toBeVisible();
+    await clash(page, 3, 5).click();
+    await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  test('a refused putting back leaves the way back where it was', async ({ page, expectError }) => {
+    await open(page);
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Use both');
+    await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
+    const used = await texts(page);
+    expectError(422, '/api/rules');
+    await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.fallback()));
+    await press(row(page, 3), 'Put the wording back');
+    await expect(page.getByRole('alert')).toHaveText(/not today/i);
+    await expect(row(page, 3).getByRole('button', { name: 'Put the wording back' })).toBeVisible();
+    expect(await texts(page)).toEqual(used);
+  });
+
+  test('a clash of the line being written offers nothing to save over the typed words', async ({ page }) => {
+    await open(page);
+    await clash(page, 3, 5).click();
+    await edit(page, 3).click();
+    await words(page).fill('Typed and not saved yet.');
+    await expect(row(page, 3)).toContainText('is checked again once this is saved');
+    await expect(page.getByRole('button', { name: /^(Use both|Use this)$/ })).toHaveCount(0);
+  });
+
+  test('a clash the server still holds after a refusal stays on the sheet',async ({ page, expectError }) => {
     expectError(404, '/api/rule-advice/keep-both');
     await page.route('**/api/rule-advice/keep-both', (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
     await open(page);
@@ -215,7 +288,7 @@ test.describe('a clash the AI asks about', () => {
     await standin.control('/ai', { mode: 'ok' });
     await again.press('Enter');
     await expect(row(page, 3).locator('.clash-instead').first()).toBeVisible();
-    await expect(row(page, 3).getByRole('button', { name: 'Use this' })).toBeFocused();
+    await expect(row(page, 3).getByRole('button', { name: 'Use both' })).toBeFocused();
 
     await page.goto('/#/library');
     await page.reload();
@@ -270,7 +343,7 @@ test.describe('two lines to be made one', () => {
     await clash(page, 3, 5).click();
     await press(row(page, 3), 'Merge into one');
     await expect.poll(async () => (await texts(page)).length).toBe(before.length - 1);
-    await press(foot(page), 'Put the wording back');
+    await press(row(page, 3), 'Put the wording back');
     await expect.poll(() => texts(page)).toEqual(before);
   });
 });

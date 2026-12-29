@@ -4,12 +4,12 @@ import (
 	"cmp"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"strings"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 )
-
-const reasonNoDate = "The date is missing"
 
 // noDateNote is what the history keeps where Archive found that a document has
 // no date: the question it did not ask, so that Undo can.
@@ -58,7 +58,7 @@ func (n noDateNote) words() string {
 		}
 	}
 	out := "Marked as having no date"
-	if why = strings.TrimRight(why, ". "); why != "" && why != reasonNoDate {
+	if why = strings.TrimRight(why, ". "); why != "" && why != classify.DateMissing {
 		out += ". " + why
 	}
 	if len(seen) > 0 {
@@ -104,7 +104,7 @@ func (e *editor) askDate(doc, hid int64, n noDateNote) error {
 		stored = marshal(doubts).String
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = 'date', reason = ?, doubts = ?, doubt = 0 WHERE id = ?",
-		cmp.Or(reason, reasonNoDate), stored, doc); err != nil {
+		cmp.Or(reason, classify.DateMissing), stored, doc); err != nil {
 		return err
 	}
 	_, err := e.tx.ExecContext(e.ctx, "UPDATE history SET new = ? WHERE id = ?", marshal(n).String, hid)
@@ -123,10 +123,77 @@ func (e *editor) unaskDate(doc, hid int64) (bool, error) {
 	if !ok || n.Was == nil {
 		return false, nil
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET step = ?, reason = ?, doubts = ? WHERE id = ?", n.Was.Step, n.Was.Reason, n.Was.Doubts, doc); err != nil {
+	was := *n.Was
+	// Given back once: a later question about the date is not this one.
+	n.Was = nil
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET new = ? WHERE id = ?", marshal(n).String, hid); err != nil {
+		return false, err
+	}
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET step = ?, reason = ?, doubts = ? WHERE id = ?", was.Step, was.Reason, was.Doubts, doc); err != nil {
 		return false, err
 	}
 	// Set on its own: the change of reason above would clear it.
-	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", n.Was.Doubt, doc)
+	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, doc)
 	return true, err
+}
+
+// settleDate ends the wait of d for its date. What it waited for before Undo put
+// that question comes back, unless it was answered since.
+func (e *editor) settleDate(d *docState) error {
+	var hid int64
+	var raw string
+	err := e.tx.QueryRowContext(e.ctx, `SELECT h.id, h.new ->> '$.was' FROM history h WHERE h.document_id = ? AND h.field = 'date'
+		AND h.undone_at IS NOT NULL AND `+IsNoDateNote+` AND h.new ->> '$.was' IS NOT NULL
+		AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = h.document_id AND r.field IN ('reread', 'reclassify') AND r.at >= h.undone_at)
+		ORDER BY h.id DESC LIMIT 1`, d.id).Scan(&hid, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return e.markReady(d.id)
+	}
+	if err != nil {
+		return err
+	}
+	var was waited
+	if err := json.Unmarshal([]byte(raw), &was); err != nil {
+		return err
+	}
+	if open, err := e.stillOpen(d, was); err != nil {
+		return err
+	} else if !open {
+		return e.markReady(d.id)
+	}
+	_, err = e.unaskDate(d.id, hid)
+	return err
+}
+
+// stillOpen reports whether what d waited for has still to be answered. As with
+// any document in doubt, correcting one of the details settles it.
+func (e *editor) stillOpen(d *docState, was waited) (bool, error) {
+	var doubts []classify.Doubt
+	if was.Doubts != "" {
+		if err := json.Unmarshal([]byte(was.Doubts), &doubts); err != nil {
+			return false, err
+		}
+	}
+	if was.Step == "sender" {
+		doubts = append(doubts, classify.Doubt{Field: "sender"})
+	}
+	set, err := e.attrs()
+	if err != nil {
+		return false, err
+	}
+	open := len(doubts) == 0
+	for _, q := range doubts {
+		a, ok := set.ByKey(q.Field)
+		marked := d.bits&markOf(attributes.HistoryField(q.Field)) != 0
+		if ok && added(a) {
+			if marked, err = e.marked(d.id, q.Field); err != nil {
+				return false, err
+			}
+		}
+		if marked {
+			return false, nil
+		}
+		open = open || !ok || a.On()
+	}
+	return open, nil
 }

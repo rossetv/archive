@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/classify"
 )
 
@@ -43,6 +44,44 @@ func TestPuttingBackClaudesUndoOfNoDateLeavesTheOtherQuestions(t *testing.T) {
 	}
 	if got := all(); got != was {
 		t.Errorf("put back: %s, want %s", got, was)
+	}
+}
+
+func TestAnsweringAnUndoneNoDateLeavesTheOtherQuestions(t *testing.T) {
+	ctx := context.Background()
+	date := api.PatchRequest{Date: str("2026-02-03")}
+	sender := &api.SetRef{Name: "Brand New Ltd"}
+	edit := func(r api.PatchRequest) func(*Store) error {
+		return func(s *Store) error { _, err := s.Edit(ctx, boss, 1, r); return err }
+	}
+	noDate := func(s *Store) error { _, err := s.NoDate(ctx, boss, 1); return err }
+	for name, c := range map[string]struct {
+		answers []func(*Store) error
+		want    string
+	}{
+		"a date":               {[]func(*Store) error{edit(date)}, doubtedState},
+		"no date":              {[]func(*Store) error{noDate}, doubtedState},
+		"the other one too":    {[]func(*Store) error{edit(api.PatchRequest{Date: date.Date, Sender: sender})}, settledState},
+		"the other one before": {[]func(*Store) error{edit(api.PatchRequest{Sender: sender}), noDate}, settledState},
+		"read again since": {[]func(*Store) error{func(s *Store) error {
+			exec(t, s, "INSERT INTO history (document_id, at, field) VALUES (1, 4102444800, 'reread')")
+			return nil
+		}, noDate}, settledState},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := undated(t)
+			if _, err := s.Undo(ctx, boss, 900); err != nil {
+				t.Fatal(err)
+			}
+			for _, answer := range c.answers {
+				if err := answer(s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := state(t, s); got != c.want {
+				t.Errorf("then it is %s, want %s", got, c.want)
+			}
+		})
 	}
 }
 

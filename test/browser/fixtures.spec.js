@@ -39,3 +39,16 @@ test('a script that fails while its page stays is a failure', async ({ page }) =
   await openTrash(page, (route) => route.abort());
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
+
+test('a resize told of a frame later is no failure', async ({ page }) => {
+  await page.goto('/#/trash');
+  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+  // Each callback makes a change that only the next frame can tell of.
+  const said = await page.evaluate(() => new Promise((resolve) => {
+    addEventListener('error', (e) => resolve(e.message), { once: true });
+    const box = document.body.appendChild(document.createElement('div'));
+    let width = 10;
+    new ResizeObserver(() => { if (width < 15) box.style.width = `${++width}px`; }).observe(box);
+  }));
+  expect(said).toContain('ResizeObserver loop');
+});

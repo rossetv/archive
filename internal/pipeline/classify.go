@@ -80,6 +80,11 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepClassifying); err != nil {
 		return err
 	}
+	// Before the names are read: one made in between counts as made since.
+	last, err := p.lastIDs(ctx)
+	if err != nil {
+		return err
+	}
 	in, set, err := p.classifyInput(ctx, d, "")
 	if err != nil {
 		return err
@@ -106,16 +111,35 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
 		return err
 	}
-	// Both calls in one report, so that only the outcome counts towards the
+	used := func() {
+		p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
+	}
+	held := false
+	defer func() {
+		if held {
+			naming.end()
+		}
+	}()
+	// All calls in one report, so that only the outcome counts towards the
 	// provider's health.
 	err = p.reportCalls(ctx, d.id, cfg, cfg.Classify.Provider, c, func() error {
 		err := p.request(ctx, cfg.Classify.Provider, d.id, ask)
-		if !hasAdded(in.Attributes) || !badRequest(err) {
+		if hasAdded(in.Attributes) && badRequest(err) {
+			in.Attributes = classify.Base(full)
+			err = p.request(ctx, cfg.Classify.Provider, d.id, ask)
+			refusedNow = err == nil
+		}
+		if err != nil {
 			return err
 		}
-		in.Attributes = classify.Base(full)
-		err = p.request(ctx, cfg.Classify.Provider, d.id, ask)
-		refusedNow = err == nil
+		used()
+		held, err = p.nameOnce(ctx, cfg.Classify.Provider, d, last, &in, &res, func() error {
+			err := ask()
+			if err == nil {
+				used()
+			}
+			return err
+		})
 		return err
 	})
 	if err != nil {
@@ -124,7 +148,6 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if hasAdded(in.Attributes) && p.Health != nil {
 		p.Health.Forget(health.Attributes)
 	}
-	p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
 	var pl classifyPayload
 	payloadOf(job, &pl)
 	if err := p.applyClassification(ctx, d, set, in.Attributes, res, pl.GaveUp, later || refusedNow); err != nil {
@@ -176,21 +199,11 @@ func (p *Pipeline) classifyInput(ctx context.Context, d document, only string) (
 	if err != nil {
 		return in, set, err
 	}
-	vis, args := authz.Visible(pr, "d", authz.Live)
 	if in.Attributes, err = attributes.Load(ctx, p.DB.R); err != nil {
 		return in, set, err
 	}
-	in.Names = map[string][]classify.Name{}
-	for _, x := range in.Attributes {
-		if !x.On() || only != "" && x.Key != only || x.Kind != attributes.One && x.Kind != attributes.Several {
-			continue
-		}
-		src := x.Source()
-		q := `SELECT v.name, COUNT(d.id) FROM ` + src.Values + ` v JOIN ` + src.Links + ` j ON j.value_id = v.id
-			JOIN documents d ON d.id = j.document_id WHERE ` + vis + ` GROUP BY v.id ORDER BY 2 DESC LIMIT ?`
-		if in.Names[x.Key], err = p.names(ctx, q, append(slices.Clone(args), namesPerKind)); err != nil {
-			return in, set, err
-		}
+	if in.Names, err = p.namesFor(ctx, in.Attributes, only, pr, nil); err != nil {
+		return in, set, err
 	}
 	text, err := readText(ctx, p.DB.R, d.id)
 	if err != nil {

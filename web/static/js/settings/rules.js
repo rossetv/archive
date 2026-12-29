@@ -333,7 +333,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // Words that are not saved yet are saved before their line is closed; refused, the line stays open with them.
   const leaveOpen = async () => {
     const wrap = openNode?.querySelector('.ink');
-    if (!wrap || wrap.value === open.text) return true;
+    if (!wrap || wrap.value === open.text || wrap.untouched()) return true;
     const answer = await wrap.settle();
     return Boolean(answer?.rules.some((x) => x.text === wrap.value));
   };
@@ -362,6 +362,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     };
     const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
     Object.defineProperty(wrap, 'value', { get: joined });
+    // A heading written otherwise than "Name: words" is joined back differently from how it is stored.
+    const [began, beganAs] = [joined(), rule.text];
+    wrap.untouched = () => joined() === began && rule.text === beganAs;
     wrap.focus = (o) => words.focus(o);
     let before;
     p.words(wrap, 'rules', (copy, text) => {

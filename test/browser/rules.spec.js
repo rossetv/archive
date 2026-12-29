@@ -357,6 +357,15 @@ test('nothing stands in the place of the instructions while they are on their wa
   await expect(tileField(page)).toBeVisible();
 });
 
+test('a line whose heading is followed by two spaces can be closed', async ({ page, standin }) => {
+  await open(page);
+  await theirs(page, standin, (rules) => [{ text: 'Money:  Keep the currency.' }, ...rules.slice(1)]);
+  await page.reload();
+  await line(page, 1).click();
+  await press(page, 'Done').click();
+  await expect(line(page, 1)).toBeVisible();
+});
+
 test('an address naming a line opens it for writing', async ({ page }) => {
   const second = (await held(page)).rules[1];
   await open(page, `rules/${second.id}`);

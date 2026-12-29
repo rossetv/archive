@@ -377,6 +377,29 @@ function follow(v) {
   v.question = asked.at;
 }
 
+// How tall a page is for its width; one taller than A4 is shown down to there.
+const TALLEST = 297 / 210;
+const ratio = (w, h) => (w && h ? Math.min(h / w, TALLEST) : TALLEST);
+
+// Gives a sheet, and those under it, the shape of its picture. The room it lies in is as tall only where it is the
+// one page there is, or the buttons at its foot would move as the pages turn.
+function shape(v, sheet, img) {
+  const tall = ratio(img.naturalWidth, img.naturalHeight);
+  sheet.style.setProperty('--page', tall);
+  v.paper.style.setProperty('--page', tall);
+  if (v.pages < 2) v.paper.style.setProperty('--room', tall);
+}
+
+// The room for a paper of several pages is that of its tallest, unless its pages were turned before that was known.
+function makeRoom(v) {
+  const { id } = v;
+  if (v.pages < 2 || v.roomFor === id) return;
+  v.roomFor = id;
+  M.ctx.api.get(`/api/documents/${id}/sizes`).then(({ pages }) => {
+    if (up === v && v.id === id && v.leafed !== id && pages.length) v.paper.style.setProperty('--room', Math.max(...pages.map((p) => ratio(p.w, p.h))));
+  }, () => {});
+}
+
 function picture(v, d) {
   const at = T.at?.id === v.id ? T.at : null;
   const target = v.turned.get(v.id) || at?.page || pageOfMatch(v.row);
@@ -391,11 +414,21 @@ function picture(v, d) {
   v.paper.replaceChildren(...[pages > 2 && h('span', { class: 'l-view-under l-view-under-2', 'aria-hidden': 'true' }),
     pages > 1 && h('span', { class: 'l-view-under', 'aria-hidden': 'true' }), sheet, v.pager].filter(Boolean));
   paged(v);
+  if (v.shapeFor !== v.id) {
+    v.shapeFor = v.id;
+    for (const name of ['--page', '--room']) v.paper.style.removeProperty(name);
+  }
   if (d?.cause === 'locked') sheet.append(padlock());
   if (!shown) return;
+  makeRoom(v);
   const soft = page === 1 ? standIn(v.id) : at?.page === page && at.soft && h('img', { class: 'page-soft', alt: '', src: at.soft });
-  if (soft) sheet.append(soft);
-  load1(sheet, srcOf(v, page));
+  if (soft) {
+    const fit = () => { if (soft.isConnected) shape(v, sheet, soft); };
+    soft.onload = fit;
+    sheet.append(soft);
+    if (soft.complete) fit();
+  }
+  load1(v, sheet, srcOf(v, page));
   fetchAhead(v);
 }
 
@@ -431,6 +464,7 @@ function turnPage(by) {
   const to = v ? v.page + by : 0;
   if (!by || to < 1 || to > v.pages) return;
   v.page = to;
+  v.leafed = v.id;
   paged(v);
   // One still on its way is no longer wanted.
   v.coming?.remove();
@@ -447,6 +481,7 @@ function bring(v, page) {
   img.onload = () => {
     if (v.coming !== sheet) return;
     v.coming = null;
+    shape(v, sheet, img);
     sheet.hidden = false;
     const by = Math.sign(page - v.showing);
     v.showing = page;
@@ -482,16 +517,17 @@ function hrefOf(v, d) {
 }
 
 // The page's picture, with a way to ask again where it did not come.
-function load1(sheet, src) {
+function load1(v, sheet, src) {
   const img = h('img', { alt: '', src });
   img.onload = () => {
+    if (sheet.isConnected) shape(v, sheet, img);
     sheet.querySelector('.page-soft')?.remove();
     sheet.removeAttribute('aria-hidden');
   };
   img.onerror = () => {
     img.remove();
     sheet.removeAttribute('aria-hidden');
-    const again = h('button', { type: 'button', class: 'btn small', 'data-nav': true, onclick: () => { failed.remove(); load1(sheet, src); } }, 'Try again');
+    const again = h('button', { type: 'button', class: 'btn small', 'data-nav': true, onclick: () => { failed.remove(); load1(v, sheet, src); } }, 'Try again');
     const failed = h('div', { class: 'l-view-unloaded', role: 'alert' }, h('p', null, 'This page didn’t load.'), again);
     sheet.append(failed);
   };

@@ -354,6 +354,45 @@ test('the pages of a paper turn by button, key and click, and Open goes to the o
   await expect(view(page).locator('.l-view-pager')).toBeHidden();
 });
 
+// Opens a paper whose pages have these sizes.
+async function openShaped(page, ...sizes) {
+  // The paper grows from its card, which moves its buttons too.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/#/library?sort=newest');
+  const id = Number(await cards(page).nth(1).getAttribute('data-id'));
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: sizes.length, status: 'filed' } });
+  });
+  await page.route(`**/api/documents/${id}/sizes`, (route) => route.fulfill({ json: { pages: sizes.map(([w, h]) => ({ w, h, text: 0 })) } }));
+  await page.route(new RegExp(`/api/documents/${id}/pages/\\d`), (route) => {
+    const [w, h] = sizes[Number(new URL(route.request().url()).pathname.split('/').pop()) - 1];
+    return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"/>` });
+  });
+  await cards(page).nth(1).click();
+}
+const shapeOf = (locator) => locator.evaluate((el) => Number((el.offsetHeight / el.offsetWidth).toFixed(1)));
+
+test('a wide paper is as low as its page, with no blank half under it', async ({ page }) => {
+  await openShaped(page, [800, 400]);
+  await expect.poll(() => shapeOf(page.locator('.l-view-paper'))).toBe(0.5);
+  await expect.poll(() => shapeOf(page.locator('.l-view-full'))).toBe(0.5);
+});
+
+test('each page has its own shape as the pages turn, and the buttons that turn them stay where they are', async ({ page }) => {
+  await openShaped(page, [800, 400], [500, 600], [800, 400]);
+  const sheet = page.locator('.l-view-paper:not([hidden])').last();
+  const next = view(page).getByRole('button', { name: 'Next page' });
+  await expect.poll(() => shapeOf(page.locator('.l-view-full'))).toBe(1.2);
+  await expect.poll(() => shapeOf(sheet)).toBe(0.5);
+  const place = await next.boundingBox();
+  for (const tall of [1.2, 0.5]) {
+    await next.click();
+    await expect.poll(() => shapeOf(sheet)).toBe(tall);
+    expect(await next.boundingBox()).toEqual(place);
+  }
+});
+
 test('a page that comes late or not at all leaves the newer one, and the one shown', async ({ page, expectError }) => {
   await page.goto('/#/library?sort=newest');
   const id = Number(await cards(page).nth(1).getAttribute('data-id'));

@@ -13,19 +13,24 @@
   --words: calc(372px * var(--window-scale));
   --paper-w: min(548px * var(--window-scale-free), (100dvh - 125px) * 210 / 297, 100vw - 198px - var(--words));
   position: relative; display: grid; grid-template-columns: 44px var(--paper-w) 44px var(--words); column-gap: 26px;
+  /* As tall as an upright page, so that the cross and the arrows stay where they are beside a wide one. */
+  grid-template-rows: minmax(calc(var(--paper-w) * 297 / 210), auto);
   align-content: center; align-items: center; justify-content: center; min-height: 100%; padding: 66px 0 0; pointer-events: none;
 }
 .l-view .l-view-mid > * { pointer-events: auto; }
 .l-view .l-view-turn { width: 44px; height: 44px; }
 .l-view .l-view-turn:disabled { opacity: .3; }
 
-.l-view .l-view-full { position: relative; width: 100%; aspect-ratio: 210 / 297; }
-.l-view .l-view-paper { position: absolute; inset: 0; overflow: hidden; background: var(--colour-paper); box-shadow: var(--elevation-page); }
+/* The room for its pages, and in it the page shown, at the foot. A mere strip lies clear of the buttons there. */
+.l-view .l-view-full { --room: calc(297 / 210); --page: calc(297 / 210); --strip: 140px; container-type: inline-size; position: relative; width: 100%; min-height: var(--strip); aspect-ratio: 1 / var(--room); }
+.l-view :is(.l-view-paper, .l-view-under) { position: absolute; left: 0; right: 0; bottom: max(0px, (var(--strip) - 100cqw * var(--page)) / 2); height: calc(100cqw * var(--page)); }
+.l-view .l-view-paper:has(.l-view-unloaded) { bottom: 0; min-height: var(--strip); }
+.l-view .l-view-paper { overflow: hidden; background: var(--colour-paper); box-shadow: var(--elevation-page); }
 .l-view .l-view-paper img { position: absolute; top: 0; left: 0; width: 100%; }
 .l-view .l-view-full.turns .l-view-paper { cursor: pointer; }
 .l-view .l-view-paper .page-soft { filter: blur(8px); }
 .l-view .l-view-lock { position: absolute; top: 50%; left: 50%; width: 30%; translate: -50% -50%; fill: none; stroke: var(--colour-ink-secondary); stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
-.l-view .l-view-under { position: absolute; inset: 0; border-radius: 2px; background: #e8e3d7; transform: translate(3.5px, 3px); box-shadow: var(--elevation-thumb); }
+.l-view .l-view-under { border-radius: 2px; background: #e8e3d7; transform: translate(3.5px, 3px); box-shadow: var(--elevation-thumb); }
 .l-view .l-view-under-2 { background: #ddd7c9; transform: translate(7px, 6px); }
 .l-view .l-view-under:where([data-theme='light'] *) { background: #ece8de; }
 .l-view .l-view-under-2:where([data-theme='light'] *) { background: #ddd8cc; }

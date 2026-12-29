@@ -262,14 +262,7 @@ function comingPart(coming, all) {
   const toggle = !phone() && total > 3 && button('l-desk-link', 'all-coming', {
     'aria-expanded': String(ui.all), onclick: () => { ui.all = !ui.all; redrawDesk(); },
   }, ui.all ? 'Fewer' : all > total ? `Next ${fmtN(total)} of ${fmtN(all)}` : `All ${fmtN(total)}`);
-  const list = kept('coming-list', [], () => {
-    const el = h('div', { class: 'l-desk-soon-list' });
-    // The dates fade out at the foot while more of them follow.
-    const fade = () => el.classList.toggle('l-desk-more-below', el.scrollHeight - el.clientHeight - el.scrollTop > 2);
-    el.addEventListener('scroll', fade, { passive: true });
-    new ResizeObserver(fade).observe(el);
-    return el;
-  });
+  const list = kept('coming-list', [], () => h('div', { class: 'l-desk-soon-list' }));
   list.classList.toggle('l-desk-all', ui.all);
   fill(list, rows.map((c, i) => comingRow(c, i, among)));
   return [lab('Coming up', toggle), list];

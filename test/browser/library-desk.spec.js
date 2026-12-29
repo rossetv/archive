@@ -90,12 +90,6 @@ test('a fourth date is reached from All, in place', async ({ page }) => {
   await expect(page.locator('.l-desk-coming')).toHaveCount(3);
   await page.getByRole('button', { name: 'All 5' }).click();
   await expect(page.locator('.l-desk-coming')).toHaveCount(5);
-  // Where they do not all fit, the foot fades until the last is reached.
-  const list = page.locator('.l-desk-soon-list');
-  if (!wide(page)) return;
-  await expect(list).toHaveClass(/l-desk-more-below/);
-  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-  await expect(list).not.toHaveClass(/l-desk-more-below/);
 });
 
 test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {

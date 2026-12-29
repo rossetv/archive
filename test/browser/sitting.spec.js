@@ -924,38 +924,6 @@ test('the desk is read anew only once the paper counts as filed here', async ({ 
   expect(got).toEqual(['filed']);
 });
 
-test('a paper waiting by an Undo whose answer was lost keeps the second change to take back', async ({ page }) => {
-  const undone = await page.evaluate(async () => {
-    [1, 2].forEach((id) => w.paper(id));
-    await w.open({});
-    const sent = [];
-    w.answer = ({ path }) => {
-      if (!path.includes('history')) {
-        // Two changes made by one answer.
-        w.docs.get(2).history.push({ id: 7, kind: 'edit', can_undo: true });
-        return undefined;
-      }
-      sent.push(path.split('/')[3]);
-      if (sent.length === 2) return new Response('{"error":"Undone already"}', { status: 409 });
-      if (sent.length > 2) return new Response('{}');
-      // The first of the two is taken back, and the line goes down before that is heard.
-      const doc = w.docs.get(2);
-      doc.status = 'needs';
-      doc.history = doc.history.map((e) => (e.id === 2002 ? { ...e, undone: true } : e));
-      const line = window.fetch;
-      window.fetch = () => { window.fetch = line; return Promise.reject(new TypeError('down')); };
-      throw new TypeError('lost');
-    };
-    w.s.asIs(w.s.on, w.late());
-    await w.until(() => w.show() === '1');
-    await w.toasts.at(-1).undo();
-    await w.read();
-    await w.toasts.findLast((t) => t.undo).undo();
-    return sent;
-  });
-  expect(undone).toEqual(['2002', '2002', '7']);
-});
-
 test('once an Undo is refused, the later look for the one that was lost says nothing', async ({ page }) => {
   const said = await page.evaluate(async () => {
     [1, 2].forEach((id) => w.paper(id));

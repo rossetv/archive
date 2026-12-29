@@ -374,7 +374,7 @@ function asHeld(step, doc, sent) {
     step.data = null;
     return;
   }
-  turn(step, 'filed', { picks: { ...sent }, partly: false, doubted: false });
+  turn(step, 'filed', { picks: { ...sent }, partly: false });
   step.data.doc = doc;
   R.ctx.refreshMe();
 }
@@ -565,7 +565,7 @@ function hear(rows, asked, all) {
         news.push(d);
       } else {
         step.docs = [d];
-        backAgain(step, !!(step.partly || step.doubted));
+        backAgain(step, !!step.partly);
       }
     } else if (free(step) || step.others) {
       // Whose it is to settle goes by its cause, which may have changed.
@@ -810,7 +810,7 @@ function submit(step) {
       return;
     }
     const picks = { ...step.picks };
-    turn(step, 'filed', { partly: false, doubted: false });
+    turn(step, 'filed', { partly: false });
     step.data.doc = result.doc;
     // Only now: a desk read at once tells what still waits by what counts as filed here.
     ctx.refreshMe();
@@ -984,8 +984,6 @@ async function undo(step, ctx) {
       // As it was filed, which is what the person knows it by.
       const name = `“${step.data?.doc.title || nameOf(step)}”`;
       e.said = `No answer came back, so ${name} may or may not have been undone.`;
-      // Some of it may be back already: a list that shows the paper waiting keeps the rest to take back.
-      step.doubted = true;
       undoLater(step, ctx, name, total, late(e));
     }
     // Some of it may have been taken back, answered or not.

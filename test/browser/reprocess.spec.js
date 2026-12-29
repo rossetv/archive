@@ -18,22 +18,28 @@ async function addAttribute(page, name = 'Invoice number') {
   return api(page, 'post', '/api/attributes', { name, kind: 'id', rule: `The ${name} the document prints.` });
 }
 
+const panel = (page) => page.getByRole('dialog', { name: 'Filing' });
+// A question, or the list of what changed, asked inside the panel.
+const question = (page, name) => panel(page).getByRole('group', { name });
+const nameField = (page) => page.getByRole('textbox', { name: 'Name of the detail' });
+const ruleBox = (page) => page.getByRole('textbox', { name: 'What to write here' });
+const fillButton = (page) => page.getByRole('button', { name: 'Fill in older documents' });
+const filledQuestion = (page, name) => question(page, `Fill in ${name} on older documents?`);
+
 async function openAttribute(page, key, name) {
-  // A dialog just closed takes a step back in history, which would cut the next address off.
-  await expect.poll(() => page.evaluate(() => !!history.state?.overlay)).toBe(false);
   await page.goto('about:blank');
   await page.goto(`/#/settings/attributes/${key}`);
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+  await expect(nameField(page)).toHaveValue(name);
 }
 
 async function home(page) {
   await page.goto('/#/settings/rules');
-  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  await expect(panel(page).locator('.sheet-of ol > li').first()).toBeVisible();
 }
 
-async function fromMenu(page, name, item) {
-  await page.getByRole('button', { name: `Actions for ${name}`, exact: true }).click();
-  await page.getByRole('menuitem', { name: item }).click();
+async function saveRule(page, text) {
+  await ruleBox(page).fill(text);
+  await ruleBox(page).press('Enter');
 }
 
 // The rows and the rows' questions of the module, on a settings page that has no screen for them.
@@ -62,7 +68,9 @@ const estimates = (page) => {
   return sent;
 };
 
-const job = (page, text) => page.locator('.job').filter({ hasText: text });
+const job = (page, text) => page.locator('.job').filter({ hasText: text, visible: true });
+// A sheet over the page, where the module is used outside a panel.
+const sheet = (page) => page.locator('.panel[role="dialog"]');
 const addBritish = async (page) => {
   const { version } = await api(page, 'get', '/api/rules');
   await api(page, 'post', '/api/rules/add', { text: BRITISH, version });
@@ -82,25 +90,28 @@ test('a fill shows its cost before it starts, runs to the end and lists what it 
   let free;
   const held = new Promise((resolve) => { free = resolve; });
   await page.route('**/api/reprocess/estimate', async (route) => { await held; await route.continue(); });
-  await fromMenu(page, a.name, 'Fill in older documents');
-  const dialog = page.getByRole('dialog', { name: `Fill in ${a.name} on older documents?` });
-  await expect(dialog.getByRole('button', { name: 'Fill in' })).toBeDisabled();
+  await fillButton(page).click();
+  const asked = filledQuestion(page, a.name);
+  await expect(asked).toContainText('Working out the cost…');
+  await expect(asked.getByRole('button', { name: 'Fill in', exact: true })).toBeDisabled();
+  // The safe answer has the keyboard, so a second Enter starts nothing.
+  await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  const stood = await asked.getByRole('button', { name: 'Cancel' }).boundingBox();
   free();
-  await expect(dialog).toContainText('on your own AI key. This is an estimate, at the provider’s half price');
+  await expect(asked).toContainText(/(About|Less than) \$\d.*On your own AI key\. This is an estimate, at the provider’s half price/);
+  // The room was kept, so nothing moved when the cost came.
+  expect(Math.abs((await asked.getByRole('button', { name: 'Cancel' }).boundingBox()).y - stood.y)).toBeLessThan(20);
   expect(sent).toHaveLength(0);
   await standin.control('/ai', { batch: 'hold' });
-  await dialog.getByRole('button', { name: /^Fill in · / }).click();
+  await asked.getByRole('button', { name: 'Fill in', exact: true }).click();
 
   const running = job(page, `Filling in ${a.name}`);
-  await expect(running).toContainText(/0 of \d+ documents/);
+  await expect(running).toContainText(/0 of \d+/);
   await expect(running.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
-  // Over a reload, and the menu offers no second one.
+  // Over a reload, and no second one is offered.
   await page.reload();
   await expect(running).toBeVisible();
-  await page.getByRole('button', { name: `Actions for ${a.name}`, exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: 'Rename' })).toBeVisible();
-  await expect(page.getByRole('menuitem', { name: 'Fill in older documents' })).toHaveCount(0);
-  await page.keyboard.press('Escape');
+  await expect(fillButton(page)).toBeHidden();
   const stop = running.getByRole('button', { name: 'Stop' });
   await stop.focus();
   // A later look leaves the keyboard where it was.
@@ -110,7 +121,7 @@ test('a fill shows its cost before it starts, runs to the end and lists what it 
   await standin.control('/ai', { batch: 'go' });
   await expect(job(page, new RegExp(`${a.name} is filled in on [1-9]\\d* documents`))).toContainText('so they stay empty', { timeout: LONG });
   // The values it brought are listed without a reload.
-  await expect(page.locator('.attr-values tbody tr').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Change / }).first()).toBeVisible();
   await noSidewaysScroll(page);
 });
 
@@ -119,8 +130,8 @@ test('a stopped run carries on, and one undo in the list of changes puts it all 
   const a = await addAttribute(page);
   await openAttribute(page, a.key, a.name);
   await standin.control('/ai', { batch: 'hold' });
-  await fromMenu(page, a.name, 'Fill in older documents');
-  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  await fillButton(page).click();
+  await filledQuestion(page, a.name).getByRole('button', { name: 'Fill in', exact: true }).click();
   await job(page, 'Filling in').getByRole('button', { name: 'Stop' }).click();
   const stopped = job(page, `Stopped: ${a.name}`);
   await expect(stopped).toContainText('Work already sent may still be charged.');
@@ -129,37 +140,41 @@ test('a stopped run carries on, and one undo in the list of changes puts it all 
   const done = job(page, `${a.name} is filled in on`);
   await expect(done).toBeVisible({ timeout: LONG });
 
-  await done.getByRole('button', { name: 'See what changed' }).click();
-  const dialog = page.getByRole('dialog', { name: /changed$/ });
-  await expect(dialog.locator('.changes li').first()).toContainText(`${a.name}: was empty`);
-  await dialog.getByRole('button', { name: 'Undo all' }).click();
+  // What changed is a page of its side, and Esc turns it back without closing the panel.
+  const see = done.getByRole('button', { name: 'See what changed' });
+  await see.click();
+  const list = question(page, 'What changed');
+  await expect(list.locator('.changes li').first()).toContainText(`${a.name}: was empty`);
+  await expect(list.getByRole('button', { name: 'All details' }).or(list.getByRole('button', { name: 'Back' }))).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+  await see.click();
+  // Undoing asks first.
+  const undos = [];
+  page.on('request', (r) => { if (r.url().endsWith('/undo')) undos.push(r.url()); });
+  await list.getByRole('button', { name: 'Undo all' }).click();
+  await expect(list.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await list.getByRole('button', { name: 'Cancel' }).click();
+  await list.getByRole('button', { name: 'Undo all' }).click();
+  expect(undos).toHaveLength(0);
+  await list.getByRole('button', { name: 'Undo all' }).click();
   await expect(page.locator('.toasts .msg').filter({ hasText: /^Put back \d+ documents?$/ })).toBeVisible();
   await expect(job(page, `Undone: ${a.name}`)).toContainText('New documents still follow it.');
   expect((await byName(page, a.name)).documents).toBe(0);
 });
 
-test('a saved rule offers the filed ones, which say the cost first, and a change shows what became empty', async ({ page }) => {
+test('a saved rule offers the filed ones with the cost first, and a change shows what became empty', async ({ page }) => {
   await openAttributeByName(page, 'Team');
   const asked = estimates(page);
   const sent = starts(page);
-  await page.locator('.rule-say').click();
-  await page.getByRole('textbox', { name: 'Rule' }).fill('The sports team the document is about.');
-  // Not while the words are unsaved: the check would use the old ones.
-  await expect(page.getByRole('button', { name: /filed ones? too$/ })).toBeHidden();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
-  const offer = page.locator('.toasts .toast').filter({ hasText: 'Saved for new documents' });
-  await expect(offer).toBeVisible();
-  // The offer is the one notice of the save.
-  expect(await page.locator('.toasts .msg').filter({ hasText: 'Recorded in the security log' }).count()).toBe(0);
-  await offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ }).click();
-  const dialog = page.getByRole('dialog', { name: /^Check the \d+ documents already filed\?$/ });
-  await expect(dialog).toContainText('Values you set by hand stay as they are.');
-  // An attribute's own rule moves nothing, and nobody would think so.
-  await expect(dialog).not.toContainText('another collection');
-  await expect(dialog.getByRole('button', { name: /^Start · / })).toBeVisible();
+  await saveRule(page, 'The sports team the document is about.');
+  const offer = page.getByRole('group', { name: 'Saved for new documents' });
+  await expect(offer).toContainText(/Check the \d+ filed ones too\?.*(About|Less than) \$\d.*What you set by hand stays, and nothing changes collection\./);
   expect(sent).toHaveLength(0);
   expect(asked.at(-1).subjects).toEqual([{ key: (await byName(page, 'Team')).key, way: 'redo' }]);
-  await dialog.getByRole('button', { name: 'Only new ones' }).click();
+  await offer.getByRole('button', { name: 'No need' }).click();
+  await expect(offer).toHaveCount(0);
   expect(sent).toHaveLength(0);
 
   // The stand-in empties nothing, so the list of a run that did is made up.
@@ -168,15 +183,15 @@ test('a saved rule offers the filed ones, which say the cost first, and a change
   await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', changed: 1, can: ['undo'] })] } }));
   await home(page);
   await mount(page);
-  await job(page, 'Team: 1 of').getByRole('button', { name: 'See what changed' }).click();
-  await expect(page.getByRole('dialog').locator('.changes li')).toContainText('Under-12s → , now empty');
+  await job(page, '1 of 218 changed').getByRole('button', { name: 'See what changed' }).click();
+  await expect(sheet(page).locator('.changes li')).toContainText('Under-12s → , now empty');
   await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 171, unseen: false, skipped: [{ id: 1, why: 'a later change replaced this one' }, { id: 2, why: 'a later change replaced this one' }] } }));
-  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await sheet(page).getByRole('button', { name: 'Undo all' }).click();
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 171 documents. 2 have later changes, which stay' })).toBeVisible();
 
   await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 0, unseen: true, skipped: [{ id: 1, why: 'no longer possible' }] } }));
-  await job(page, 'Team: 1 of').getByRole('button', { name: 'See what changed' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await job(page, '1 of 218 changed').getByRole('button', { name: 'See what changed' }).click();
+  await sheet(page).getByRole('button', { name: 'Undo all' }).click();
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Nothing you can see was put back. 1 could not be put back in full' })).toBeVisible();
 });
 
@@ -184,14 +199,13 @@ test('until its rule is edited an attribute’s page offers to fill the older do
   await home(page);
   const a = await addAttribute(page);
   await openAttribute(page, a.key, a.name);
-  const fill = page.getByRole('button', { name: 'Fill in older documents' });
-  await fill.click();
-  await expect(page.getByRole('dialog', { name: `Fill in ${a.name} on older documents?` })).toContainText('on your own AI key');
-  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await fillButton(page).click();
+  await expect(filledQuestion(page, a.name)).toContainText('On your own AI key');
+  await filledQuestion(page, a.name).getByRole('button', { name: 'Cancel' }).click();
   await api(page, 'patch', `/api/attributes/${a.key}`, { rule: 'The number of the invoice.' });
   await openAttribute(page, a.key, a.name);
   await expect(page.getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
-  await expect(fill).toHaveCount(0);
+  await expect(fillButton(page)).toHaveCount(0);
 });
 
 test('a rule saved while its run goes leaves one offer to check the filed ones', async ({ page, standin }) => {
@@ -199,12 +213,10 @@ test('a rule saved while its run goes leaves one offer to check the filed ones',
   const a = await addAttribute(page);
   await openAttribute(page, a.key, a.name);
   await standin.control('/ai', { batch: 'hold' });
-  await page.getByRole('button', { name: 'Fill in older documents' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  await fillButton(page).click();
+  await filledQuestion(page, a.name).getByRole('button', { name: 'Fill in', exact: true }).click();
   await expect(job(page, `Filling in ${a.name}`)).toBeVisible();
-  await page.locator('.rule-say').click();
-  await page.getByRole('textbox', { name: 'Rule' }).fill('The number of the invoice.');
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await saveRule(page, 'The number of the invoice.');
   await standin.control('/ai', { batch: 'go' });
   await expect(job(page, `The rule of ${a.name} was changed`)).toBeVisible({ timeout: LONG });
   await expect(page.getByRole('button', { name: /filed ones? too$/ })).toHaveCount(1);
@@ -230,11 +242,11 @@ test('the tokens are said before a start and before carrying on, and no money', 
   const a = await addAttribute(page);
   await openAttribute(page, a.key, a.name);
   await standin.control('/ai', { batch: 'hold' });
-  await fromMenu(page, a.name, 'Fill in older documents');
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText(/Cost not known: Archive has no price for the model you use\. It would send about [\d,]+ tokens/);
-  await expect(dialog).not.toContainText('$');
-  await dialog.getByRole('button', { name: 'Fill in', exact: true }).click();
+  await fillButton(page).click();
+  const asked = filledQuestion(page, a.name);
+  await expect(asked).toContainText(/The cost isn’t known: about [\d,]+ tokens\./);
+  await expect(asked).not.toContainText('$');
+  await asked.getByRole('button', { name: 'Fill in', exact: true }).click();
   await job(page, 'Filling in').getByRole('button', { name: 'Stop' }).click();
   const stopped = job(page, `Stopped: ${a.name}`);
   await expect(stopped).toContainText(/Carrying on would send about [\d,]+ tokens more\./);
@@ -249,19 +261,22 @@ test('with no AI key nothing with AI can start, and Origin still can, for nothin
   await api(page, 'patch', '/api/attributes/origin', { on: true });
   await api(page, 'put', '/api/settings/ai', { openai_key: null });
   const sent = starts(page);
-  await openAttribute(page, (await byName(page, 'Team')).key, 'Team');
-  await page.getByRole('button', { name: 'Fill in older documents' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('Needs a working AI key.');
-  await expect(dialog.getByRole('button', { name: /^Fill in/ })).toBeHidden();
-  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  const team = await byName(page, 'Team');
+  await openAttribute(page, team.key, 'Team');
+  await fillButton(page).click();
+  const asked = filledQuestion(page, 'Team');
+  await expect(asked).toContainText('Needs a working AI key.');
+  await expect(asked.getByRole('button', { name: 'Fill in', exact: true })).toBeHidden();
+  await asked.getByRole('button', { name: 'Cancel' }).click();
+  // On a phone the question's step in history is taken back, which would cut off a load begun meanwhile.
+  await expect.poll(() => page.evaluate(() => Boolean(history.state?.overlay))).toBe(false);
 
   await openAttribute(page, 'origin', 'Origin');
-  await expect(page.getByText('Archive does this itself, so no AI is used.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Edit the rule', exact: true })).toHaveCount(0);
-  await fromMenu(page, 'Origin', 'Fill in older documents');
-  await expect(page.getByRole('dialog')).toContainText('Costs nothing.');
-  await page.getByRole('dialog').getByRole('button', { name: 'Fill in', exact: true }).click();
+  await expect(page.getByText('Archive does this itself, so no AI is used:')).toBeVisible();
+  await expect(ruleBox(page)).toHaveCount(0);
+  await fillButton(page).click();
+  await expect(filledQuestion(page, 'Origin')).toContainText('Costs nothing.');
+  await filledQuestion(page, 'Origin').getByRole('button', { name: 'Fill in', exact: true }).click();
   await expect(job(page, 'Origin is filled in on')).toBeVisible({ timeout: 2 * LONG });
   expect(sent).toHaveLength(1);
 });
@@ -271,15 +286,15 @@ test('a refused half price is said, and the filed ones start again at the full p
   const a = await addAttribute(page);
   await openAttribute(page, a.key, a.name);
   await standin.control('/ai', { batch: 'refuse' });
-  await fromMenu(page, a.name, 'Fill in older documents');
-  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
+  await fillButton(page).click();
+  await filledQuestion(page, a.name).getByRole('button', { name: 'Fill in', exact: true }).click();
   const stopped = job(page, `Stopped: ${a.name}`);
   await expect(stopped).toContainText('doesn’t offer the half price for this model. Nothing more was sent.', { timeout: LONG });
   await stopped.getByRole('button', { name: /filed ones? too$/ }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('on your own AI key. This is an estimate.');
-  await expect(dialog).not.toContainText('half price');
-  await dialog.getByRole('button', { name: /^Fill in · / }).click();
+  const asked = filledQuestion(page, a.name);
+  await expect(asked).toContainText('On your own AI key. This is an estimate.');
+  await expect(asked).not.toContainText('half price');
+  await asked.getByRole('button', { name: 'Fill in', exact: true }).click();
   await expect(job(page, `${a.name} is filled in on`)).toBeVisible({ timeout: LONG });
 });
 
@@ -290,8 +305,8 @@ test('a run past its estimate asks before it goes on, with the figure it sends b
   await page.route('**/api/reprocess/7/carry-on', (r) => { body = r.request().postDataJSON(); return r.fulfill({ json: over }); });
   await home(page);
   await mount(page);
-  const row = job(page, 'Stopped: it costs more than estimated');
-  await expect(row).toContainText('It cost about $0.10 so far, and the rest would cost about $0.50.');
+  const row = job(page, 'Stopped: Amount');
+  await expect(row).toContainText('It costs more than estimated. 70 of 218 gone through. It cost about $0.10 so far, and the rest would cost about $0.50.');
   await row.getByRole('button', { name: 'Carry on · about $0.50' }).click();
   await expect.poll(() => body).toEqual({ rest: '$0.50' });
 });
@@ -405,17 +420,17 @@ test('an instruction’s cost is worked out only once the filed ones are wanted'
   await expect(page.getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
   const stays = 'No document moves to another collection; only a collection’s own rule decides that.';
   await expect(page.locator('.toasts .toast')).not.toContainText('another collection', SOON);
-  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(new RegExp(stays));
+  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/nothing changes collection/);
   expect(asked).toHaveLength(0);
   await page.getByRole('radio', { name: /^Also the \d+ already filed$/ }).check();
   await expect(page.getByRole('button', { name: /^Add and start · / })).toBeEnabled();
   expect(asked).toHaveLength(1);
   expect(sent).toHaveLength(0);
   await page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ }).click();
-  await expect(page.getByRole('dialog')).toContainText(stays);
+  await expect(sheet(page)).toContainText(stays);
 });
 
-test('an estimate that changed is shown again, and nothing starts before it is agreed', async ({ page, expectError }) => {
+test('a price that moved is said again, and nothing starts before that yes, which starts once', async ({ page, expectError }) => {
   expectError(409, '/api/reprocess');
   await home(page);
   const a = await addAttribute(page);
@@ -427,16 +442,16 @@ test('an estimate that changed is shown again, and nothing starts before it is a
     refused = true;
     return route.fulfill({ status: 409, json: { error: 'estimate_changed' } });
   });
-  await fromMenu(page, a.name, 'Fill in older documents');
-  await page.getByRole('dialog').getByRole('button', { name: /^Fill in · / }).click();
-  const again = page.getByRole('dialog', { name: 'The estimate has changed' });
-  await expect(again).toContainText('Nothing was started.');
-  await expect(again.getByRole('button', { name: /^Start · / })).toBeVisible();
+  await fillButton(page).click();
+  await filledQuestion(page, a.name).getByRole('button', { name: 'Fill in', exact: true }).click();
+  const again = question(page, 'Nothing was started');
+  await expect(again).toContainText(/The cost has changed: (about|less than) \$\d.*\. Start\?/);
+  await expect(again.getByRole('button', { name: 'Don’t start' })).toBeFocused();
   expect(sent).toHaveLength(1);
-  await again.getByRole('button', { name: 'Don’t start' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await runs(page)).toEqual([]);
-  expect(sent).toHaveLength(1);
+  await again.getByRole('button', { name: 'Start', exact: true }).dblclick();
+  await expect.poll(async () => (await runs(page)).length).toBe(1);
+  expect(sent).toHaveLength(2);
 });
 
 test('a run of a deleted instruction offers no other one to check, and one that kept its heading does', async ({ page }) => {
@@ -446,6 +461,11 @@ test('a run of a deleted instruction offers no other one to check, and one that 
     changedUnder(1, ['Use the date the document is about, not the date it was scanned or sent.']),
     changedUnder(2, ['Money: keep the currency symbol.']),
   ] } }));
+  // The instructions come after the rows, which wait for them before they say what can be checked.
+  await page.route('**/api/rules', async (r) => {
+    await new Promise((resolve) => { setTimeout(resolve, 800); });
+    await r.fallback();
+  });
   await home(page);
   await expect(job(page, 'Stopped: Money').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
   await expect(job(page, 'Stopped: Use the date').getByRole('button', { name: /filed ones? too$/ })).toHaveCount(0);
@@ -515,9 +535,9 @@ test('a run with nothing seen or nothing unanswered in sight still says what is 
   await expect(job(page, 'Filling in Run 7')).toContainText('0 of the 98 documents you can see, and any in collections you can’t see · about $0.10 so far.');
   await expect(job(page, 'Filling in Run 8')).toContainText('Any in collections you can’t see · about $0.10 so far.');
   await expect(job(page, 'Filling in Run 8')).not.toContainText('0 of the 0');
-  await expect(job(page, 'Filling in Run 8')).toContainText('This can take up to two days');
-  await expect(job(page, 'Team:')).toContainText('Some in collections you can’t see got no answer.');
-  for (const row of [job(page, 'Stopped: Team'), job(page, 'Stopped: it costs more'), job(page, 'Finished: Team')]) {
+  await expect(job(page, 'Filling in Run 8')).toContainText('It can take up to two days');
+  await expect(job(page, 'filed documents: Team')).toContainText('Some in collections you can’t see got no answer.');
+  for (const row of [page.locator('[data-run="10"]'), page.locator('[data-run="11"]'), job(page, 'Finished: Team')]) {
     await expect(row).toContainText('Any in collections you can’t see.');
     await expect(row).not.toContainText('0 of the 0');
   }
@@ -585,7 +605,7 @@ test('a manager of every collection who may not view documents is not told that 
   await old.check();
   await expect(old).toHaveAccessibleDescription(/Any in collections you can’t see\. About \$0\.40/);
   await page.evaluate(() => { window.rp.m.ask(window.rp.ctx, { key: 'amount', way: 'fill' }, { name: 'Amount' }); });
-  const dialog = page.getByRole('dialog');
+  const dialog = sheet(page);
   await expect(dialog).toContainText('Any in collections you can’t see');
   await expect(dialog).not.toContainText('No document');
   await expect(dialog.getByRole('button', { name: /^Fill in · / })).toBeVisible();
@@ -604,7 +624,7 @@ test('a run that changed only what is out of sight still lists and undoes', asyn
   await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: { changed: 0, unseen: true, next: '', documents: [] } }));
   await home(page);
   await mount(page, { full: false });
-  await job(page, 'Team:').getByRole('button', { name: 'See what changed' }).click();
+  await job(page, 'filed documents: Team').getByRole('button', { name: 'See what changed' }).click();
   const dialog = page.getByRole('dialog', { name: 'What changed' });
   await expect(dialog).toContainText('Nothing you can see changed.');
   await expect(dialog).toContainText('There may be more in collections you can’t see.');
@@ -617,8 +637,8 @@ test('an undo by somebody with limited sight says that more may be back than the
   await page.route('**/api/reprocess/7/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
   await home(page);
   await mount(page, { full: false });
-  await job(page, 'Team:').getByRole('button', { name: 'See what changed' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Undo all' }).click();
+  await job(page, 'filed documents: Team').getByRole('button', { name: 'See what changed' }).click();
+  await sheet(page).getByRole('button', { name: 'Undo all' }).click();
   await expect(page.locator('.toasts .msg').filter({ hasText: 'Put back 46 documents, and any in collections you can’t see' })).toBeVisible();
 });
 
@@ -668,4 +688,188 @@ test('an attribute’s estimate does not wait for an instruction’s, which is a
   answer();
   await page.evaluate(() => window.instructions);
   expect(asked).toHaveLength(3);
+});
+
+// A button of a page to ask and offer under, and the answers ask() and offer() give.
+async function under(page) {
+  await page.evaluate(() => {
+    const { d } = window.rp;
+    document.querySelector('.spage').replaceChildren(d.h('button', { type: 'button', class: 'btn', id: 'under' }, 'Under here'));
+  });
+}
+const press = (page, fn, arg) => page.evaluate(([src, a]) => {
+  const { m, ctx } = window.rp;
+  new Function('m', 'ctx', 'at', 'a', src)(m, ctx, document.getElementById('under'), a);
+}, [fn, arg]);
+
+
+test('an offer under an element counts an attribute’s cost at once and starts once for two presses', async ({ page }) => {
+  await home(page);
+  const a = await addAttribute(page);
+  await mount(page, { parts: 'none' });
+  await under(page);
+  const sent = starts(page);
+  await press(page, 'm.offer(ctx, { subject: { key: a.key, way: "fill" }, text: a.name + " is on for new documents", name: a.name, at });', a);
+  const offer = page.getByRole('group', { name: `${a.name} is on for new documents` });
+  await expect(offer).toContainText(/Fill in the \d+ filed ones too\?.*(About|Less than) \$\d/);
+  expect(sent).toHaveLength(0);
+  await offer.getByRole('button', { name: 'Fill in' }).dblclick();
+  await expect.poll(() => runs(page).then((r) => r.length)).toBe(1);
+  await expect(offer).toHaveCount(0);
+  expect(sent).toHaveLength(1);
+});
+
+test('an offer under an element for an instruction asks the AI nothing until it is pressed, and No need starts nothing', async ({ page }) => {
+  await home(page);
+  await addBritish(page);
+  await mount(page, { parts: 'none' });
+  await under(page);
+  const asked = estimates(page);
+  const sent = starts(page);
+  await press(page, 'm.offer(ctx, { subject: { rules: [a] }, at });', BRITISH);
+  const offer = page.getByRole('group', { name: 'Saved for new documents' });
+  await expect(offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
+  expect(asked).toHaveLength(0);
+  await offer.getByRole('button', { name: 'No need' }).click();
+  await expect(offer).toHaveCount(0);
+  await press(page, 'm.offer(ctx, { subject: { rules: [a] }, at });', BRITISH);
+  await offer.getByRole('button', { name: /filed ones too$/ }).click();
+  const dialog = page.getByRole('dialog', { name: /^Check the \d+ documents already filed\?$/ });
+  await expect(dialog).toContainText(/(About|Less than) \$\d/);
+  expect(asked).toHaveLength(1);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(offer).toHaveCount(0);
+  expect(sent).toHaveLength(0);
+});
+
+test('“Check filed ones too” on an open line of the sheet asks with the cost, and starts once', async ({ page }) => {
+  await home(page);
+  await addBritish(page);
+  await page.reload();
+  const sent = starts(page);
+  await panel(page).getByRole('button', { name: new RegExp(`^Change line \\d+: .*${BRITISH.slice(0, 20)}`) }).click();
+  await panel(page).getByRole('button', { name: 'Check filed ones too' }).click();
+  const asked = question(page, /^Check the \d+ documents already filed\?$/);
+  await expect(asked).toContainText(/(About|Less than) \$\d/);
+  expect(sent).toHaveLength(0);
+  await asked.getByRole('button', { name: 'Start', exact: true }).dblclick();
+  await expect.poll(async () => (await runs(page)).length).toBe(1);
+  await expect(job(page, /Checking filed documents|Checked filed documents/)).toBeVisible({ timeout: LONG });
+  expect(sent).toHaveLength(1);
+});
+
+// The first line of the sheet, written anew.
+async function rewrite(page) {
+  await panel(page).getByRole('button', { name: /^Change line 1:/ }).click();
+  await panel(page).locator('li.open textarea').last().fill('Write every title in capital letters.');
+  await panel(page).getByRole('button', { name: 'Done' }).click();
+}
+const messages = (page) => page.locator('.toasts .toast').filter({ hasText: 'Saved for new documents' });
+
+test('new words saved on the sheet are offered for the filed ones in the page, above the sheet, and not as a message', async ({ page }) => {
+  await home(page);
+  await rewrite(page);
+  const offer = page.getByRole('group', { name: 'Saved for new documents' });
+  await expect(offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
+  expect(await messages(page).count()).toBe(0);
+  const [box, paper] = await Promise.all([offer.boundingBox(), panel(page).locator('.sheet-of').boundingBox()]);
+  expect(box.y + box.height).toBeLessThanOrEqual(paper.y);
+});
+
+test('with nothing filed, new words saved on the sheet bring up no message over the panel', async ({ page }) => {
+  await page.route('**/api/attributes', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), filed: 0 } });
+  });
+  await home(page);
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/rules'));
+  await rewrite(page);
+  await saved;
+  // The offer asks how many are filed after the save. Long enough for that and for a message, were one coming.
+  await page.waitForTimeout(1500);
+  expect(await messages(page).count()).toBe(0);
+});
+
+// A row drawn again under a finger takes no press.
+for (const [state, over, unread] of [
+  ['finished', {}, false],
+  ['stopped by a changed instruction not yet read', { key: '', name: BRITISH, rules: [BRITISH], state: 'stopped', why: 'rule_changed' }, true],
+]) {
+  test(`the row of a run ${state} stays in place while nothing about it changes`, async ({ page }) => {
+    await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', ...over })] } }));
+    if (unread) await page.route('**/api/rules', () => {});
+    await page.goto('/#/settings/rules');
+    const close = await page.locator('.job').getByRole('button', { name: /^Close/ }).elementHandle();
+    // There is nothing to wait for but time: several times as long as the shortest wait before a row could be drawn again.
+    await page.waitForTimeout(500);
+    expect(await close.evaluate((el) => el.isConnected)).toBe(true);
+  });
+}
+
+test.describe('the question before “Undo all” in a panel', () => {
+  const list = (page) => question(page, 'What changed');
+  const asked = (page) => page.getByRole('group', { name: 'Undo all' });
+  async function askedOf(page) {
+    await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [made({ way: 'redo', name: 'Team', changed: 1, can: ['undo'] })] } }));
+    const changes = { changed: 1, unseen: false, next: '', documents: [{ id: 1, title: 'School fees', changes: [{ detail: 'Team', before: 'Under-12s', after: 'Seniors' }] }] };
+    await page.route('**/api/reprocess/7/changes*', (r) => r.fulfill({ json: changes }));
+    const undos = [];
+    await page.route('**/api/reprocess/7/undo', (r) => { undos.push(r); return r.fulfill({ json: { count: 1, unseen: false, skipped: [] } }); });
+    await home(page);
+    await job(page, '1 of 218 changed').getByRole('button', { name: 'See what changed' }).click();
+    await list(page).getByRole('button', { name: 'Undo all' }).click();
+    await expect(asked(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
+    return undos;
+  }
+  async function stayed(page) {
+    await expect(asked(page)).toHaveCount(0);
+    await expect(list(page).locator('.changes li')).toContainText('School fees');
+    await expect(list(page).getByRole('button', { name: 'Undo all' })).toBeFocused();
+  }
+
+  test('Esc answers the question alone, and the next Esc turns the list back', async ({ page }) => {
+    const undos = await askedOf(page);
+    await page.keyboard.press('Escape');
+    await stayed(page);
+    await page.keyboard.press('Escape');
+    await expect(list(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    expect(undos).toHaveLength(0);
+  });
+
+  test('Back on a phone answers the question alone', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'elsewhere Back leaves the panel');
+    const undos = await askedOf(page);
+    await page.evaluate(() => { history.back(); });
+    await stayed(page);
+    await expect(panel(page)).toBeVisible();
+    expect(undos).toHaveLength(0);
+  });
+
+  test('a list turned back while it asks leaves no question behind for Esc to answer', async ({ page }) => {
+    const undos = await askedOf(page);
+    await list(page).getByRole('button', { name: /^(All details|Back)$/ }).click();
+    await expect(list(page)).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel(page)).toHaveCount(0);
+    expect(undos).toHaveLength(0);
+  });
+
+  test('Esc after the yes does not stop it: it is undone once and said', async ({ page }) => {
+    await askedOf(page);
+    let go;
+    const held = new Promise((resolve) => { go = resolve; });
+    const sent = [];
+    await page.route('**/api/reprocess/7/undo', async (r) => {
+      sent.push(r);
+      await held;
+      await r.fulfill({ json: { count: 1, unseen: false, skipped: [] } });
+    });
+    await asked(page).getByRole('button', { name: 'Undo all' }).click();
+    await expect.poll(() => sent.length).toBe(1);
+    await page.keyboard.press('Escape');
+    go();
+    await expect(page.locator('.toasts .msg').filter({ hasText: /^Put back 1 document$/ })).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
 });

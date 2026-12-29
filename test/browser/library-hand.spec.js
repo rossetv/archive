@@ -45,6 +45,8 @@ test('a paper’s tick lies under the papers that overlap it', async ({ page, is
   await first.dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
   await expect(first).toHaveClass(/picked/);
   await first.dispatchEvent('pointerup', { pointerType: 'touch', bubbles: true });
+  // How far down the fan lies depends on what the day has in it, so the ticks are brought into the window.
+  await second.locator('.l-card-tick').evaluate((el) => el.scrollIntoView({ block: 'center' }));
   // A tap leaves the pointer on a paper, which raises it over its neighbour.
   await first.locator('.l-card-page').hover({ position: { x: 40, y: 120 } });
   const over = await first.locator('.l-card-page').boundingBox();

@@ -120,6 +120,8 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   await page.setViewportSize({ width: page.viewportSize().width, height: 500 });
   await page.goto('/#/library');
   await expect(page.locator('.l-card').first()).toBeVisible();
+  // The last part of the desk to come: it stands above the folders and would move them under the scroll.
+  await expect(page.locator('.l-note-paper')).toBeVisible();
   await page.evaluate(() => scrollBy(0, 200));
   const left = await page.evaluate(() => scrollY);
   expect(left).toBeGreaterThan(0);
@@ -152,6 +154,7 @@ test('Back from page 17 is one step to the list where it was left, and Forward a
   }).toPass();
   await page.goBack();
   await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('.l-note-paper')).toBeVisible();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(left);
   await page.goForward();
   await there();

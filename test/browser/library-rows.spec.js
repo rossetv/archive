@@ -130,6 +130,19 @@ test('the tick is out of the way until pointed at, and a touch screen waits for 
   await expect(tick).toHaveCSS('opacity', '1');
 });
 
+test('a line keeps its names after a visit to Settings', async ({ page }) => {
+  // Settings' styles stay loaded once its panels have been seen.
+  for (const [address, panel] of [['rules', 'filing'], ['collections', 'collections'], ['email', 'email']]) {
+    await page.goto(`/#/settings/${address}`);
+    await expect(page.locator(`.spanel.p-${panel}:not(.unseen)`)).toBeVisible();
+    // One panel takes another's place in history by a step back, which would undo an address set before it lands.
+    await expect.poll(() => page.evaluate(() => history.state?.n)).toBe(1);
+  }
+  await show(page, [{ type: undefined, people: [], collection: { id: 9, name: 'Car' } }], '/#/library?sort=newest&view=lines');
+  await expect(card(page, 1000).locator('.l-card-who')).toBeVisible();
+  await expect(card(page, 1000).locator('.l-card-who')).toHaveText('Acme Energy · Car');
+});
+
 test.describe('for who may only look', () => {
   test.use({ user: 'robin' });
 

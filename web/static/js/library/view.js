@@ -18,6 +18,13 @@ const EASE_BACK = MOTION.back.ease;
 const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
 const rectOf = (x) => (x?.getBoundingClientRect ? x.getBoundingClientRect() : x ?? null);
 
+// The address of a paper large that a document was opened from, kept with its history entry for the way back.
+// Heard here, as the document's own code may still be loading.
+addEventListener('hashchange', (e) => {
+  const was = new URL(e.oldURL).hash;
+  if (location.hash.startsWith('#/doc/') && /^#\/library\?(.*&)?paper=/.test(was)) history.replaceState({ ...history.state, large: was }, '');
+});
+
 export function openPaper(id, { among = [], from } = {}) {
   // A message about a paper can outlast the Library.
   if (!T.lib) {

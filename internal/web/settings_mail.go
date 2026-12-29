@@ -236,7 +236,7 @@ func (s *settingsAPI) putMail(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 		if conf.On && accepts(accept, conf.From) {
-			return nil, settingsBad("Confirmation emails are sent from " + conf.From + ", so the inbox can't accept it. Change Send from under Confirmation emails first.")
+			return nil, settingsBad("Confirmation emails are sent from " + conf.From + ", so the inbox can't accept it. Change “They come from” under Email first.")
 		}
 		if req.Version != "" && req.Version != mailVersion(was, stored) {
 			return nil, errStale

@@ -42,6 +42,8 @@ It starts with the mailbox saved and confirmation emails off. To try the Amazon 
 
 For sample data with [attributes](documents.md#attributes), add `-attributes settings` (Team and Club, two of the household's own, beside Account) or `-attributes library` (every ready-made attribute on). Give each its own `-data` folder.
 
+For a household to look at Settings with, add `-board` to a `-data` folder of its own (not with `-attributes`, `-rules` or `-empty`): five collections, Alex, Sam and Robin, someone invited, instructions, a letter that came by email and a newer one in Medical, which Sam can't see, and two changes by Claude.
+
 For a household to look at the Library with, add one of these (none with `-attributes`, `-rules` or `-empty`; `-docs` is ignored). What is due and what came in this week is counted from the day the data is made, so start with a new `-data` folder when it has gone stale.
 
 | Flag | Household |
@@ -50,6 +52,8 @@ For a household to look at the Library with, add one of these (none with `-attri
 | `-few` | 20 papers in two folders, with two piles of alike papers |
 | `-few -no-piles` | the same number, no three alike |
 | `-many 10000` | that many papers, written straight into the database |
+
+To look at the Trash, add `-trash` to `-household` or `-many`. With `-household`, `-trash 11` adds the eleven papers the Trash page is designed with and throws them away, `-trash 8` all of today and `-trash 20` more spread over the thirty days. With `-many`, papers already there are thrown away (`-many 1200 -trash 1100`). The days left count from the day the data is made.
 
 For instructions that clash, add `-rules` (not with `-attributes`): `change`, `merge` or `ask` (how the sample clash is settled), `same` (two that say the same), `three` (three in one clash) or `cantwork` (a clash with one that can't work).
 

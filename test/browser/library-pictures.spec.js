@@ -36,10 +36,10 @@ async function madeUp(page, count, each = () => ({})) {
 
 // Scrolls to the end until the last of the papers has been fetched.
 async function loadAll(page, last) {
-  await expect(async () => {
+  await expect.poll(async () => {
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
-    await expect(card(page, last)).toBeAttached({ timeout: 500 });
-  }).toPass({ timeout: 60_000 });
+    return card(page, last).count();
+  }, { timeout: 60_000, intervals: [50] }).toBe(1);
 }
 
 test('a picture is asked for only near the window, and none for a locked file', async ({ page }) => {
@@ -65,7 +65,8 @@ test('a paper still flying in is asked for at the width it is laid out at', asyn
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     location.hash = '#/library?sort=newest';
   });
-  await expect(card(page, 1000).locator('img')).toBeAttached();
+  // Once it has loaded it has been asked for; one that is only in the page may not have been yet.
+  await expect(card(page, 1000).locator('.has-image')).toBeAttached();
   expect(asked.filter((u) => u.startsWith('1000/'))).toEqual(['1000/thumb']);
 });
 
@@ -130,7 +131,7 @@ const walk = (page) => page.evaluate(async () => {
   let most = 0;
   const look = async (y) => {
     scrollTo(0, y);
-    await frame();
+    // What the scroll brings into reach is filled after the first frame is drawn, and stands by the second.
     await frame();
     heights.add(root.scrollHeight);
     const all = document.querySelectorAll('.l-open .l-card');
@@ -156,12 +157,25 @@ const walk = (page) => page.evaluate(async () => {
 
 test('with 1,200 papers no more than 1,000 are in the page, and nothing in sight jumps either way', async ({ page }) => {
   test.slow();
+  // Three windows high: a third of the steps to walk, each of them slow on a machine with no graphics chip, and still
+  // far from 1,000 papers filled at once.
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width, height: height * 3 });
   await pictures(page);
   await madeUp(page, 1200);
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   await page.evaluate(async () => (await window.appModule('library/state.js')).T.picked.add(1003));
   await loadAll(page, 2199);
+  // Nor are the papers painted there, which moves none of them.
+  await page.evaluate(() => {
+    const unpainted = new CSSStyleSheet();
+    unpainted.replaceSync('.l-card { visibility: hidden; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, unpainted];
+  });
+  // The walk starts at the top: the jump there from the foot is no step of it, and is filled in its own time.
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(card(page, 1000)).toBeAttached();
   const all = await walk(page);
   expect(all.seen).toBe(1200);
   expect(all.most).toBeLessThanOrEqual(1000);

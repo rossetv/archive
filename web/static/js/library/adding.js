@@ -33,11 +33,19 @@ let box = null;
 // What the place was last drawn from, so that the light does not start over.
 let drawn = '';
 let inPlace = false;
+// The tray was left up for want of a place to show the files in.
+let unplaced = false;
 let flying = false;
 // The messages: the steps while something is open, and what did not arrive.
 let steps = null;
 let problem = null;
 let problems = new Set();
+
+function dropProblem() {
+  problem?.close();
+  problem = null;
+  problems = new Set();
+}
 
 const isShown = () => Boolean(T.lib) && parse().name === 'library' && Boolean(me()) && can('view') && !T.noAccess;
 const atDesk = () => layer() === 'desk' && !S.paper;
@@ -118,6 +126,11 @@ export function slot() {
   if (!now) return null;
   box ||= h('div', { class: 'l-add-slot' });
   draw(now);
+  if (unplaced) {
+    unplaced = false;
+    // Once the desk has put the place on the page, so that the tray can go.
+    queueMicrotask(redraw);
+  }
   return box;
 }
 
@@ -246,17 +259,14 @@ function sayStepsOver(shown) {
 // What did not arrive, said in today's words with what can be done about it.
 function sayProblems() {
   const bad = rows.filter((r) => ['failed', 'skipped', 'same'].includes(r.state));
-  if (!bad.length) {
-    problem?.close();
-    problem = null;
-    problems = new Set();
-    return;
-  }
+  if (!bad.length) return dropProblem();
   if (filesOnWay().length || bad.every((r) => problems.has(r))) return;
   problems = new Set(bad);
   const [one] = bad;
   const many = bad.length > 1;
   const same = bad.every((r) => r.state === 'same');
+  // A single one is said and done with; several stay, for Show to list.
+  const over = same && !many;
   const text = many || same ? words(bad) : `${one.name}: ${one.reason}`;
   const action = many ? { label: 'Show', fn: openTray }
     : same ? { label: 'Look', fn: () => openPaper(one.id) }
@@ -266,15 +276,15 @@ function sayProblems() {
   // The one before is told again here, and nothing else would take it away.
   problem?.close();
   // What is only already here is over; what did not arrive stays until seen to, as in the tray.
-  if (same) queueMicrotask(() => forgetRows(bad));
+  if (over) queueMicrotask(() => forgetRows(bad));
   const handle = toast(text, {
     kind: bad.some((r) => r.state === 'failed') ? 'bad' : '',
     action: action || undefined,
-    sticky: !same,
-    dismiss: same ? undefined : () => forgetRows(bad),
+    sticky: !over,
+    dismiss: over ? undefined : () => forgetRows(bad),
   });
   // One that is over leaves by itself, and is not closed with the rows that went.
-  problem = same ? null : handle;
+  problem = over ? null : handle;
 }
 
 function sayChanges(changed) {
@@ -304,9 +314,8 @@ addEventListener('archive:rows', (e) => {
   for (const r of fresh) batch.add(r);
   if (!isShown()) {
     steps?.handle.close();
-    problem?.close();
-    steps = problem = null;
-    problems = new Set();
+    steps = null;
+    dropProblem();
     return;
   }
   if (fresh.length) landed = null;
@@ -317,12 +326,16 @@ addEventListener('archive:rows', (e) => {
   if (desk && (Boolean(held()) !== inPlace || (inPlace && !box?.isConnected))) redrawDesk('arrivals');
   else if (inPlace && box && held()) draw(held());
   // Where the desk shows no place for them, the tray stays up as anywhere else.
-  if (desk && held() && !box?.isConnected) return;
+  if (desk && held() && !box?.isConnected) {
+    unplaced = true;
+    return;
+  }
   e.preventDefault();
   if (fresh.length) fly();
   sayStepsOver(true);
+  // The tray tells of them while it is up, and once it goes the message is owed again.
+  if (e.detail.asked) return dropProblem();
   sayProblems();
-  if (e.detail.asked) return;
   sayChanges(changed);
   // Let go once said, so that the tray does not tell it again elsewhere.
   if (!rows.some((r) => PENDING.has(r.state))) {

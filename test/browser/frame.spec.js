@@ -150,12 +150,35 @@ test('going back while the next page waits shows the page again', async ({ page,
   release();
 });
 
+test.describe('in a short wide window', () => {
+  test.use({ viewport: { width: 1440, height: 500 }, isMobile: false, hasTouch: false });
+
+  test('a panel of the page left stays where it was scrolled', async ({ page }) => {
+    const { documents } = await (await page.request.get('/api/documents')).json();
+    const [from, to] = documents.filter((d) => d.status === 'ready');
+    await page.goto(`/#/doc/${from.id}`);
+    const panel = page.locator('.doc-side');
+    // Its details have arrived once it has more to show than fits.
+    await expect.poll(() => panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThanOrEqual(120);
+    await panel.evaluate((el) => { el.scrollTop = 120; });
+    expect(await panel.evaluate((el) => el.scrollTop)).toBe(120);
+    // A page that draws nothing until its document is read, so the one left stays.
+    const release = await holdDocument(page, to.id);
+    await stopClock(page);
+    await page.evaluate((doc) => { location.hash = `#/doc/${doc}`; }, to.id);
+    await expect(page.locator('.leaving-page .doc-side')).toBeVisible();
+    expect(await page.locator('.leaving-page .doc-side').evaluate((el) => el.scrollTop)).toBe(120);
+    release();
+  });
+});
+
 test('turning the page before the first has come leaves no stand-in under the next', async ({ page }) => {
   await page.goto('/#/library?sort=newest');
   const { documents } = await (await page.request.get('/api/documents')).json();
   const { id } = documents.find((d) => d.pages > 1 && d.status === 'ready');
   await page.locator(`.l-card[data-id="${id}"]`).scrollIntoViewIfNeeded();
-  await expect(page.locator(`.l-card[data-id="${id}"] img`)).toBeVisible();
+  // The stand-in is made of the card's picture, so that has to have arrived.
+  await expect(page.locator(`.l-card[data-id="${id}"] .has-image`)).toBeVisible();
   let release;
   const gate = new Promise((resolve) => { release = resolve; });
   await page.route('**/pages/**', async (route) => {
@@ -175,7 +198,7 @@ test('Undo of Trash puts the document back and leaves you where you are', async 
   await page.goto(`/#/doc/${id}`);
   await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
-  await expect(page.locator('.toast .msg')).toHaveText(`“${title}” moved to Trash`);
+  await expect(page.locator('.toast .msg')).toContainText(`“${title}” is in the Trash until `);
   await expect(page.locator('.l-card', { hasText: title })).toHaveCount(0);
   await page.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.l-card', { hasText: title })).toBeVisible();
@@ -223,21 +246,8 @@ test('a page left while it was still loading draws nothing later', async ({ page
   });
   account();
   await expect(page.locator('.leaving-page')).toHaveCount(0);
-  await expect(page.locator('.spage h1')).toHaveText(['Your account']);
-});
-
-test('discarding a change and leaving at once shows only the page gone to', async ({ page }) => {
-  await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit instruction 3: / }).click();
-  await page.getByRole('button', { name: 'Move instruction 3 down' }).click();
-  await expect(page.getByRole('button', { name: 'Discard' })).toBeVisible();
-  // In one turn, so that the page is still being drawn afresh as it is left.
-  await page.evaluate(() => {
-    [...document.querySelectorAll('button')].find((b) => b.textContent === 'Discard').click();
-    location.hash = '#/settings/account';
-  });
-  await expect(page.locator('.spage h1')).toHaveText(['Your account']);
-  await expect(page.locator('.leaving-page')).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: 'You' })).toContainText('How you get in');
+  await expect(page.locator('.spanel')).toHaveCount(1);
 });
 
 test('without View there is no Activity tab, its address says why, and nothing offers to open a document', async ({ page }) => {

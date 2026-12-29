@@ -7,6 +7,7 @@ import { leaveFor, reloadAt } from './steps.js';
 import { openMenu, closeMenu } from './menu.js';
 import { sheet, closeSheet, closeSheetOnMove } from './sheet.js';
 import { toast, host as messageHost } from './toast.js';
+import { libraryAddress } from './library/context.js';
 import { openPicker, uploadFiles, listenForUploads, uploading, unsent } from './upload.js';
 
 export { openMenu, closeMenu, sheet, closeSheet, toast, uploadFiles };
@@ -131,7 +132,7 @@ function accountMenu(e) {
   ] : [];
   openMenu(e.currentTarget, [
     ...rare,
-    { label: 'Your account', icon: 'user', fn: () => navigate('#/settings/account') },
+    { label: 'You', icon: 'user', fn: () => navigate('#/settings/account') },
     recovering && isAdmin() && { label: 'Sign-in', icon: 'key', fn: () => navigate('#/settings/signin') },
     { sep: true },
     { title: 'Appearance' },
@@ -149,6 +150,8 @@ function initials(u) {
 }
 
 function healthPill() {
+  // Settings says the same itself, at the head of the page.
+  if (state.route.name === 'settings') return null;
   const w = state.me.warnings || [];
   if (!w.length) return null;
   const one = w.length === 1;
@@ -174,7 +177,7 @@ function openSearch() {
     if (asking) return;
     const box = e.relatedTarget;
     // The page being left asks first: the wish to search waits for the answer.
-    if (box?.closest?.('.overlay')) {
+    if (box?.closest?.('.overlay, .asked')) {
       asking = true;
       // A turn later, when the question up is the one canLeave() answers with: asked at once, it puts a second.
       Promise.resolve().then(canLeave).then((ok) => {
@@ -199,7 +202,8 @@ function openSearch() {
   document.body.append(hold);
   state.searching = hold;
   hold.focus({ preventScroll: true });
-  if (!there) navigate('#/library');
+  // From a document's page, to where its way back to the Library leads.
+  if (!there) navigate(state.route.name === 'doc' ? libraryAddress() : '#/library');
   // Should the Library's code not load, no keyboard is left up over the card that says so.
   import('./library.js').catch(() => hold.blur());
 }
@@ -233,12 +237,15 @@ function renderChrome() {
 
   const u = state.me.user || {};
   const recovering = Boolean(state.me.recovery);
+  // What has the keyboard in the bar keeps it: the account button is put back, the others are made anew.
+  const held = parts.top.contains(document.activeElement) && [...document.activeElement.classList].filter((c) => c !== 'on');
   const topbar = clear(parts.top);
   topbar.append(h('a', { class: 'brand', href: recovering ? '#/settings/account' : '#/library' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Archive'));
   topbar.append(h('div', { class: 'top-end' },
     !recovering && healthPill(),
     !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass add', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
     accountButton(u)));
+  if (held) topbar.querySelector(`.${held.join('.')}`)?.focus({ preventScroll: true });
 
   // A recovery session may fix sign-in and nothing else.
   const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library']];
@@ -247,12 +254,25 @@ function renderChrome() {
   if (!recovering && can('upload')) tabs.push(['plus', 'Add', openPicker]);
   if (!recovering && mayTrash()) tabs.push(['trash', 'Trash']);
   if (!recovering) tabs.push(['settings', 'Settings']);
-  drawNav(nav, tabs, route === 'doc' ? 'library' : route);
+  drawNav(nav, tabs);
+}
+
+// The tab to light. A document lies under Trash where its line above the title leads back there, which is so only
+// for whoever may open the Trash. A phone's bar has no Trash.
+function tabOn() {
+  const route = state.route.name;
+  if (route !== 'doc') return route;
+  if (phone.matches) return 'library';
+  const back = parts.page.querySelector('.along .back');
+  if (back) return back.getAttribute('href').startsWith('#/trash') ? 'trash' : 'library';
+  // Not drawn yet: the light stays where it is, so that it does not slide away and back.
+  const gone = parts.page.querySelector('.column > .empty');
+  return (!gone && parts.nav.querySelector('a.on')?.dataset.tab) || 'library';
 }
 
 // On a phone the buttons take the place of the pages seldom opened, which the account menu then holds.
 // The tabs stay the same elements from page to page, so that the lit piece can slide and the focus stays.
-function drawNav(nav, tabs, on) {
+function drawNav(nav, tabs) {
   const names = tabs.map(([k]) => k).join();
   if (nav.dataset.tabs !== names) {
     nav.dataset.tabs = names;
@@ -264,14 +284,19 @@ function drawNav(nav, tabs, on) {
     // Their sizes change with the window's width and the arrival of a font.
     for (const a of links) parts.sizes.observe(a);
   }
-  for (const a of nav.querySelectorAll('a')) {
-    const k = a.dataset.tab;
-    a.classList.toggle('on', on === k);
-    if (on === k) a.setAttribute('aria-current', 'page');
+  const activity = nav.querySelector('a[data-tab="activity"]');
+  activity?.querySelector('.n')?.remove();
+  if (state.waiting > 0) activity?.append(h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting));
+  mark();
+}
+
+function mark() {
+  const on = tabOn();
+  for (const a of parts.nav.querySelectorAll('a')) {
+    const lit = a.dataset.tab === on;
+    a.classList.toggle('on', lit);
+    if (lit) a.setAttribute('aria-current', 'page');
     else a.removeAttribute('aria-current');
-    if (k !== 'activity') continue;
-    a.querySelector('.n')?.remove();
-    if (state.waiting > 0) a.append(h('span', { class: 'n', 'aria-label': state.waiting + ' waiting' }, state.waiting));
   }
   light();
 }
@@ -319,7 +344,8 @@ const TITLES = {
   login: 'Sign in', setup: 'Set up', invite: 'Join', recover: 'Recover access',
 };
 
-export function routeChanged(r) {
+// same: the screen stays, and only its address is another. It moves the focus and scrolls itself.
+export function routeChanged(r, same = false) {
   // The same page drawn again, as after a save, leaves the account menu to whoever opened it.
   const keep = r.hash === state.route.hash && parts.account?.getAttribute('aria-expanded') === 'true';
   state.route = r;
@@ -331,6 +357,7 @@ export function routeChanged(r) {
   renderChrome();
   // A search given up for another page: the box holding the keyboard for it goes.
   if (r.name !== 'library') state.searching?.blur();
+  if (same) return;
   if (!keep && !searchAsked() && !document.querySelector('.sheet-layer.overlay')) parts.page.focus({ preventScroll: true });
   scrollTo(0, 0);
 }
@@ -385,6 +412,9 @@ export function mount(app) {
   scrolled();
   for (const type of ['resize', 'scroll']) window.visualViewport?.addEventListener(type, onKeyboard);
   phone.addEventListener('change', renderChrome);
+  // A document moves into or out of the Trash with its page still open.
+  new MutationObserver(() => { if (state.route.name === 'doc' && tabOn() !== parts.nav.querySelector('a.on')?.dataset.tab) mark(); })
+    .observe(parts.page, { childList: true, subtree: true, attributeFilter: ['href'] });
   listenForUploads();
   loadStyles('shell');
   return { page: parts.page, entryRoot: parts.entryMain, barHost: parts.barHost, navLine: parts.navLine };

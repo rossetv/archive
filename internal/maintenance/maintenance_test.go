@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -525,6 +526,59 @@ func TestNightlyRunRemovesTheCopyMadeBeforeTheUpgradeAfterThirtyDays(t *testing.
 		want := name != "archive-before-attributes-20260515.db"
 		if got := exists(filepath.Join(backup, name)); got != want {
 			t.Errorf("%s exists=%v, want %v", name, got, want)
+		}
+	}
+}
+
+// days is that many days before noon.
+func daysBefore(n int) int64 { return noon.Add(-time.Duration(n) * 24 * time.Hour).Unix() }
+
+func TestTrashPurgeTakesClaudesOnlyAfterAPersonsAgreement(t *testing.T) {
+	e := newEnv(t)
+	agreed := func(id int64, at int64) {
+		t.Helper()
+		exec(t, e.DB, `UPDATE documents SET agreed_at = ?, agreed_by = 1 WHERE id = ?`, at, id)
+	}
+	addDoc(t, e, 1, sha('a'), daysBefore(31), 0)  // a person's: purged
+	addDoc(t, e, 2, sha('b'), daysBefore(900), 1) // nobody agreed
+	addDoc(t, e, 3, sha('c'), daysBefore(900), 1)
+	agreed(3, daysBefore(5))
+	addDoc(t, e, 4, sha('d'), daysBefore(40), 1)
+	agreed(4, daysBefore(0))
+	addDoc(t, e, 5, sha('e'), daysBefore(40), 1)
+	agreed(5, daysBefore(31)) // agreed long enough ago: purged
+	left := func(when time.Time) []int {
+		t.Helper()
+		e.Now = func() time.Time { return when }
+		if _, err := e.RunOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		rows, err := e.DB.R.Query(`SELECT id FROM documents ORDER BY id`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rows.Close() }()
+		var ids []int
+		for rows.Next() {
+			var id int
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, id)
+		}
+		return ids
+	}
+	for _, c := range []struct {
+		after time.Duration
+		want  []int
+	}{
+		{0, []int{2, 3, 4}},
+		{29 * 24 * time.Hour, []int{2, 4}},
+		{31 * 24 * time.Hour, []int{2}},
+		{400 * 24 * time.Hour, []int{2}},
+	} {
+		if got := left(noon.Add(c.after)); !slices.Equal(got, c.want) {
+			t.Fatalf("after %v: documents left = %v, want %v", c.after, got, c.want)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 // Signing in, signing out, and a session or a server that goes away under an open page.
 const { test, expect } = require('./support/fixtures');
-const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway } = require('./support/session');
+const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, behindAGateway, boardRead } = require('./support/session');
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
@@ -53,7 +53,7 @@ test('signing out from a document with an unsaved change asks once', async ({ pa
   await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);
-  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Leave' }).click();
   await expect(signInHeading(page)).toBeVisible();
   expect(native).toEqual([]);
 });
@@ -211,7 +211,7 @@ test('signing out in Settings ends the session without asking to sign in again',
   await signIn(page, standin, 'robin');
   await expect(account(page)).toBeVisible();
   await page.goto('/#/settings/account');
-  await page.locator('.after').getByRole('button', { name: 'Sign out' }).click();
+  await page.getByRole('dialog', { name: 'You' }).getByRole('button', { name: 'Sign out here' }).click();
   await expect(signInHeading(page)).toBeVisible();
   await expect(reauth(page)).toHaveCount(0);
   expect((await page.request.get('/api/me')).status()).toBe(401);
@@ -306,6 +306,8 @@ test('the page shown before a gateway sign-out is loaded again if Back brings it
   await page.goto('/#/library');
   await signOutFromMenu(page);
   await expect.poll(() => left).toBe(true);
+  // The Library's code can arrive only now, with nobody signed in: it asks for nothing and does not throw.
+  expect(await page.evaluate(async () => (await window.appModule('library/data.js')).load())).toBe(false);
   const again = page.waitForEvent('load');
   await page.evaluate(() => { setTimeout(() => dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }))); });
   await again;
@@ -328,22 +330,23 @@ test('signing out from a phone’s menu reaches the gateway even when the first 
 test('switching to the gateway in Settings makes signing out end its session too', async ({ page }) => {
   await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
   await page.route('**/api/logout', (route) => route.fulfill({ status: 204 }));
-  await page.goto('/#/settings/signin');
-  await page.getByRole('radio', { name: /gateway/ }).click();
+  await page.goto('/#/settings/signin/gateway');
   await page.getByLabel('Team domain').fill('house.cloudflareaccess.com');
   await page.getByLabel('Web app AUD tag').fill('aud-web');
   // The stand-in has no gateway: the switch is accepted, and from then on the server says it is on.
-  await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
+  await page.route('**/api/settings/signin', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: { ...route.request().postDataJSON(), version: 'next' } }) : route.fallback()));
   await page.route('**/api/settings/signin/test', (route) => route.fulfill({ json: { ok: true, message: '' } }));
   await behindAGateway(page);
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: 'Check it and switch' }).click();
   await page.getByRole('button', { name: 'Change it' }).click();
-  await expect(page.getByText('Saved. Recorded in the security log.').first()).toBeVisible();
+  await expect(page.getByText('Your gateway lets people in now.').first()).toBeVisible();
+  // Signing out from the menu would be heard by the panel first.
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
 });
 
-test('the account menu stays open when a save draws the page again under it', async ({ page }) => {
+test('the account menu stays open when a save draws the page again under it', async ({ page, isMobile }) => {
   let answer;
   const held = new Promise((resolve) => { answer = resolve; });
   await page.route('**/api/rules', async (route) => {
@@ -352,20 +355,35 @@ test('the account menu stays open when a save draws the page again under it', as
     return route.fulfill({ json: {} });
   });
   await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit instruction 3: / }).click();
-  await page.getByRole('button', { name: 'Move instruction 3 down' }).click();
-  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await page.getByRole('button', { name: /^Change line 3:/ }).click();
+  await page.locator('.p-filing').getByRole('button', { name: 'Down', exact: true }).click();
+  if (isMobile) await closePanel(page);
   await account(page).click();
-  const drawn = page.waitForResponse((r) => r.url().endsWith('/api/rules') && r.request().method() === 'GET');
   // A save also asks who is signed in, and draws the bar anew with the answer.
   await page.evaluate(() => { window.barDrawn = new Promise((done) => addEventListener('archive:me', () => done(), { once: true })); });
   answer();
-  await drawn;
   await page.evaluate(() => window.barDrawn);
   await expect(account(page)).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(account(page)).toBeFocused();
+  // Who is signed in is asked again by whatever changes the count, and may be answered only now.
+  await drawBarAgain(page);
+  await expect(account(page)).toBeFocused();
+});
+
+const drawBarAgain = (page) => page.evaluate(() => new Promise((done) => {
+  addEventListener('archive:me', () => done(), { once: true });
+  dispatchEvent(new Event('archive:rules'));
+}));
+
+test('a button of the bar that is made anew keeps the keyboard', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s bar has no Upload button');
+  await page.goto('/#/library');
+  const upload = page.getByRole('button', { name: 'Upload', exact: true });
+  await upload.focus();
+  await drawBarAgain(page);
+  await expect(upload).toBeFocused();
 });
 
 test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {
@@ -377,49 +395,55 @@ test('signing in with a password goes where sign-in was asked from', async ({ pa
   await expect(page).toHaveURL(/#\/trash$/);
 });
 
-// Only the open instruction is a field.
-const openRule = (page) => page.getByRole('textbox', { name: /^Instruction \d+$/ });
+const invitedName = (page) => page.getByRole('textbox', { name: 'Their name' });
 
-// A settings page with something typed and not saved.
-async function unsavedRule(page) {
-  await page.goto('/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
-  await openRule(page).fill('Not saved yet');
+// A settings panel with something typed and not saved.
+async function unsavedInvite(page) {
+  await page.goto('/#/settings/users/invite');
+  await invitedName(page).fill('Not saved yet');
+  await boardRead(page);
 }
 
-const leaveQuestion = (page) => page.getByRole('dialog', { name: 'Leave without saving?' });
+const leaveQuestion = (page) => page.getByRole('group', { name: 'Leave without saving?' });
+const closePanel = (page) => page.getByRole('button', { name: 'Close', exact: true }).click();
+// A panel fills a phone's screen, over the account menu: there it is closed first, and closing asks the question.
+const startLeaving = (page, isMobile) => (isMobile ? closePanel(page) : signOutFromMenu(page));
+async function leave(page, isMobile) {
+  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  if (isMobile) await signOutFromMenu(page);
+}
 
-test('signing out with unsaved settings asks first, and staying keeps the session and the changes', async ({ page, expectError }) => {
+test('signing out with unsaved settings asks first, and staying keeps the session and the changes', async ({ page, expectError, isMobile }) => {
   await endsSession(page);
   expectError(401, '/api/me');
   const sent = [];
   page.on('request', (r) => { if (r.url().endsWith('/api/logout')) sent.push(r.url()); });
   const native = [];
   page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
-  await unsavedRule(page);
-  await signOutFromMenu(page);
+  await unsavedInvite(page);
+  await startLeaving(page, isMobile);
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   await expect(leaveQuestion(page)).toHaveCount(0);
-  await expect(openRule(page)).toHaveValue('Not saved yet');
+  await expect(invitedName(page)).toHaveValue('Not saved yet');
   expect(sent).toEqual([]);
-  await signOutFromMenu(page);
-  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await startLeaving(page, isMobile);
+  await leave(page, isMobile);
   await expect(signInHeading(page)).toBeVisible();
-  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  await expect(leaveQuestion(page)).toHaveCount(0);
   expect(native).toEqual([]);
 });
 
-test('behind a gateway, signing out with unsaved settings asks before ending either session', async ({ page }) => {
+test('behind a gateway, signing out with unsaved settings asks before ending either session', async ({ page, isMobile }) => {
   await behindAGateway(page);
   let ended = false;
   await page.route('**/api/logout', (route) => { ended = true; return route.fulfill({ status: 204 }); });
   await page.route('**/cdn-cgi/access/logout', (route) => route.fulfill({ contentType: 'text/html', body: '<h1>Gateway signed out</h1>' }));
-  await unsavedRule(page);
-  await signOutFromMenu(page);
+  await unsavedInvite(page);
+  await startLeaving(page, isMobile);
   await leaveQuestion(page).getByRole('button', { name: 'Keep editing' }).click();
   expect(ended).toBe(false);
-  await signOutFromMenu(page);
-  await leaveQuestion(page).getByRole('button', { name: 'Leave' }).click();
+  await startLeaving(page, isMobile);
+  await leave(page, isMobile);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
   expect(ended).toBe(true);
 });
@@ -427,14 +451,14 @@ test('behind a gateway, signing out with unsaved settings asks before ending eit
 test('someone else signing in over unsaved settings never sees them, and is not asked about them', async ({ page, standin, expectError }) => {
   const native = [];
   page.on('dialog', (d) => { native.push(d.type()); d.dismiss(); });
-  await unsavedRule(page);
+  await unsavedInvite(page);
   await page.context().clearCookies();
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   await signIn(reauth(page), standin, 'sam');
   await expect(account(page)).toHaveAccessibleName(/Sam/);
-  await expect(openRule(page)).toHaveCount(0);
-  await expect(page.getByRole('region', { name: 'Unsaved changes' })).toHaveCount(0);
+  await expect(invitedName(page)).toHaveCount(0);
+  await expect(leaveQuestion(page)).toHaveCount(0);
   expect(native).toEqual([]);
 });
 
@@ -453,14 +477,11 @@ test.describe('leaving a page whose session has ended', () => {
 
   const unsaved = {
     'a change on a settings page': async (page) => {
-      await page.goto('/#/settings/signin');
-      await page.getByLabel('Sessions last').selectOption('7');
+      await page.goto('/#/settings/signin/address');
+      await page.getByLabel('Public address').fill('https://elsewhere.example.com');
+      await boardRead(page);
     },
-    'text typed into a dialog': async (page) => {
-      await page.goto('/#/settings/users');
-      await page.getByRole('button', { name: 'Invite', exact: true }).click();
-      await page.getByRole('dialog').getByRole('textbox', { name: 'Name' }).fill('Nora');
-    },
+    'a name typed into an invitation': unsavedInvite,
     'a save waiting for the sign-in': async (page) => {
       await halfTyped(page);
       await page.context().clearCookies();

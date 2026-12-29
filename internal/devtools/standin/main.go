@@ -14,6 +14,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -78,9 +79,11 @@ type options struct {
 	attributes      string
 	model           string
 	rules           string
+	board           bool
 	household, few  bool
 	noPiles         bool
 	many            int
+	trash           int
 }
 
 func main() {
@@ -96,10 +99,12 @@ func main() {
 	flag.BoolVar(&o.american, "american", false, "add a few documents with American spellings")
 	flag.StringVar(&o.model, "model", "gpt-5-mini", "OpenAI model that files documents; one with a known price, such as gpt-6-luna, shows costs")
 	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
+	flag.BoolVar(&o.board, "board", false, "make the household that Settings is looked at with, instead of the usual one: Alex, Sam, Robin and someone invited, collections, groups, instructions, emails and what Claude did")
 	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
 	flag.IntVar(&o.many, "many", 0, "like -household with this many papers, written straight into the database")
+	flag.IntVar(&o.trash, "trash", 0, "with -household or -many, this many papers in the Trash; -household -trash 11 are those the Trash page is designed with")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
 	flag.StringVar(&o.ai, "ai", "ok", "fake AI mode after seeding; not ok leaves one document processing or failing")
 	flag.Parse()
@@ -115,7 +120,10 @@ func main() {
 	if o.rules != "" && o.attributes != "" {
 		log.Fatal("-rules and -attributes do not go together")
 	}
-	if err := o.homeFlags(); err != nil {
+	if o.board && (o.empty || o.attributes != "" || o.rules != "" || o.madeHome()) {
+		log.Fatal("-board does not go with -empty, -attributes, -rules, -household, -few or -many")
+	}
+	if err := cmp.Or(o.homeFlags(), o.trashFlags()); err != nil {
 		log.Fatal(err)
 	}
 	sandbox()
@@ -167,6 +175,9 @@ func run(o options) {
 		fake.setOffer(offer)
 	}
 	var papers []homePaper
+	if o.board {
+		addBoardPapers()
+	}
 	if o.household || o.few {
 		papers = homePapers(o, time.Now())
 		addHomePapers(papers)
@@ -198,6 +209,8 @@ func run(o options) {
 	must(a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users))
 	fresh := users == 0 && !o.empty
 	switch {
+	case fresh && o.board:
+		lib.boardPeople(ctx)
 	case fresh && o.madeHome():
 		lib.homeUsers(ctx, o.few)
 	case fresh:
@@ -226,8 +239,11 @@ func run(o options) {
 	lib.resume(ctx, ms)
 	go func() { done <- a.Run(ctx) }()
 	if fresh {
-		if o.madeHome() {
+		if o.board {
+			lib.boardFiles(ctx, o.docs, ids, cfg.AIOptions)
+		} else if o.madeHome() {
 			lib.homeFiles(ctx, o, papers, ids["alex"], cfg.AIOptions)
+			lib.throwAway(ctx, o, ids)
 		} else if o.attributes != "" {
 			lib.household(ctx, o.attributes, o.docs, ids["alex"], cfg.AIOptions)
 		} else {
@@ -263,6 +279,10 @@ func run(o options) {
 		}
 	}
 
+	if fresh && o.board {
+		lib.boardLife(ctx, ms, ctl, ids, cfg.AIOptions)
+	}
+
 	// Sign-in mode last: in access mode the seeding cookie would stop working.
 	si := settings.SignIn{Mode: settings.ModeDirect, Passkeys: true, PasswordCode: true, SessionDays: 30}
 	if o.mode == "access" {
@@ -293,7 +313,7 @@ func run(o options) {
 		if tok := creds.Links[auth.LinkSetup]; tok != "" { // none once somebody has signed up
 			info["setup_link"] = public + "/#/setup/" + tok
 		}
-	} else if seeded {
+	} else if seeded && !o.board { // a link to an invitation would stand among the people
 		info["links"] = ctl.links(ctx, ids, creds.Links)
 	}
 

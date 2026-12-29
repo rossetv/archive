@@ -124,7 +124,8 @@ func TestTheUpgradeForReprocessingKeepsEveryRowButTheFillsProgress(t *testing.T)
 	added := map[string]int{"attributes": 1, "attribute_values": 2, "classification_rules": 1}
 	for name, rows := range before {
 		for _, row := range rows {
-			if !slices.Contains(after[name], row) {
+			// A later migration's columns come last.
+			if !slices.ContainsFunc(after[name], func(got string) bool { return strings.HasPrefix(got, row) }) {
 				t.Errorf("%s lost %s", name, row)
 			}
 		}

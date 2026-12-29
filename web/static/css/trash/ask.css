@@ -1,0 +1,58 @@
+/* Claude's question and the row that says when a paper goes. Both stand on the Trash page, a grown paper and a
+   document's page, so only what is under .td-ask belongs to the Trash page alone. */
+
+/* ---------- the note: the shared one, with contents of its own ---------- */
+.art-note.td-note {
+  position: relative; inset: auto; width: 100%; padding: 18px 18px var(--space-14); overflow: visible; border-radius: 3px 3px 12px 3px;
+  background: linear-gradient(170deg, color-mix(in srgb, var(--note), #fff 10%), var(--note)); font-family: var(--font-text); text-align: left; transform: none;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 16px 28px -10px rgb(0 0 0 / 65%); overflow-wrap: anywhere;
+}
+:root[data-theme='light'] .art-note.td-note { box-shadow: 0 1px 2px rgb(0 0 0 / 22%), 0 14px 24px -10px rgb(40 30 10 / 45%); }
+.td-note .td-q { margin: 0 0 var(--space-10); color: var(--note-ink); font-family: var(--hand); font-size: 23px; font-weight: var(--font-weight-semibold); line-height: 1.2; }
+.td-note .td-whiches { display: grid; gap: var(--space-6); margin: 0; padding: 0; list-style: none; }
+.td-note li { min-width: 0; }
+.td-note .td-which { display: flex; align-items: center; gap: var(--space-8); width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); line-height: 22px; text-align: left; cursor: pointer; }
+.td-note .td-which span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .td-note .td-which:hover { text-decoration: underline; text-underline-offset: 3px; } }
+.art-note.td-note .td-by { display: block; margin: 0 0 var(--space-4); overflow: visible; color: color-mix(in srgb, var(--note-ink) 78%, transparent); font-size: var(--font-size-callout); font-weight: var(--font-weight-regular); line-height: 19px; }
+.art-note.td-note .td-else { display: block; margin: 9px 0 0; overflow: visible; color: color-mix(in srgb, var(--note-ink) 78%, transparent); font-size: var(--font-size-footnote); font-weight: var(--font-weight-regular); line-height: 17px; }
+.td-note .td-opts { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); margin-top: var(--space-12); }
+.td-note .td-opts.td-one { grid-template-columns: 1fr; }
+.td-note .td-opt { gap: var(--space-6); height: 40px; padding: 0 var(--space-8); background-color: color-mix(in srgb, var(--note-ink) 10%, transparent); color: var(--note-ink); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); white-space: nowrap; }
+@media (hover: hover) { .td-note .td-opt:hover:not([aria-busy]) { background-color: color-mix(in srgb, var(--note-ink) 20%, transparent); } }
+.td-note .td-opt .spinner { border-color: color-mix(in srgb, var(--note-ink) 30%, transparent); border-top-color: var(--note-ink); }
+.td-note :focus-visible { outline-color: var(--note-ink); }
+@media (hover: none), (width < 700px) { .td-note .td-opt { height: var(--size-touch); } }
+
+/* ---------- when a paper goes ---------- */
+.td-goes { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 18px; align-items: center; text-align: left; }
+.td-goes:has(.td-again) { align-items: start; }
+.td-goes b { display: block; font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); line-height: 20px; }
+.td-goes:has(.td-again) b { margin-top: var(--space-2); }
+.td-goes.td-soon b { color: var(--colour-accent); }
+.td-goes p { margin-top: 3px; color: var(--colour-text-secondary); font-size: var(--font-size-callout); line-height: 19px; overflow-wrap: anywhere; }
+.td-goes p span { display: block; }
+.td-goes .td-again { gap: var(--space-6); margin-top: var(--space-10); }
+.td-unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* ---------- under "Claude asks": two of the papers, and the note lying on them ---------- */
+.td-ask { position: relative; isolation: isolate; display: flow-root; width: 412px; max-width: 100%; min-height: 210px; margin: var(--space-28) auto 0; }
+.td-ask h2 { position: absolute; top: 0; left: 0; margin: 0; font-size: var(--font-size-headline); line-height: 24px; letter-spacing: var(--letter-spacing-headline); }
+.td-asked { position: absolute; top: 38px; left: 0; }
+.td-asked .td-p { position: absolute; top: 0; left: 0; width: 124px; --td-r: -4deg; }
+.td-asked .td-p + .td-p { top: -4px; left: 50px; --td-r: 2.5deg; }
+.td-asked .td-p:only-child { top: -2px; left: 20px; }
+.td-ask .art-note.td-note { z-index: 40; width: 280px; margin: 30px 0 0 auto; transform: rotate(1.6deg); }
+.td-ask .art-note.td-note:has(.td-else) { margin-top: var(--space-8); padding-top: var(--space-14); }
+.td-ask .td-note:has(.td-else) .td-q { margin-bottom: var(--space-6); }
+.td-ask .td-note:has(.td-else) .td-opts { margin-top: var(--space-8); }
+@media (width >= 1288px) { .td-ask { margin-right: 0; } }
+@media (width < 700px) {
+  .td-ask { width: 100%; min-height: 218px; }
+  .td-asked .td-p { width: 112px; }
+  .td-asked .td-p + .td-p { left: 28px; }
+  /* The paper beneath shows its whole tick. */
+  .td-asked .td-picking + .td-picking { left: 38px; }
+  .td-ask .art-note.td-note { width: 262px; margin-right: var(--space-2); padding: var(--space-16) var(--space-14) var(--space-12); }
+  .td-ask .td-note .td-which { gap: var(--space-6); min-height: 26px; font-size: var(--font-size-footnote); }
+}

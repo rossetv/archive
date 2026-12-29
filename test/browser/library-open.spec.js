@@ -81,7 +81,7 @@ test('an order lays the piles out, "In piles" brings them back and "As lines" la
   await expect(piles(page)).not.toHaveCount(0);
   await pick('As lines');
   await expect(piles(page)).toHaveCount(0);
-  expect(await hash(page)).toContain('view=lines');
+  await expect.poll(() => hash(page)).toContain('view=lines');
 });
 
 test('“As lines” outlasts a folder, which comes out in piles', async ({ page }) => {

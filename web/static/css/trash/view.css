@@ -1,0 +1,80 @@
+/* A paper grown, over the page. */
+:root:has(.td-view[role='dialog']) { overflow: hidden; }
+.td-view { position: fixed; inset: 0; z-index: calc(var(--z-modal) - 1); display: flex; flex-direction: column; overflow-y: auto; overscroll-behavior: contain; padding-top: calc(var(--safe-top) + 66px * var(--window-scale-free)); background: color-mix(in srgb, var(--colour-bg) 86%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+.td-view:focus { outline: none; }
+/* A grown paper has the window to itself, so it grows with no cap. */
+.td-view .td-mid { zoom: var(--window-scale-free); display: grid; flex: none; grid-template-columns: 44px 548px 44px 372px; gap: 26px; align-items: center; margin: auto; }
+.td-view .td-arrow { width: 44px; height: 44px; }
+.td-view .td-arrow[aria-disabled='true'] { opacity: 0.3; cursor: default; }
+
+.td-view .td-full { position: relative; width: 100%; aspect-ratio: 210 / 297; overflow: hidden; border-radius: 2px; background: var(--colour-paper); box-shadow: var(--elevation-page); }
+/* Its picture's own layers stay under the page that comes over it. */
+.td-view .td-full .thumb { isolation: isolate; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 0; box-shadow: none; }
+.td-view .td-full .thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.td-view .td-pageimg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: top; opacity: 0; }
+.td-view .td-pageimg.td-in { opacity: 1; }
+
+.td-view .td-side { display: flex; flex-direction: column; align-self: stretch; padding-left: var(--space-6); overflow-wrap: anywhere; }
+.td-view .td-top { display: flex; align-items: center; justify-content: space-between; margin: 0 -8px 18px 0; color: var(--colour-text-secondary); font-size: var(--font-size-callout); font-variant-numeric: tabular-nums; }
+.td-view h2 { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 5; flex: none; font-size: 1.75rem; font-weight: var(--font-weight-bold); line-height: 1.18; letter-spacing: var(--letter-spacing-title); text-wrap: balance; }
+.td-view .td-known { margin: var(--space-8) 0 0; color: var(--colour-text-secondary); }
+.td-view .td-view-goes { margin-top: var(--space-32); }
+.td-view .td-answer { margin-top: var(--space-28); }
+.td-view .td-answer > * { margin-top: 0; }
+.td-view .td-home { margin-top: var(--space-64); }
+.td-view .td-do { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-24); }
+.td-view .td-do .spinner { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; animation: turn var(--duration-spin) linear infinite, td-late 1ms linear 150ms both; }
+.td-view .td-rare { margin: auto 0 0 -16px; padding-top: var(--space-16); }
+.td-view .td-quiet { color: var(--colour-text-secondary); }
+@media (hover: hover) { .td-view .btn.td-quiet:hover:not(:disabled) { background-color: var(--colour-bad-wash); color: var(--colour-bad); } }
+@keyframes td-late { from { opacity: 0; } }
+
+@media (700px <= width < 1288px) {
+  .td-view .td-mid { align-self: stretch; grid-template-columns: 44px minmax(0, 1fr) 44px 300px; gap: var(--space-16); margin-inline: 0; padding-inline: var(--space-16); }
+}
+/* Upright, the page is cut short so that what can be done with it stays on the screen. */
+@media (700px <= width < 1000px) and (orientation: portrait) {
+  .td-view .td-full { max-height: max(330px, 100dvh - 640px); }
+}
+@media (700px <= width < 1000px) {
+  .td-view { background: var(--colour-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .td-view .td-mid { grid-template-columns: 44px minmax(0, 480px) 44px; justify-content: center; }
+  .td-view .td-side { grid-column: 2; padding: 0 0 40px; }
+  .td-view .td-top { position: fixed; z-index: 3; top: calc(var(--safe-top) + 14px); right: var(--space-24); gap: var(--space-12); margin: 0; }
+}
+
+@media (width < 700px) {
+  .td-view { display: block; padding: 0 var(--space-16) 104px; background: var(--colour-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .td-view .td-mid { display: flex; flex-direction: column; align-items: stretch; gap: 0; }
+  .td-view .td-side { display: contents; }
+  .td-view .td-top { position: sticky; top: 0; z-index: 3; order: -3; height: calc(60px + var(--safe-top)); margin: 0 -16px; padding: var(--safe-top) var(--space-6) 0 var(--space-16); background: var(--colour-bg); font-size: var(--font-size-body); }
+  .td-view .td-top .icon-btn { width: 44px; height: 44px; }
+  .td-view .td-full { order: -2; flex: none; max-height: 430px; border-radius: 3px; }
+  .td-view.td-view-asks .td-full { max-height: 330px; }
+  .td-view h2 { margin-top: var(--space-20); font-size: var(--font-size-title-2); }
+  .td-view .td-view-goes { margin-top: 22px; }
+  .td-view .td-answer { margin-top: 18px; }
+  .td-view .td-home { margin-top: 44px; }
+  .td-view .td-home .art-bigfold { --art-w: 132px; }
+  .td-view .td-rare { margin: 26px 0 0 -16px; padding: 0; }
+  .td-view .td-rare .btn { height: 44px; }
+  .td-view .td-arrow { position: fixed; z-index: 4; bottom: calc(var(--safe-bottom) + 18px); }
+  .td-view .td-prev { left: var(--space-16); }
+  .td-view .td-next { right: var(--space-16); }
+  .td-view .td-do { position: fixed; z-index: 3; right: 0; bottom: 0; left: 0; flex-wrap: nowrap; justify-content: center; margin: 0; padding: var(--space-28) 72px calc(var(--safe-bottom) + var(--space-16)); background: linear-gradient(transparent, var(--colour-bg) 28px); }
+  .td-view .td-do .btn { flex: 1; max-width: 220px; height: 48px; padding: 0 var(--space-10); }
+  /* Weak, so that a sheet over it still sends them to the top. */
+  body:where(:has(.td-view[role='dialog'])) .toasts { bottom: calc(var(--safe-bottom) + 84px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .td-view.td-opening { animation: td-ground 240ms both; }
+  .td-view.td-opening :is(.td-side > *, .td-arrow) { animation: td-words 320ms both; }
+  .td-view .td-full.td-turned { animation: td-turned 240ms var(--easing-spring) both; }
+  .td-view.td-closing { animation: td-unground 260ms both; }
+  .td-view.td-closing :is(.td-side, .td-arrow) { visibility: hidden; }
+}
+@keyframes td-ground { from { background-color: transparent; } }
+@keyframes td-unground { to { background-color: transparent; -webkit-backdrop-filter: blur(0); backdrop-filter: blur(0); } }
+@keyframes td-words { from, 30% { opacity: 0; } }
+@keyframes td-turned { from { transform: translateX(calc(var(--td-way) * 60px)); opacity: 0; } }

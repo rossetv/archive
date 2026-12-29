@@ -68,7 +68,7 @@ export async function addKey(ctx, docs, onWorks) {
   const content = document.createDocumentFragment();
   content.append(
     sheetHead(title, () => box.close()),
-    h('p', { class: 'desc' }, 'It is stored encrypted and never shown again. You can change it later in Settings, AI providers.'),
+    h('p', { class: 'desc' }, 'It is stored encrypted and never shown again. You can change it later in Settings, AI.'),
     h('div', { class: 'panel-body' }, h('label', null, h('span', { class: 'label' }, 'Key'), input), problem),
     h('div', { class: 'panel-foot' }, h('button', { type: 'button', class: 'btn', onclick: () => box.close() }, 'Cancel'), save));
   box = ctx.sheet(content, { label: title });

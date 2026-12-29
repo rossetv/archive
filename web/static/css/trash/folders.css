@@ -1,0 +1,44 @@
+/* The row under the tray: every folder stands on one line at its foot. */
+.td-folds { display: flex; align-items: flex-end; gap: var(--space-16); min-height: 188px; margin-top: 50px; }
+.td-folds.td-alone { justify-content: space-between; }
+.td-folds.td-alone:is(.td-n1, .td-n2, .td-n3) { justify-content: center; gap: 60px; }
+.td-folds.td-n6 { gap: var(--space-10); }
+.td-folds.td-broke { opacity: 0.4; pointer-events: none; }
+.td-fold { display: block; flex: none; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+button.td-fold { cursor: pointer; }
+.td-fold-big > .art-bigfold, .td-folds.td-alone > .td-fold > .art-bigfold, .td-folds.td-n1 > .td-fold > .art-bigfold { --art-w: 200px; --art-name-size: var(--font-size-title-3); --art-name-line: 28px; --art-count-size: var(--font-size-callout); }
+.td-folds.td-n6 > .td-fold > .art-bigfold { --art-w: 126px; }
+.td-folds.td-n6.td-alone > .td-fold > .art-bigfold { --art-w: 180px; }
+.td-fold-mid > .art-bigfold { --art-w: 132px; }
+.td-fold-small > .art-bigfold { --art-w: 112px; --art-name-size: var(--font-size-callout); --art-name-line: 18px; --art-count-size: var(--font-size-caption); }
+.td-fold[data-c="0"][data-c] > .art-bigfold { --art-name-size: var(--font-size-callout); --art-name-line: 18px; }
+.td-rise:not([inert]) { zoom: var(--window-scale); position: fixed; z-index: 67; right: 0; bottom: 104px; left: 0; display: flex; justify-content: center; gap: var(--space-14); pointer-events: none; }
+/* In the menu of all folders. */
+.td-dot { display: inline-block; width: 18px; height: 14px; margin-right: var(--space-12); border-radius: var(--radius-thumb); background: var(--c, #8a857c); vertical-align: -1px; }
+:root[data-theme='light'] .td-dot:not([class*='art-c']) { background: #a19b8f; }
+.drop .m-item:has(.td-dot) .c { padding-left: var(--space-24); font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .td-folds .art-bigfold { transition: width 420ms var(--easing-spring), height 420ms var(--easing-spring); }
+}
+
+/* The tray fills the width; the folders stay in one row, narrower as it asks. */
+@media (700px <= width < 1288px) {
+  .td-folds { justify-content: space-between; }
+  .td-folds > .td-fold { flex: 0 1 auto; width: min(148px, 18.5%); }
+  .td-folds > .td-fold > .art-bigfold, .td-folds.td-alone > .td-fold > .art-bigfold { --art-width: 100%; --art-height: 121px; }
+  .td-folds.td-n6 > .td-fold { width: min(126px, 15.5%); }
+  .td-folds.td-n1 > .td-fold { width: 200px; }
+  .td-folds.td-n1 > .td-fold > .art-bigfold { --art-height: 164px; }
+}
+
+@media (width < 700px) {
+  .td-folds, .td-folds.td-alone, .td-folds.td-alone:is(.td-n1, .td-n2, .td-n3), .td-folds.td-n6 { display: grid; grid-template-columns: 1fr 1fr; align-items: end; gap: 30px var(--space-14); min-height: 0; margin-top: 34px; padding-top: var(--space-14); }
+  .td-folds.td-n1 { grid-template-columns: 1fr; }
+  .td-folds > .td-fold > .art-bigfold, .td-folds.td-alone > .td-fold > .art-bigfold, .td-folds.td-n6 > .td-fold > .art-bigfold, .td-folds.td-n1 > .td-fold > .art-bigfold {
+    --art-w: 172px; --art-width: 100%; --art-height: 132px; --art-name-size: var(--font-size-headline); --art-name-line: 22px; --art-count-size: var(--font-size-footnote);
+  }
+  .td-folds > .td-fold:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .td-folds > .td-fold:last-child:nth-child(odd) > .art-bigfold { --art-page-width: 42%; --art-left-1: 5%; --art-left-2: 29%; --art-left-3: 52%; }
+  .td-folds > .td-fold[data-c="0"][data-c] > .art-bigfold { --art-name-size: var(--font-size-callout); --art-name-line: 18px; }
+}

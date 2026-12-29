@@ -20,8 +20,11 @@ async function searchBox(page) {
   // The foot bar's, or the selection bar's while choosing.
   const press = page.getByRole('button', { name: 'Search', exact: true });
   await box.or(press).first().waitFor();
-  // Last, as the bar that the selection's replaces fades out for a moment.
-  if (!await box.isVisible()) await press.last().click();
+  // The button goes away as the box comes by itself, so a press that finds none looks for the box again.
+  await expect(async () => {
+    // Last, as the bar that the selection's replaces fades out for a moment.
+    if (!await box.isVisible()) await press.last().click({ timeout: 2_000 });
+  }).toPass();
   return box;
 }
 

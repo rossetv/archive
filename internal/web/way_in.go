@@ -122,7 +122,7 @@ func (s *settingsAPI) keepsAnOwnerIn(r *http.Request) auth.Guard {
 				if at.Mode == settings.ModeCloudflare {
 					return settingsBad(first + "you are the only one with every permission and every collection whom the gateway is known to let in. Have another sign in through it and make this change")
 				}
-				return settingsBad(first + "nobody left with every permission and every collection could sign in. One of them has to add " + wayToAdd(cfg) + " under Your account")
+				return settingsBad(first + "nobody left with every permission and every collection could sign in. One of them has to add " + wayToAdd(cfg) + " under Settings, You")
 			case unprovenAddress:
 				return settingsBad("that would leave passkeys as the only way in, and from here Archive can’t tell that they will work at " + settings.Origin(public) +
 					": open Archive there and do this from there. If nothing answers there, correct the Public address under Settings, Sign-in first")

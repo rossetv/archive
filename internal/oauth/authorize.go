@@ -156,7 +156,7 @@ var consent = template.Must(template.New("consent").Parse(pageTop + `<h1>Connect
 <div><h2>It cannot</h2><ul>{{range .Cannot}}
 <li>{{.}}</li>{{end}}
 </ul></div>
-<p class="hint">You can disconnect it at any time under your account.</p>
+<p class="hint">You can disconnect it at any time in Settings, under Claude.</p>
 <form id="ask" method="post" action="/oauth/authorize">
 <input type="hidden" name="client_id" value="{{.R.ClientID}}">
 <input type="hidden" name="redirect_uri" value="{{.R.RedirectURI}}">
@@ -180,7 +180,7 @@ func access(p authz.Principal) (can, cannot []string) {
 		{authz.Upload, "Upload new documents"},
 		{authz.Edit, "Edit and tag your documents"},
 		{authz.Trash, "Move documents to the Trash"},
-		{authz.Restore, "Restore documents from the Trash"},
+		{authz.Restore, "Put documents back from the Trash"},
 		{authz.ManageSettings, "Add, change, fill in, merge and delete attributes and what is in them"},
 	} {
 		if p.Has(a.perm) {

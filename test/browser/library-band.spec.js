@@ -95,8 +95,8 @@ test('a folder pressed in the band takes the place of what is open', async ({ pa
   await expect(band(page).getByRole('button', { name: 'Household', exact: true })).toHaveAttribute('aria-current', 'true');
   await band(page).getByRole('button', { name: other.name, exact: true }).click();
   await expect(openHead(page)).toHaveText(other.name);
-  expect(await hash(page)).not.toContain('year=');
-  expect(await hash(page)).toContain(`collection=${other.id}`);
+  await expect.poll(() => hash(page)).toContain(`collection=${other.id}`);
+  await expect.poll(() => hash(page)).not.toContain('year=');
   await expect(band(page).getByRole('button', { name: other.name, exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(band(page).getByRole('button', { name: 'Household', exact: true })).not.toHaveAttribute('aria-current');
   await band(page).getByRole('button', { name: 'Just in' }).click();

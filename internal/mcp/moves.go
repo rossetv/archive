@@ -34,9 +34,9 @@ type moves struct {
 	// changed have details changed; lost are those of them that have a value
 	// cleared or replaced.
 	changed, lost []int64
-	// how reads "move", "restore" or "bring back"; into is the one collection moved into,
-	// where there is one.
-	how, into string
+	// how reads "move", "put" or "bring back", and after follows the documents;
+	// into is the one collection moved into, where there is one.
+	how, after, into string
 	// lose is what a question says before and after the documents of changed.
 	lose [2]string
 	// was is what the call replaces, so that a yes is not to what came there since.
@@ -136,7 +136,7 @@ func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
 	}
 	err := errors.Join(
 		say(m.trash, [2]string{"move ", " to the Trash"}, "moved %d there", was.trashed, "You can undo this in Activity."),
-		say(m.shared, [2]string{m.how + " ", " into " + where}, "put %d where others read", was.shared, "What they read cannot be taken back."),
+		say(m.shared, [2]string{m.how + " ", m.after + " into " + where}, "put %d where others read", was.shared, "What they read cannot be taken back."),
 		say(m.changed, m.lose, "cleared or replaced details of %d", len(was.lost), "You can undo this in Activity."))
 	return strings.Join(words, " "), err
 }
@@ -327,7 +327,7 @@ func (t *tools) collectionName(ctx context.Context, id int64) (name string, err 
 
 // restoring is the moves of a call that takes ids out of the Trash.
 func (t *tools) restoring(ctx context.Context, ids []int64) (m moves, err error) {
-	m.how = "restore"
+	m.how, m.after = "put", " back"
 	if !t.p.Has(authz.Restore) {
 		return m, nil
 	}

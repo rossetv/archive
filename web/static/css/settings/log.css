@@ -1,10 +1,13 @@
-.tbl.log { width: 100%; }
-.tbl.log td { overflow-wrap: anywhere; }
-.tbl.log .when { white-space: nowrap; overflow-wrap: normal; }
-.tbl.log .on-phone { display: none; }
-/* A column of its own width, so a name or an address is broken only when it is very long. */
-.tbl.log .unbroken { width: max-content; max-width: min(24ch, 15vw); }
-@media (width < 700px) {
-  .tbl.log .on-phone { display: block; }
-  .tbl.log .when { white-space: normal; vertical-align: top; }
+.p-log .log-list { display: grid; gap: var(--space-6); }
+.p-log .log-list h4 { margin-top: var(--space-12); }
+.p-log .log-list ul { list-style: none; }
+.p-log .log-list li { display: grid; grid-template-columns: 48px 26px minmax(0, 1fr) auto; align-items: center; gap: var(--space-12); min-height: 44px; padding-block: var(--space-6); border-top: 1px solid var(--colour-line); font-size: var(--font-size-callout); }
+.p-log .log-list li > div { min-width: 0; overflow-wrap: anywhere; }
+.p-log .log-list b { font-weight: var(--font-weight-medium); }
+.p-log .log-list small { display: block; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.p-log .log-list time, .p-log .log-list li > span:last-child { color: var(--colour-text-tertiary); font-variant-numeric: tabular-nums; }
+.p-log .log-list li > span:last-child { max-width: 30ch; overflow-wrap: anywhere; text-align: right; }
+@media (width < 900px) {
+  .p-log .log-list li { grid-template-columns: 42px 26px minmax(0, 1fr); row-gap: 0; }
+  .p-log .log-list li > span:last-child { grid-column: 3; max-width: none; font-size: var(--font-size-footnote); text-align: left; }
 }

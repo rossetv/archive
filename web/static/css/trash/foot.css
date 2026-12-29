@@ -1,0 +1,51 @@
+/* In a very large window the bar stays as large as on every other page. */
+.td-page > .bar { zoom: calc(1 / var(--window-scale)); }
+.td-page > .bar.td-find { width: min(468px, calc(100% - var(--space-24) * 2)); }
+/* While picking the bar for it has the foot; a search with words in it stands above. */
+.td-page > .bar.td-find.td-raised { bottom: calc(var(--safe-bottom) + var(--space-20) + var(--size-bar) + var(--space-8)); }
+.td-find.td-raised :is(.tool, .sep) { display: none; }
+
+.td-page > .bar.td-pick { width: max-content; max-width: calc(100% - var(--space-24) * 2); padding-left: var(--space-16); }
+.td-hand { display: flex; flex: none; padding: 0 var(--space-8) 0 var(--space-4); }
+.td-hand .thumb { width: 24px; margin-right: -9px; border-radius: 2px; }
+.td-hand .thumb:nth-child(odd) { rotate: -6deg; }
+.td-hand .thumb:nth-child(even) { rotate: 5deg; }
+.td-sel { margin-right: var(--space-6); padding-left: var(--space-8); font-weight: var(--font-weight-semibold); white-space: nowrap; }
+.td-sel i { margin-left: var(--space-8); font-style: normal; font-weight: var(--font-weight-regular); color: var(--colour-text-secondary); }
+.td-sel i:empty { display: none; }
+.td-pick .btn .spinner { display: none; border-color: currentColor; border-top-color: transparent; }
+/* The ring comes only after a wait. */
+.td-pick .btn[aria-busy] .spinner { display: block; animation: turn var(--duration-spin) linear infinite, td-late 150ms step-end; }
+@keyframes td-late { from { width: 0; margin-right: calc(var(--space-8) * -1); border-width: 0; } }
+
+/* The messages stand beside the bar, and keep that place where there is none; narrower, they stand above it as everywhere. */
+@media (width >= 1280px) {
+  body:where(:has(.td-page)) .toasts { left: auto; right: max(var(--space-24), calc(50% - var(--width-column-large) / 2)); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-end; }
+  body:where(:has(.td-page)) .toast { max-width: min(370px, calc(100vw - var(--space-24) * 2)); }
+}
+@media (700px <= width < 1280px) {
+  body:where(:has(.td-page > .td-raised)) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + 2 * var(--size-bar) + var(--space-20)); }
+}
+
+/* With no bar, as once the Trash is empty, a message stands lower, clear of the folders in a short window. */
+@media (width >= 700px) {
+  body:where(:has(.td-page):not(:has(.td-find))) .toasts { bottom: calc(var(--safe-bottom) + var(--space-12)); }
+}
+
+@media (width < 700px) {
+  .td-slot:has(> .td-find) { margin: calc(var(--space-8) - var(--space-16)) 0 var(--space-12); }
+  /* The search's place is held before it comes and once it has gone, so that the tray does not move. */
+  .td-head + .td-slot:empty { min-height: var(--size-touch); margin: calc(var(--space-8) - var(--space-16)) 0 var(--space-12); }
+  .td-slot > .bar.td-find { position: static; width: 100%; height: var(--size-touch); padding: 0 var(--space-4) 0 var(--space-14); translate: none; background: var(--colour-fill); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; animation: none; }
+  .td-slot > .bar.td-find:has(input:focus) { box-shadow: var(--edge-field-focus); }
+  .td-slot > .td-find .tool .lbl { display: inline; }
+  .td-slot > .td-find .tool { height: var(--size-touch); }
+  .td-find.td-choosing :is(.tool, .sep) { display: none; }
+  /* It takes the tabs' place. */
+  .td-page > .bar.td-pick { z-index: calc(var(--z-nav) + 2); width: calc(100% - var(--space-24)); max-width: none; justify-content: space-between; padding: 0 var(--space-8) 0 var(--space-16); }
+  .td-pick :is(.td-hand, .sep) { display: none; }
+  .td-pick :is(.btn, .tool, .icon-btn) { height: var(--size-touch); }
+  .td-pick .td-sel { margin: 0; min-width: 0; white-space: normal; line-height: var(--line-height-snug); }
+  .td-pick .td-sel i { display: block; margin: 0; font-size: var(--font-size-footnote); }
+  .app:has(.td-page > .td-pick) .nav { opacity: 0; visibility: hidden; }
+}

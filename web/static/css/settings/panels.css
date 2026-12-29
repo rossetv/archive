@@ -1,0 +1,232 @@
+/* The panel a tile grows into, and the parts every panel is made of. What one area alone has is in its own sheet. */
+.spanel { --panel: color-mix(in srgb, var(--colour-glow) 4%, #1b1a1c); --panel-shadow: 0 40px 90px -20px rgb(0 0 0 / 80%); }
+.p-email { --panel: color-mix(in srgb, var(--colour-glow) 6%, #1b1a1c); }
+:root[data-theme='light'] .spanel { --panel: #faf8f3; --panel-shadow: 0 40px 90px -20px rgb(0 0 0 / 35%); }
+
+/* Over the page, and under the app's bar, which stays in reach. */
+.sboard .sb-scrim { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--colour-bg) 68%, transparent); }
+.spanel { position: fixed; z-index: 21; overflow: hidden; border-radius: 28px; background: var(--panel); box-shadow: var(--glass-edge), var(--panel-shadow); }
+.spanel.unseen { visibility: hidden; }
+.sboard .sb-scrim:has(+ .unseen) { visibility: hidden; }
+.sboard.sb-flight, .spanel.sb-flight, .sb-stage .sb-flight { display: contents; }
+.sb-stage .flying { position: fixed; z-index: 22; pointer-events: none; transform-origin: 50% 50%; }
+/* The tile's own look, over the panel while the one becomes the other. */
+.spanel .tile.shade { position: absolute; top: 0; left: 0; background: none; box-shadow: none; transform: none; transition: none; }
+
+.spanel > .content { position: absolute; top: 0; left: 0; display: flex; flex-direction: column; }
+.spanel .panel-top { display: flex; flex: none; align-items: center; gap: var(--space-16); min-height: 64px; padding: var(--space-24) var(--space-24) 0 36px; }
+.spanel .heading { flex: 1; min-width: 0; }
+.spanel .heading h2 { overflow: hidden; outline: none; color: var(--colour-text-strong); font-size: var(--font-size-title-1); letter-spacing: var(--letter-spacing-title); line-height: 40px; text-overflow: ellipsis; }
+.spanel .heading p, .spanel .hint { color: var(--colour-text-secondary); font-size: var(--font-size-callout); line-height: 20px; }
+.spanel .head-extra { display: flex; align-items: center; gap: var(--space-8); }
+.spanel .head-extra .find { width: 200px; }
+.spanel .saved-mark { display: inline-flex; align-items: center; gap: var(--space-4); color: var(--colour-ok); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); opacity: 0; pointer-events: none; transition: opacity var(--duration-standard) var(--easing-out); }
+.spanel .saved-mark.on { opacity: 1; }
+.spanel .saved-mark.busy { color: var(--colour-text-secondary); }
+.spanel .close { width: 40px; height: 40px; background: var(--colour-fill); color: var(--colour-text-primary); }
+.spanel .close .i { width: 18px; height: 18px; }
+.spanel .notice { display: flex; flex: none; align-items: center; gap: var(--space-12); margin: var(--space-14) 36px 0; padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16); border-radius: 16px; background: var(--colour-bad-wash); font-size: var(--font-size-callout); line-height: 20px; }
+.spanel .notice p { flex: 1; }
+.spanel .notice b { font-weight: var(--font-weight-semibold); }
+.spanel .notice > .i { color: var(--colour-bad); }
+
+/* ---------- its two sides ---------- */
+.spanel .body { display: flex; flex: 1; flex-direction: column; min-height: 0; max-width: none; }
+/* Shown once all of it is there. Drawn anew, it lies over what stood there until then. */
+.spanel .body.coming { opacity: 0; pointer-events: none; }
+.spanel .body + .body.coming { position: absolute; right: 0; bottom: 0; left: 0; }
+.spanel .filling { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.spanel .filling .spinner { animation: turn var(--duration-spin) linear infinite, fade-in var(--duration-quick) linear var(--delay-reveal) backwards; }
+.spanel :is(.sb-one, .side, .thing) { display: flex; flex-direction: column; min-width: 0; overflow-y: auto; scrollbar-color: var(--colour-line-strong) transparent; scrollbar-width: thin; }
+.spanel .two { display: grid; flex: 1; grid-template-columns: 420px minmax(0, 1fr); min-height: 0; }
+.spanel .two.slim { grid-template-columns: 300px minmax(0, 1fr); }
+.spanel .two.even { grid-template-columns: 1fr 1fr; }
+.spanel .thing { padding: var(--space-20) var(--space-20) var(--space-28) 36px; }
+.spanel .side { gap: 22px; padding: var(--space-20) 36px var(--space-32) var(--space-28); }
+.spanel .two.even > .side:first-child { padding-right: var(--space-20); padding-left: 36px; }
+.spanel .sb-one { gap: 18px; padding: var(--space-20) 36px var(--space-32); }
+.spanel :is(.sb-one, .side, .thing) > * { flex: none; }
+.spanel .big { font-size: var(--font-size-title-3); letter-spacing: var(--letter-spacing-title-2); line-height: 26px; }
+.spanel :is(.sb-one, .side) > .big:not(:first-child, .go-back + *) { margin-top: var(--space-8); }
+.spanel h4 { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); font-weight: var(--font-weight-medium); line-height: 18px; }
+.spanel .go-back { position: relative; display: inline-flex; align-items: center; align-self: flex-start; gap: var(--space-4); height: var(--size-control-small); margin: -4px 0 -12px -8px; padding: 0 var(--space-12) 0 var(--space-6); border-radius: var(--radius-pill); color: var(--colour-accent); font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); }
+.spanel .go-back:hover { background: var(--colour-accent-wash); }
+
+/* Filing: the line on top, the sheet beside the card. */
+.p-filing .tell-box { flex: none; padding: var(--space-16) 36px 0; }
+.p-filing .tell-box:empty { display: none; }
+.p-filing .two { grid-template-columns: 1fr 1fr; padding-top: var(--space-4); }
+.p-filing .thing { padding: 0; }
+
+/* ---------- parts ---------- */
+.spanel .chips { display: flex; flex-wrap: wrap; gap: var(--space-8); }
+.spanel .chip { font-size: var(--font-size-callout); }
+.spanel .chip .i { margin-right: var(--space-2); margin-left: -4px; }
+.spanel .chip .cut { line-height: 1.5; }
+.spanel .chip:has(.cut) { max-width: 240px; }
+.spanel .chip:active { transform: scale(var(--motion-press-scale)); }
+.spanel .acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+.spanel .acts.centre { justify-content: center; }
+.spanel .ask-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-24); }
+.spanel .ask-row > div:first-child { min-width: 0; }
+.spanel .ask-row h3 { font-size: var(--font-size-body); font-weight: var(--font-weight-medium); line-height: 22px; }
+.spanel .ask-row p { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 19px; }
+.spanel .lined { display: grid; }
+.spanel .lined > * { padding: var(--space-14) 0; }
+.spanel .lined > * + * { border-top: 1px solid var(--colour-line); }
+.spanel .standing { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16); border-radius: 16px; background: var(--colour-fill-card); }
+.spanel .standing p { flex: 1; min-width: 0; font-size: var(--font-size-callout); overflow-wrap: anywhere; }
+.spanel .standing small { display: block; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.spanel .standing > .i { color: var(--colour-text-secondary); }
+.spanel .labelled { display: grid; align-content: start; gap: var(--space-6); min-width: 0; }
+.spanel .labelled > span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.spanel .labelled small { color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); }
+.spanel .labelled .seg { justify-self: start; }
+.spanel .form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-16) 18px; }
+.spanel .form.one-col { grid-template-columns: 1fr; }
+.spanel .form > .wide { grid-column: 1 / -1; }
+.spanel .kept { display: flex; align-items: center; gap: var(--space-8); height: var(--size-control-large); font-size: var(--font-size-callout); }
+.spanel .kept > .i { color: var(--colour-ok); }
+.spanel .kept-acts { display: flex; gap: var(--space-14); margin-left: auto; }
+.spanel .sb-fold summary { width: max-content; max-width: 100%; border-radius: 4px; color: var(--colour-text-secondary); font-size: var(--font-size-callout); cursor: pointer; list-style-position: inside; }
+.spanel .sb-fold summary:hover { color: var(--colour-text-primary); }
+.spanel .sb-fold > :not(summary) { margin-top: var(--space-10); }
+.spanel .title-field { width: calc(100% + 20px); height: 40px; margin: 0 -10px; padding: 0 var(--space-10); border: 0; border-radius: 10px; outline: 0; background: none; font-size: var(--font-size-title-2); font-weight: var(--font-weight-semibold); letter-spacing: var(--letter-spacing-title-2); text-overflow: ellipsis; }
+.spanel .title-field:hover { background: var(--colour-fill); }
+.spanel .title-field:focus { background: var(--colour-field-bg); box-shadow: var(--edge-field-focus); }
+.spanel .side-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-16); }
+.spanel .side-head > div { flex: 1; min-width: 0; }
+.spanel .side-head .sb-words { flex: none; font-size: var(--font-size-callout); }
+.spanel .add-line { display: flex; align-items: center; gap: var(--space-8); }
+.spanel .add-line .field { height: var(--size-control); }
+.spanel .add-line select.field { flex: none; width: auto; }
+.spanel .add-line > span { flex: none; color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+.spanel .items { display: grid; gap: var(--space-4); }
+.spanel .item { display: flex; align-items: center; gap: var(--space-14); min-height: 58px; }
+.spanel .item.wrap { flex-wrap: wrap; }
+.spanel .item > div:first-of-type { display: grid; flex: 1; min-width: 0; }
+.spanel .item b { font-weight: var(--font-weight-medium); }
+.spanel .item div > span { color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.spanel .item div > span.bad { color: var(--colour-bad); }
+.spanel .item > .art-face { --d: 36px; }
+.spanel .glyph { display: grid; flex: none; place-items: center; width: 24px; color: var(--colour-text-secondary); }
+.spanel .keys { display: flex; flex-wrap: wrap; gap: var(--space-12) var(--space-10); }
+.spanel .keys > .hint.more { align-self: center; }
+.spanel .pick-folder { display: grid; justify-items: center; gap: var(--space-8); width: 82px; padding: var(--space-10) var(--space-2) var(--space-8); border-radius: 14px; font-size: var(--font-size-footnote); line-height: 16px; }
+.spanel .pick-folder > span:last-child { display: -webkit-box; max-width: 100%; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.spanel .pick-folder .art-folder { transition: opacity var(--duration-standard), filter var(--duration-standard); }
+.spanel .pick-folder[aria-pressed='false'] .art-folder { filter: grayscale(.9); opacity: .32; }
+.spanel .pick-folder:not(:disabled):hover { background: var(--colour-fill-hover); }
+.spanel .pick-folder[aria-pressed='false']:not(:disabled):hover .art-folder { opacity: .8; }
+.spanel .pick-folder:not(:disabled):active { transform: scale(.96); }
+.spanel .pick-folder:disabled { cursor: default; }
+.spanel .folder-picker { display: grid; gap: var(--space-10); min-width: 0; }
+.spanel .folder-picker .find { max-width: 260px; }
+.spanel .copy-line { display: flex; align-items: center; justify-content: space-between; gap: var(--space-10); min-width: 0; margin-top: var(--space-10); padding: var(--space-8) var(--space-8) var(--space-8) var(--space-16); border-radius: 22px; background: var(--colour-field-bg); box-shadow: var(--edge-track); }
+.spanel .copy-line code { overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- what is offered, asked and wrong ---------- */
+.spanel .offer { display: grid; gap: var(--space-10); padding: var(--space-14) var(--space-16); border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
+.spanel .offer b { font-weight: var(--font-weight-semibold); }
+.spanel .bar-line { height: 4px; overflow: hidden; border-radius: 2px; background: var(--colour-fill-strong); }
+.spanel .bar-line i { display: block; height: 100%; background: var(--colour-accent); }
+.spanel .trouble { display: flex; align-items: center; gap: var(--space-12); padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16); border-radius: 16px; background: var(--colour-bad-wash); font-size: var(--font-size-callout); line-height: 20px; }
+.spanel .trouble > .i { align-self: flex-start; color: var(--colour-bad); }
+.spanel .trouble > :is(p, div) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.spanel .trouble b { font-weight: var(--font-weight-semibold); }
+.spanel .trouble.warn { background: var(--colour-accent-wash); }
+.spanel .trouble.warn > .i { color: var(--colour-accent); }
+.spanel .warn-line { color: var(--colour-bad); font-size: var(--font-size-callout); line-height: 20px; }
+.spanel .warn-line:empty { display: none; }
+.spanel .result { display: flex; align-items: center; gap: var(--space-8); font-size: var(--font-size-callout); line-height: 20px; }
+.spanel .result.bad { color: var(--colour-bad); }
+/* What tests and saves stays in reach at the foot. */
+.spanel .finish-area { position: sticky; bottom: -32px; z-index: 1; display: grid; gap: var(--space-10); margin: 0 -8px -32px; padding: var(--space-14) var(--space-8) var(--space-32); background: var(--panel); }
+.spanel .finish { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); }
+
+/* A question of ui.js, drawn where it is asked. */
+.spanel .asked { gap: var(--space-10); min-width: 0; outline: 0; }
+.spanel .asked .panel-head { display: block; min-height: 0; padding: 0; }
+.spanel .asked .panel-head h2 { font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); letter-spacing: 0; line-height: 20px; overflow-wrap: anywhere; }
+.spanel .asked .panel-head .icon-btn { display: none; }
+.spanel .asked .desc { margin: -10px 0 0; padding: 0; color: inherit; font-size: inherit; line-height: inherit; overflow-wrap: anywhere; }
+.spanel .asked .panel-body { display: grid; gap: var(--space-10); margin: 0; padding: 0; overflow: visible; }
+.spanel .asked .panel-body:not(:has(> :not(:empty))) { display: none; }
+.spanel .asked .panel-foot { position: static; display: flex; flex-flow: row wrap; justify-content: flex-start; gap: var(--space-8); margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
+.spanel .asked .panel-foot .btn { flex: none; width: auto; height: var(--size-control); padding: 0 var(--space-16); font-size: var(--font-size-body); }
+.spanel .asked .panel-foot .btn:not(.primary, .danger, :hover) { background: none; }
+.spanel .asked .panel-foot .btn.danger { background: var(--colour-bad-wash-strong); color: var(--colour-text-primary); }
+/* The act stands first, also when it came last. */
+.spanel .asked .panel-foot .btn:is(.primary, .danger) { order: -1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .spanel .turned { animation: sb-turn-page 260ms var(--easing-spring); }
+  .spanel .notice { animation: fade-in var(--duration-quick) var(--easing-out); }
+  .spanel .fresh { animation: sb-fresh 1600ms var(--easing-out); }
+  .spanel .bar-line i { transition: width 600ms linear; }
+}
+@keyframes sb-turn-page { from { opacity: 0; transform: translateX(18px); } }
+@keyframes sb-fresh { from { background: rgb(240 176 74 / 60%); } }
+@media (prefers-reduced-motion: reduce) { .spanel :is(.pick-folder, .chip):active { transform: none; } }
+
+@media (900px <= width < 1180px) {
+  .spanel .two { grid-template-columns: minmax(0, 380px) minmax(0, 1fr); }
+}
+
+/* ---------- a phone, and a narrow tablet: the sides stand under each other, and the whole of it scrolls ---------- */
+@media (width < 900px) {
+  .spanel .body { display: block; overflow-y: auto; overscroll-behavior: contain; }
+  .spanel :is(.two, .two.slim, .two.even) { display: block; }
+  .spanel :is(.thing, .side, .sb-one) { overflow: visible; }
+  .spanel :is(.thing, .side, .two.even > .side:first-child, .sb-one) { padding: var(--space-16) var(--space-20) var(--space-24); }
+  .spanel :is(.sb-one, .side) > .big:not(:first-child, .go-back + *) { margin-top: var(--space-12); }
+  .spanel .turned-away :is(.thing, .tell-box) { display: none; }
+  .p-filing .tell-box { padding: var(--space-6) var(--space-16) 0; }
+  /* What is wrong stands above everything else. */
+  .spanel .two:has(> .side:not([hidden]) > .trouble) { display: flex; flex-direction: column; }
+  .spanel .two > .side:has(> .trouble) { order: -1; }
+  .spanel .panel-top { position: relative; gap: var(--space-10); min-height: 60px; padding: var(--space-14) var(--space-12) var(--space-6) var(--space-20); }
+  .spanel .panel-top:has(.head-extra > *) .heading { flex: 1 0 auto; }
+  .spanel .panel-top .saved-mark { position: absolute; right: 64px; z-index: 1; height: 36px; padding: 0 var(--space-8); border-radius: 10px; background: var(--panel); }
+  .spanel .heading h2 { font-size: var(--font-size-title-1-phone); line-height: 34px; }
+  .spanel .head-extra { margin-left: auto; }
+  .spanel .close { width: var(--size-touch); height: var(--size-touch); }
+  .spanel .notice { flex-wrap: wrap; margin: var(--space-8) var(--space-16) 0; }
+  .spanel .notice p { flex: 1 0 70%; }
+  .spanel .notice .acts { width: 100%; }
+  .spanel .trouble { flex-wrap: wrap; }
+  .spanel .trouble > :is(p, div) { flex: 1 0 70%; }
+  .spanel .trouble > .btn { margin-left: var(--space-32); }
+  .spanel .add-line { flex-wrap: wrap; }
+  .spanel .add-line > .field:first-child { flex: 1 0 100%; }
+  .spanel .add-line select.field { flex: 1; }
+  .spanel .add-line .field { height: var(--size-touch); }
+  .spanel .form { grid-template-columns: 1fr; }
+  .spanel .form > * { grid-column: 1; }
+  .spanel .item { flex-wrap: wrap; padding: var(--space-6) 0; }
+  .spanel .item > div:first-of-type { flex: 1 1 140px; }
+  .spanel .side .seg { max-width: 100%; }
+  .spanel .side .seg button { padding: 0 var(--space-10); }
+  .spanel .side > .seg { height: auto; }
+  .spanel .side > .seg button { flex: 1 1 auto; height: auto; min-height: var(--size-control); padding-block: var(--space-6); line-height: 17px; white-space: normal; }
+  .spanel .finish-area { bottom: calc(-40px - var(--safe-bottom)); margin: 0 -20px -24px; padding: var(--space-14) var(--space-20) var(--space-24); }
+  .spanel .art-huge .art-finger { width: 92px; height: 102px; }
+}
+/* Here the body has none of the space at its foot that a phone's has, and what is stuck there would be cut off by it. */
+@media (700px <= width < 900px) {
+  .spanel .finish-area { bottom: -24px; }
+}
+@media (width < 700px) {
+  .sboard .sb-scrim { z-index: 50; }
+  .spanel { z-index: 51; border-radius: 0; box-shadow: none; }
+  .sb-stage .flying { z-index: 52; }
+  .spanel .panel-top { padding-top: calc(var(--safe-top) + var(--space-14)); }
+  .spanel .body { padding-bottom: calc(var(--safe-bottom) + var(--space-16)); }
+  .spanel .head-extra .find { width: 128px; }
+}
+@media (pointer: coarse) {
+  .spanel .go-back::after { content: ''; position: absolute; inset: min(0px, calc((100% - var(--size-touch)) / 2)); }
+  .spanel .title-field { height: var(--size-touch); }
+  .spanel .sb-fold summary { min-height: var(--size-touch); line-height: var(--size-touch); }
+  .spanel .chip .x { width: 36px; height: 36px; }
+}

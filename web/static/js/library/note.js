@@ -9,6 +9,7 @@ import { askOf, choices, valueOf } from '../review/answers.js';
 import * as sitting from '../review/sitting.js';
 import { asAsked, attributeOf, isAdded, longDate, plural, shown, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
+import * as words from '../trash/words.js';
 import { T, M, S, layer } from './state.js';
 import { redrawDesk } from './desk.js';
 import { intoFolder } from './adding.js';
@@ -60,11 +61,18 @@ export function asking() {
   return { paper: paperOf(step), place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
 }
 
+// Whether what waits is still to be read, so that nobody knows yet what is asked.
+export const awaited = () => can('edit') && (sit ? !sit.ready : T.deskArrivals?.needs_look_total > 0);
+
 // at: 'desk' or 'view', one of them at a time.
 export function note(d, { at = 'desk', settled: done = false } = {}) {
   box ||= h('div', { class: 'l-note', hidden: true, onkeydown: onKey });
   // The note moves between the desk and the large paper, so other buttons lie under the pointer.
-  if (box.dataset.at !== at) sit?.moved();
+  if (box.dataset.at !== at) {
+    sit?.moved();
+    // Its place on the desk stays as tall as it was, so that what lies below does not move.
+    if (at === 'view' && box.parentNode) box.parentNode.style.minHeight = getComputedStyle(box.parentNode).height;
+  }
   box.dataset.at = at;
   if (at === 'view') viewed = d.id;
   else settled = done;
@@ -83,13 +91,13 @@ function turnTo(d) {
   return sit.visit(d.id);
 }
 
-// What needs a look has changed.
-export function feed() {
+// What needs a look has changed. first: the paper to begin with, if it still waits.
+export function feed(first) {
   const list = T.deskArrivals;
   if (!list || !can('edit')) return;
   const read = { rows: list.needs_look, total: list.needs_look_total, asked: T.deskAsked ?? performance.now() };
   if (sit) sit.feed(read);
-  else if (read.total) start(read);
+  else if (read.total) start(read, read.rows.some((d) => d.id === first) ? first : undefined);
 }
 
 // Whether the Library may be left.
@@ -468,7 +476,6 @@ function onKey(e) {
 
 async function putInTrash(step) {
   const doc = paperOf(step);
-  const name = `“${doc.title || doc.file}”`;
   const path = `/api/documents/${doc.id}`;
   try {
     await api.post(path + '/trash');
@@ -483,9 +490,12 @@ async function putInTrash(step) {
   sit?.drop(doc.id);
   M.ctx.refreshMe();
   dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
-  M.ctx.toast(`${name} moved to Trash`, {
+  const filed = { title: doc.title || doc.file, collection: doc.collection };
+  const until = new Date(Date.now() + M.ctx.me().trash_days * 86_400_000).toISOString();
+  M.ctx.toast(words.thrownAway(filed.title, until), {
+    kind: 'ok',
     undo: can('restore') ? () => api.post(path + '/restore').then(() => {
-      M.ctx.toast(`Restored ${name}`, { kind: 'ok' });
+      M.ctx.toast(words.backOne(filed), { kind: 'ok' });
       M.ctx.refreshMe();
       dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
       return askAgain();

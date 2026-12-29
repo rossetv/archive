@@ -18,7 +18,7 @@
     {"list": "attribute", "id": "team", "numbers": [], "name": "Team", "reason": "A document doesn't say a team's place in the league."}
   ],
   "warnings": [
-    {"key": "email", "title": "Email inbox", "state": "bad", "summary": "mail.example.net refused the login at 09:14 and again at 09:44", "explain": "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.", "link": "#/settings/email"}
+    {"key": "email", "title": "Email", "state": "bad", "summary": "mail.example.net refused the login at 09:14 and again at 09:44", "explain": "The mailbox refused the login or can't be reached. Nothing is lost; mail will be read once it connects.", "link": "#/settings/email"}
   ],
   "lately": {
     "entries": [

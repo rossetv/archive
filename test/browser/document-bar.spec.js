@@ -428,8 +428,10 @@ test('at the end of a document the details still stand clear of the header', asy
 });
 
 test('what stands below the last page takes its styles to no other screen', async ({ page }) => {
-  await page.goto('/#/settings/collections');
-  await expect(page.locator('.hint.after')).toHaveCSS('display', 'block');
+  await page.goto('/#/activity');
+  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('p'), { className: 'after', textContent: 'Probe' })));
+  await expect(page.locator('#page > p.after')).toHaveCSS('display', 'block');
 });
 
 test('a wheel past the end of the details leaves the paper where it is, and over details that do not scroll moves it', async ({ page, hasTouch, samples }) => {

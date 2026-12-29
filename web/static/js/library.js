@@ -49,7 +49,7 @@ export async function render(root, params, c) {
     layer: null, shown: null, paper: null, address: null, want: '', expect: null, moved: null, from: null, among: [],
     y: 0, deskY: 0, focus: null,
     // What the desk was last told, and the piles of what is open.
-    desk: null, deskArrivals: null, deskPiles: null, piles: null, seenNewest: new Set(),
+    desk: null, deskArrivals: null, deskPiles: null, deskHeld: null, piles: null, seenNewest: new Set(),
   });
   const place = openView();
   if (place) T.current = place.current;

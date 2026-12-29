@@ -1,6 +1,6 @@
 // Coming back to the Library: the list it showed is there at once, and is then checked with the server.
 const { test, expect } = require('./support/fixtures');
-const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
+const { answerFirstPages, endsSession, signIn, signOutFromMenu, boardRead } = require('./support/session');
 
 const rows = (page) => page.locator('.l-open .l-card');
 const row = (page, id) => page.locator(`.l-open .l-card[data-id="${id}"]`);
@@ -10,7 +10,7 @@ const LIST = /\/api\/documents\?/;
 
 async function leave(page) {
   await page.evaluate(() => { location.hash = '#/settings/account'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
 }
 
 // Holds every later request for the list until answer() is called, which fulfils them as `how` says.
@@ -70,6 +70,48 @@ test('going back to the desk shows it at once, before it is checked', async ({ p
   await page.route(/\/api\/desk\?/, () => {});
   await page.goBack();
   await expect(folders.first()).toBeVisible();
+});
+
+test.describe('the desk on a phone, with a question up', () => {
+  test.use({ viewport: { width: 390, height: 700 } });
+
+  // The place is put back over a few frames.
+  const settled = (page) => page.evaluate(() => new Promise((done) => {
+    const frame = (n) => (n ? requestAnimationFrame(() => frame(n - 1)) : done(scrollY));
+    frame(6);
+  }));
+
+  for (const [by, go, back] of [
+    ['a paper’s page', async (page) => {
+      const id = await page.locator('.l-desk-asked').getAttribute('data-id');
+      await page.evaluate((paper) => { location.hash = `#/library?paper=${paper}`; }, id);
+      await page.getByRole('dialog').getByRole('link', { name: 'Open', exact: true }).click();
+      await expect(page.locator('.doc-title')).toBeVisible();
+    }, async (page) => {
+      await page.goBack();
+      await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }],
+    ['Activity', async (page) => {
+      await page.evaluate(() => { location.hash = '#/activity'; });
+      await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
+    }, (page) => page.goBack()],
+  ]) {
+    test(`Back from ${by} leaves the desk where it stood`, async ({ page }) => {
+      await page.goto('/#/library');
+      const note = page.locator('.l-desk .l-note-paper');
+      for (const y of [300, 800]) {
+        await expect(note).toBeVisible();
+        await page.waitForLoadState('networkidle');
+        await page.evaluate((to) => scrollTo(0, to), y);
+        expect(await settled(page)).toBe(y);
+        await go(page);
+        await back(page);
+        await expect(note).toBeVisible();
+        expect(Math.abs(await settled(page) - y)).toBeLessThanOrEqual(1);
+      }
+    });
+  }
 });
 
 test('a kept list is not shown for another search', async ({ page }) => {
@@ -138,6 +180,7 @@ test('a session ended elsewhere takes the kept list away before asking to sign i
   await page.goto(ALL);
   await expect(rows(page).first()).toBeVisible();
   await leave(page);
+  await boardRead(page);
   // As signing out in another tab does.
   await page.context().clearCookies();
   for (let i = 0; i < 2; i++) for (const path of ['/api/documents', '/api/facets', '/api/arrivals']) expectError(401, path);
@@ -204,8 +247,9 @@ test('a search gone Back to after signing out is not kept for whoever signs in n
   expectError(401, '/api/me');
   await page.goto('/#/library?q=invoice');
   await expect(rows(page).first()).toBeVisible();
-  // A second entry behind the one signing out takes the place of.
-  await leave(page);
+  // A second entry behind the one signing out takes the place of. The board: a panel would cover the menu on a phone.
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await boardRead(page);
   await signOutFromMenu(page);
   // Signing out loads the page anew, after the address has changed: Back only once that is done.
   await expect(page.getByRole('link', { name: 'Use email and password' })).toBeVisible();
@@ -309,10 +353,17 @@ test.describe('signing in from an address', () => {
 });
 
 test('the Library link of a document opened from a paper large leads back to it', async ({ page }) => {
-  await page.goto(ALL);
+  // The document's code comes only after its address, as on a slow line.
+  let opened;
+  const asked = new Promise((resolve) => { opened = resolve; });
+  await page.route('**/js/document/side.js', async (route) => { await asked; await route.fallback(); });
+  // WebKit holds the page's load event for it.
+  await page.goto(ALL, { waitUntil: 'commit' });
   await rows(page).first().click();
   const large = page.getByRole('dialog');
   await large.getByRole('link', { name: 'Open', exact: true }).click();
+  await expect(page).toHaveURL(/#\/doc\/\d+/);
+  opened();
   await page.getByRole('link', { name: 'Library', exact: true }).and(page.locator('.back')).click();
   await expect(large).toBeVisible();
   await expect(page).toHaveURL(/paper=\d+/);

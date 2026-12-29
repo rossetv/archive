@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { searchBox } = require('./support/helpers');
+const { openDetails, searchBox } = require('./support/helpers');
 
 // Each test has a stand-in of its own: it counts what was sent to be heard by meaning, and keeps vectors it has made.
 test.use({ standinFlags: ['-attributes', 'library', '-docs', '120'], ownStandin: true });
@@ -290,7 +290,7 @@ test('a title corrected on a result’s own page is the one shown on the way bac
   expect(await sent(standin)).toEqual([]);
 });
 
-test('a document moved out of reach does not come back with the words', async ({ page, context, standin, playwright }) => {
+test('a document moved out of reach does not come back with the words', async ({ page, context, standin, playwright, expectError }) => {
   const alex = await playwright.request.newContext({
     baseURL: standin.url, ignoreHTTPSErrors: true,
     extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: standin.url },
@@ -306,6 +306,8 @@ test('a document moved out of reach does not come back with the words', async ({
   const [first] = await ids(close(page));
 
   await move(first);
+  // A picture of it not yet asked for is refused from here on.
+  await expectError(404, `/api/documents/${first}/thumb`);
   await (await searchBox(page)).fill(WARRANTY);
   await expect(close(page).first()).toContainText('Appliance warranty');
   const answered = page.waitForResponse('**/api/search/close*');
@@ -334,6 +336,7 @@ test('a link to a search by meaning shows what comes close, also once one of the
   await expect(close(page).first()).toContainText('Home insurance renewal');
   const [first, ...rest] = await ids(close(page));
   await toDocument(page, first);
+  await openDetails(page);
   await page.getByRole('button', { name: 'Move to Trash' }).click();
   await expect.poll(() => ids(close(page))).toEqual(rest);
 });
@@ -433,7 +436,11 @@ test('an answer asked for earlier that comes after a later one is dropped', asyn
   await expect(card).toHaveCount(0);
 });
 
-test('a tab gone back to after somebody else signed in starts afresh, and sends nothing of the search left in it', async ({ page, context, standin }) => {
+test('a tab gone back to after somebody else signed in starts afresh, and sends nothing of the search left in it', async ({ page, context, standin, expectError }) => {
+  const picture = (request) => request.url().match(/\/api\/documents\/\d+\/(thumb|pages\/\d+)/)?.[0];
+  const coming = new Set();
+  page.on('request', (r) => { if (picture(r)) coming.add(r); });
+  page.on('requestfinished', (r) => coming.delete(r));
   const box = await open(page);
   await box.fill(SERVICE);
   await expect(close(page).first()).toBeVisible();
@@ -443,8 +450,14 @@ test('a tab gone back to after somebody else signed in starts afresh, and sends 
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await (await answered).finished();
   };
+  // The first person's page is refused a picture that reaches the server as the second, until it is told of the change.
+  const refusable = [...coming];
+  const asks = (r) => { if (picture(r)) refusable.push(r); };
+  page.on('request', asks);
+  page.on('response', (r) => { if (r.url().endsWith('/api/me')) page.off('request', asks); });
   await asSomebody(context, standin, 'sam');
   await comeBack();
+  for (const request of refusable) await expectError(404, picture(request));
   await expect(page).toHaveURL(/#\/library$/);
   await expect(page.getByRole('button', { name: 'Account: Sam' })).toBeVisible();
   await expect(page.locator('#q')).toHaveValue('');

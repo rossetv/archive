@@ -14,9 +14,8 @@ import { mountCloseup } from './document/closeup.js';
 import { mountMarks } from './document/marks.js';
 import { mountHead, shutQuestion } from './document/head.js';
 import { ownScroll } from './steps.js';
-import { takeSpot } from './library/context.js';
+import { libraryAddress, takeSpot } from './library/context.js';
 import { askLeave } from './settings/ui.js';
-import { libraryAddress } from './document/actions.js';
 
 // Where the details stand beside the paper. The style sheet says the same.
 const wide = matchMedia('(width >= 1060px) and (height >= 500px)');

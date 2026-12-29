@@ -9,7 +9,7 @@ import { session } from '../api.js';
 import { tray, leaf, bigFolder, face, others } from '../art.js';
 import { T, M, S, fmtN, fmtDate, title, pageOf, layer, open } from './state.js';
 import { openPaper } from './view.js';
-import { note, asking, feed } from './note.js';
+import { note, asking, awaited, feed } from './note.js';
 import { slot, arriving } from './adding.js';
 import { zoomOf } from './fly.js';
 
@@ -285,6 +285,16 @@ function paperSlot(row, x, among, fresh, roomy, width) {
   return el;
 }
 
+// The question the desk was left with, until this visit has read what is asked. In one column it stands above most of
+// the desk, which would move as it came.
+const held = () => (stacked() && awaited() ? T.deskHeld : null);
+
+// What is asked, or was as the desk was left: its papers, and how tall the note's place is.
+export function questionLeft() {
+  const front = asking() ?? held()?.front;
+  return front && ui?.root === T.deskEl ? { front, height: getComputedStyle(ui.noteWrap).height } : null;
+}
+
 function askGroup(front) {
   const doc = front.paper;
   const behind = front.behind || [];
@@ -353,7 +363,7 @@ function weekButton() {
 }
 
 function trayParts(dates) {
-  const front = can('edit') ? asking() : null;
+  const front = can('edit') ? asking() ?? held()?.front : null;
   if (front) ui.asked = true;
   const mode = front ? 'ask' : ui.asked ? 'done' : 'none';
   const hard = front && !['doubt', 'no_date', 'no_sender'].includes(front.paper.cause);
@@ -363,7 +373,13 @@ function trayParts(dates) {
   if (layer() === 'desk' && !S.paper) {
     const box = note(front?.paper ?? null, { at: 'desk', settled: mode === 'done' });
     if (box.parentNode !== ui.noteWrap) ui.noteWrap.append(box);
+    // The note has come, or none does: its place is as tall as what is in it.
+    if (!front || !box.hidden) {
+      ui.noteWrap.style.minHeight = '';
+      T.deskHeld = null;
+    }
   }
+  if (T.deskHeld && stacked()) ui.noteWrap.style.minHeight = T.deskHeld.height;
   ui.noteWrap.classList.toggle('l-desk-done', mode === 'done');
   ui.noteWrap.hidden = mode === 'none';
 
@@ -497,7 +513,7 @@ function render() {
   const needs = JSON.stringify([T.deskArrivals?.needs_look_total, T.deskArrivals?.needs_look.map((p) => p.id)]);
   if (needs !== ui.needs) {
     ui.needs = needs;
-    if (can('edit') && T.deskArrivals) feed();
+    if (can('edit') && T.deskArrivals) feed(held()?.front.paper.id);
   }
 }
 

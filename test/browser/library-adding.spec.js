@@ -45,6 +45,8 @@ test.describe('with something open', () => {
 for (const where of ['the desk', 'a folder', 'a large paper']) {
   test(`Show over ${where} brings out the latest first, and one Back returns to the desk`, async ({ page, standin }) => {
     await at(page, '#/library');
+    // Papers added before the Library is up are told of by the tray, not by the message.
+    await expect(page.locator('.l-desk [data-key="all"]')).toBeVisible();
     if (where === 'a folder') {
       await page.locator('.l-desk [data-key^="folder-"]').first().click();
       await expect.poll(() => hashOf(page)).toContain('collection=');
@@ -117,6 +119,62 @@ test('a refused file is said with its reason, and offered no retry', async ({ pa
   await expect(message(page)).toHaveCount(0);
 });
 
+test('files that failed are still told of after a folder and Back, and Retry sends them', async ({ page, standin, expectError }) => {
+  expectError(400, '/api/documents');
+  expectError(400, '/api/documents');
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ status: 400, json: { error: 'that file is damaged' } }) : route.fallback()));
+  const files = [newPDF(standin), newPDF(standin)];
+  await at(page, '#/library');
+  await add(page, ...files);
+  const told = message(page).filter({ hasText: '2 not added' });
+  await told.getByRole('button', { name: 'Show' }).click();
+  await expect(tray(page)).toBeVisible();
+  await page.locator('.l-desk [data-key^="folder-"]').first().click();
+  await expect.poll(() => hashOf(page)).toContain('collection=');
+  await expect(told).toHaveCount(1);
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe('#/library');
+  await expect(told).toHaveCount(1);
+  await told.getByRole('button', { name: 'Show' }).click();
+  for (const { name } of files) await expect(tray(page).getByRole('listitem').filter({ hasText: name })).toContainText('That file is damaged');
+  await page.unroute('**/api/documents');
+  const sent = [];
+  await page.route('**/api/documents', (route) => {
+    if (route.request().method() === 'POST') sent.push(route.request().postDataBuffer()?.toString().match(/filename="([^"]+)"/)?.[1]);
+    return route.fallback();
+  });
+  await tray(page).getByRole('button', { name: 'Retry 2 files' }).click();
+  await expect.poll(() => [...sent].sort()).toEqual(files.map((f) => f.name).sort());
+  await expect(told).toHaveCount(0);
+});
+
+test('a file picked before the desk has loaded is told of in one place once it has', async ({ page }) => {
+  let release;
+  const loaded = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/desk*', async (route) => { await loaded; await route.fallback(); });
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
+  await at(page, '#/library');
+  await add(page, { name: 'early.pdf', buffer: Buffer.from('%PDF early') });
+  await expect(tray(page)).toContainText('Uploading');
+  release();
+  await expect(page.locator('.l-add-slot')).toContainText('early.pdf');
+  await expect(tray(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancel' })).toHaveCount(1);
+});
+
+test('a file over the limit, added on the desk, is named with its size and the limit', async ({ page }) => {
+  await at(page, '#/library');
+  await page.evaluate(async () => {
+    const { uploadFiles } = await window.appModule('upload.js');
+    const big = new File(['%PDF'], 'big.pdf', { type: 'application/pdf' });
+    // The size alone is read before sending; a real file this large would only slow the test.
+    Object.defineProperty(big, 'size', { value: 120 * 1024 * 1024 });
+    uploadFiles([big]);
+  });
+  await expect(message(page)).toContainText('big.pdf: Too large: 120.0 MB. The limit is 100 MB a file.');
+});
+
 test('a second failure takes the place of the first one’s message', async ({ page, expectError }) => {
   expectError(0, '/api/documents');
   expectError(0, '/api/documents');
@@ -150,6 +208,21 @@ test('a paper already there is offered to be looked at', async ({ page }) => {
   await expect.poll(() => hashOf(page)).toBe(`${OPEN}&paper=1`);
 });
 
+test('several papers already there are listed by Show, each to be opened, and closing the tray ends it', async ({ page }) => {
+  let id = 0;
+  await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+    ? route.fulfill({ json: { results: [{ document_id: ++id, duplicate: true }] } }) : route.fallback()));
+  await at(page, '#/library');
+  await add(page, { name: 'again.pdf', buffer: Buffer.from('x') }, { name: 'twice.pdf', buffer: Buffer.from('y') });
+  await message(page).filter({ hasText: '2 already here' }).getByRole('button', { name: 'Show' }).click();
+  for (const name of ['again.pdf', 'twice.pdf']) await expect(tray(page).getByRole('link', { name: `Open ${name}` })).toBeVisible();
+  await tray(page).getByRole('button', { name: 'Dismiss' }).click();
+  await expect(tray(page)).toHaveCount(0);
+  await page.locator('.l-desk [data-key^="folder-"]').first().click();
+  await expect.poll(() => hashOf(page)).toContain('collection=');
+  await expect(message(page)).toHaveCount(0);
+});
+
 test('after a reload half-way, what was not sent is said and can be added again', async ({ page }) => {
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
   await at(page, OPEN);
@@ -178,6 +251,7 @@ test.describe('on the desk', () => {
     await at(page, '#/library');
     await expect(page.locator('.l-desk .art-bigfold').first()).toBeVisible();
     // The tray's first place: a paper with a question stands as a card of its own, before the tray.
+    await expect(page.locator('.l-desk-paper').first()).toBeVisible();
     const first = await page.locator('.l-desk-paper').first().boundingBox();
     const all = await others(page);
     // The arriving paper lies over the first place, so that place's own paper is the one box to go.

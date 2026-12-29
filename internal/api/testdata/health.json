@@ -1,9 +1,10 @@
 {"parts": [
-  {"key": "email", "title": "Email inbox", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"},
-  {"key": "ai", "title": "AI providers", "state": "bad", "summary": "OpenAI key failing; Anthropic working", "link": "#/settings/ai"},
-  {"key": "claude", "title": "Claude connector", "state": "ok", "summary": "Connected for Alex and Sam", "link": "#/settings/claude"},
-  {"key": "users", "title": "Users and groups", "state": "info", "summary": "4 people, 1 invite waiting", "link": "#/settings/users"},
-  {"key": "log", "title": "Security log", "state": "info", "summary": "Last: Signed in by Alex, 21 Dec 10:28", "at": "2026-12-21T10:28:00Z", "link": "#/settings/log"}
+  {"key": "email", "title": "Email", "state": "bad", "summary": "Can't connect since 09:14", "link": "#/settings/email"},
+  {"key": "ai", "title": "AI", "state": "bad", "summary": "OpenAI key failing; Anthropic working", "link": "#/settings/ai"},
+  {"key": "claude", "title": "Claude", "state": "ok", "summary": "Connected for Alex and Sam", "link": "#/settings/claude"},
+  {"key": "users", "title": "People", "state": "info", "summary": "4 people, 1 invite waiting", "link": "#/settings/users"},
+  {"key": "signin", "title": "Sign-in", "state": "info", "summary": "Archive's own: passkey · 5 passkeys", "count": 5, "link": "#/settings/signin"},
+  {"key": "log", "title": "Log", "state": "info", "summary": "Last: Signed in by Alex, 21 Dec 10:28", "at": "2026-12-21T10:28:00Z", "link": "#/settings/log"}
 ], "todo": [
   {"key": "public_url", "text": "Save the address people use to reach Archive", "link": "#/settings/signin"}
 ]}

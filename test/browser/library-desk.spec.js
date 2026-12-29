@@ -32,6 +32,7 @@ const asks = (page) => page.route('**/js/library/note.js', (route) => route.fulf
       redrawDesk('note');
     });
     export const asking = () => front;
+    export const awaited = () => !front;
     export const note = () => box;
     export const feed = () => {};
     export const leaving = () => true;
@@ -322,15 +323,14 @@ test('while the desk is asked again, folders and faces stand in the order it las
   await page.reload();
   await expect(page.locator('.l-desk-ghost-1')).toBeAttached();
   await expect(page.locator('.l-desk-face')).toHaveCount(faces.length);
-  const waiting = await keys('.l-desk-folder');
-  expect(waiting.slice(0, known.length)).toEqual(known);
-  expect(waiting).toHaveLength(known.length + 1);
+  await expect(page.locator('.l-desk-folder')).toHaveCount(known.length + 1);
+  expect((await keys('.l-desk-folder')).slice(0, known.length)).toEqual(known);
   expect(await keys('.l-desk-face')).toEqual(faces);
   // The band of something open, where the desk has not been asked, stands the same way.
   await page.goto(`/#/library?collection=${answered[0]}`);
   await page.reload();
   await expect.poll(() => keys('.l-band [data-key^="face-"]')).toEqual(faces);
-  expect((await keys('.l-band [data-key^="folder-"]')).slice(0, known.length)).toEqual(known);
+  await expect.poll(async () => (await keys('.l-band [data-key^="folder-"]')).slice(0, known.length)).toEqual(known);
   release();
   await page.evaluate(() => dispatchEvent(new Event('archive:signout')));
   expect(await page.evaluate(() => sessionStorage.getItem('archive-order'))).toBeNull();
@@ -348,7 +348,9 @@ test('a very large window holds the same desk larger, as wide as the header', as
   const box = (selector) => page.locator(selector).first().boundingBox();
   await page.goto('/#/library');
   await expect(papers(page).first()).toBeVisible();
-  expect(await box('.l-desk')).toMatchObject({ x: 100, y: 84, width: 1240 });
+  // The page keeps a gutter for its scrollbar, where the system draws one that takes room.
+  const room = await page.evaluate(() => document.body.getBoundingClientRect().width);
+  expect(await box('.l-desk')).toMatchObject({ x: (room - 1240) / 2, y: 84, width: 1240 });
   expect((await box('.l-desk-main .art-bigfold')).width).toBe(224);
 
   await page.setViewportSize({ width: 2560, height: 1440 });
@@ -361,8 +363,9 @@ test('a very large window holds the same desk larger, as wide as the header', as
   await noSidewaysScroll(page);
 });
 
-test('in a very large window papers come out of their folder, and one opened goes back to its place', async ({ page }) => {
+for (const unsaid of [false, true]) test(`in a very large window papers come out of their folder, and one opened goes back to its place${unsaid ? ', also where the browser does not say how large an element stands' : ''}`, async ({ page }) => {
   test.skip(!wide(page), 'only a large window grows');
+  if (unsaid) await page.addInitScript(() => { delete Element.prototype.currentCSSZoom; });
   await page.setViewportSize({ width: 2560, height: 1440 });
   await page.goto('/#/library');
   await expect(papers(page).first()).toBeVisible();

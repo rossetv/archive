@@ -551,5 +551,5 @@ function mailboxPage(p, data, saved) {
   draw();
   // A saved secret that is to be removed is not told by any field.
   p.dirty(() => password.value() === null || secretKey.value() === null);
-  return { nodes: [h('h3', { class: 'big' }, 'Where does the post arrive?'), kinds, form, bar], typeSecret: () => current().secret.type() };
+  return { nodes: [h('h3', { class: 'big' }, 'Where does the post arrive?'), kinds, form, bar], typeSecret: () => p.focus(current().secret.type(), {}) };
 }

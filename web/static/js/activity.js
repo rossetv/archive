@@ -149,11 +149,13 @@ function show(to, fresh = false, quiet = false) {
     mine.home = false;
     return;
   }
-  const at = mine.grown.findIndex((v) => v.kind === to.kind);
+  const { kind } = to;
+  const at = mine.grown.findIndex((v) => v.kind === kind);
   if (at >= 0) {
     shutTo(at + 1);
     const view = mine.grown[at];
-    if (view.params.id !== to.params.id) {
+    // The pile goes on from the paper it was opened at, rewriting the address: it is told of every one.
+    if (kind === 'pile' || view.params.id !== to.params.id) {
       // One that is gone has been told of: what is open stays, and the step made for that address is taken back.
       if (view.part?.opens?.(to.params) === false) {
         if (fresh) history.back();

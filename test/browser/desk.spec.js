@@ -15,7 +15,8 @@ export function mount(b) {
   window.fed = [];
 }
 export const feed = (data, asked) => window.fed.push(asked);
-export const grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, keepClear = () => {};
+export const move = (params) => { (window.moved ??= []).push(params.id); };
+export const grow = () => {}, shrink = () => {}, unmount = () => {}, keepClear = () => {};
 export const mayLeave = () => window.mayLeave?.() ?? true;
 export const lies = () => (!A.st.data.needs_look_total ? '' : A.st.ctx.can('edit') ? 'mine' : 'others');
 `;
@@ -328,6 +329,17 @@ test('an address under Activity that leads nowhere is leaving it, and the pile i
   await expect.poll(() => page.evaluate(() => window.asks)).toBe(1);
   await at(page, '#/activity');
   await expect(title(page)).toBeVisible();
+});
+
+test('the pile is told of an address it was opened with, once it has gone on to another paper', async ({ page }) => {
+  await desk(page, { needs_look_total: 2 });
+  await page.goto('/#/activity');
+  await go(page, '#/review/1');
+  await expect(open(page)).toBeVisible();
+  // The pile rewrites the address as its papers go by.
+  await page.evaluate(() => { history.replaceState(history.state, '', '#/review/2'); window.moved = []; });
+  await go(page, '#/review/1');
+  await expect.poll(() => page.evaluate(() => window.moved)).toContain(1);
 });
 
 test('what is open holds the keyboard, and gives it back to what was pressed', async ({ page }) => {

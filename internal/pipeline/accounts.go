@@ -150,8 +150,9 @@ func accountCases(ctx context.Context, q db.Queryer, set attributes.Set, text do
 // account decides which account the document is on, from what it prints and
 // what the model gave. With why set nothing is picked: offers is then what a
 // person has to choose between, the likeliest first. doubted is the model's own
-// doubt, nil where it had none. owner is who the document belongs to.
-func (a *applier) account(c accountCase, text docText, v classify.Value, doubted *classify.Doubt, senderOn bool, owner authz.Principal) (pick choice, why string, offers []choice, err error) {
+// doubt, nil where it had none or the document names one known account, and
+// unsure says that it had one. owner is who the document belongs to.
+func (a *applier) account(c accountCase, text docText, v classify.Value, doubted *classify.Doubt, unsure, senderOn bool, owner authz.Principal) (pick choice, why string, offers []choice, err error) {
 	var main string
 	if len(v.IDs) > 0 {
 		main = v.IDs[0]
@@ -216,7 +217,8 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	if doubted != nil && len(c.known) != 1 && why == "" {
 		why = cmp.Or(doubted.Why, reasonUnsure)
 	}
-	if why == "" && pick.value != 0 && senderOn {
+	// The model giving this very account without a doubt is enough, whoever sent it.
+	if why == "" && pick.value != 0 && senderOn && (unsure || of(main).value != pick.value && !sameAccount(main, pick.id)) {
 		var strange bool
 		err = a.tx.QueryRowContext(a.ctx, `SELECT COALESCE(SUM(o.sender_id = d.sender_id) = 0, 0)
 			FROM documents d, document_values v JOIN documents o ON o.id = v.document_id

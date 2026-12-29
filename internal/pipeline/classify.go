@@ -363,12 +363,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if err != nil {
 			return err
 		}
+		unsure := map[string]bool{} // the accounts the model doubted
 		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
 			// A doubt whose other answers are the same account written another way is none.
 			if q.Value != "" && len(q.Others) > 0 && slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field }) &&
 				!slices.ContainsFunc(q.Others, func(o classify.Alternative) bool { return !sameAccount(q.Value, o.Value) }) {
 				return true
 			}
+			unsure[q.Field] = true
 			// The one known account a document prints is its account, whatever the model doubted.
 			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
 		})
@@ -455,7 +457,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if i >= 0 {
 				doubted = &res.Doubts[i]
 			}
-			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, have.On("sender"), owner)
+			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], have.On("sender"), owner)
 			if err != nil {
 				return err
 			}

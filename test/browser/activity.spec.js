@@ -252,6 +252,34 @@ async function farDown(page) {
   return { server, link, top: await topOf(link) };
 }
 
+test('a list come back to whose first read fails is asked for again as it was left', async ({ page, expectError }) => {
+  // A minute apart, so that where the list ended is one paper's time alone.
+  const minute = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  await answer(page, Array.from({ length: 70 }, (_, i) => letter(100 + i, minute(600 - i))));
+  let down = false;
+  await page.route(/\/api\/activity(\?|$)/, (route) => (down ? route.fulfill({ status: 500, json: { error: 'Down' } }) : route.fallback()));
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Everything lately' }).click();
+  await page.getByRole('button', { name: 'Show older' }).click();
+  await expect(cards(page)).toHaveCount(60);
+  await page.goBack();
+  await expect(page.locator('.of-lately')).toHaveCount(0);
+  // The desk reads for itself, so that the list is not the one last read.
+  const read = page.waitForResponse('**/api/activity');
+  await comeBack(page);
+  await read;
+  expectError(500, '/api/activity');
+  down = true;
+  await page.goForward();
+  const panel = page.locator('.of-lately');
+  await expect(panel).toContainText('Couldn’t refresh');
+  down = false;
+  const asked = page.waitForRequest(/\/api\/activity\?/);
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  const asks = new URL((await asked).url()).searchParams;
+  expect([asks.get('count'), asks.get('from')]).toEqual(['60', at(minute(541))]);
+});
+
 async function stands(page, { link, top }) {
   await expect(cards(page)).toHaveCount(60);
   await expect.poll(async () => Math.abs(await topOf(link) - top)).toBeLessThan(2);

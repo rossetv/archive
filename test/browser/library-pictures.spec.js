@@ -101,6 +101,33 @@ test('a picture lost to a dropped connection comes back when the connection does
   await expect(card(page, 1000).locator('img')).toBeAttached();
 });
 
+test('a picture lost once more, after the server was asked whether there is one, comes back too', async ({ page, expectError }) => {
+  const { documents: [{ id }] } = await (await page.request.get('/api/documents?status=ready&limit=1')).json();
+  const path = `/api/documents/${id}/thumb`;
+  await page.goto('/#/settings');
+  await expect(page.locator('.board')).toBeVisible();
+  let up = false;
+  await page.route(`**${path}`, (route) => {
+    // The server's own answer: WebKit records one made up here as if it had never begun.
+    if (route.request().method() === 'HEAD') return route.continue();
+    return up ? route.fulfill({ contentType: 'image/png', body: PNG }) : route.abort('connectionreset');
+  });
+  expectError(0, path);
+  await page.evaluate(async ([doc, src]) => {
+    const { showFirstPage } = await window.appModule('common.js');
+    // As the page itself asks where the browser does not say what became of a picture.
+    await fetch(src, { method: 'HEAD' });
+    window.box = document.body.appendChild(document.createElement('span'));
+    window.box.className = 'thumb';
+    showFirstPage(window.box, { id: doc });
+    window.box.querySelector('img').loading = 'eager';
+  }, [id, path]);
+  await expect.poll(() => page.evaluate(() => window.box.dataset.lost)).toBe(String(id));
+  up = true;
+  await page.evaluate(() => dispatchEvent(new Event('online')));
+  await expect(page.locator('body > .thumb img')).toBeAttached();
+});
+
 test('a paper that has not changed is not drawn again as more come', async ({ page }) => {
   await pictures(page);
   await madeUp(page, 120);

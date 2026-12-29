@@ -77,7 +77,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, opener: '', ready: false, due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, opener: '', ready: false, due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -105,9 +105,17 @@ export function mount(box, ctx) {
     if (V !== mine || !mine.grown || !e.target.matches('.rv-sheet')) return;
     mine.place = placeOf(e.target);
     paged();
+    if (mine.bound !== null) arrive(200);
   }, true);
   // Their own scrolling; from then on only an answer or a button of theirs moves the page.
-  for (const type of ['wheel', 'touchmove', 'pointerdown']) part.stage.addEventListener(type, () => { mine.scrolled = true; mine.home = null; }, { passive: true });
+  for (const type of ['wheel', 'touchmove', 'pointerdown']) {
+    part.stage.addEventListener(type, (e) => {
+      mine.scrolled = true;
+      mine.home = null;
+      // A press of the pager's own buttons does not stop the page on its way.
+      if (!e.target.closest?.('.rv-pageno')) mine.bound = null;
+    }, { passive: true });
+  }
   part.look.addEventListener('wheel', slidePage, { passive: false });
   // By its moves and not by what it is over: a question that comes under a pointer lying still turns no page.
   part.bar.addEventListener('pointermove', (e) => {
@@ -364,7 +372,7 @@ function question(how) {
   // Another question: from here on the page may move to its place again.
   if (V.on !== on) {
     V.scrolled = false;
-    V.home = V.pointed = null;
+    V.home = V.pointed = V.bound = null;
     V.seeing = undefined;
     clearTimeout(V.wait);
   }
@@ -684,8 +692,19 @@ function turnPage(by) {
   unseen();
   V.home = null;
   V.scrolled = true;
-  if (V.grown) toPage(V.at + by, true);
-  else flipTo(V.at + by);
+  if (!V.grown) { flipTo(V.at + by); return; }
+  // While the page glides, its place still says the one being left.
+  V.bound = Math.max(0, Math.min((V.bound ?? V.at) + by, figures().length - 1));
+  toPage(V.bound, true);
+  // Nothing may scroll, at the foot of the paper.
+  arrive(600);
+}
+
+// The page bound for counts until the scrolling has been still for a moment; not every browser says when it ends.
+function arrive(still) {
+  const mine = V;
+  clearTimeout(mine.rest);
+  mine.rest = setTimeout(() => { mine.bound = null; }, still);
 }
 
 function toPage(at, moving) {
@@ -744,6 +763,7 @@ function see(value) {
   if (V.seeing === value || !S.step?.data) return;
   const q = S.doubt();
   V.seeing = value;
+  V.bound = null;
   mark(V.stage, q.field, value);
   for (const b of V.chips.querySelectorAll('.rv-see')) b.setAttribute('aria-pressed', String(b.dataset.see === value));
   const place = placeOfValue(q, value);
@@ -789,6 +809,7 @@ function goHome() {
   const { home } = V;
   V.home = null;
   if (!home || !sheet()) return;
+  V.bound = null;
   if (V.grown) {
     restore(sheet(), home);
     V.zoomed = home.close;
@@ -1158,6 +1179,7 @@ function turn(by) {
   if (to === undefined) return false;
   el.style.transform = '';
   V.scrolled = true;
+  V.bound = null;
   el.scrollTo({ top: Math.max(0, to), behavior: calm() ? 'auto' : 'smooth' });
   return undefined;
 }
@@ -1178,7 +1200,10 @@ function onKey(e) {
   if (e.target.closest?.('.rv-key, .rv-find')) return;
   const pressed = e.target.closest?.('button, a');
   const take = () => { e.preventDefault(); e.stopPropagation(); };
-  if (V.grown && SCROLL_KEYS.includes(e.key)) V.scrolled = true;
+  if (V.grown && SCROLL_KEYS.includes(e.key)) {
+    V.scrolled = true;
+    V.bound = null;
+  }
   // Held down, it would answer the next question too.
   if (e.key === 'Enter' && (e.repeat || e.timeStamp - V.since < 350)) take();
   else if (V.asked) {

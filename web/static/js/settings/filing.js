@@ -172,7 +172,7 @@ export const panel = {
     // with its cost, the progress and the result. In sight whatever is open under it.
     const runs = h('div', { class: 'runs' });
     const slot = h('div', { class: 'offer-slot' });
-    const filed = h('div', { class: 'filed-box' }, slot, runs);
+    const filed = h('div', { class: 'filed-box', 'data-stays': true }, slot, runs);
     const sheet = h('div', { class: 'sheet-box' });
     const details = h('div', { class: 'side details' });
     p.body.append(askBox, filed, h('div', { class: 'two filing' }, h('div', { class: 'thing' }, sheet), details));

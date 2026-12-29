@@ -678,6 +678,22 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
   addEventListener('resize', sized);
   p.onClose(() => removeEventListener('resize', sized));
 
+  // The band over the sheet takes of its height as it grows, and what it speaks of is the open line, or the one
+  // just saved.
+  const band = slot.parentElement;
+  let bandHeight = 0;
+  const grown = new ResizeObserver(() => {
+    const height = band.offsetHeight;
+    const line = height > bandHeight && (openNode || ol.querySelector(':scope > .fresh'));
+    bandHeight = height;
+    if (!line) return;
+    // Where the band sticks, it lies over the top of what is scrolled.
+    line.style.scrollMarginTop = getComputedStyle(band).position === 'sticky' ? `${height}px` : '';
+    line.scrollIntoView({ block: 'nearest', behavior: 'instant' });
+  });
+  grown.observe(band);
+  p.onClose(() => grown.disconnect());
+
   draw();
   // Once it is on the page.
   queueMicrotask(sized);

@@ -85,11 +85,16 @@ test('with no date to come there is no column, and the tray takes five', async (
 
 test('a fourth date is reached from All, in place', async ({ page }) => {
   test.skip(narrow(page), 'a phone swipes through them');
-  await deskAs(page, (d) => ({ ...d, coming_total: 5, coming: Array.from({ length: 5 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
+  await deskAs(page, (d) => ({ ...d, coming_total: 8, coming: Array.from({ length: 8 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
   await page.goto('/#/library');
   await expect(page.locator('.l-desk-coming')).toHaveCount(3);
-  await page.getByRole('button', { name: 'All 5' }).click();
-  await expect(page.locator('.l-desk-coming')).toHaveCount(5);
+  await page.getByRole('button', { name: 'All 8' }).click();
+  await expect(page.locator('.l-desk-coming')).toHaveCount(8);
+  // The foot fades until the last is reached.
+  const list = page.locator('.l-desk-soon-list');
+  await expect(list).toHaveClass(/l-desk-more-below/);
+  await list.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await expect(list).not.toHaveClass(/l-desk-more-below/);
 });
 
 test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {

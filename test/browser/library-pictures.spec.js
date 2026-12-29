@@ -166,13 +166,14 @@ test('with 1,200 papers no more than 1,000 are in the page, and nothing in sight
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   await page.evaluate(async () => (await window.appModule('library/state.js')).T.picked.add(1003));
-  await loadAll(page, 2199);
-  // Nor are the papers painted there, which moves none of them.
+  // Nor are the papers painted there, which moves none of them, from before they are fetched: painting is slow with no
+  // graphics chip.
   await page.evaluate(() => {
     const unpainted = new CSSStyleSheet();
     unpainted.replaceSync('.l-card { visibility: hidden; }');
     document.adoptedStyleSheets = [...document.adoptedStyleSheets, unpainted];
   });
+  await loadAll(page, 2199);
   // The walk starts at the top: the jump there from the foot is no step of it, and is filled in its own time.
   await page.evaluate(() => scrollTo(0, 0));
   await expect(card(page, 1000)).toBeAttached();

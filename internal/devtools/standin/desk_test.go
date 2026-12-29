@@ -69,7 +69,7 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 	if !sam.Claude || sam.Who != "Sam Okafor" || !alex.Claude || alex.Who != "Alex Rivera" || alex.Documents != 3 {
 		t.Errorf("Claude: %+v %+v", sam, alex)
 	}
-	if own.Claude || own.Who != "Alex Rivera" || own.Changes != 4 || own.Undo != "" || !own.See {
+	if own.Claude || own.Who != "Alex Rivera" || own.Changes != 4 || own.Undo != "/api/changes/"+own.ID+"/"+own.First+"/undo" || !own.See {
 		t.Errorf("Alex's own: %+v", own)
 	}
 	at := func(l api.ChangeLine) time.Time {

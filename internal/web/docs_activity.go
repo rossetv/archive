@@ -31,7 +31,8 @@ func (d *Docs) activity(r *Registry) {
 	r.Handle("GET", "/api/activity", authz.View, d.activityGet)
 	r.Handle("GET", "/api/changes/{id}/{first}", authz.View, d.changeGet)
 	r.Handle("GET", "/api/changes/{id}/papers", authz.View, d.changePapers)
-	r.Handle("POST", "/api/changes/{batch}/undo", authz.ManageSettings, d.changeUndo)
+	r.Handle("POST", "/api/changes/{batch}/undo", authz.View, d.changeUndo)
+	r.Handle("POST", "/api/changes/{id}/{first}/undo", authz.View, d.undoLine)
 	r.Handle("POST", "/api/held/{id}/accept", authz.ManageSettings, d.heldAccept)
 	r.Handle("POST", "/api/held/{id}/drop", authz.ManageSettings, d.heldDrop)
 	r.Handle("POST", "/api/held/{id}/allow", authz.ManageSettings, d.heldAllow)
@@ -253,9 +254,6 @@ func (d *Docs) deskChanges(ctx context.Context, reading *changeReading, now int6
 		}
 	}
 }
-
-// stillOpen holds of a history entry h that is neither undone nor replaced.
-const stillOpen = `h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)`
 
 // latelyMerged is documents and lines of changes as one list, newest first. A
 // line's entry is empty: shown holds the lines and at where each stands.

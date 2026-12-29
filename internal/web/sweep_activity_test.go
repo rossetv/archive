@@ -17,6 +17,9 @@ var sweepActivity = []sweepCase{
 	{Route: "POST /api/changes/{batch}/undo", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", "/api/changes/nosuchbatch/undo", nil)
 	}},
+	{Route: "POST /api/changes/{id}/{first}/undo", Allow: []int{http.StatusNotFound}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", "/api/changes/nosuch/nosuch/undo", nil)
+	}},
 	{Route: "POST /api/held/{id}/accept", Allow: []int{http.StatusForbidden}, Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", "/api/held/7/accept", alexBody(`{"user_id":1}`))
 	}},

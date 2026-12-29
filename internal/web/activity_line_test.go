@@ -146,7 +146,7 @@ func TestManySavesOfARuleAreOneLineFromTheFirstToTheLast(t *testing.T) {
 		e.ok(t, 200, "PATCH", "/api/attributes/"+key, fmt.Sprintf(`{"rule":%q}`, rule))
 	}
 	line := e.lines(t, e.Alex)[0]
-	if line.What != "Reworded the rule of ‘Colour’" || line.Tally != "3 saves" || line.Changes != 3 || !line.See || line.Undo != "" {
+	if line.What != "Reworded the rule of ‘Colour’" || line.Tally != "3 saves" || line.Changes != 3 || !line.See || line.Undo != "/api/changes/"+line.ID+"/"+line.First+"/undo" {
 		t.Fatalf("line: %+v", line)
 	}
 	got := e.detail(t, e.Alex, line)
@@ -154,14 +154,14 @@ func TestManySavesOfARuleAreOneLineFromTheFirstToTheLast(t *testing.T) {
 		t.Fatalf("things: %+v", got.Things)
 	}
 	thing := got.Things[0]
-	if !thing.Rule || thing.Was != "The Colour of it." || thing.Now != "The colour it mostly is." || thing.Tally != "3 saves" || thing.Undo != "" {
+	if !thing.Rule || thing.Was != "The Colour of it." || thing.Now != "The colour it mostly is." || thing.Tally != "3 saves" || thing.Undo != "/api/changes/"+line.ID+"/undo?all" {
 		t.Errorf("thing: %+v", thing)
 	}
 	steps := thing.Steps
 	if len(steps) != 3 || steps[0].ID != line.ID || steps[2].ID != line.First || steps[0].Undo != "/api/changes/"+line.ID+"/undo" || steps[1].Undo != "" {
 		t.Errorf("steps: %+v", steps)
 	}
-	want := lineUndo{Can: 1, Of: 1, Does: "Puts the rule back as it was.", DoesBefore: line.From}
+	want := lineUndo{At: line.Undo, Can: 1, Of: 1, Does: "Puts the rule back as it was.", DoesBefore: line.From}
 	if got.Undo == nil || *got.Undo != want {
 		t.Errorf("undo: %+v, want %+v", got.Undo, want)
 	}

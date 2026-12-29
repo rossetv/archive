@@ -78,8 +78,8 @@ type ActivityResponse struct {
 // /api/changes/{id}/{first}. What says what the whole line did, Tally what it
 // leaves unsaid. Changes counts what it holds and TakenBack those of them undone.
 // Undone is set once all that could be undone is. See says the address has more
-// to show than What. Undo is the address that takes a line of one change back,
-// empty where nothing can be undone now. Maker is the id of the user who made it,
+// to show than What. Undo is the address that takes the line back, as far as it
+// can be, empty where nothing can be undone now. Maker is the id of the user who made it,
 // left out where their name is: two may share a name. Documents counts the
 // papers the reader is told of, Trash is set for a move to the Trash, and
 // Replaced means later changes stand over all of it.
@@ -152,8 +152,14 @@ type RunAgain struct {
 }
 
 // UndoRequest is the body of POST /api/changes/{batch}/undo (perm
-// manage_settings). Confirm accepts what the undo takes with it.
+// manage_settings), of the same address with ?all (perm view), which takes back
+// every save of a thing of a line, and of POST
+// /api/changes/{id}/{first}/undo (perm view), which takes back a whole line.
+// Confirm accepts what the undo takes with it. Can, for a line, is how many of
+// its things the reader was told can be undone: another number now is a 409 and
+// nothing is written. Both answer with a message.
 type UndoRequest struct {
+	Can     int  `json:"can,omitempty"`
 	Confirm bool `json:"confirm,omitempty"`
 }
 

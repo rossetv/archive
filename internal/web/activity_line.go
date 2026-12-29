@@ -53,8 +53,7 @@ type changeDetail struct {
 
 // lineUndo is the Undo of a whole line. Can of the Of things that stand can be
 // undone. Does says what it does; where DoesBefore is set the page adds " before
-// <time>" to its first sentence, in the reader's clock. At is where to post,
-// empty where there is no address for it.
+// <time>" to its first sentence, in the reader's clock. At is where to post.
 type lineUndo struct {
 	At         string `json:"at"`
 	Can        int    `json:"can"`
@@ -267,11 +266,14 @@ func btoi(b bool) int {
 
 // paperEntry is one history entry of a change to papers.
 type paperEntry struct {
-	id, doc              int64
-	row, field, who      string
-	old, new             sql.NullString
-	title                string
-	folderID             int64
+	id, doc         int64
+	row, field, who string
+	old, new        sql.NullString
+	title           string
+	folderID        int64
+	// next is the oldest later entry of the same paper and field that stands, 0
+	// where there is none.
+	next                 int64
 	chosen, undone, open bool
 }
 
@@ -281,26 +283,16 @@ type lineFacts struct {
 	set    attributes.Set
 	papers map[string][]paperEntry // by row, oldest first
 	listed map[string][]int64      // the papers a change to a list or an attribute wrote, by batch
-	// Why a change to a list or an attribute can't be undone now: on its own,
-	// and with the rest of its line.
-	why, together map[string]string
-	folder        map[int64]string
+	// Why a change to a list or an attribute can't be undone on its own.
+	why    map[string]string
+	folder map[int64]string
 }
 
 func (d *Docs) lineFacts(ctx context.Context, p authz.Principal, set attributes.Set, where string, args []any, lines []*changeLine) (*lineFacts, error) {
-	f := &lineFacts{p: p, set: set, papers: map[string][]paperEntry{}, listed: map[string][]int64{}, why: map[string]string{}, together: map[string]string{}, folder: map[int64]string{}}
+	f := &lineFacts{p: p, set: set, papers: map[string][]paperEntry{}, listed: map[string][]int64{}, why: map[string]string{}, folder: map[int64]string{}}
 	var batches, lists, attrs []string
 	var singles []int64
-	// Only a line of one change offers its Undo, so only those are asked about.
-	var askLists, askAttrs []string
 	for _, l := range lines {
-		if c := l.changes[0]; len(l.changes) == 1 {
-			if c.list != nil {
-				askLists = append(askLists, c.batch)
-			} else if c.attr != nil {
-				askAttrs = append(askAttrs, c.batch)
-			}
-		}
 		for _, c := range l.changes {
 			switch {
 			case c.list != nil:
@@ -325,7 +317,7 @@ func (d *Docs) lineFacts(ctx context.Context, p authz.Principal, set attributes.
 			return nil, err
 		}
 	}
-	if err := d.reasons(ctx, f.why, askLists, askAttrs, false); err != nil {
+	if err := d.reasons(ctx, f.why, lists, attrs, false); err != nil {
 		return nil, err
 	}
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT id, name FROM collections`)
@@ -371,7 +363,8 @@ func (d *Docs) reasons(ctx context.Context, into map[string]string, lists, attrs
 func (d *Docs) paperEntries(ctx context.Context, f *lineFacts, where string, args []any, batches []string, singles []int64) error {
 	//nolint:gosec // fixed text, and claudeScope's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, COALESCE(h.batch, 'h' || h.id), h.field, COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(d.collection_id, 0), h.was_set IS 1, h.undone_at IS NOT NULL, `+stillOpen+`
+		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(d.collection_id, 0), h.was_set IS 1, h.undone_at IS NOT NULL,
+		COALESCE((SELECT MIN(o.id) FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL), 0)
 		FROM history h CROSS JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id
 		WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
 			AND `+where+` ORDER BY h.id`, append([]any{jsonList(singles), jsonList(batches)}, args...)...)
@@ -381,9 +374,10 @@ func (d *Docs) paperEntries(ctx context.Context, f *lineFacts, where string, arg
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var e paperEntry
-		if err := rows.Scan(&e.id, &e.doc, &e.row, &e.field, &e.who, &e.old, &e.new, &e.title, &e.folderID, &e.chosen, &e.undone, &e.open); err != nil {
+		if err := rows.Scan(&e.id, &e.doc, &e.row, &e.field, &e.who, &e.old, &e.new, &e.title, &e.folderID, &e.chosen, &e.undone, &e.next); err != nil {
 			return err
 		}
+		e.open = !e.undone && e.next == 0
 		f.papers[e.row] = append(f.papers[e.row], e)
 	}
 	return rows.Err()
@@ -465,14 +459,7 @@ func (d *Docs) undoAddress(ctx context.Context, f *lineFacts, c claudeEntry) (ad
 	case c.run != nil:
 		return c.run.Undo, "", nil
 	case c.list != nil || c.attr != nil:
-		why = f.why[c.batch]
-		if why == "" && c.list != nil && c.list.Action == taxonomy.ActionSplit {
-			why = "Can't be undone"
-		}
-		if why == "" && c.attr != nil && !c.attr.CanUndo {
-			why = "Older than 30 days"
-		}
-		if why != "" {
+		if why = f.barred(c, f.why[c.batch]); why != "" {
 			return "", why, nil
 		}
 		return "/api/changes/" + c.batch + "/undo", "", nil
@@ -484,6 +471,25 @@ func (d *Docs) undoAddress(ctx context.Context, f *lineFacts, c claudeEntry) (ad
 		why = "Not yours to change"
 	}
 	return address, why, err
+}
+
+// barred is why a change to a list or an attribute can't be undone, given what
+// its package says of it.
+func (f *lineFacts) barred(c claudeEntry, why string) string {
+	switch a := c.attr; {
+	case why != "":
+		return why
+	case c.list != nil && c.list.Action == taxonomy.ActionSplit:
+		return "Can't be undone"
+	case a == nil:
+		return ""
+	case !a.CanUndo:
+		return "Older than 30 days"
+	// Deleting or taking apart an attribute reaches into every folder.
+	case !seesEverything(f.p) && (a.Action == "add" || a.Action == "put_back" || a.Action == "merge"):
+		return "Not yours to change"
+	}
+	return ""
 }
 
 // unit is one thing a sentence counts: an attribute's settings, one other change
@@ -1244,8 +1250,18 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 
 	if len(l.changes) == 1 {
 		var err error
-		if out.Undo, _, err = d.undoAddress(ctx, f, newest); err != nil {
+		out.Undo, _, err = d.undoAddress(ctx, f, newest)
+		return out, err
+	}
+	// What can go with the others can go alone first: one is enough to offer all.
+	for _, c := range l.changes {
+		address, _, err := d.undoAddress(ctx, f, c)
+		if err != nil {
 			return out, err
+		}
+		if address != "" {
+			out.Undo = "/api/changes/" + out.ID + "/" + out.First + "/undo"
+			break
 		}
 	}
 	return out, nil
@@ -1389,12 +1405,19 @@ func (d *Docs) thing(ctx context.Context, f *lineFacts, t lineThing) (changedThi
 		if err != nil {
 			return out, err
 		}
-		// One address takes back one change; all the saves of a thing need their own.
 		if len(t.changes) == 1 {
-			out.Undo = address
+			out.Undo, out.Why = address, why
+		} else {
+			whys, err := d.together(ctx, f, t.changes, []lineThing{t})
+			if err != nil {
+				return out, err
+			}
+			if why = whys[0]; why == "" {
+				out.Undo = "/api/changes/" + out.ID + "/undo?all"
+			}
+			out.Why = why
 		}
-		out.Why = why
-		out.Deletes = why == "" && standing[0].attr != nil && (standing[0].attr.Action == "add" || standing[0].attr.Action == "put_back")
+		out.Deletes = why == "" && adds(standing)
 	}
 	if a := newest.attr; a != nil && a.Action == "edit" {
 		of := standing
@@ -1452,6 +1475,13 @@ func (d *Docs) thing(ctx context.Context, f *lineFacts, t lineThing) (changedThi
 }
 
 func (c claudeEntry) batchOfNames() bool { return c.list != nil || c.attr != nil }
+
+// adds reports whether undoing these deletes an attribute they added.
+func adds(changes []claudeEntry) bool {
+	return slices.ContainsFunc(changes, func(c claudeEntry) bool {
+		return c.attr != nil && (c.attr.Action == "add" || c.attr.Action == "put_back")
+	})
+}
 
 // shown is a setting of an edit, for the two sides of it: the words of a rule or
 // the folders an attribute is used in.
@@ -1534,24 +1564,133 @@ type standing struct {
 	why string
 }
 
-// stays is why a thing would stay if its whole line were taken back, "" where it
-// would go.
-func (d *Docs) stays(ctx context.Context, f *lineFacts, t lineThing) (string, error) {
-	for _, c := range t.changes {
-		if f.state(c).undone {
-			continue
+// together gives for each thing the reason it would stay if these things, all of
+// line, were undone in one go, "" where it would go. One that stays no longer
+// clears the way for an older one, so it is asked until nothing more drops out.
+func (d *Docs) together(ctx context.Context, f *lineFacts, line []claudeEntry, things []lineThing) ([]string, error) {
+	why := make([]string, len(things))
+	for {
+		in := map[string]bool{}
+		for i, t := range things {
+			for _, c := range f.standing(t.changes) {
+				in[c.row()] = why[i] == ""
+			}
 		}
-		if why := f.together[c.batch]; why != "" && (c.list != nil || c.attr != nil) {
+		changes := slices.DeleteFunc(slices.Clone(line), func(c claudeEntry) bool { return !in[c.row()] })
+		each, err := d.able(ctx, f, changes)
+		if err != nil {
+			return nil, err
+		}
+		dropped := false
+		for i, t := range things {
+			if why[i] != "" {
+				continue
+			}
+			for _, c := range t.changes {
+				if w := each[c.row()]; w != "" {
+					why[i], dropped = w, true
+					break
+				}
+			}
+		}
+		if !dropped {
 			return why, nil
 		}
-		if c.list != nil || c.attr != nil {
-			continue
-		}
-		if _, why, err := d.undoAddress(ctx, f, c); err != nil || why != "" {
-			return why, err
+	}
+}
+
+// standing are the changes that are not undone.
+func (f *lineFacts) standing(changes []claudeEntry) []claudeEntry {
+	return slices.DeleteFunc(slices.Clone(changes), func(c claudeEntry) bool { return f.state(c).undone })
+}
+
+// able gives, of these changes, newest first, the reason each would stay if they
+// were undone in one go, "" where it would go.
+func (d *Docs) able(ctx context.Context, f *lineFacts, changes []claudeEntry) (map[string]string, error) {
+	var lists, attrs []string
+	for _, c := range changes {
+		if c.list != nil {
+			lists = append(lists, c.batch)
+		} else if c.attr != nil {
+			attrs = append(attrs, c.batch)
 		}
 	}
+	out := map[string]string{}
+	if err := d.reasons(ctx, out, lists, attrs, true); err != nil {
+		return nil, err
+	}
+	// The history entries that will have been undone by then.
+	gone := map[int64]bool{}
+	for _, c := range changes {
+		switch {
+		case c.list != nil || c.attr != nil:
+			out[c.batch] = f.barred(c, out[c.batch])
+		case c.run != nil:
+			if c.run.Undo == "" {
+				out[c.row()] = "Can't be undone"
+			}
+		default:
+			why, err := d.paperStays(ctx, f, c, gone)
+			if err != nil {
+				return nil, err
+			}
+			out[c.row()] = why
+		}
+	}
+	return out, nil
+}
+
+// paperStays is why nothing of a change to papers could be undone once the
+// entries in gone are, and adds to gone those that could. An entry under one in
+// gone is as free as that one was.
+func (d *Docs) paperStays(ctx context.Context, f *lineFacts, c claudeEntry, gone map[int64]bool) (string, error) {
+	var open, freed []int64
+	for _, e := range f.papers[c.row()] {
+		switch {
+		case e.undone:
+		case e.next == 0:
+			open = append(open, e.id)
+		case gone[e.next]:
+			freed = append(freed, e.id)
+		}
+	}
+	if len(open) > 0 {
+		ok, err := d.Store.OffersUndo(ctx, f.p, open)
+		if err != nil {
+			return "", err
+		}
+		if !ok {
+			if len(freed) == 0 {
+				return "Not yours to change", nil
+			}
+			open = nil
+		}
+	}
+	if len(open)+len(freed) == 0 {
+		return "Changed again later", nil
+	}
+	for _, id := range slices.Concat(open, freed) {
+		gone[id] = true
+	}
 	return "", nil
+}
+
+// sortOf reports what all of these are: rules, papers moved to the Trash, or
+// deleted names of lists. papers is how many papers they list.
+func sortOf(things []standing) (rules, trash, names bool, papers int) {
+	rules, trash, names = true, true, true
+	seen := map[int64]bool{}
+	for _, t := range things {
+		rules = rules && t.Rule
+		trash = trash && len(t.Documents) > 0 && !slices.ContainsFunc(t.Documents, func(d api.ReprocessedDocument) bool {
+			return !slices.ContainsFunc(d.Changes, func(c api.ReprocessedChange) bool { return c.After == "Trash" })
+		})
+		names = names && strings.HasPrefix(t.What, "Deleted ") && !strings.HasPrefix(t.What, "Deleted the attribute") && len(t.Documents) == 0
+		for _, d := range t.Documents {
+			seen[d.ID] = true
+		}
+	}
+	return rules, trash, names, len(seen)
 }
 
 // does says what undoing the things that can go does, and what stays. timed says
@@ -1565,18 +1704,9 @@ func does(things []standing, partly bool) (words string, timed bool) {
 			stays = append(stays, t)
 		}
 	}
-	rules, trash, names := true, true, true
-	papers := map[int64]bool{}
+	rules, trash, names, papers := sortOf(able)
 	deletes := ""
 	for _, t := range able {
-		rules = rules && t.Rule
-		trash = trash && len(t.Documents) > 0 && !slices.ContainsFunc(t.Documents, func(d api.ReprocessedDocument) bool {
-			return !slices.ContainsFunc(d.Changes, func(c api.ReprocessedChange) bool { return c.After == "Trash" })
-		})
-		names = names && strings.HasPrefix(t.What, "Deleted ") && !strings.HasPrefix(t.What, "Deleted the attribute") && len(t.Documents) == 0
-		for _, d := range t.Documents {
-			papers[d.ID] = true
-		}
 		if t.Deletes {
 			name := strings.TrimPrefix(strings.TrimPrefix(t.What, "Added "), "Put back ")
 			deletes += " " + strings.ToUpper(name[:1]) + name[1:] + " goes, which is asked about first."
@@ -1594,12 +1724,12 @@ func does(things []standing, partly bool) (words string, timed bool) {
 		words, timed = "Puts the rule back as it was.", true
 	case rules:
 		words, timed = fmt.Sprintf("Puts all %d rules back as they were.", len(able)), true
-	case trash && len(papers) == 1:
+	case trash && papers == 1:
 		words = "Brings the paper back from Trash."
-	case trash && len(papers) == 2:
+	case trash && papers == 2:
 		words = "Brings both papers back from Trash."
 	case trash:
-		words = fmt.Sprintf("Brings all %d papers back from Trash.", len(papers))
+		words = fmt.Sprintf("Brings all %d papers back from Trash.", papers)
 	case names && len(able) == 1:
 		words = "Brings the name back on the papers that had it."
 	case names:
@@ -1619,24 +1749,14 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		return changeDetail{}, err
 	}
 	out := changeDetail{ChangeLine: line, Things: []changedThing{}}
-	var lists, attrs []string
-	for _, c := range l.changes {
-		if c.list != nil {
-			lists = append(lists, c.batch)
-		} else if c.attr != nil {
-			attrs = append(attrs, c.batch)
-		}
-	}
-	// Each save of a thing has an Undo of its own.
-	if err := d.reasons(ctx, f.why, lists, attrs, false); err != nil {
-		return out, err
-	}
-	if err := d.reasons(ctx, f.together, lists, attrs, true); err != nil {
+	things := f.lineThings(l)
+	whys, err := d.together(ctx, f, l.changes, things)
+	if err != nil {
 		return out, err
 	}
 	var stand []standing
 	of, can := 0, 0
-	for _, t := range f.lineThings(l) {
+	for i, t := range things {
 		thing, err := d.thing(ctx, f, t)
 		if err != nil {
 			return out, err
@@ -1645,13 +1765,11 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		if thing.Undone {
 			continue
 		}
-		why, err := d.stays(ctx, f, t)
-		if err != nil {
-			return out, err
-		}
-		stand = append(stand, standing{thing, why})
+		// With the rest of the line it may go where it cannot alone.
+		thing.Deletes = whys[i] == "" && adds(f.standing(t.changes))
+		stand = append(stand, standing{thing, whys[i]})
 		of++
-		if why == "" {
+		if whys[i] == "" {
 			can++
 		}
 	}
@@ -1662,19 +1780,33 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		return out, nil
 	}
 	words, timed := does(stand, line.TakenBack > 0)
-	out.Undo = &lineUndo{Can: can, Of: of, Does: words}
+	out.Undo = &lineUndo{At: line.Undo, Can: can, Of: of, Does: words}
 	if timed {
 		out.Undo.DoesBefore = line.From
-	}
-	if len(l.changes) == 1 {
-		out.Undo.At = line.Undo
 	}
 	return out, nil
 }
 
 // lineAt finds the line whose newest change is id and oldest first, as the
-// reader is shown it, reading no further back than it goes.
+// reader is shown it.
 func (d *Docs) lineAt(ctx context.Context, p authz.Principal, where string, args []any, id, first string) (*changeLine, error) {
+	line, err := d.findLine(ctx, p, where, args, func(changes []claudeEntry, exhausted bool) *changeLine {
+		i := slices.IndexFunc(changes, func(c claudeEntry) bool { return c.row() == id })
+		if i < 0 {
+			return nil
+		}
+		// Whatever is newer than the line does not say where it ends.
+		return groupLines(changes[i:], p.UserID, exhausted)[0]
+	})
+	if err == nil && line.oldest().row() != first {
+		return nil, store.ErrNotFound
+	}
+	return line, err
+}
+
+// findLine reads the changes, newest first, until the line that of picks out of
+// them can grow no further, and no further back than that.
+func (d *Docs) findLine(ctx context.Context, p authz.Principal, where string, args []any, of func([]claudeEntry, bool) *changeLine) (*changeLine, error) {
 	var several sql.NullBool
 	for limit := 64; ; limit *= 4 {
 		changes, err := d.newestChanges(ctx, p, where, args, limit, &several)
@@ -1682,15 +1814,8 @@ func (d *Docs) lineAt(ctx context.Context, p authz.Principal, where string, args
 			return nil, err
 		}
 		exhausted := len(changes) < limit
-		changes = changes[:min(len(changes), limit)]
-		if i := slices.IndexFunc(changes, func(c claudeEntry) bool { return c.row() == id }); i >= 0 {
-			// Whatever is newer than the line does not say where it ends.
-			if line := groupLines(changes[i:], p.UserID, exhausted)[0]; line.closed {
-				if line.oldest().row() != first {
-					return nil, store.ErrNotFound
-				}
-				return line, nil
-			}
+		if line := of(changes[:min(len(changes), limit)], exhausted); line != nil && line.closed {
+			return line, nil
 		}
 		if exhausted {
 			return nil, store.ErrNotFound

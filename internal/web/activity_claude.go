@@ -375,14 +375,20 @@ func attributeUndoneWords(c attrchange.Change) string {
 }
 
 func (d *Docs) changeUndo(w http.ResponseWriter, r *http.Request) {
-	var req api.UndoRequest
-	// A change that needs no confirmation is undone with no body.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, docsMaxJSON))
-	if err != nil || len(body) > 0 && json.Unmarshal(body, &req) != nil {
-		Error(w, http.StatusBadRequest, "invalid request body")
+	req, ok := undoBody(w, r)
+	if !ok {
 		return
 	}
 	p, batch := docsPrincipal(r), r.PathValue("batch")
+	if r.URL.Query().Has("all") {
+		d.undoThing(w, r, batch, req.Confirm)
+		return
+	}
+	// The address of all the saves of a thing asks less than this one.
+	if !p.Admin() {
+		Error(w, http.StatusForbidden, "forbidden")
+		return
+	}
 	// Undo answers a change that was undone before as it does one it undoes now.
 	var already bool
 	if err := d.DB.R.QueryRowContext(r.Context(), `SELECT EXISTS (SELECT 1 FROM attribute_changes WHERE batch = ? AND undone_at IS NOT NULL)`, batch).Scan(&already); err != nil {
@@ -418,6 +424,38 @@ func (d *Docs) changeUndo(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// undoBody reads what an undo was asked with; one that needs no confirmation
+// may come with no body.
+func undoBody(w http.ResponseWriter, r *http.Request) (req api.UndoRequest, ok bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, docsMaxJSON))
+	if err != nil || len(body) > 0 && json.Unmarshal(body, &req) != nil {
+		Error(w, http.StatusBadRequest, "invalid request body")
+		return req, false
+	}
+	return req, true
+}
+
+// listRefusal is how the refusal of an undo of a change to a list is answered,
+// and status 0 where err is none.
+func listRefusal(set attributes.Set, err error) (status int, words string) {
+	var later *taxonomy.LaterChangeError
+	var taken *taxonomy.NameTakenError
+	var deleted *taxonomy.DeletedError
+	switch {
+	case errors.As(err, &later):
+		return http.StatusConflict, laterWords(set, later.Later)
+	case errors.As(err, &taken):
+		return http.StatusConflict, "Another value is now called " + inQuotes(taken.Name) + ", so this can’t be undone"
+	case errors.As(err, &deleted):
+		return http.StatusConflict, deleted.Text()
+	case errors.Is(err, taxonomy.ErrNotUndoable):
+		return http.StatusBadRequest, "An undo can’t be undone"
+	case errors.Is(err, taxonomy.ErrNameUnusable):
+		return http.StatusConflict, taxonomy.NameUnusableText
+	}
+	return 0, ""
+}
+
 // leftOff says that what an undo brought back had no room among those on.
 func leftOff(set attributes.Set, c attrchange.Change) string {
 	on, off := 0, false
@@ -437,26 +475,16 @@ func leftOff(set attributes.Set, c attrchange.Change) string {
 // listUndo takes back a change to the values of a list.
 func (d *Docs) listUndo(w http.ResponseWriter, r *http.Request) {
 	u, err := d.Taxonomy.Undo(r.Context(), docsPrincipal(r), r.PathValue("batch"))
-	var later *taxonomy.LaterChangeError
-	var taken *taxonomy.NameTakenError
-	var worded interface{ Text() string }
 	// Only the words of an answer need the attributes' names.
 	set, loadErr := attributes.Load(context.WithoutCancel(r.Context()), d.DB.R)
 	if loadErr != nil {
 		docsFail(w, loadErr)
 		return
 	}
+	status, words := listRefusal(set, err)
 	switch {
-	case errors.As(err, &later):
-		Error(w, http.StatusConflict, laterWords(set, later.Later))
-	case errors.As(err, &taken):
-		Error(w, http.StatusConflict, "Another value is now called "+inQuotes(taken.Name)+", so this can’t be undone")
-	case errors.Is(err, taxonomy.ErrNotUndoable):
-		Error(w, http.StatusBadRequest, "An undo can’t be undone")
-	case errors.Is(err, taxonomy.ErrNameUnusable):
-		Error(w, http.StatusConflict, taxonomy.NameUnusableText)
-	case errors.As(err, &worded):
-		Error(w, http.StatusConflict, worded.Text())
+	case status != 0:
+		Error(w, status, words)
 	case err != nil:
 		docsFail(w, err)
 	default:

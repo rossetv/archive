@@ -12,7 +12,9 @@ CREATE TABLE rule_offers (
     -- after a use is undone. kept: the words in was are offered no others.
     state   TEXT NOT NULL CHECK (state IN ('none', 'waiting', 'kept')),
     at      INTEGER NOT NULL,
-    UNIQUE (field, asked)
+    UNIQUE (field, asked),
+    -- Only an offer that waits may hold what was written from documents.
+    CHECK (state = 'waiting' OR (words = '' AND reason = '' AND papers = '[]'))
 );
 
 -- An offer may tell of the documents it was written from, so its words go with the

@@ -363,7 +363,7 @@ func TestAnOfferForARuleChangedMeanwhileIsRefusedWithWords(t *testing.T) {
 		}
 	}
 	var left int
-	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_offers WHERE subject = 'filing'`).Scan(&left); err != nil || left != 0 {
+	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_offers WHERE subject = 'filing' AND words <> ''`).Scan(&left); err != nil || left != 0 {
 		t.Errorf("%d offers are kept for rules that are gone, %v", left, err)
 	}
 	if rule, lines := e.ruleOf(t, "sender"), ruleTexts(e.rules(t).Rules); rule != "My own words." || lines[1] != "Document date: My own words." {

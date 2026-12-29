@@ -236,55 +236,20 @@ func KeepClearer(ctx context.Context, d *db.DB, o Clearer, stored func(tx *sql.T
 	return kept, err
 }
 
-// PruneClearers forgets what is kept of rules that are gone: neither a rule now,
-// nor what one read before its last rewording by an offer or before a change of
-// an attribute that can still be undone. That there was nothing to offer is kept
-// as long as such a change can be undone, so that going back does not pay again.
+// PruneClearers takes the words from the offers that wait for a rule that is
+// gone: neither a rule now, nor what one read before it was reworded by the offer
+// or by a change of an attribute that can still be undone. That the AI was asked
+// stays known, so that a rule put back is not paid for again.
 func PruneClearers(ctx context.Context, d *db.DB) error {
-	since := time.Now().Add(-limits.AttributeUndo).Unix()
 	return d.Write(ctx, func(tx *sql.Tx) error {
-		set, err := attributes.Load(ctx, tx)
-		if err != nil {
-			return err
-		}
-		lines, err := filingRules(ctx, tx)
-		if err != nil {
-			return err
-		}
-		now := []string{fmt.Sprintf("%X", listHash(lines))}
-		for _, a := range set {
-			now = append(now, fmt.Sprintf("%X", listHash([]string{a.Rule})))
-		}
-		current, err := json.Marshal(now)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(ctx, `DELETE FROM rule_offers WHERE CASE state
-			WHEN ?1 THEN at < ?2 AND hex(asked) NOT IN (SELECT value FROM json_each(?3))
-			ELSE NOT EXISTS (SELECT 1 FROM classification_rules WHERE subject = ?4 AND text IN (was, words))
+		_, err := tx.ExecContext(ctx, `UPDATE rule_offers SET state = ?, was = '', words = '', reason = '', papers = '[]'
+			WHERE state = ? AND NOT EXISTS (SELECT 1 FROM classification_rules WHERE subject = ? AND text IN (was, words))
 				AND NOT EXISTS (SELECT 1 FROM attributes WHERE key = subject AND cleared_at IS NULL AND rule IN (was, words))
 				AND NOT EXISTS (SELECT 1 FROM attribute_changes c JOIN attributes a ON a.id = c.attribute_id
-					WHERE a.key = subject AND a.cleared_at IS NULL AND c.at >= ?2 AND c.old ->> 'rule' = was)
-			END`, clearerNone, since, string(current), Filing)
+					WHERE a.key = subject AND a.cleared_at IS NULL AND c.at >= ? AND c.old ->> 'rule' = was)`,
+			clearerNone, clearerWaiting, Filing, time.Now().Add(-limits.AttributeUndo).Unix())
 		return err
 	})
-}
-
-func filingRules(ctx context.Context, tx *sql.Tx) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT text FROM classification_rules ORDER BY position, id`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	var out []string
-	for rows.Next() {
-		var text string
-		if err := rows.Scan(&text); err != nil {
-			return nil, err
-		}
-		out = append(out, text)
-	}
-	return out, rows.Err()
 }
 
 // UsedClearer remembers that the words of o were taken, after which the rules
@@ -294,7 +259,7 @@ func filingRules(ctx context.Context, tx *sql.Tx) ([]string, error) {
 func UsedClearer(ctx context.Context, d *db.DB, o Clearer, rules []string) error {
 	return d.Write(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `INSERT INTO rule_offers (field, subject, asked, was, state, at) VALUES (?, ?, ?, ?, ?, ?)
-			ON CONFLICT (field, asked) DO UPDATE SET was = excluded.was, state = excluded.state`,
+			ON CONFLICT (field, asked) DO UPDATE SET was = excluded.was, state = excluded.state, words = '', reason = '', papers = '[]'`,
 			o.Field, clearerSubject(o.Field), listHash(rules), o.Words, clearerKept, time.Now().Unix())
 		return err
 	})

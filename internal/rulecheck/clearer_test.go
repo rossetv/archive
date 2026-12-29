@@ -175,6 +175,80 @@ func TestNothingIsKeptOfAPaperDeletedForGood(t *testing.T) {
 	}
 }
 
+// drawn counts the settled offers that still hold what may tell of a document,
+// and with gone also those that wait.
+func drawn(t *testing.T, d *db.DB, gone bool) (n int) {
+	t.Helper()
+	if err := d.R.QueryRow(`SELECT count(*) FROM rule_offers WHERE (words <> '' OR reason <> '' OR papers <> '[]') AND (? OR state <> 'waiting')`, gone).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestARuleTakenOffAndPutBackIsNotAskedAboutAgain(t *testing.T) {
+	// None of dateRules is a filing instruction of a new archive.
+	for state, reply := range map[string]string{
+		"nothing to offer": `{"fine":true,"line":0,"words":"","reason":""}`,
+		"kept":             clearerReply(2, clearerDate, "It leaves two dates open."),
+		"waiting":          clearerReply(2, clearerDate, "It leaves two dates open."),
+	} {
+		t.Run(state, func(t *testing.T) {
+			t.Parallel()
+			ctx, d, p := context.Background(), asked(t), &provider{reply: reply}
+			if _, err := AskClearer(ctx, d, p.client(t), "m", dateQuestions()); err != nil {
+				t.Fatal(err)
+			}
+			if state == "kept" {
+				o, _, err := FindClearer(ctx, d, "date", dateRules)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := KeepClearer(ctx, d, o, func(*sql.Tx) ([]string, error) { return dateRules, nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := d.W.Exec(`UPDATE rule_offers SET at = 0`); err != nil {
+				t.Fatal(err)
+			}
+			if err := PruneClearers(ctx, d); err != nil {
+				t.Fatal(err)
+			}
+			if o, known, err := FindClearer(ctx, d, "date", dateRules); !known || o.ID != 0 || err != nil {
+				t.Errorf("known %v, offered %+v, %v", known, o, err)
+			}
+			if n := drawn(t, d, true); n != 0 {
+				t.Errorf("%d still hold what was written from documents", n)
+			}
+		})
+	}
+}
+
+func TestWordsThatWereTakenLoseTheOfferTheyOnceHad(t *testing.T) {
+	ctx, d, p := context.Background(), asked(t), &provider{}
+	c := p.client(t)
+	due := func(rule, words string) Clearer {
+		t.Helper()
+		p.reply = clearerReply(1, words, "It leaves two dates open.")
+		q := Questions{Field: "due", Name: "Due", Kind: attributes.Date, Rules: []string{rule}, Whys: dateQuestions().Whys}
+		if _, err := AskClearer(ctx, d, c, "m", q); err != nil {
+			t.Fatal(err)
+		}
+		o, _, err := FindClearer(ctx, d, "due", q.Rules)
+		if err != nil || o.Words != words {
+			t.Fatalf("%+v, %v", o, err)
+		}
+		return o
+	}
+	due("The last day to pay.", "The last day to pay without a fine.")
+	o := due("The day to pay by.", "The last day to pay.")
+	if err := UsedClearer(ctx, d, o, []string{o.Words}); err != nil {
+		t.Fatal(err)
+	}
+	if n := drawn(t, d, false); n != 0 {
+		t.Errorf("%d settled offers still hold what was written from documents", n)
+	}
+}
+
 func TestALineKeptForOneDetailIsNotRewordedForAnother(t *testing.T) {
 	ctx := context.Background()
 	d, p := asked(t), &provider{reply: clearerReply(2, clearerDate, "It leaves two dates open.")}

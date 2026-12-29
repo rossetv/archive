@@ -459,13 +459,16 @@ function formNote(step, doubts) {
         e.target.dataset.changed = '';
         e.target.removeAttribute('aria-invalid');
         drafts.set(id, { ...drafts.get(id), [q.field]: e.target.value });
+        if (whole) whole.textContent = e.target.value;
       },
     });
     if (q.field in draft) {
       input.value = draft[q.field];
       input.dataset.changed = '';
     }
-    return { q, label: h('label', null, h('span', null, date ? 'Date' : 'From'), input), input };
+    // A box holds one line, so a name longer than it is written out over it while it is not being typed in.
+    const whole = !date && h('i', { class: 'l-note-whole', 'aria-hidden': 'true' }, input.value);
+    return { q, label: h('label', null, h('span', null, date ? 'Date' : 'From'), input, whole), input };
   });
   const both = doubts.length === 2;
   const title = both ? 'Who is it from, and when?' : askOf(doubts[0].field);

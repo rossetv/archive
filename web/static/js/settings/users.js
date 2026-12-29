@@ -6,6 +6,7 @@ import { api, busy } from '../api.js';
 import { face, folder, inviteFace, others } from '../art.js';
 import { askLeave, dialog, midSentence, plural, submitter } from './ui.js';
 import { button, choice, copyButton, folderPicker, nameField, part, quiet, tileHead } from './parts.js';
+import { shortName } from '../names.js';
 import * as reads from './reads.js';
 import { saveNow } from './save.js';
 
@@ -16,8 +17,9 @@ const CAN = {
 const SIGNS = { passkey: 'Signs in with a passkey', password: 'Signs in with a password and a code', none: 'Signs in through your gateway' };
 const NEEDS_LINK = ['needs_link', 'needs_setup'];
 
-const first = (p) => (p.name || p.email).split(' ')[0];
 const whole = (p) => p.name || p.email;
+// all: the users and invitations, among which a first name may be shared.
+const short = (p, all) => shortName(whole(p), all.map(whole));
 const andList = (list) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list.at(-1)}` : list[0]);
 const quoted = (names) => names.map((g) => `“${g}”`).join(', ');
 // An invitation is shown like a person who is not one yet. Its number is not a person's.
@@ -125,14 +127,15 @@ export const tile = {
       ...invites.map((i) => ({ who: `invite-${i.id}`, p: asPerson(i) }))];
     const many = faces.length > 4;
     const who = (label, press, picture, name) => h('button', { type: 'button', class: 'who', 'aria-label': label, onclick: press }, picture, h('span', null, name));
+    const everyone = [...users, ...invites];
     const here = users.filter((u) => !u.invited).length;
     const waiting = [...users.filter((u) => u.invited), ...invites];
     const notYet = waiting.length > 2 ? ` · ${waiting.length} haven’t joined yet`
-      : waiting.length ? ` · ${waiting.map(first).join(' and ')} ${waiting.length > 1 ? 'haven’t' : 'hasn’t'} joined yet` : '';
+      : waiting.length ? ` · ${waiting.map((p) => short(p, everyone)).join(' and ')} ${waiting.length > 1 ? 'haven’t' : 'hasn’t'} joined yet` : '';
     return [
       tileHead('People'),
       h('div', { class: 'faces' },
-        faces.slice(0, many ? 3 : 4).map((f) => who(`Open ${whole(f.p)}`, () => open(f.who), art(f.p, 'l'), first(f.p))),
+        faces.slice(0, many ? 3 : 4).map((f) => who(`Open ${whole(f.p)}`, () => open(f.who), art(f.p, 'l'), short(f.p, everyone))),
         many && who(`All ${faces.length} people`, () => open(), others(faces.length - 3), 'Everyone'),
         who('Invite someone', () => open('invite'), inviteFace('l'), 'Invite')),
       quiet(here === 1 && !waiting.length ? 'Only you so far' : `${plural(here, 'person', 'people')} here${notYet}`),
@@ -199,6 +202,7 @@ async function fill(p, arg) {
 
   const people = () => [...inOrder(state.users, me).map((u) => ({ key: String(u.id), user: u, p: u })),
     ...state.invites.map((i) => ({ key: `invite-${i.id}`, invite: i, p: asPerson(i) }))];
+  const first = (p) => short(p, [...state.users, ...state.invites]);
   const known = (key) => key === 'invite' || people().some((x) => x.key === key);
   const usual = () => (people().find((x) => x.user && x.user.id !== me && !x.user.invited) || people()[0]).key;
 

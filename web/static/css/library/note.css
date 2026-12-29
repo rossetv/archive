@@ -19,9 +19,14 @@
 .l-note .l-note-go[data-waiting]::after, .l-note .l-note-plain[data-waiting]::after { margin-left: 0; }
 @media (prefers-reduced-motion: reduce) { .l-note .l-note-opt[data-waiting]::after { animation: none; } }
 /* The field's name stands inside it, so that a form of two stays short. */
-.l-note label { position: relative; display: block; font-size: var(--font-size-footnote); }
-.l-note label span { position: absolute; top: 50%; left: 10px; translate: 0 -50%; color: color-mix(in srgb, var(--note-ink) 78%, transparent); pointer-events: none; }
-.l-note .l-note-field { width: 100%; min-width: 0; height: 36px; padding: 0 8px 0 46px; border: 0; border-radius: 8px; background: rgb(255 255 255 / 55%); color: var(--note-ink); font-size: var(--font-size-callout); color-scheme: light; box-shadow: inset 0 0 0 1px rgb(43 36 21 / 22%); }
+.l-note label { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); font-size: var(--font-size-footnote); }
+.l-note label > :is(.l-note-field, .l-note-whole) { grid-area: 1 / 1; }
+.l-note label span { position: absolute; z-index: 1; top: 50%; left: 10px; translate: 0 -50%; color: color-mix(in srgb, var(--note-ink) 78%, transparent); pointer-events: none; }
+.l-note .l-note-field { width: 100%; min-width: 0; min-height: 36px; padding: 0 8px 0 46px; border: 0; border-radius: 8px; background: rgb(255 255 255 / 55%); color: var(--note-ink); font-size: var(--font-size-callout); color-scheme: light; box-shadow: inset 0 0 0 1px rgb(43 36 21 / 22%); }
+.l-note-whole { position: relative; align-self: center; padding: 8px 8px 8px 46px; font-size: var(--font-size-callout); font-style: normal; line-height: 20px; overflow-wrap: anywhere; pointer-events: none; }
+.l-note-whole::after { content: attr(data-said); }
+.l-note .l-note-field:has(+ .l-note-whole):not(:focus) { color: transparent; }
+.l-note .l-note-field:focus + .l-note-whole { visibility: hidden; }
 .l-note .l-note-field[aria-invalid] { box-shadow: inset 0 0 0 2px #8f1f14; }
 .l-note-refused { margin-top: var(--space-8); color: #8f1f14; font-size: var(--font-size-footnote); line-height: 17px; overflow-wrap: anywhere; }
 .l-note-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: color-mix(in srgb, var(--note-ink) 78%, transparent); font-size: var(--font-size-footnote); }
@@ -46,6 +51,7 @@
   .l-note-q { font-size: 21px; }
   .l-note .l-note-opt, .l-note .l-note-field { min-height: 44px; }
   .l-note .l-note-field { padding-right: 2px; font-size: 16px; }
+  .l-note-whole { padding-right: 2px; font-size: 16px; }
   .l-note[data-at='desk'].l-note-form { margin-top: -30px; }
   .l-note[data-at='desk'].l-note-hard { margin-top: -20px; }
 }

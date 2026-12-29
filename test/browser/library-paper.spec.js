@@ -185,7 +185,7 @@ test('a link to a large paper over a search opens at the page its words are on',
 });
 
 test('the household’s own details are told, and a page that did not load can be asked for again', async ({ page, expectError }) => {
-  const { coming } = await get(page, '/api/desk?today=2000-01-01');
+  const { coming } = await get(page, `/api/desk?today=${await page.evaluate(() => new Date().toLocaleDateString('sv'))}`);
   const { document: { id }, name } = coming.find((c) => c.name === 'Appointment');
   let fail = true;
   expectError(500, `/api/documents/${id}/pages/1`);

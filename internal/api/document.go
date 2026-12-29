@@ -40,6 +40,9 @@ type DocumentResponse struct {
 	Actions []string       `json:"actions"`
 	History []HistoryEntry `json:"history"`
 	Trash   *TrashMove     `json:"trash,omitempty"`
+	// Wrote names the history entries a PATCH or "no date" wrote, so that an
+	// Undo takes back those alone. Absent where it wrote none.
+	Wrote []int64 `json:"wrote,omitempty"`
 	// Attributes holds the values of the added attributes. SeeAll counts, by
 	// key, the documents that share a value of one name or an account.
 	Attributes []AttributeValue `json:"attributes,omitempty"`

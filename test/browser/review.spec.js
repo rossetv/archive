@@ -1377,7 +1377,14 @@ for (const [how, settle] of Object.entries({
 
 const fileElsewhere = (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) });
 // From here on the page's own looks at what waits get no answer, so that it is the person's own answer that finds out.
-const unheard = (page) => page.route(/\/api\/activity(\?|$)/, () => {});
+async function unheard(page) {
+  const looks = /\/api\/activity(\?|$)/;
+  const cut = new Set();
+  await page.route(looks, (route) => { cut.add(route.request()); });
+  // A look already on its way is answered first, or it could still tell of what the test does next.
+  const sent = (await page.requests()).filter((r) => looks.test(r.url()));
+  await expect.poll(() => sent.filter((r) => !cut.has(r) && !r.existingResponse() && !r.failure()).length).toBe(0);
+}
 const typeAndEnter = async (page) => (await typeTitle(page, 'Mine')).press('Enter');
 // The field is still open with what was typed.
 const enterAgain = async (page) => { await read_it(page); await bar(page).getByRole('textbox').press('Enter'); };

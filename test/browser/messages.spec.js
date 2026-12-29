@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails, SOON } = require('./support/helpers');
+const { openDetails, settled, SOON } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
@@ -674,4 +674,118 @@ test('undoing a move to Trash says which document, in the message that offered i
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0, SOON);
   // There is nothing left to undo, and the keys say so by doing nothing.
   await page.keyboard.press('Control+z');
+});
+
+test.describe('with a link that is shown once', () => {
+  // Inviting somebody adds a person.
+  test.use({ ownStandin: true });
+
+  for (const [screen, size] of [['laptop', { width: 1512, height: 792 }], ['phone', { width: 390, height: 844 }]]) {
+    test(`on a ${screen} a message lies over no button of an open panel, nor over its link`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await page.goto('/#/settings/users/invite');
+      const panel = page.getByRole('dialog', { name: 'People' });
+      const form = panel.locator('form');
+      await form.getByRole('textbox', { name: 'Their name' }).fill('Nora');
+      await form.getByRole('textbox', { name: 'Their email' }).fill('nora@example.com');
+      await panel.getByRole('button', { name: 'Only some collections' }).click();
+      await panel.locator('.folder-picker .pick-folder').first().click();
+      await panel.getByRole('button', { name: 'Make their link' }).click();
+      const copy = panel.locator('.link-once button');
+      await expect(copy).toBeVisible();
+      // Three at once, the most that stand together.
+      await page.evaluate(async () => {
+        const { toast } = await window.appModule('toast.js');
+        toast('A long job is running, and says so for as long as it takes', { sticky: true });
+        toast('The collection was renamed', { undo: () => {} });
+        toast('Something else was said', { action: { label: 'Open', fn: () => {} } });
+      });
+      // No message touches the panel, wherever its sides are scrolled to, and the link's button answers a press.
+      const covered = async () => (await copy.scrollIntoViewIfNeeded(), panel.evaluate((el) => {
+        const boxes = [...document.querySelectorAll('.toast:not(.leaving)')].filter((t) => t.getClientRects().length).map((t) => t.getBoundingClientRect());
+        const over = (r) => boxes.some((b) => b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top);
+        return [el, ...el.querySelectorAll('.link-once button, .link-once code, .panel-top .close')].filter((part) => {
+          const r = part.getBoundingClientRect();
+          const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return over(r) || (part !== el && !part.contains(hit));
+        }).map((part) => part.className || part.tagName);
+      }));
+      await expect(page.locator('.toast:not(.leaving)')).toHaveCount(3);
+      await expect.poll(covered).toEqual([]);
+    });
+  }
+});
+
+// An open settings panel once it has stopped growing, and the messages that may then stand over it.
+async function panelOpen(page, size, route) {
+  await page.setViewportSize(size);
+  await page.goto(route);
+  const panel = page.locator('.spanel:not(.leaving):not(.unseen)');
+  await expect(panel.locator('.body:not(.coming)')).toBeVisible();
+  const rect = async () => (await settled(page), panel.boundingBox());
+  return { panel, rect };
+}
+const say = (page, ...texts) => page.evaluate(async (list) => {
+  const { toast, clearToasts } = await window.appModule('toast.js');
+  if (!list.length) clearToasts();
+  else list.forEach((text, i) => toast(text, i ? { action: { label: 'Open', fn: () => {} } } : { undo: () => {} }));
+}, texts);
+
+test('on a laptop a short panel stays on the screen under three messages', async ({ page }) => {
+  for (const route of ['/#/settings/ai', '/#/settings/claude']) {
+    const { panel, rect } = await panelOpen(page, { width: 1512, height: 792 }, route);
+    await page.evaluate(async () => {
+      const { toast } = await window.appModule('toast.js');
+      toast('A long job is running', { sticky: true });
+      toast('The collection was renamed', { undo: () => {} });
+      toast('Something else was said', { action: { label: 'Open', fn: () => {} } });
+    });
+    await expect.poll(async () => {
+      const { y, height } = await rect();
+      const lowest = Math.max(...await Promise.all((await page.locator('.toast:not(.leaving)').all()).map(async (t) => {
+        const box = await t.boundingBox();
+        return box.y + box.height;
+      })));
+      return [y >= lowest, y + height <= 792];
+    }, route).toEqual([true, true]);
+    await panel.locator('.panel-top .close').click();
+    await expect(panel).toHaveCount(0);
+    await say(page);
+  }
+});
+
+test('on a phone a panel closed under a message flies from where it stands', async ({ page }) => {
+  const { panel, rect } = await panelOpen(page, { width: 390, height: 844 }, '/#/settings/ai');
+  await say(page, 'The collection was renamed');
+  await expect(message(page)).toBeVisible();
+  const { y } = await rect();
+  // Read as the panel starts to leave, before a frame is drawn.
+  await panel.evaluate((el) => {
+    new MutationObserver((_, watch) => {
+      if (!el.classList.contains('leaving')) return;
+      watch.disconnect();
+      window.leftFrom = el.getBoundingClientRect().top;
+    }).observe(el, { attributeFilter: ['class'] });
+  });
+  await panel.locator('.panel-top .close').click();
+  await expect.poll(() => page.evaluate(() => window.leftFrom)).toBeDefined();
+  expect(await page.evaluate(() => window.leftFrom)).toBeCloseTo(y, 0);
+});
+
+test('on a phone what is in a panel stays put as a message comes and goes', async ({ page }) => {
+  const { panel, rect } = await panelOpen(page, { width: 390, height: 844 }, '/#/settings/ai');
+  const close = panel.locator('.panel-top .close');
+  await rect();
+  const before = await close.boundingBox();
+  await say(page, 'The collection was renamed');
+  const said = page.locator('.toast:not(.leaving)');
+  await expect(said).toBeVisible();
+  await rect();
+  expect(await close.boundingBox()).toEqual(before);
+  const box = await said.boundingBox();
+  expect(box.y + box.height).toBeLessThanOrEqual((await rect()).y);
+  await say(page);
+  await expect(said).toHaveCount(0);
+  await rect();
+  expect(await close.boundingBox()).toEqual(before);
 });

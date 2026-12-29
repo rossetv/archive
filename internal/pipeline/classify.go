@@ -73,9 +73,11 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if err != nil {
 		return err
 	}
+	var pl classifyPayload
+	payloadOf(job, &pl)
 	c, err := p.client(ctx, cfg.Classify)
 	if err != nil {
-		return p.aiFailure(ctx, d.id, KindClassify, err)
+		return p.callFailed(ctx, d.id, pl.Restore, KindClassify, err)
 	}
 	if err := p.setStep(ctx, d.id, stepClassifying); err != nil {
 		return err
@@ -115,14 +117,12 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 		return err
 	})
 	if err != nil {
-		return p.aiFailure(ctx, d.id, KindClassify, err)
+		return p.callFailed(ctx, d.id, pl.Restore, KindClassify, err)
 	}
 	if hasAdded(in.Attributes) && p.Health != nil {
 		p.Health.Forget(health.Attributes)
 	}
 	p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
-	var pl classifyPayload
-	payloadOf(job, &pl)
 	if err := p.applyClassification(ctx, d, set, in.Attributes, res, pl.GaveUp, later || refusedNow); err != nil {
 		return err
 	}

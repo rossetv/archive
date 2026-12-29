@@ -83,6 +83,11 @@ type filed struct {
 	Missed   []int  `json:"missed"`
 	Accepted bool   `json:"accepted,omitempty"`
 	Entry    int64  `json:"entry,omitempty"` // the history entry that says it is read again
+	// Status is set for a whole reading of a filed document, which is given back
+	// only where it fails.
+	Status  string `json:"status,omitempty"`
+	Blocked int    `json:"blocked,omitempty"` // ai_blocked
+	Doubt   bool   `json:"doubt,omitempty"`
 }
 
 // restoreIfNothingRead gives the document back what it had when the restart
@@ -91,6 +96,9 @@ type filed struct {
 // were asked for and answered, not refused; again that nothing was asked of them
 // yet, so that a working key should still read an accepted one.
 func (p *Pipeline) restoreIfNothingRead(ctx context.Context, tx *sql.Tx, id int64, was *filed, read, again bool) (bool, error) {
+	if was.Status != "" {
+		return true, p.giveBack(ctx, tx, id, was)
+	}
 	missed, err := missedPages(ctx, tx, id)
 	if err != nil {
 		return false, err
@@ -131,8 +139,13 @@ func (p *Pipeline) restoreIfNothingRead(ctx context.Context, tx *sql.Tx, id int6
 // readingFailed is aiFailure for the reading, which a restart survives: a
 // temporary failure is tried again, and any other restores the document.
 func (p *Pipeline) readingFailed(ctx context.Context, id int64, was *filed, err error) error {
+	return p.callFailed(ctx, id, was, KindOCR, err)
+}
+
+// callFailed is readingFailed for a job of any kind.
+func (p *Pipeline) callFailed(ctx context.Context, id int64, was *filed, kind string, err error) error {
 	if was == nil {
-		return p.aiFailure(ctx, id, KindOCR, err)
+		return p.aiFailure(ctx, id, kind, err)
 	}
 	var e *ai.Error
 	if !errors.Is(err, ErrNoKey) && (!errors.As(err, &e) || e.Kind == ai.Temporary) {
@@ -145,5 +158,5 @@ func (p *Pipeline) readingFailed(ctx context.Context, id int64, was *filed, err 
 	}); werr != nil || restored {
 		return werr
 	}
-	return p.aiFailure(ctx, id, KindOCR, err)
+	return p.aiFailure(ctx, id, kind, err)
 }

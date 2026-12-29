@@ -156,6 +156,11 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		_ = d.Close()
 		return nil, err
 	}
+	// Before the workers start, so that no job of this start holds a paper back.
+	if err := pipeline.ReleaseDates(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
 	a, err := wire(ctx, d, cfg, key)
 	if err != nil {
 		_ = d.Close()
@@ -629,7 +634,7 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.reprocess.Run, a.checkRules} {
+	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.Pipeline.RereadNoted, a.reprocess.Run, a.checkRules} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

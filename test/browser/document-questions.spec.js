@@ -401,6 +401,20 @@ test.describe('answering', () => {
     await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe(name);
   });
 
+  test('names offered for an answer stay when the page is drawn again', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    const box = card(page).locator('[data-q="0"] input');
+    const offered = page.locator('#answers-sender [role=option]');
+    await expect(offered.first()).toBeVisible();
+    const names = await offered.allTextContents();
+    await page.evaluate(async () => { (await window.appModule('document.js')).draw(); });
+    await expect(offered.first()).toBeVisible();
+    expect(await offered.allTextContents()).toEqual(names);
+    await box.press('ArrowDown');
+    await expect(page.getByRole('option', { selected: true })).toHaveText(names[0]);
+  });
+
   test('part of a name typed as an answer is not filed until it is said which is meant', async ({ page, samples }) => {
     await open(page, samples.certificate);
     await typeAnswer(page, 0, 'Globex');

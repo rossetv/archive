@@ -394,7 +394,8 @@ func (s *Store) UndoBatch(ctx context.Context, p authz.Principal, batch string) 
 // p cannot see is listed, as not found, only when p made the change. A trashed
 // document someone has since restored is listed too. The batch it answers with is
 // the undo's own where Claude's undo is recorded, so that it can be undone.
-func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string) (api.BulkResponse, []Skipped, error) {
+// The documents in except keep what the batch gave them, and are not listed.
+func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch string, except ...int64) (api.BulkResponse, []Skipped, error) {
 	if !p.Has(authz.View) {
 		return api.BulkResponse{}, nil, ErrNotFound
 	}
@@ -436,6 +437,9 @@ func (s *Store) UndoBatchSkips(ctx context.Context, p authz.Principal, batch str
 			if err := rs.Scan(&h.id, &h.doc, &h.field, &h.by, &h.restored); err != nil {
 				_ = rs.Close()
 				return err
+			}
+			if slices.Contains(except, h.doc) {
+				continue
 			}
 			entries = append(entries, h)
 			if !h.restored {

@@ -57,7 +57,8 @@ type DocumentResponse struct {
 // read, and Others counts the sender's other documents, of those the caller sees,
 // that waited only for the same question about a date in the same printed form
 // and were filed with it. POST /api/bulk/{batch}/undo takes back all of it: the
-// answer, those documents and what later ones would be read by.
+// answer, those documents and what later ones would be read by. With ?except= and
+// the document's id it leaves the answer's own document as it is.
 type DateOrder struct {
 	DayFirst bool   `json:"day_first"`
 	Others   int    `json:"others"`

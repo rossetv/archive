@@ -519,6 +519,36 @@ func TestTheOthersCanBeTakenBackAfterTheAnsweredPaperChanged(t *testing.T) {
 	}
 }
 
+func TestTheOthersAloneAreTakenBackFromACorrectedPaper(t *testing.T) {
+	ctx, s := context.Background(), dated(t)
+	for id := int64(101); id <= 103; id++ {
+		stamped(t, s, id, april, stampLine)
+	}
+	title, feb, apr := "A letter", february, april
+	if _, err := s.Edit(ctx, boss, 101, api.PatchRequest{Title: &title, Date: &feb, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.Edit(ctx, boss, 101, api.PatchRequest{Date: &apr})
+	if err != nil || doc.DateOrder == nil {
+		t.Fatalf("corrected: %+v, %v", doc.DateOrder, err)
+	}
+	out, left, err := s.UndoBatchSkips(ctx, boss, doc.DateOrder.Batch, 101)
+	if err != nil || out.Count != 2 || len(left) != 0 {
+		t.Fatalf("took back %d, left %v, %v", out.Count, left, err)
+	}
+	if doc, err = s.Get(ctx, boss, 101); err != nil || doc.Title != title || filedNow(t, s, 101) != "ready "+april {
+		t.Errorf("the corrected paper is %q, %q, %v", doc.Title, filedNow(t, s, 101), err)
+	}
+	for id := int64(102); id <= 103; id++ {
+		if now := filedNow(t, s, id); now != waitsApril {
+			t.Errorf("%d is %q", id, now)
+		}
+	}
+	if now := arrives(t, s, stamped(t, s, 104, april, stampLine)); now == isFebruary {
+		t.Errorf("a later paper is still read by the answer put right: %q", now)
+	}
+}
+
 func TestAnAcceptedDateReadTheOtherWaySinceIsAgainstWhatItFiledUntilPutBack(t *testing.T) {
 	ctx, s := context.Background(), dated(t)
 	stamped(t, s, 101, april, stampLine)

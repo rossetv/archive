@@ -1,6 +1,6 @@
 // One step of the review: what has to be settled, and how an answer is saved and taken back.
 import { api } from '../api.js';
-import { late } from './pile.js';
+import { DOUBT, late } from './pile.js';
 import { reasonText, sameName, spelled } from '../common.js';
 import { amountText, attributes } from '../attributes.js';
 
@@ -158,9 +158,6 @@ export function saidWithOthers(text, picks, { others, sender, day_first: dayFirs
   const filed = Object.keys(picks).join() === 'date' ? `Filed as ${longDate(picks.date)}` : text;
   return `${filed ? `${filed}. ` : ''}${plural(others, 'other paper')} from ${sender} filed${filed ? ' too' : ''}, ${dayFirst ? 'day' : 'month'} first.`;
 }
-
-// Of those papers, once the date they were filed by was put right the other way.
-export const othersAgainst = (order) => `${plural(order.others, 'other paper')} ${order.others === 1 ? 'was' : 'were'} filed the other way, ${order.day_first ? 'day' : 'month'} first.`;
 
 // What became of those papers as the answer was taken back. too: the paper it was given on waits again as well. Empty
 // where there were none.
@@ -377,4 +374,31 @@ export function orderGone(answer, doc) {
   if (doc.date_order?.batch === order.batch && !order.open.some((id) => undone.has(id))) return false;
   Object.assign(answer, { order: null, along: { unsure: true } });
   return true;
+}
+
+// A date put right the other way than its answer had it leaves those the answer filed along as they are: says so, and
+// offers to take those back, and nothing of the document itself. then is called once they are.
+export function offerOthers({ toast, refreshMe }, doc, then) {
+  const order = doc.date_order;
+  if (!order?.against) return;
+  const now = () => api.get(url(doc.id));
+  const fn = async () => {
+    let along;
+    try {
+      // The date may have been put back since, and then they stand.
+      const is = (await now()).date_order;
+      if (!is?.against || is.batch !== order.batch) return toast('Nothing left to undo');
+      const { count, skipped = [] } = await api.post(`/api/bulk/${order.batch}/undo?except=${doc.id}`);
+      along = { others: count, stay: new Set(skipped.map((s) => s.id)).size };
+    } catch (e) {
+      // With its answer lost, the document tells whether they were taken back.
+      const after = e.unanswered && await now().catch(() => null);
+      if (!after || after.date_order?.batch === order.batch) return toast(`Not undone: ${e.unanswered ? DOUBT : e.message || 'something went wrong'}`, { kind: 'bad' });
+      along = { unsure: true };
+    }
+    refreshMe();
+    toast(othersBack(along, false) || 'Nothing left to undo');
+    return then();
+  };
+  toast(`${plural(order.others, 'other paper')} ${order.others === 1 ? 'was' : 'were'} filed the other way, ${order.day_first ? 'day' : 'month'} first.`, { action: { label: 'Take them back', fn } });
 }

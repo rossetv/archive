@@ -14,7 +14,7 @@ import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, dele
 import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, find, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
-import { arrived, entriesSince, file, filedAlong, onScreen, orderGone, othersAgainst, othersBack, said as filed, saidWithOthers, takeBack, takeOrder, undoable } from '../review/step.js';
+import { arrived, entriesSince, file, filedAlong, offerOthers, onScreen, orderGone, othersBack, said as filed, saidWithOthers, takeBack, takeOrder, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -305,32 +305,7 @@ export function saidSaved(mine, doc, wrote, field, words, before) {
     box.fit?.();
   };
   const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: (el) => (boxed && untouched(el)) || inSheet(mine, el) });
-  if (field === 'date') offerOthers(mine, doc);
-}
-
-// A date put right the other way than its answer had it leaves those the answer filed along as they are: says so, and
-// offers to take them back.
-function offerOthers(mine, doc) {
-  const { api, toast, refreshMe } = mine.ctx;
-  if (!doc.date_order?.against) return;
-  const fn = async () => {
-    // As it is by now: the date may have been put back since, and then they stand.
-    const now = await api.get(`/api/documents/${doc.id}`).catch((e) => e);
-    if (now instanceof Error) return toast(`Not undone: ${said(now)}`, { kind: 'bad' });
-    if (!now.date_order?.against) return toast('Nothing left to undo');
-    const back = { undo: now.history.filter((e) => !e.undone).map((e) => e.id), order: { ...now.date_order, last: Infinity } };
-    try {
-      await takeOrder(back, doc.id);
-    } catch (e) {
-      const after = e.unanswered && back.order && await api.get(`/api/documents/${doc.id}`).catch(() => null);
-      if (back.order && !(after && orderGone(back, after))) return toast(`Not undone: ${said(e)}`, { kind: 'bad' });
-    }
-    refreshMe();
-    toast(othersBack(back.along, false) || 'Nothing left to undo');
-    if (st?.id === mine.id) await load();
-    return undefined;
-  };
-  toast(othersAgainst(doc.date_order), { action: { label: 'Take them back', fn } });
+  if (field === 'date') offerOthers(ctx, doc, () => st?.id === mine.id && load());
 }
 
 // Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a
@@ -524,7 +499,7 @@ function sayAnswered(mine, text, picks, back) {
   mine.ctx.toast(back.order ? saidWithOthers(text, picks, back.order) : text, {
     kind: 'ok', undo: back.undo.length > 0 && (() => takeAnswerBack(mine, back)), undoFrom: (el) => inSheet(mine, el),
   });
-  if (!back.order && 'date' in picks) offerOthers(mine, mine.doc);
+  if (!back.order && 'date' in picks) offerOthers(mine.ctx, mine.doc, () => st?.id === mine.id && load());
 }
 
 // Only the collection is changed, so that nothing else the document waits on is settled with it.

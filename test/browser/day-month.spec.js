@@ -221,7 +221,7 @@ test('on the Library’s desk, the note says what Undo did with the others', asy
 
 test('put right later on its own page, the date offers to take back those it filed the other way', async ({ page, standin }) => {
   const { permit, card, garden } = await waiting(page, standin, ['permit', 'card', 'garden']);
-  const answer = await page.request.patch(`/api/documents/${permit}`, { headers: headers(standin), data: { date: '2022-04-12', confirm: true } });
+  const answer = await page.request.patch(`/api/documents/${permit}`, { headers: headers(standin), data: { title: 'Permit for the green', date: '2022-04-12', confirm: true } });
   expect(answer.ok(), await answer.text()).toBe(true);
   expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
   await page.goto(`/#/doc/${permit}`);
@@ -234,4 +234,6 @@ test('put right later on its own page, the date offers to take back those it fil
   await button(toast(page), 'Take them back').click();
   await expect(toast(page)).toContainText('2 other papers wait again.');
   expect(await stand(page, [permit, card, garden])).toEqual(['ready 2022-12-04', WAITS, WAITS]);
+  // Answered with the date, and nothing to do with how it reads.
+  expect((await read(page, permit)).title).toBe('Permit for the green');
 });

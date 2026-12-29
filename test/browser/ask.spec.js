@@ -42,6 +42,19 @@ function sent(page, path) {
   return bodies;
 }
 
+test('pressing "new ones" while the cost is still worked out frees the button', async ({ page }) => {
+  await home(page);
+  let free;
+  const costed = new Promise((resolve) => { free = resolve; });
+  await page.route('**/api/reprocess/estimate', async (route) => { await costed; await route.fallback(); });
+  await press(page, 'Scanned or digital');
+  await expect(main(page)).toBeDisabled();
+  await chooseNew(page);
+  await expect(main(page)).toBeEnabled();
+  await expect(main(page)).toHaveText('Turn on');
+  free();
+});
+
 test('a suggested attribute is added and the filed ones are gone through at the cost on the button', async ({ page }) => {
   await home(page);
   const starts = sent(page, '/api/reprocess');

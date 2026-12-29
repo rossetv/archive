@@ -148,7 +148,10 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     const title = h('b', { id: `${id}-${value}-t` });
     const words = h('small', { id: `${id}-${value}-s` });
     const input = h('input', { type: 'radio', name: id, value, 'aria-labelledby': title.id, 'aria-describedby': words.id, checked: value === 'new' });
-    input.addEventListener('change', () => { picked = value; if (value === 'old' && !est && !asking) look(); paint(); });
+    const choose = () => { picked = value; if (value === 'old' && !est && !asking) look(); paint(); };
+    input.addEventListener('change', choose);
+    // Pressing the one that already stands checked changes nothing, but is a choice all the same.
+    input.addEventListener('click', choose);
     return { input, title, words, el: h('label', { class: 'when' }, input, h('span', null, title, words, extra)) };
   };
   const fresh = radio('new');

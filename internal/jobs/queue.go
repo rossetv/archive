@@ -112,23 +112,13 @@ func Unpark(ctx context.Context, tx *sql.Tx, documentID int64) error {
 }
 
 // claim atomically moves the next due job to running and counts the attempt,
-// so a job that crashes the process still uses one up. A job suspected of a
-// crash (solo) runs alone, and nothing else starts while one is due, so that a
-// further crash can be pinned on it.
+// so a job that crashes the process still uses one up.
 func (q *Queue) claim(ctx context.Context) (Job, bool, error) {
 	var j Job
 	var payload string
 	now := q.now().Unix()
 	err := q.db.Write(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, `UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?
-			WHERE id = (SELECT id FROM jobs j WHERE state = 'queued' AND run_after <= ?
-				AND CASE WHEN `+soloExpr("j")+`
-					THEN NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running')
-					ELSE NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running' AND `+soloExpr("r")+`)
-						AND NOT EXISTS (SELECT 1 FROM jobs s WHERE s.state = 'queued' AND s.run_after <= ? AND `+soloExpr("s")+`)
-					END
-				ORDER BY `+hasKey("j", "behind")+`, run_after, id LIMIT 1)
-			RETURNING id, document_id, kind, payload, attempts`, now, now, now).
+		return tx.QueryRowContext(ctx, claimSQL, now, now, now).
 			Scan(&j.ID, &j.DocumentID, &j.Kind, &payload, &j.Attempts)
 	})
 	if err == sql.ErrNoRows {
@@ -137,6 +127,20 @@ func (q *Queue) claim(ctx context.Context) (Job, bool, error) {
 	j.Payload = json.RawMessage(payload)
 	return j, err == nil, err
 }
+
+// claimSQL takes the time three times. The newest document goes first, so that
+// a paper just added does not wait out a long batch; an older one waits for as
+// long as newer ones are due. A job suspected of a crash (solo) runs alone, and
+// nothing else starts while one is due, so that a further crash can be pinned on it.
+var claimSQL = `UPDATE jobs SET state = 'running', attempts = attempts + 1, updated_at = ?
+	WHERE id = (SELECT id FROM jobs j WHERE state = 'queued' AND run_after <= ?
+		AND CASE WHEN ` + soloExpr("j") + `
+			THEN NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running')
+			ELSE NOT EXISTS (SELECT 1 FROM jobs r WHERE r.state = 'running' AND ` + soloExpr("r") + `)
+				AND NOT EXISTS (SELECT 1 FROM jobs s WHERE s.state = 'queued' AND s.run_after <= ? AND ` + soloExpr("s") + `)
+			END
+		ORDER BY ` + hasKey("j", "behind") + `, document_id DESC, id LIMIT 1)
+	RETURNING id, document_id, kind, payload, attempts`
 
 // soloExpr is true for a job of alias a that must run alone.
 func soloExpr(a string) string { return hasKey(a, "solo") }

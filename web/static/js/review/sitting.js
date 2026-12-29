@@ -57,9 +57,11 @@ const halves = new Map();
 // Whether one holds an answer, and not only that the box was asked for.
 const holds = (half) => Object.keys({ ...half.picks, ...half.was }).length > 0;
 export const keeps = () => [...halves.values()].some(holds);
-// A reload loses them, on whichever screen the person is by then. Not once somebody else is signed in.
+// A reload loses them, on whichever screen the person is by then. Not once they have signed out: a question would keep
+// the page from whoever comes next.
+addEventListener('archive:signout', () => halves.clear());
 addEventListener('beforeunload', (e) => {
-  if (!keeps() || whose(earlier.ctx) !== earlier.of) return;
+  if (!keeps() || !earlier.of || whose(earlier.ctx) !== earlier.of) return;
   e.preventDefault();
   e.returnValue = '';
 });
@@ -127,7 +129,9 @@ async function forgetSettled(rows) {
   if (R !== mine) return;
   // One that could not be read, or waits after all, is kept.
   const over = read.filter(([id, doc]) => halves.has(id) && (doc === null || doc && settled(doc)));
-  const unsentTo = over.filter(([id, doc]) => holds(halves.get(id)) && !(doc && arrived(doc, halves.get(id).lost)));
+  // Whoever settled it themselves, on the document's own page say, knows.
+  const known = (id, doc) => arrived(doc, halves.get(id).lost) || doc.history[0] && isOwn(doc.history[0], mine.ctx);
+  const unsentTo = over.filter(([id, doc]) => holds(halves.get(id)) && !(doc && known(id, doc)));
   over.forEach(([id]) => halves.delete(id));
   if (!unsentTo.length) return;
   const [[, doc]] = unsentTo;
@@ -1144,9 +1148,11 @@ async function takeAll(step, ctx) {
       if (!refused) throw Object.assign(e, { unanswered: late(e) });
       // Refused with the document still as it was saved: the server's own reason stands.
       if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
+      // The newest is the first to be undone.
+      const field = step.order ? 'date' : doc.history.find((entry) => entry.id === Math.max(...step.undo))?.field;
       step.undo.length = 0;
       const why = doc.in_trash ? 'this document is in the Trash.' : 'this document was changed elsewhere. It now shows the latest.';
-      return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: ${why}` };
+      return { doc, field, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: ${why}` };
     }
   }
 }
@@ -1195,9 +1201,9 @@ async function undo(step, ctx, refuse) {
   const mine = R;
   const seq = mine?.seq;
   const total = step.undo.length;
-  let doc, refused;
+  let doc, field, refused;
   try {
-    ({ doc, refused } = await takeAll(step, ctx));
+    ({ doc, field, refused } = await takeAll(step, ctx));
   } catch (e) {
     if (e.unanswered && R?.steps.includes(step)) {
       // As it was filed, which is what the person knows it by.
@@ -1209,7 +1215,7 @@ async function undo(step, ctx, refuse) {
     if (!R?.steps.includes(step)) dispatchEvent(new CustomEvent('archive:uploaded'));
     throw e;
   }
-  if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused, refuse);
+  if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, field, refused, refuse);
   const others = othersBack(step.along, !refused);
   const tell = () => ctx.toast(refused ? `${refused} ${others}`.trim() : others ? `Undone. ${others}` : 'Undone', { kind: refused && 'bad' });
   if (R?.steps.includes(step)) stow();
@@ -1236,14 +1242,15 @@ async function undo(step, ctx, refuse) {
 }
 
 // It stays filed, as somebody else left it, with nothing more to take back.
-function showLatest(step, ctx, doc, text, refuse) {
+function showLatest(step, ctx, doc, field, text, refuse) {
   // Nothing of an earlier try is looked for any more.
   step.waiting?.();
   const others = othersBack(step.along, false);
   const also = (words) => `${words} ${others}`.trim();
   if (!refuse) ctx.toast(also(text), { kind: 'bad' });
   const had = new Set(step.data.doc.history.map((e) => e.id));
-  const last = doc.history.find((e) => !had.has(e.id) && !e.undone);
+  const since = doc.history.filter((e) => !had.has(e.id) && !e.undone);
+  const last = since.find((e) => e.field === field) ?? since[0];
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
     dispatchEvent(new CustomEvent('archive:uploaded'));

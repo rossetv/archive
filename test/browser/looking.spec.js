@@ -197,6 +197,9 @@ test('looked at on the desk, the place an answer was read stays in sight as the 
   await expect(page.locator('.rv-mark.cur')).toBeInViewport({ ratio: 1 });
   await expect(label(page)).toHaveText('Page 3 of 3');
   await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'true');
+  // One tap ends it, wherever the keyboard was.
+  await see(page, ON_THREE, 3).tap();
+  await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('opened by its address on a phone, a paper is shown close on what is asked, and no answer is looked at', async ({ page, isMobile }) => {

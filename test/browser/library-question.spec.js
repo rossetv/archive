@@ -2,6 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { bar } = require('./support/pile');
 const { ready } = require('./support/helpers');
+const { account, answerFirstPages, ask, dropSession, signIn } = require('./support/session');
 
 // Every test answers or changes a paper, so each has an Archive of its own.
 test.use({ standinFlags: ['-household'], ownStandin: true });
@@ -475,23 +476,86 @@ for (const [asked, title, opener, name] of [['two people', 'Service plan', 'Some
   });
 }
 
+// Signed in beside the page.
+async function sam(playwright, standin) {
+  return playwright.request.newContext({
+    baseURL: standin.url, ignoreHTTPSErrors: true, extraHTTPHeaders: { 'X-Archive': '1', Origin: standin.url, Cookie: `__Host-archive=${standin.info.sam.session}` },
+  });
+}
+
+const warns = (page) => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+const toLibrary = (page) => page.evaluate(() => { location.hash = '#/library'; });
+// The Library has read again a paper that no longer waits.
+const readAgain = (page, id) => page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/api/documents/${id}`));
+
 const goAway = async (page) => {
   await page.evaluate(() => { location.hash = '#/trash'; });
   await expect(note(page)).toHaveCount(0);
 };
 
-test('an answer kept for a paper settled meanwhile is said, once, not to have been sent', async ({ page }) => {
+test('an answer kept for a paper settled meanwhile is said, once, not to have been sent', async ({ page, playwright, standin }) => {
   await firstOfTwo(page, KIND);
   await goAway(page);
   // Nothing at all waits any more.
+  const other = await sam(playwright, standin);
   for (const { id } of await waiting(page)) {
-    await page.evaluate(async (n) => (await window.appModule('api.js')).api.patch(`/api/documents/${n}`, { confirm: true, date: '2026-12-20', seen: {} }), id);
+    const saved = await other.patch(`/api/documents/${id}`, { data: { confirm: true, date: '2026-12-20', seen: {} } });
+    expect(saved.ok(), await saved.text()).toBe(true);
   }
   expect(await waiting(page)).toEqual([]);
   await page.evaluate(() => { location.hash = '#/library'; });
   const said = toast(page, '“Service plan” was sorted out meanwhile. What you changed was not sent.');
   await expect(said).toBeVisible();
   expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false);
+});
+
+test('nothing is said of an answer kept for a paper that the person has filed elsewhere themselves', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  await goAway(page);
+  await page.evaluate(async (id) => (await window.appModule('api.js')).api.patch(`/api/documents/${id}`, { confirm: true, seen: {} }), plan.id);
+  const read = readAgain(page, plan.id);
+  await toLibrary(page);
+  await read;
+  await expect.poll(() => warns(page)).toBe(false);
+  // Time for a message to have come.
+  await ready(page);
+  expect(await toast(page, /not sent/).count()).toBe(0);
+});
+
+test('an answer that was saved, though its reply was lost, is not said to be unsent on coming back', async ({ page, playwright, standin, expectError }) => {
+  await goTo(page, 'Service plan');
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  const back = await lineDrops(page, expectError);
+  await press(page, 'Sam');
+  await expect(note(page).getByRole('alert')).toContainText('No answer came back');
+  await goAway(page);
+  await back();
+  // The newest change is somebody else's, so that only the answer itself tells that it arrived.
+  const saved = await (await sam(playwright, standin)).patch(`/api/documents/${plan.id}`, { data: { note: 'Seen' } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const read = readAgain(page, plan.id);
+  await toLibrary(page);
+  await read;
+  await expect.poll(() => warns(page)).toBe(false);
+  // Time for a message to have come.
+  await ready(page);
+  expect(await toast(page, /not sent/).count()).toBe(0);
+});
+
+test('a kept answer does not hold up the page when somebody else signs in', async ({ page, standin, expectError }) => {
+  await answerFirstPages(page);
+  await firstOfTwo(page, KIND);
+  await goAway(page);
+  expect(await warns(page)).toBe(true);
+  const questions = [];
+  page.on('dialog', (d) => { questions.push(d.type()); d.dismiss(); });
+  await dropSession(page);
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await signIn(page.locator('dialog.reauth'), standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  expect(questions).toEqual([]);
 });
 
 test('an answer kept for a paper changed meanwhile is said not to have been saved', async ({ page }) => {

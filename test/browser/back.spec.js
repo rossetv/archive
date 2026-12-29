@@ -224,6 +224,8 @@ test('a Back refused half way says that only part was taken back, and who change
   const filedAs = await read(page, first);
   expect(filedAs.people).not.toEqual(people);
   await change(first, { type: { name: 'Bill' } });
+  // A later change of something else is not what stands in the way.
+  await page.request.patch(`/api/documents/${first}`, { headers: headers(standin), data: { note: 'Read twice' } });
   const type = filedAs.history.find((e) => e.field === 'type' && e.who === 'Alex').id;
   expectError(400, `/api/history/${type}/undo`);
   await back(page);
@@ -439,7 +441,12 @@ test('a kind of paper that is typed is said to be new, and saved', async ({ page
   const field = bar(page).getByRole('textbox');
   await expect(field).toHaveAttribute('placeholder', 'A kind of paper');
   await field.fill('Booking slip');
-  await expect(bar(page).getByRole('status')).toHaveText('“Booking slip” would be a new type of paper.');
+  const said = bar(page).getByRole('status');
+  await expect(said).toHaveText('“Booking slip” would be a new type of paper.');
+  await field.fill('');
+  await expect(said).toHaveText('');
+  await field.fill('Booking slip');
+  await expect(said).toHaveText('“Booking slip” would be a new type of paper.');
   await button(bar(page), 'File it').click();
   await expect.poll(async () => (await read(page, id)).type?.name).toBe('Booking slip');
 });

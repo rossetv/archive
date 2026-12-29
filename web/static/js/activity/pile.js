@@ -126,8 +126,8 @@ export function mount(box, ctx) {
     point(answerAt(e));
   });
   part.bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') point(null); });
-  part.bar.addEventListener('focusin', (e) => { if (!mine.putting && answerAt(e) && e.target.matches(':focus-visible')) see(answerAt(e).dataset.value); });
-  part.bar.addEventListener('focusout', (e) => { if (answerAt(e) && !answerAt({ target: e.relatedTarget })) unsee(); });
+  part.bar.addEventListener('focusin', (e) => { if (!mine.putting && answerAt(e) && e.target.matches(':focus-visible')) focused(answerAt(e)); });
+  part.bar.addEventListener('focusout', (e) => { if (answerAt(e) && !answerAt({ target: e.relatedTarget }) && mine.focused) unsee(); });
 }
 
 // After each read of /api/activity. asked: performance.now() as it was asked for.
@@ -428,7 +428,7 @@ function question(how) {
       save: (e) => S.save(on, e),
       suggest: (e) => {
         // The names above the box come and go from here on, in the room they have now, so that the box stays put.
-        V.chips.style.height ||= getComputedStyle(V.chips).height;
+        if (V.listed) holdNames();
         offer(e.target.value.trim());
       },
     },
@@ -461,7 +461,7 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat()));
   put(V.field, field);
   bar.classList.toggle('naming', Boolean(field && 'named' in field.dataset));
-  if (!typing) V.chips.style.height = '';
+  if (!typing) roomy(false);
   if (!field && !key && step?.data && !step.done) V.offered = { step, field: S.doubt()?.field, values: [...V.chips.querySelectorAll('[data-value]')].map((b) => b.dataset.value) };
   put(V.acts, ...(acts ?? []));
   V.now.textContent = now || '';
@@ -582,6 +582,13 @@ function fresh(name) {
 }
 const unoffered = (names) => names.filter((c) => fresh(c.dataset.value));
 
+const holdNames = () => { V.chips.style.height ||= getComputedStyle(V.chips).height; };
+// Lets the names take the room they need. listed: whether all there are to begin with have come.
+function roomy(listed) {
+  if (!V.listed || !listed) V.chips.style.height = '';
+  V.listed = listed;
+}
+
 // So many names under the box at most.
 const NAMES = 6;
 
@@ -591,27 +598,30 @@ async function offer(typed) {
   const q = S.doubt();
   const { on } = S;
   const pick = (value, e) => S.answer(on, value, false, e);
+  V.hint.textContent = '';
   // There are few types, so all of them are there to press.
   if (q.field === 'type' && !typed) {
     suggest(...chips(names, pick, current(S.step.data.doc, q.field)), ...V.extras);
+    roomy(true);
     return;
   }
   const named = takesNames(q.field);
-  V.hint.textContent = '';
   if (typed) {
     suggest(...chips(names.slice(0, NAMES), pick));
+    if (names.length) holdNames();
     if (named && !names.some((n) => sameName(n, typed))) V.hint.append(h('span', null, `“${typed}”`), ` would be a new ${q.field === 'type' ? 'type of paper' : 'name'}.`);
     return;
   }
   const suggested = unoffered(others(q, pick));
   suggest(...suggested, ...V.extras);
-  if (!named) return;
+  if (!named) return roomy(true);
   // With the box still empty, the names most used here stand beside what the document suggests.
   const usual = await V.ctx.api.get(`/api/values/${q.field}?q=`).then((r) => r.values.map((v) => v.name), () => []);
   if (!V || S.on !== on || !S.editing || V.field.querySelector('input')?.value) return;
   const had = [...suggested.map((c) => c.textContent), likeliest(S.step.data.doc, q) ?? ''];
   const more = usual.filter((n) => fresh(n) && !had.some((v) => sameName(v, n))).slice(0, Math.max(0, NAMES - suggested.length));
   suggest(...suggested, ...chips(more, pick), ...V.extras);
+  roomy(true);
 }
 // They may come while the keyboard is on one of those they take the place of.
 const suggest = (...names) => keeping(() => V.chips.replaceChildren(...names));
@@ -799,10 +809,17 @@ function point(chip) {
     if (V !== mine || !S?.step?.data || S.ended || S.saving) return;
     if (chip) see(chip.dataset.value);
     // The keyboard may still be on one.
-    else if (document.activeElement?.matches('.rv-chips [data-value]:focus-visible')) see(document.activeElement.dataset.value);
+    else if (document.activeElement?.matches('.rv-chips [data-value]:focus-visible')) focused(document.activeElement);
     else unsee();
   };
   V.wait = setTimeout(then, chip ? (V.seeing === undefined ? REST : 0) : LINGER);
+}
+
+// The keyboard has come to an answer. A look that something else began does not end as the keyboard leaves.
+function focused(chip) {
+  if (V.seeing === chip.dataset.value) return;
+  see(chip.dataset.value);
+  V.focused = true;
 }
 
 // Turns to where a value was read and marks it there. Where only its page is known it says so, and where not even that
@@ -811,6 +828,7 @@ function see(value) {
   if (V.seeing === value || !S.step?.data) return;
   const q = S.doubt();
   V.seeing = value;
+  V.focused = false;
   V.bound = null;
   mark(V.stage, q.field, value);
   for (const b of V.chips.querySelectorAll('.rv-see')) b.setAttribute('aria-pressed', String(b.dataset.see === value));
@@ -835,9 +853,10 @@ function see(value) {
 }
 
 function seeAnew() {
-  const { seeing } = V;
+  const { seeing, focused: byKeyboard } = V;
   V.seeing = undefined;
   see(seeing);
+  V.focused = byKeyboard;
 }
 
 // Back to what the person was reading.

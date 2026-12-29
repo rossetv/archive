@@ -83,6 +83,35 @@ test('a date is set only once given, and a refusal stays under the field', async
   expect(sent[0]).toMatchObject({ op: 'set_value', attribute: 'due', change: { date: '2027-01-04' } });
 });
 
+test('on a phone what is under More waits for the last change where it stands, and then works', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider bar’s More waits by itself');
+  await page.goto('/#/library?sort=newest');
+  await cards(page).first().waitFor();
+  await start(page);
+  await cards(page).first().click();
+  const sent = [];
+  await page.route('**/api/bulk', (route) => {
+    sent.push(route.request().postDataJSON().what);
+    return route.fulfill({ json: { batch: 'b1', count: 1, undoable: false } });
+  });
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route(/\/api\/documents\?/, async (route) => { await held; await route.continue(); });
+  const more = bar(page).getByRole('button', { name: 'More' });
+  const item = (name) => page.locator('.menu[role=menu]').getByRole('menuitem', { name });
+  await more.click();
+  const asked = page.waitForRequest(/\/api\/documents\?/);
+  await item('File again with AI').click();
+  await asked;
+
+  await more.click();
+  await expect(item('Search')).toBeEnabled();
+  await expect(item('Read the text again')).toBeDisabled();
+  release();
+  await item('Read the text again').click();
+  await expect.poll(() => sent).toEqual(['classify', 'text']);
+});
+
 test.describe('what papers have of the household’s own', () => {
   test.use({ ownStandin: true });
 

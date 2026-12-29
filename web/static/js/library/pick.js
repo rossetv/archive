@@ -29,6 +29,7 @@ let healing = false; // whether the ids of what lies in piles are being asked fo
 let noIds = false; // the server cannot list every match
 let el = null;
 let parts = null;
+let later = []; // rows of a phone's menu opened while something was awaited, which work once it has come
 let jump = null; // the way to the bar, which stands after the whole page
 let from = null; // where the keyboard was when it came to that
 let watcher = null;
@@ -438,6 +439,10 @@ export function drawPicked() {
     b.setAttribute('aria-busy', String(busy));
   }
   parts.all.setAttribute('aria-disabled', String(waiting()));
+  if (!waiting() && can) {
+    for (const row of later) row.disabled = false;
+    later = [];
+  }
 }
 
 /* ---------- acting on them ---------- */
@@ -808,29 +813,29 @@ function oneField(at, a, heading, set, clear) {
 }
 
 function moreMenu(at) {
-  const n = sendable().length;
+  const count = () => sendable().length;
   const search = phone() ? [{ label: 'Search', icon: 'search', fn: () => searchOverPicking(at) }] : [];
   // A phone has no room on the bar for All, so it stands here.
   const all = phone() && !parts.all.hidden
     ? [{ label: total() > BULK_CAP ? `Pick the first ${fmtN(BULK_CAP)} of ${fmtN(total())}` : `Pick all ${fmtN(total())}`, icon: 'check', fn: pickAll }] : [];
   // A phone's menu also leads to the search and to all of them, so it opens with nothing to act on.
-  if (search.length && (waiting() || !n)) return openAt(at, [...search, ...(waiting() ? [] : all)]);
+  if (search.length && !waiting() && !count()) return openAt(at, [...search, ...all]);
   // Who sent them and their kind first, then the household's own as they come.
   const rank = (a) => ({ sender: 0, type: 1 }[a.builtin] ?? 2);
   const single = bulkable().filter((a) => a.kind !== 'several').sort((a, b) => rank(a) - rank(b)).map((a) => ({
     label: ready(a) ? (a.builtin === 'sender' ? 'Who sent them…' : 'Kind of paper…') : `${a.name}…`,
     icon: { sender: 'mail', type: 'document' }[a.builtin] || 'clock',
-    fn: () => setOne(at, a, n),
+    fn: () => setOne(at, a, count()),
   }));
   const tag = attr('tag');
   const person = attr('person');
   const own = bulkable().filter((a) => a.kind === 'several' && a.builtin !== 'person');
   const taking = [
-    tag && { label: `Remove ${some(oneOf(tag))}…`, icon: 'tag', fn: () => removeSeveral(at, tag, n) },
-    person && { label: `Remove ${some(oneOf(person))}…`, icon: 'user', fn: () => removeSeveral(at, person, n) },
+    tag && { label: `Remove ${some(oneOf(tag))}…`, icon: 'tag', fn: () => removeSeveral(at, tag, count()) },
+    person && { label: `Remove ${some(oneOf(person))}…`, icon: 'user', fn: () => removeSeveral(at, person, count()) },
     ...own.flatMap((a) => [
-      { label: `Add ${oneOf(a)}…`, icon: 'plus', fn: () => addSeveral(at, a, n) },
-      { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, n) },
+      { label: `Add ${oneOf(a)}…`, icon: 'plus', fn: () => addSeveral(at, a, count()) },
+      { label: `Remove ${oneOf(a)}…`, icon: 'close', fn: () => removeSeveral(at, a, count()) },
     ]),
   ].filter(Boolean);
   openAt(at, [
@@ -844,6 +849,9 @@ function moreMenu(at) {
     { label: 'File again with AI', icon: 'sparkle', fn: () => rerun('classify', (n) => `Filing ${n} again`) },
     { label: 'Read the text again', icon: 'paragraph', fn: () => rerun('text', (n) => `Reading the text of ${n} again`) },
   ]);
+  // The rows stand where they will be, so that none comes under a finger meant for another.
+  later = waiting() ? [...document.querySelectorAll('.menu .m-item')].slice(search.length) : [];
+  for (const row of later) row.disabled = true;
 }
 
 /* ---------- pressing ---------- */

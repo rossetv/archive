@@ -5,7 +5,7 @@ import { reasonText } from '../common.js';
 import { looksRightButton } from '../document/callout.js';
 import { S as library } from '../library/state.js';
 import { folder } from '../activity/things.js';
-import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, valueOf } from './answers.js';
+import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, unplaced, valueOf } from './answers.js';
 import { attributeOf, current, isAdded, labelFor, othersBack, plural, said, saidWithOthers, shown } from './step.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
@@ -158,23 +158,29 @@ function parts(data, q, me, on, step) {
 const was = (step, q) => (step.was[q.field] === null ? null : String(step.was[q.field]));
 
 const NOT_PRINTED = 'Not printed on the paper: worked out from the whole of it.';
+const UNPLACED = 'Archive can’t show where it read this.';
 
-// Said once under the answers, of those it is true of. Each says so itself to whoever can't see that.
-function unprinted(answers, q) {
+// Said once under the answers, of those that no page can be shown for. Each says so itself to whoever can't see that.
+function unshown(answers, q) {
   const all = answers.filter((b) => b.dataset.value !== undefined);
-  const some = all.filter((b) => notPrinted(q, b.dataset.value));
-  if (!some.length) return '';
-  if (some.length === all.length) return NOT_PRINTED;
-  const names = some.map((b) => `“${b.querySelector('.t')?.textContent ?? b.textContent}”`);
-  const last = names.pop();
-  return `${names.length ? `${names.join(', ')} and ${last} are` : `${last} is`} not printed on the paper: worked out from the whole of it.`;
+  const say = (is, alone, of) => {
+    const some = all.filter((b) => is(q, b.dataset.value));
+    if (!some.length || some.length === all.length) return some.length && alone;
+    const names = some.map((b) => `“${b.querySelector('.t')?.textContent ?? b.textContent}”`);
+    const last = names.pop();
+    return of(names.length ? `${names.join(', ')} and ${last}` : last, names.length > 0);
+  };
+  return [
+    say(notPrinted, NOT_PRINTED, (names, many) => `${names} ${many ? 'are' : 'is'} not printed on the paper: worked out from the whole of it.`),
+    say(unplaced, UNPLACED, (names, many) => `${names}: Archive can’t show where it read ${many ? 'these' : 'this'}.`),
+  ].filter(Boolean).join(' ');
 }
 
 let told = 0;
 
 // An answer with where it was read: hovered or focused it shows that on the paper (pile.js), and says so to whoever
-// can't see it. A finger, which answers with a tap, has a button of its own for that beside it. Nothing is said of one
-// that was read nowhere but that it need not be printed.
+// can't see it. A finger, which answers with a tap, has a button of its own for that beside it. One that no page
+// can be shown for says why.
 function placed(b, data, q, on) {
   const value = b.dataset.value;
   if (value === undefined) return b;
@@ -184,7 +190,7 @@ function placed(b, data, q, on) {
   const { pages } = data.doc;
   const best = value === String(likeliest(data.doc, q));
   const id = `rv-t${told = (told + 1) % 1000}`;
-  const words = [best && 'Archive’s suggestion.', place && (place.box ? `Read on page ${place.page}.` : `Read on page ${place.page}, the exact place isn’t known.`), !place && notPrinted(q, value) && NOT_PRINTED].filter(Boolean).join(' ');
+  const words = [best && 'Archive’s suggestion.', place && (place.box ? `Read on page ${place.page}.` : `Read on page ${place.page}, the exact place isn’t known.`), !place && notPrinted(q, value) && NOT_PRINTED, unplaced(q, value) && UNPLACED].filter(Boolean).join(' ');
   if (words) b.setAttribute('aria-describedby', id);
   const note = words && h('span', { class: 'vh', id, 'aria-hidden': 'true' }, words);
   if (!place || !pages) return note ? h('span', { class: 'rv-ans' }, b, note) : b;
@@ -255,7 +261,7 @@ function asked({ step, data, edit, on, me }, q) {
   }
   const { answers } = parts(data, q, me, on, step);
   for (const b of answers) if (b.matches('.chip')) b.className = 'btn';
-  if (field !== 'collection') return { label, ask: askOf(field), now: unprinted(answers, q), answers: answers.map((b) => placed(b, data, q, on)) };
+  if (field !== 'collection') return { label, ask: askOf(field), now: unshown(answers, q), answers: answers.map((b) => placed(b, data, q, on)) };
   const [keep, folders] = [answers.filter((b) => 'main' in b.dataset), answers.filter((b) => !('main' in b.dataset))];
   const said = keep.map((b) => placed(b, data, q, on));
   // One that may read better a second time is not left with a folder as its only way on.

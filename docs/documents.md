@@ -36,7 +36,7 @@ A paper with no date of its own is filed without one, under **No date**, with no
 
 A date in figures, such as 04/02/2022, may be 4 February or 2 April. Archive asks which, once for each sender and the words printed on the date's line, such as "Received … by post". Your answer also files that sender's other papers that wait only for this, and later ones follow it. In **Activity** a message says how many, and **Undo** there, or **Back**, takes back all of it, except papers changed since. Papers already filed stay as they are. You are asked each time where the line holds nothing but the date, or where another answer or paper of that sender shows the opposite order.
 
-In **Activity**, point at an answer to see the page it was read on, marked where Archive knows the place; on a touch screen, press the page number beside it (**Show** on a one-page paper). An answer the paper does not print, such as its type, says so and has no mark. **Back** asks the question before again, and takes back a paper already filed.
+In **Activity**, point at an answer to see the page it was read on, marked where Archive knows the place; on a touch screen, press the page number beside it (**Show** on a one-page paper). A line under the answers names those the paper doesn't print, as a type may not be, and those Archive can't show the place of. **Back** asks the question before again, and takes back a paper already filed.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 

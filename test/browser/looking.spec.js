@@ -282,7 +282,7 @@ test('an answer that is not printed says so, shows no place, and leaves the page
   }
 });
 
-test('where no answer is printed that is said once, and nothing is said where nobody knows', async ({ page }) => {
+test('where no answer has a page to show, why is said once', async ({ page }) => {
   let place = 'not_printed';
   await page.route('**/api/documents/*/review', async (route) => {
     const response = await route.fetch();
@@ -301,8 +301,9 @@ test('where no answer is printed that is said once, and nothing is said where no
   place = '';
   await page.reload();
   await expect(asks(page)).toHaveText('What kind of paper is it?');
+  await expect(page.locator('.rv-now')).toHaveText('Archive can’t show where it read this.');
   await expect(bar(page)).not.toContainText('ot printed');
-  await expect(button(bar(page), 'Invoice')).toHaveAccessibleDescription('');
+  await expect(button(bar(page), 'Invoice')).toHaveAccessibleDescription('Archive can’t show where it read this.');
 });
 
 test('a page shown close on a phone is dragged sideways without turning to another paper', async ({ page, isMobile, browserName }) => {

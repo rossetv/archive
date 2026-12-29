@@ -323,10 +323,13 @@ function holdPanel(panel, windowToo) {
   };
 }
 
+// The names offered under a box, which are filled by it alone.
+const namesOf = (box) => (box?.nextSibling?.matches?.('.offers') ? box.nextSibling : null);
+
 const like = (a, b) => a.nodeName === b.nodeName && a.dataset?.key === b.dataset?.key;
 
 // Brings old up to next, leaving alone what has not changed, so that a click in progress still lands, and
-// never touching keep, so that typing goes on.
+// never touching keep, or the names under it, so that typing goes on.
 function sync(old, next, keep) {
   if (old === keep) {
     // What is typed stays, but what counts as saved moves on, or a save that ends under the cursor would
@@ -334,6 +337,8 @@ function sync(old, next, keep) {
     if (old.matches('textarea') && old.defaultValue !== next.defaultValue) old.defaultValue = next.defaultValue;
     return;
   }
+  const names = namesOf(keep);
+  if (old === names) return;
   // A box holding something that is no date has no value another could take over.
   if (old.dataset?.held) return;
   const a = [...old.childNodes];
@@ -347,7 +352,7 @@ function sync(old, next, keep) {
     const at = b.indexOf(theirs);
     a.filter((n) => n !== mine).forEach((n) => n.remove());
     mine.before(...b.slice(0, at));
-    mine.after(...b.slice(at + 1));
+    mine.after(...b.slice(at + 1).map((n) => (names && n.id === names.id ? names : n)));
     sync(mine, theirs, keep);
   } else if (paired && a.length && !old.matches('input, textarea, select') && old.cloneNode(false).isEqualNode(next.cloneNode(false))) {
     a.forEach((n, i) => sync(n, b[i], keep));

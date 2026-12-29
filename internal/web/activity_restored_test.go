@@ -21,15 +21,15 @@ func TestActivityShowsARestoreOnlyToThoseWhoMayHearOfTheTrash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := "Took ‘" + alexTitle + "’ out of the Trash"
+	want := "Claude took ‘" + alexTitle + "’ out of the Trash"
 	rows := e.claudeRows(t, e.Alex)
-	i := slices.IndexFunc(rows, func(r claudeChange) bool { return r.What == want })
+	i := slices.IndexFunc(rows, func(r madeChange) bool { return r.What == want })
 	if i < 0 || rows[i].Undo != "" || rows[i].Undone || rows[i].Trash {
 		t.Fatalf("rows: %s", whats(rows))
 	}
 	editor := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
-	if got, err := e.changed(ctx, editor); err != nil || got != nil {
-		t.Errorf("someone who may only edit: %+v %v", got, err)
+	if got := e.changed(t, editor); got != nil {
+		t.Errorf("someone who may only edit: %+v", got)
 	}
 	if rows := e.claudeRows(t, e.Sam); rows != nil {
 		t.Errorf("Sam, who sees none of it: %s", whats(rows))

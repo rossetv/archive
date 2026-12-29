@@ -14,7 +14,7 @@ The **Library** is a desk. Its tray holds the papers that have just come in and 
 
 Press a folder or a face for its papers: one-offs, and regular post in piles. A pile is three or more papers of one sender and type whose titles are alike but for their date; Archive makes piles by itself, and a pile opens newest first. **Put away** brings back the desk. What is open holds still: papers that come in meanwhile are counted in its heading at once, and shown when you next open it.
 
-Press a paper to see it large; **Open** goes to its page.
+Press a paper to see it large; **Open** goes to its page. Press it again, or ↑ and ↓, to turn its pages; ← and → go to the next paper.
 
 To act on several, press **Select** in what is open (beside the search field; on a phone, at its top), or `x`, or hold a finger on a paper. While picking, press a pile to pick all of it, or **All** and its number (on a phone, **Pick all** under **More**) for everything there, up to 500.
 

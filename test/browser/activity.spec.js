@@ -99,7 +99,9 @@ test.describe('someone who may only view', () => {
 });
 
 const at = (time, day = '05') => new Date(`2026-01-${day}T${time}:00`).toISOString();
-const edit = (id, time, more) => ({ at: at(time), change: { id, at: at(time), what: `Change ${id}`, documents: 0, who: 'Alex', maker: 1, claude: false, undo: `/api/changes/${id}/undo`, ...more } });
+// A line of one change, as the server sends it.
+const edit = (id, time, more) => ({ at: at(time), line: { id, first: id, at: at(time), from: at(time), what: `Change ${id}`, tally: '', documents: 0, who: 'Alex', maker: 1,
+  claude: false, trash: false, changes: 1, taken_back: 0, undone: false, see: false, undo: `/api/changes/${id}/undo`, ...more } });
 const letter = (id, time, day) => ({ at: at(time, day), document: { id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'ready', pages: 1, added_at: at(time, day) } });
 
 // Activity with made-up entries, which a test may change between two looks, cut as the server cuts them.
@@ -113,7 +115,7 @@ async function answer(page, entries, more) {
     const count = Number(asks.get('count') || 30);
     const from = server.since && asks.get('from');
     server.asked.push([show, count]);
-    const of = server.entries.filter((e) => show === 'all' || (show === 'changes') === !!e.change);
+    const of = server.entries.filter((e) => show === 'all' || (show === 'changes') === !!e.line);
     const end = Math.max(count, from ? of.filter((e) => e.at >= from).length : 0);
     return route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], new: false, processing_total: 0, needs_look_total: 0, ...server.more,
       lately: { entries: of.slice(0, end), more: of.length > end, changes: server.changes } } });
@@ -132,15 +134,6 @@ const scrolled = (page) => list(page).evaluate((el) => el.scrollTop);
 const comeBack = (page) => page.evaluate(() => dispatchEvent(new Event('focus')));
 const away = (page) => page.evaluate(() => { location.hash = '#/library'; });
 const letters = (n, from = 100) => Array.from({ length: n }, (_, i) => letter(from + i, '10:00'));
-
-test('a document between two changes does not split their line, and another person’s change does', async ({ page }) => {
-  await answer(page, [edit('a', '11:20'), letter(1, '11:19'), edit('b', '11:12'), edit('c', '11:11', { maker: 2 }), edit('d', '11:10'), edit('e', '10:59')]);
-  await openList(page);
-  await expect(page.locator('.dk-pack .what')).toHaveText(['2 changes in Settings']);
-  await expect(page.locator('.dk-pack .dk-by > span:last-child')).toHaveText(/^Alex\s*11:12 to 11:20$/);
-  // By another of the same name, between them; and more than ten minutes apart.
-  await expect(page.locator('.of-lately [data-change]')).toHaveText([/Change c/, /Change d/, /Change e/]);
-});
 
 test('the three buttons choose what the list holds, and in one column a day’s papers come before its changes', async ({ page, isMobile }) => {
   const server = await answer(page, [edit('a', '11:00'), letter(1, '10:00')]);
@@ -168,17 +161,14 @@ test('an empty list says what there is none of, and without changes to see there
   await expect(page.locator('.of-lately .seg')).toHaveCount(0);
 });
 
-test('a change older than today says its clock time in the list, spread out too, and only its day on the desk', async ({ page }) => {
-  const changes = [edit('a', '11:20', { maker: 2 }), edit('b', '11:12'), edit('c', '11:11')];
-  const server = await answer(page, changes);
-  server.more = { changed: [{ changes: [changes[0].change], total: 1, undone: 0, first: changes[0].change }] };
+test('a change older than today says its clock time in the list, and only its day on the desk', async ({ page }) => {
+  const change = edit('a', '11:20');
+  const server = await answer(page, [change]);
+  server.more = { changed: [change.line] };
   await page.goto('/#/activity');
   await expect(page.locator('.dk-notes [data-change="a"] .dk-by')).not.toContainText(/\d\d:\d\d/);
   await openList(page);
-  const said = page.locator('.of-lately [data-change] .dk-by > span:last-child');
-  await expect(said).toHaveText([/^Alex\s*11:20$/]);
-  await page.getByRole('button', { name: /^Show 2/ }).click();
-  await expect(said).toHaveText([/^Alex\s*11:20$/, /^Alex\s*11:12$/, /^Alex\s*11:11$/]);
+  await expect(page.locator('.of-lately [data-change] .dk-by > span:last-child')).toHaveText(/^Alex\s*11:20$/);
 });
 
 test('a paper on its way says how it came and when', async ({ page }) => {
@@ -224,41 +214,6 @@ test('a read that fails is said in the list, with a way to try again', async ({ 
   expect(server.asked.at(-1)).toEqual(['all', 30]);
 });
 
-test('"Show 3" on the desk opens a list with those three, however much is newer', async ({ page }) => {
-  const newer = Array.from({ length: 31 }, (_, i) => edit(`n${i}`, `11:${String(59 - i).padStart(2, '0')}`, { maker: 2 }));
-  const older = ['11:02', '11:01', '11:00'].map((time, i) => edit(`o${i}`, time, { at: at(time, '04') })).map((e) => ({ ...e, at: e.change.at }));
-  const server = await answer(page, [...newer, ...older]);
-  server.since = true;
-  server.more = { changed: [{ changes: older.map((e) => e.change), total: 3, undone: 0, first: { id: 'o2', at: older[2].at } }] };
-  await page.goto('/#/activity');
-  await page.getByRole('button', { name: /^Show 3/ }).click();
-  await expect(page.locator('.of-lately [data-change^="o"]')).toHaveCount(3);
-});
-
-test('where the read for "Show 3" fails, trying again brings those three and not everything', async ({ page, expectError }) => {
-  const older = ['11:02', '11:01', '11:00'].map((time, i) => edit(`o${i}`, time, { at: at(time, '04') })).map((e) => ({ ...e, at: e.change.at }));
-  const server = await answer(page, [edit('n0', '11:30', { maker: 2 }), ...older]);
-  server.since = true;
-  server.more = { changed: [{ changes: older.map((e) => e.change), total: 3, undone: 0, first: { id: 'o2', at: older[2].at } }] };
-  let down = true;
-  const asked = [];
-  await page.route(/\/api\/activity(\?|$)/, (route) => {
-    const from = new URL(route.request().url()).searchParams.get('from');
-    asked.push(from);
-    return down && from ? route.fulfill({ status: 500, json: { error: 'Down' } }) : route.fallback();
-  });
-  await page.goto('/#/activity');
-  expectError(500, '/api/activity');
-  await ready(page);
-  await page.getByRole('button', { name: /^Show 3/ }).click();
-  const panel = page.locator('.of-lately');
-  await expect(panel).toContainText('Couldn’t refresh');
-  down = false;
-  await panel.getByRole('button', { name: 'Try again' }).click();
-  await expect(panel).not.toContainText('Couldn’t refresh');
-  expect(asked.at(-1)).toBe(older[2].at);
-});
-
 test('a paper’s card says its day and time, and opened it says how it came', async ({ page }) => {
   const added = '2025-03-04T12:00:00Z';
   const doc = { ...letter(5, '12:00').document, added_at: added, date: '2022-02-02', people: [], tags: [], via: { how: 'upload', by: 'Robin' } };
@@ -296,6 +251,34 @@ async function farDown(page) {
   await link.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   return { server, link, top: await topOf(link) };
 }
+
+test('a list come back to whose first read fails is asked for again as it was left', async ({ page, expectError }) => {
+  // A minute apart, so that where the list ended is one paper's time alone.
+  const minute = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  await answer(page, Array.from({ length: 70 }, (_, i) => letter(100 + i, minute(600 - i))));
+  let down = false;
+  await page.route(/\/api\/activity(\?|$)/, (route) => (down ? route.fulfill({ status: 500, json: { error: 'Down' } }) : route.fallback()));
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Everything lately' }).click();
+  await page.getByRole('button', { name: 'Show older' }).click();
+  await expect(cards(page)).toHaveCount(60);
+  await page.goBack();
+  await expect(page.locator('.of-lately')).toHaveCount(0);
+  // The desk reads for itself, so that the list is not the one last read.
+  const read = page.waitForResponse('**/api/activity');
+  await comeBack(page);
+  await read;
+  expectError(500, '/api/activity');
+  down = true;
+  await page.goForward();
+  const panel = page.locator('.of-lately');
+  await expect(panel).toContainText('Couldn’t refresh');
+  down = false;
+  const asked = page.waitForRequest(/\/api\/activity\?/);
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  const asks = new URL((await asked).url()).searchParams;
+  expect([asks.get('count'), asks.get('from')]).toEqual(['60', at(minute(541))]);
+});
 
 async function stands(page, { link, top }) {
   await expect(cards(page)).toHaveCount(60);

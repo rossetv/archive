@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -20,15 +22,75 @@ func (e *docsEnv) latelyAnswer(t *testing.T, user int64, query string) api.Latel
 	return decodeInto[api.ActivityResponse](t, e.call(user, "GET", "/api/activity"+query, nil)).Lately
 }
 
-// peopleRows are the changes Activity lists that Claude did not make.
-func (e *docsEnv) peopleRows(t *testing.T) (rows []api.ChangeRow) {
+// madeChange is one change as the tests read it.
+type madeChange struct {
+	ID, At, What, Who, Undo string
+	Documents               int
+	Trash, Undone, Replaced bool
+	Run                     int64
+	Again                   []api.RunAgain
+}
+
+const (
+	madeByPeople = 1 << iota
+	madeByClaude
+	madeByAnyone = madeByPeople | madeByClaude
+)
+
+// eachChange is every change p is told of by these makers, newest first, each
+// worded as a line of its own.
+func (e *docsEnv) eachChange(t *testing.T, p authz.Principal, by int) []madeChange {
 	t.Helper()
-	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes&count=1000").Entries {
-		if !x.Change.Claude {
-			rows = append(rows, x.Change.ChangeRow)
-		}
+	ctx := context.Background()
+	set, err := attributes.Load(ctx, e.DB.R)
+	if err != nil {
+		t.Fatal(err)
 	}
-	return rows
+	where, args := claudeScope(p, set)
+	changes, err := e.D.newestChanges(ctx, p, where, args, latelyMost, &sql.NullBool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []*changeLine
+	for _, c := range changes {
+		lines = append(lines, &changeLine{changes: []claudeEntry{c}})
+	}
+	f, err := e.D.lineFacts(ctx, p, set, where, args, lines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out []madeChange
+	for i, l := range lines {
+		maker := madeByPeople
+		if changes[i].claude {
+			maker = madeByClaude
+		}
+		if by&maker == 0 {
+			continue
+		}
+		c, err := e.D.wholeLine(ctx, f, l)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, madeChange{ID: c.ID, At: c.At, What: c.What, Documents: c.Documents, Who: c.Who, Trash: c.Trash,
+			Undone: c.Undone, Undo: c.Undo, Replaced: c.Replaced, Run: c.Run, Again: c.Again})
+	}
+	return out
+}
+
+func (e *docsEnv) principal(t *testing.T, user int64) authz.Principal {
+	t.Helper()
+	p, err := e.Auth.PrincipalFor(context.Background(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// peopleRows are the changes Alex made, or anybody else, without Claude.
+func (e *docsEnv) peopleRows(t *testing.T) []madeChange {
+	t.Helper()
+	return e.eachChange(t, e.principal(t, e.Alex), madeByPeople)
 }
 
 // entryNames names each entry by what it is about.
@@ -38,7 +100,7 @@ func entryNames(l api.Lately) []string {
 		if x.Document != nil {
 			out = append(out, x.Document.Title)
 		} else {
-			out = append(out, x.Change.What)
+			out = append(out, x.Line.ID)
 		}
 	}
 	return out
@@ -58,8 +120,8 @@ func TestLatelyMergesDocumentsAndChangesNewestFirstHoweverManyAreAsked(t *testin
 		e.exec(t, fmt.Sprintf(`UPDATE documents SET created_at = %d WHERE id = %d`, now-(age+1)*86400, doc))
 	}
 	all := entryNames(e.latelyAnswer(t, e.Alex, "?count=1000"))
-	want := []string{"‘n0’", "Bill 0", "‘n1’", "Bill 1", "‘n3’", "‘n2’", "Bill 3", "Bill 2"}
-	if len(all) < len(want) || !slices.EqualFunc(all[:len(want)], want, strings.Contains) {
+	want := []string{"b0", "Bill 0", "b1", "Bill 1", "b3", "b2", "Bill 3", "Bill 2"}
+	if len(all) < len(want) || !slices.Equal(all[:len(want)], want) {
 		t.Fatalf("order: %q", all)
 	}
 	for count := 1; count <= len(all); count++ {
@@ -123,36 +185,22 @@ func TestLatelyShowsNobodyADocumentOrAChangeOutOfTheirReach(t *testing.T) {
 	}
 }
 
-func TestLatelySaysWhoMadeAChangeAndWhichChangedARuleAlone(t *testing.T) {
+func TestLatelySaysWhoMadeALine(t *testing.T) {
 	e := newAttrEnv(t)
 	key := e.add(t, "Colour", "text")
 	e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"rule":"Its main colour."}`)
-	e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"rule":"Its colour.","name":"Shade"}`)
 	if _, _, err := e.D.Store.EditAsOne(context.Background(), claudeFor(e.Alex, e.AlexCol), e.AlexDoc, api.PatchRequest{Sender: &api.SetRef{Name: "Acme"}}); err != nil {
 		t.Fatal(err)
 	}
-	var rules, claude []string
 	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes").Entries {
-		if x.Change.Rule != "" {
-			rules = append(rules, x.Change.Rule+": "+x.Change.What)
-		}
-		if x.Change.Claude {
-			claude = append(claude, x.Change.What)
-		}
 		// One person alone uses Claude here, so theirs say nobody.
-		want := e.Alex
-		if x.Change.Claude {
-			want = 0
+		want, who := e.Alex, "Alex"
+		if x.Line.Claude {
+			want, who = 0, ""
 		}
-		if x.Change.Maker != want {
-			t.Errorf("maker of %q: %d, want %d", x.Change.What, x.Change.Maker, want)
+		if x.Line.Maker != want || x.Line.Who != who {
+			t.Errorf("maker of %q: %d %q, want %d", x.Line.What, x.Line.Maker, x.Line.Who, want)
 		}
-	}
-	if len(rules) != 1 || rules[0] != key+": Changed the rule of the attribute ‘Colour’" {
-		t.Errorf("rules: %q", rules)
-	}
-	if len(claude) != 1 || !strings.Contains(claude[0], "Acme") {
-		t.Errorf("by Claude: %q", claude)
 	}
 }
 
@@ -177,12 +225,11 @@ func TestLatelyKeepsWhatEveryKindOfChangeOffers(t *testing.T) {
 	e.wrote(t, run.ID, e.AlexDoc)
 	e.ok(t, 200, "POST", fmt.Sprintf("/api/reprocess/%d/stop", run.ID), "")
 
-	var got []string
-	for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes").Entries {
-		b, _ := json.Marshal(x.Change.ChangeRow)
-		got = append(got, string(b))
+	var all string
+	for _, c := range e.eachChange(t, e.principal(t, e.Alex), madeByAnyone) {
+		b, _ := json.Marshal(c)
+		all += string(b)
 	}
-	all := strings.Join(got, " ")
 	for _, offer := range []string{`/api/changes/`, `/api/history/`, `/api/reprocess/`, `"carry_on"`} {
 		if !strings.Contains(all, offer) {
 			t.Errorf("no change here offers %s: %s", offer, all)
@@ -199,37 +246,30 @@ func TestLatelyListsAChangeTakenBackOnceAsUndoneAndNotTheUndo(t *testing.T) {
 	key := e.add(t, "Colour", "text")
 	e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"rule":"Its main colour."}`)
 	e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"rule":"Its colour."}`)
-	listed := func(query string) (out []string, more bool) {
-		got := e.latelyAnswer(t, e.Alex, "?show=changes"+query)
-		for _, x := range got.Entries {
-			out = append(out, fmt.Sprintf("%s undone=%t", x.Change.What, x.Change.Undone))
-		}
-		return out, got.More
-	}
+	rows := func() []madeChange { return e.eachChange(t, e.principal(t, e.Alex), madeByAnyone) }
 	// The newest change of the rule, and the change to the list, which Claude made.
 	undo := func(what string) {
 		t.Helper()
-		changes := e.latelyAnswer(t, e.Alex, "?show=changes").Entries
-		i := slices.IndexFunc(changes, func(x api.LatelyEntry) bool { return strings.HasPrefix(x.Change.What, what) })
-		e.ok(t, 200, "POST", changes[i].Change.Undo, "")
+		changes := rows()
+		i := slices.IndexFunc(changes, func(c madeChange) bool { return strings.Contains(c.What, what) })
+		e.ok(t, 200, "POST", changes[i].Undo, "")
 	}
-	undo("Changed the rule")
-	undo("Deleted sender")
+	undo("the rule")
+	undo("deleted sender")
+	var got []string
+	for _, c := range rows() {
+		got = append(got, fmt.Sprintf("%s undone=%t", c.What, c.Undone))
+	}
 	want := []string{
-		"Changed the rule of the attribute ‘Colour’ undone=true",
-		"Changed the rule of the attribute ‘Colour’ undone=false",
+		"Reworded the rule of ‘Colour’ undone=true",
+		"Reworded the rule of ‘Colour’ undone=false",
 		"Added the attribute ‘Colour’ undone=false",
-		"Deleted sender ‘Acme Ltd’ undone=true",
+		"Claude deleted sender ‘Acme Ltd’ undone=true",
 	}
-	got, more := listed("")
 	slices.Sort(got)
 	slices.Sort(want)
-	if !slices.Equal(got, want) || more {
-		t.Errorf("changes: %q more=%t", got, more)
-	}
-	// The undos take no place in a list cut short.
-	if got, more := listed("&count=4"); len(got) != 4 || more {
-		t.Errorf("four of four: %q more=%t", got, more)
+	if !slices.Equal(got, want) {
+		t.Errorf("changes: %q", got)
 	}
 }
 
@@ -243,7 +283,7 @@ func TestLatelyNamesTheSameRowsHoweverManyAreAsked(t *testing.T) {
 	}
 	who := func(query string) (out []string) {
 		for _, x := range e.latelyAnswer(t, e.Alex, "?show=changes"+query).Entries {
-			out = append(out, x.Change.Who)
+			out = append(out, x.Line.Who)
 		}
 		return out
 	}
@@ -271,16 +311,14 @@ func notes(l api.Lately) []string {
 	return out
 }
 
-func TestLatelyGivesAGroupItHasBegunWhole(t *testing.T) {
+func TestLatelyGivesALineItHasBegunWhole(t *testing.T) {
 	now := time.Date(2026, 3, 20, 12, 0, 0, 0, time.UTC).Unix()
 	for _, end := range []string{"another person's change", "more than ten minutes"} {
 		e := newDocsEnv(t)
 		e.exec(t, fmt.Sprintf(`UPDATE documents SET created_at = %d, title = 'Bill' WHERE id = %d`, now-90, e.AlexDoc))
 		e.exec(t, `UPDATE documents SET created_at = 1, title = 'Old' WHERE id <> `+fmt.Sprint(e.AlexDoc))
-		var run []string
 		for i := range int64(8) {
-			run = append(run, fmt.Sprint("n", i))
-			e.claudeEdit(t, e.AlexDoc, e.Alex, now-i*500, run[i])
+			e.claudeEdit(t, e.AlexDoc, e.Alex, now-i*500, fmt.Sprint("n", i))
 		}
 		if end == "more than ten minutes" {
 			e.claudeEdit(t, e.AlexDoc, e.Alex, now-3500-601, "before")
@@ -289,20 +327,16 @@ func TestLatelyGivesAGroupItHasBegunWhole(t *testing.T) {
 			e.claudeEdit(t, e.AlexDoc, e.Alex, now-3660, "before")
 		}
 
-		// The group is whole, past the document and however few were asked for.
-		for _, count := range []int{1, 3} {
-			got := e.latelyAnswer(t, e.Alex, fmt.Sprint("?show=changes&count=", count))
-			if !slices.Equal(notes(got), run) || !got.More {
-				t.Errorf("%s, count %d: %q more=%t", end, count, notes(got), got.More)
+		// The line is whole, past the document, and counts as one of those asked for.
+		for _, query := range []string{"?show=changes&count=1", "?count=1"} {
+			got := e.latelyAnswer(t, e.Alex, query)
+			if len(got.Entries) != 1 || got.Entries[0].Line.ID != "n0" || got.Entries[0].Line.First != "n7" || got.Entries[0].Line.Changes != 8 || !got.More {
+				t.Errorf("%s, %s: %q %+v more=%t", end, query, notes(got), got.Entries[0].Line, got.More)
 			}
-		}
-		got := e.latelyAnswer(t, e.Alex, "?count=1")
-		if !slices.Equal(notes(got), run) || !got.More {
-			t.Errorf("%s, of both kinds: %q more=%t", end, notes(got), got.More)
 		}
 		// What Show older asks for next has it all, once.
 		all := notes(e.latelyAnswer(t, e.Alex, "?count=100"))
-		if older := notes(e.latelyAnswer(t, e.Alex, fmt.Sprint("?count=", len(got.Entries)+30))); !slices.Equal(older, all) || !slices.Contains(all, "Bill") {
+		if older := notes(e.latelyAnswer(t, e.Alex, "?count=31")); !slices.Equal(older, all) || !slices.Contains(all, "Bill") {
 			t.Errorf("%s, older: %q, want %q", end, older, all)
 		}
 	}
@@ -317,7 +351,7 @@ func TestLatelyAddsNothingToAGroupThatTheReaderMayNotHearOf(t *testing.T) {
 	reader := authz.Principal{UserID: e.Robin, Perms: authz.View | authz.Edit, Collections: []int64{e.AlexCol}}
 	all, err := e.D.newest(context.Background(), reader, "changes", 1, 0)
 	got := all.lately
-	if err != nil || !slices.Equal(notes(got), []string{"seen", "seen too"}) || got.More {
+	if err != nil || !slices.Equal(notes(got), []string{"seen"}) || got.Entries[0].Line.First != "seen too" || got.Entries[0].Line.Changes != 2 || got.More {
 		t.Errorf("%q more=%t %v", notes(got), got.More, err)
 	}
 }
@@ -350,7 +384,7 @@ func TestLatelyKeepsWhatWasShownHoweverMuchHasArrivedSince(t *testing.T) {
 		doc := e.addDoc(t, e.Alex, e.AlexCol, fmt.Sprint("Bill ", i), "application/pdf", fmt.Sprintf("%064d", i+1))
 		e.exec(t, fmt.Sprintf(`UPDATE documents SET created_at = %d WHERE id = %d`, now+int64(i)+1, doc))
 	}
-	want := append(arrived, "newer", "group", "group too")
+	want := append(arrived, "newer", "group")
 	got := e.latelyAnswer(t, e.Alex, "?count=2"+from)
 	if !slices.Equal(notes(got), want) || !got.More {
 		t.Errorf("%q more=%t, want %q", notes(got), got.More, want)

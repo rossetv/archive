@@ -10,9 +10,7 @@
 .dk-things { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 28px 24px; }
 .dk-things .dk-doc { width: 122px; }
 .dk-things .dk-doc.coming .dk-via { display: block; overflow-wrap: anywhere; color: var(--colour-text-secondary); }
-/* A group spread out has no box of its own, so its notes are named apart. */
-.dk-things > .dk-note, .dk-things > .dk-pack, .dk-things > .dk-unstacked > .dk-note { width: 156px; }
-.dk-things .dk-hiderow { flex: 0 0 100%; }
+.dk-things > :is(.dk-note, .dk-pack) { width: 156px; }
 .dk-rest { display: grid; place-content: center; max-width: 100px; height: 172px; font-size: var(--font-size-callout); text-align: center; color: var(--colour-text-secondary); }
 .dk-older { display: block; margin: 8px 0 0 128px; }
 
@@ -27,13 +25,10 @@
   .dk-day h3 small { margin: 0; }
   .dk-things { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); align-items: start; gap: 22px 16px; }
   .dk-things .dk-doc { grid-column: span 2; width: auto; }
-  .dk-things > .dk-note, .dk-things > .dk-pack, .dk-things > .dk-unstacked > .dk-note { grid-column: span 3; width: auto; }
+  .dk-things > :is(.dk-note, .dk-pack) { grid-column: span 3; width: auto; }
   /* Notes start a row of their own under the papers. */
-  .dk-things > :is(.dk-doc, .dk-rest) + :is(.dk-note, .dk-pack),
-  .dk-things > :is(.dk-doc, .dk-rest) + .dk-unstacked > .dk-note:first-child { grid-column: 1 / span 3; }
+  .dk-things > :is(.dk-doc, .dk-rest) + :is(.dk-note, .dk-pack) { grid-column: 1 / span 3; }
   .dk-things .dk-rest { grid-column: span 2; max-width: none; height: auto; align-self: center; }
-  .dk-things .dk-more { grid-column: span 4; justify-self: start; }
-  .dk-things .dk-hiderow { grid-column: 1 / -1; }
   .dk-older { margin-left: 0; }
 }
 @media (pointer: coarse) {

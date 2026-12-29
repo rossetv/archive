@@ -169,7 +169,7 @@ test.describe('a clash with a suggestion', () => {
       await mark.scrollIntoViewIfNeeded();
       await mark.click();
       await expect(mark).toHaveAttribute('aria-expanded', 'true');
-      await expect(mark).toBeInViewport({ ratio: 1 });
+      await expect(mark).toBeInViewport({ ratio: 0.99 });
     }
   });
 

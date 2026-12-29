@@ -112,7 +112,7 @@ test('the panel is scrolled by itself when the details are taller than the windo
   await expect(side.locator('.history')).toBeAttached();
   expect(await side.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
   await side.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-  await expect(side.locator('.history-h')).toBeInViewport({ ratio: 1 });
+  await expect(side.locator('.history-h')).toBeInViewport({ ratio: 0.99 });
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 

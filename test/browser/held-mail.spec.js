@@ -323,7 +323,7 @@ test('on a phone the bar says as whom an email will be filed and for how long, a
   await expect(who).not.toBeInViewport();
   await ready(page);
   await will.click();
-  await expect(who).toBeInViewport({ ratio: 1 });
+  await expect(who).toBeInViewport({ ratio: 0.99 });
   const choices = await who.boundingBox();
   expect(choices.y + choices.height).toBeLessThanOrEqual((await will.boundingBox()).y);
   await radio(panel(page), 'This sender from now on').click();

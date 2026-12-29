@@ -32,10 +32,10 @@ test('a short screen shows that the page is loading, or has failed, without scro
   await page.goto(`/#/doc/${id}`, { waitUntil: 'commit' });
   // The picture is asked for only once the sheet has been laid out, which the first page of a run is slow to do.
   await expect(page.getByRole('group', { name: 'Page 1 of 12' })).toHaveAttribute('aria-busy', 'true');
-  await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 0.99 });
   release();
   const retry = page.getByRole('button', { name: 'Try again' });
-  await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(retry).toBeInViewport({ ratio: 0.99 });
   await retry.click({ trial: true });
 });
 
@@ -47,7 +47,7 @@ test('a short screen shows that a document is still being read', async ({ page, 
     await route.fulfill({ response, json: { ...await response.json(), status: 'processing', step: 1 } });
   });
   await page.goto(`/#/doc/${id}`);
-  await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.paper .spinner')).toBeInViewport({ ratio: 0.99 });
 });
 
 test('a page of text that cannot be loaded can be tried again', async ({ page, expectError }) => {

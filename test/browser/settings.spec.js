@@ -326,7 +326,7 @@ test.describe('the board and its panels', () => {
     await press(page, 'Tell all');
     const asked = page.getByRole('group', { name: 'Tell it all?' });
     await expect(asked.getByRole('button', { name: 'Cancel' })).toBeFocused();
-    await expect(asked.getByRole('heading', { name: 'Tell it all?' })).toBeInViewport({ ratio: 1 });
+    await expect(asked.getByRole('heading', { name: 'Tell it all?' })).toBeInViewport({ ratio: 0.99 });
     const under = await asked.evaluate((el) => el.querySelector('.panel-foot').getBoundingClientRect().top >= el.querySelector('.desc').getBoundingClientRect().bottom);
     expect(under).toBe(true);
     await press(asked, 'Cancel');

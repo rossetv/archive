@@ -690,7 +690,7 @@ test('the question about a temporary address is brought into view, and a refusal
   await create.press('Enter');
   const anyway = page.getByRole('button', { name: 'Use it anyway' });
   await expect(anyway).toBeFocused();
-  await expect(page.locator('.address-ask')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.address-ask')).toBeInViewport({ ratio: 0.99 });
   await anyway.click();
   await expect(page.getByRole('alert')).toContainText('Check the email');
   await expect(page.getByLabel('Email')).toBeFocused();

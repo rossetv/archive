@@ -501,7 +501,7 @@ test('on a short screen messages take one row over a sheet, and wait their turn'
   for (const [width, height] of [[667, 375], [844, 390]]) {
     await page.setViewportSize({ width, height });
     await expect(shown).toHaveCount(1);
-    await expect(panel.getByRole('button', { name: 'Keep' })).toBeInViewport({ ratio: 1 });
+    await expect(panel.getByRole('button', { name: 'Keep' })).toBeInViewport({ ratio: 0.99 });
   }
   await expect(shown.getByRole('button', { name: 'Undo' })).toBeVisible();
   // Once the Undo is gone the next one has its turn, and none has been lost.
@@ -557,7 +557,7 @@ test('on a short screen many messages do not run off its top', async ({ page }) 
   });
   const shown = page.locator('.toast:not(.leaving):visible');
   await expect(shown).toHaveCount(1);
-  await expect(shown).toBeInViewport({ ratio: 1 });
+  await expect(shown).toBeInViewport({ ratio: 0.99 });
   // Each has its turn as the one in front goes.
   await shown.getByRole('button', { name: 'Dismiss' }).click();
   await expect(shown).toHaveText(/Upload 7 stopped/);

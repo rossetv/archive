@@ -11,7 +11,7 @@
 
 /* ---------- the board ---------- */
 /* The page's own padding is for a list that scrolls under the bar; the board starts and ends closer. */
-.sboard.board-wrap { width: min(1240px, 100%); margin: calc(var(--space-8) * -1) auto -36px; }
+.sboard.board-wrap { zoom: var(--window-scale); width: min(1240px, 100%); margin: calc(var(--space-8) * -1) auto -36px; }
 .sboard .board-head { display: flex; align-items: center; justify-content: space-between; height: 44px; margin-bottom: var(--space-12); }
 .sboard .health-line { display: inline-flex; align-items: center; gap: var(--space-8); height: var(--size-control); margin-right: calc(var(--space-14) * -1); padding: 0 var(--space-14); border-radius: var(--radius-pill); font-size: var(--font-size-callout); color: var(--colour-text-secondary); transition: background-color var(--duration-quick), color var(--duration-quick); }
 .sboard .health-line:hover { background: var(--colour-fill); color: var(--colour-text-primary); }

@@ -54,7 +54,8 @@ export function secretField({ label, saved, moved, hint = 'Never shown again.' }
   return {
     el, check,
     value: () => (removed ? null : value || undefined),
-    type() { if (!typed) { removed = false; field(); } typed.focus(); },
+    // The field, shown for typing into: the caller gives it the keyboard, as its panel may not be shown yet.
+    type() { if (!typed) { removed = false; field(); } return typed; },
     reset() { removed = false; value = ''; if (typed) typed.value = ''; },
   };
 }

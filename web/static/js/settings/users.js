@@ -1008,7 +1008,8 @@ async function fill(p, arg) {
     p.body.replaceChildren(el);
     drawAll();
     el.classList.toggle('turned', Boolean(moved));
-    if (view === 'people' && who === 'invite') card.querySelector('input')?.focus();
+    const first = view === 'people' && who === 'invite' && card.querySelector('input');
+    if (first) p.focus(first, {});
   }
   show();
 }

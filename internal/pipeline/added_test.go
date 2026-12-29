@@ -19,7 +19,7 @@ func withNote(data []byte, text string) []byte {
 	return bytes.Replace(data, []byte("/MediaBox [0 0 612 792]"), []byte("/MediaBox [0 0 612 792] "+annot), 1)
 }
 
-var typedNote = strings.TrimSpace(strings.Repeat("Paid from the household account. ", 9))
+var typedNote = strings.TrimSpace(strings.Repeat("Paid from the household account. ", 12))
 
 func TestAPageSomebodyWroteOnIsReadFromItsPicture(t *testing.T) {
 	t.Parallel()

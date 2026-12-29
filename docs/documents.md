@@ -47,19 +47,19 @@ Press Enter, and Archive answers with what it would add, here an attribute calle
 
 **Add as written** adds your words as an instruction, word for word. With no working AI key, that is all the box does. The box on the Filing tile only ever does that, then for a few seconds offers **Also the 218 filed?** (your number) beside **Undo**, which shows the cost before going through [those](#documents-already-filed).
 
-The panel has two parts. **How to file** is the sheet of instructions, which hold for every document. **What it notes on each one**, beside it, lists the attributes, each with a rule of its own. Where an instruction disagrees with an attribute's rule, the instruction wins.
+The panel has two parts. **How to file** is the sheet of instructions, which hold for every document. **Details it fills in**, beside it, lists the attributes, each with a rule of its own. Where an instruction disagrees with an attribute's rule, the instruction wins.
 
 ### Instructions
 
 Each is numbered and written in plain words. By default the AI writes a full date in a title or note as 2026-03-14 (date fields still show 3 Dec 2026); that is an instruction you can edit or delete. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so you may speak of past or future dates.
 
-What the box adds goes to the top, so it wins where two disagree. Edits, moves and deletions save by themselves. Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
+What the box adds goes to the top, so it wins where two disagree. A move or a deletion saves at once, as does anything else you press. Words you type hold only once you press **Save** (or Enter). Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
 
 When you save an instruction or an attribute's rule, the AI checks it:
 
-- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this** or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**.
+- Two instructions that clash are both marked **Clashes with line N**, with a suggestion. Accept it (**Use this**, **Use both** where both lines change, or **Merge into one**), answer the question it asks instead, or press **Keep both as they are**.
 - Two that ask for the same thing are marked **Says the same as line N**, with one offered for both.
-- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber; **This could be clearer** under a rule), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. An instruction in a clash shows only the clash until you change or keep it.
+- An instruction or rule that filing cannot follow says **Can't work** (red) or **Could be better** (amber), with the reason and, where there is one, a suggestion: press **Use this** (**Use this rule** while you make an attribute of your own) or **Keep mine**. On the sheet, press that row to see them; it opens by itself after a save. Under an attribute’s rule they stand open, headed **Can't work** or **This could be clearer**. An instruction in a clash shows only the clash until you change or keep it.
 - One the AI has yet to judge says **Not checked yet**, or why its check failed, with **Try again**. Fixed collection rules, such as "email from this address", are not checked.
 
 Clashes and those that can't work also wait in **Activity**, as a note on the pile, for those who may change settings (for collection rules, who also see every collection).
@@ -68,7 +68,7 @@ The check never blocks a save. It uses your own AI key and the model you chose f
 
 ## Attributes
 
-Every document has a title, a date and a collection. Everything else is an attribute that you choose, during setup or later in **Settings, Filing**, under **What it notes on each one** and **It could also note**.
+Every document has a title, a date and a collection. Everything else is an attribute that you choose, during setup or later in **Settings, Filing**, under **Details it fills in** and **It could also fill in**.
 
 | Ready-made | |
 |---|---|
@@ -79,7 +79,7 @@ Every document has a title, a date and a collection. Everything else is an attri
 
 On an attribute's own page you can:
 
-- rename it and reword its rule (**What to write here**), ready-made ones included;
+- rename it and reword its rule (**What to write here**), ready-made ones included, then press **Save**;
 - limit it to some collections, under **On documents in**, **Only some**. The AI fills it in only there;
 - under **When it isn't sure**, choose **Ask me**, so that a document waits for your answer in **Activity**, or **Leave it empty**;
 - rename, merge (**Same as…**) and delete the names it knows. Archive remembers a merged or renamed name, so you do not merge it twice;
@@ -97,7 +97,7 @@ To change several documents at once, [pick them](#browse) in the Library: tags a
 
 ### Digital or scanned
 
-Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also note** only offers it, with **Fill in**.
+Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also fill in** turns it on and only offers those, with **Fill in**.
 
 - A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. A PDF locked with a password stays empty.
 

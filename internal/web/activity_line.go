@@ -700,14 +700,16 @@ func netPatch(saves []*attrchange.Change) (was, now attrchange.Patch) {
 	return was, now
 }
 
-// patched lists what a patch changed, and whether all of it came back to what
-// it was.
+// patched lists what a patch changed, without what came back to what it was,
+// or all of it where nothing else did.
 func patched(was, now attrchange.Patch) (words []string, back bool) {
-	back = true
-	add := func(word string, changed, same bool) {
-		if changed {
+	var same []string
+	add := func(word string, changed, again bool) {
+		switch {
+		case changed && again:
+			same = append(same, word)
+		case changed:
 			words = append(words, word)
-			back = back && same
 		}
 	}
 	add("name", now.Name != nil, equal(was.Name, now.Name))
@@ -718,7 +720,10 @@ func patched(was, now attrchange.Patch) (words []string, back bool) {
 		(now.Everywhere == nil || equal(was.Everywhere, now.Everywhere)) && (now.Collections == nil || collections))
 	add("answer when unsure", now.Ask != nil, equal(was.Ask, now.Ask))
 	add("place on rows", now.OnRows != nil, equal(was.OnRows, now.OnRows))
-	return words, back && len(words) > 0
+	if len(words) == 0 {
+		return same, len(same) > 0
+	}
+	return words, false
 }
 
 func equal[T comparable](a, b *T) bool { return a != nil && b != nil && *a == *b }

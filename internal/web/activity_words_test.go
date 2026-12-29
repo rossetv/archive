@@ -75,6 +75,25 @@ func TestSettingsThatAreNoPartOfAnAttributeAreNotNamedAsOne(t *testing.T) {
 	}
 }
 
+func TestWhatCameBackToWhatItWasIsNotSaidToBeChanged(t *testing.T) {
+	yes, no, rule, was := true, false, "The day it ends.", "The end."
+	save := func(old, now attrchange.Patch) claudeEntry {
+		return claudeEntry{batch: "b", attr: &attrchange.Change{Batch: "b", Key: "expires", Name: "Expires", Action: "edit", Old: old, New: now}}
+	}
+	// Newest first.
+	saves := []claudeEntry{
+		save(attrchange.Patch{On: &no}, attrchange.Patch{On: &yes}),
+		save(attrchange.Patch{Rule: &rule}, attrchange.Patch{Rule: &was}),
+		save(attrchange.Patch{Rule: &was}, attrchange.Patch{Rule: &rule}),
+	}
+	if got := (&lineFacts{}).sentence(saves); got != "Turned on ‘Expires’" {
+		t.Errorf("%q", got)
+	}
+	if got := (&lineFacts{}).sentence(saves[1:]); !strings.Contains(got, "put it back") {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestAThingThatSaysHowManyPapersIsNotCountedAgainAndTwoAreBoth(t *testing.T) {
 	e := newDocsEnv(t)
 	other, title := e.other(t), "Gas bill"

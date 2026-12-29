@@ -178,7 +178,7 @@ export function ask(r, impact, from, { then, others = 0, body, failed } = {}) {
     }, { danger: true });
     cancel = h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
     return {
-      body: [h('p', null, 'Undoing that deletes it, and clears it from its documents, which keep everything else.'),
+      body: [h('p', null, 'Undoing that deletes it, and clears it from its papers, which keep everything else.'),
         h('div', { class: 'impact' }, lines), others > 0 && h('p', null, others === 1 ? 'The other change is taken back too.' : `The other ${others} changes are taken back too.`), h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.'), note],
       foot: [cancel, btn],
     };

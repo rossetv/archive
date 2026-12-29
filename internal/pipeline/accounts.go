@@ -140,7 +140,11 @@ func accountCases(ctx context.Context, q db.Queryer, set attributes.Set, text do
 		if err != nil {
 			return nil, nil, err
 		}
-		ids := idmatch.Find(text.all, book.ids)
+		// The end of an IBAN is no account that has another IBAN.
+		banked := book.banked()
+		ids := slices.DeleteFunc(idmatch.Find(text.all, book.ids), func(id string) bool {
+			return !isIBAN(bare(id)) && banked[book.owner[idmatch.Norm(id)]] && !idmatch.PrintedApart(text.all, id)
+		})
 		if len(ids) > 0 {
 			found[x.Key] = ids
 		}

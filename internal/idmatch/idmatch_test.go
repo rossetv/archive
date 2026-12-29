@@ -114,6 +114,29 @@ func TestAnIDIsNotReadOutOfAPaymentCardsNumber(t *testing.T) {
 	}
 }
 
+func TestAnIDInsideAnIBANIsFoundOnlyAsTheNumberAtItsEnd(t *testing.T) {
+	const german, british = "DE35 0000 0012 3456 7890 12", "GB65 ACME 0000 0012 3456 78"
+	for _, c := range []struct {
+		text, known string
+		want        bool
+	}{
+		{"Pay to " + german + ".", "3456 7890", false},
+		{"Pay to " + german + ".", "0000 0012", false},
+		{"Pay to " + strings.ToLower(german), "3456-7890", false},
+		{"Pay to " + british, "345678", false},
+		{"Pay to " + british, "0012345678", true},
+		{"Pay to " + british, "00-00-00 12345678", true},
+		{"Pay to " + british, british, true},
+		{"Pay to " + german + ", customer 3456 7890", "3456 7890", true},
+		{german + " 2026-01", "7890 12 2026", true},
+		{"DE36 0000 0012 3456 7890 12", "3456 7890", true}, // its check digits fail
+	} {
+		if got := Printed(c.text, c.known); got != c.want {
+			t.Errorf("Printed(%q, %q) = %v", c.text, c.known, got)
+		}
+	}
+}
+
 func TestAnIDIsFoundWhateverStandsBesideIt(t *testing.T) {
 	for _, c := range []struct{ text, known string }{
 		{"1234 5678 01/12/2026", "1234 5678"},

@@ -44,14 +44,21 @@ func Find(text string, known []string) []string {
 			t.add(id)
 		}
 	}
-	return t.scan(text)
+	return t.scan(text, false)
 }
 
 // Printed reports whether text prints id, however short it is.
 func Printed(text, id string) bool {
 	var t trie
 	t.add(id)
-	return len(t.scan(text)) > 0
+	return len(t.scan(text, false)) > 0
+}
+
+// PrintedApart is Printed for an ID that is not merely the end of an IBAN.
+func PrintedApart(text, id string) bool {
+	var t trie
+	t.add(id)
+	return len(t.scan(text, true)) > 0
 }
 
 // Near reports whether one character put in, left out or changed, or two
@@ -166,10 +173,13 @@ func (t *trie) add(id string) {
 }
 
 // scan returns how text prints each ID in the trie. A printed ID starts and ends
-// at a word's edge, and is no mere part of a payment card's number. It holds
-// several joiners together only where it was written with one.
-func (t *trie) scan(text string) []string {
+// at a word's edge, and is no mere part of a payment card's number or of an IBAN,
+// but for the account number that ends one, unless apart is set. It holds several
+// joiners together only where it was written with one.
+func (t *trie) scan(text string, apart bool) []string {
 	var found []string
+	var ibans []group
+	looked := false
 	seen := map[*trie]bool{}
 	var prev rune
 	for start, first := range text {
@@ -196,13 +206,58 @@ func (t *trie) scan(text string) []string {
 			_, width := utf8.DecodeRuneInString(text[start+i:])
 			end := start + i + width
 			after, _ := utf8.DecodeRuneInString(text[end:])
-			if node.end && !seen[node] && (!wordRune(r) || !wordRune(after)) && !partOfCard(text, start, end) {
+			if !node.end || seen[node] || wordRune(r) && wordRune(after) {
+				continue
+			}
+			if !looked {
+				ibans, looked = printedIBANs(text), true
+			}
+			if !partOfCard(text, start, end) && !partOfIBAN(text, ibans, group{start, end}, apart) {
 				seen[node] = true
 				found = append(found, text[start:end])
 			}
 		}
 	}
 	return found
+}
+
+var ibanStart = regexp.MustCompile(`(?i)[A-Z]{2}[0-9]{2}`)
+
+// printedIBANs finds the IBANs in text whose check digits add up.
+func printedIBANs(text string) (out []group) {
+	for _, at := range ibanStart.FindAllStringIndex(text, -1) {
+		before, _ := utf8.DecodeLastRuneInString(text[:at[0]])
+		left := ibanLength[strings.ToUpper(text[at[0]:at[0]+2])]
+		if left == 0 || wordRune(before) {
+			continue
+		}
+		end, run := at[0], 0
+		for i, r := range text[at[0]:] {
+			if joiner(r) && run < maxRun {
+				run++
+				continue
+			}
+			if left == 0 || !wordRune(r) {
+				break
+			}
+			left, run, end = left-1, 0, at[0]+i+utf8.RuneLen(r)
+		}
+		after, _ := utf8.DecodeRuneInString(text[end:])
+		if left == 0 && !wordRune(after) && !BadIBAN(text[at[0]:end]) {
+			out = append(out, group{at[0], end})
+		}
+	}
+	return out
+}
+
+// partOfIBAN reports whether g is some of the characters of one of the IBANs. The
+// end of one is the account's number, unless it is so short that it is only the
+// last of its groups; with apart set it counts as a part too.
+func partOfIBAN(text string, ibans []group, g group, apart bool) bool {
+	return slices.ContainsFunc(ibans, func(i group) bool {
+		inside := g.start >= i.start && g.end <= i.end && g != i
+		return inside && (apart || g.end != i.end || utf8.RuneCountInString(Norm(text[g.start:g.end])) <= 6)
+	})
 }
 
 // cards are the groups a payment card's number is printed in, the last two with

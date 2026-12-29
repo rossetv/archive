@@ -184,6 +184,39 @@ test('closed while an answer is pointed at, the paper is on the page being read'
   await expect(label(page)).toHaveText('Page 1 of 3');
 });
 
+const closings = {
+  'the cross': (page) => button(page.getByRole('dialog', { name: 'Papers that need you' }), 'Close').click(),
+  Escape: (page) => page.keyboard.press('Escape'),
+};
+for (const [how, close] of Object.entries(closings)) {
+  test(`turned to another page and closed by ${how}, the paper is on that page and can be answered`, async ({ page }) => {
+    await open(page, { grown: true });
+    await button(page, 'Next page').click();
+    await expect(label(page)).toHaveText('Page 2 of 3');
+    await close(page);
+    await expect(page.locator('.dk-dim, .dk-grown')).toHaveCount(0);
+    await expect(label(page)).toHaveCount(1);
+    await expect(label(page)).toHaveText('Page 2 of 3');
+    await expect(page.locator('.rv-page[data-big]')).toHaveAttribute('data-page', '2');
+    await ready(page);
+    await button(bar(page), 'Another date…').click();
+    await expect(bar(page).locator('#rv-input')).toBeVisible();
+  });
+}
+
+test('closed while an answer is pointed at, the paper is on the page turned to before', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a finger does not point');
+  await open(page, { grown: true });
+  await button(page, 'Next page').click();
+  await expect(label(page)).toHaveText('Page 2 of 3');
+  await button(bar(page), ON_THREE).hover();
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dk-dim, .dk-grown')).toHaveCount(0);
+  await expect(label(page)).toHaveCount(1);
+  await expect(label(page)).toHaveText('Page 2 of 3');
+});
+
 // Where on its page the suggested answer was read, in place of where it was.
 const placeAt = (page, box) => page.route('**/api/documents/*/review', async (route) => {
   const response = await route.fetch();

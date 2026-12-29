@@ -212,8 +212,7 @@ function found() {
 
 export function shrink() {
   unsee();
-  // The page being read is the one the desk shows.
-  paged();
+  if (!V.scrolled) V.at = first();
   V.grown = false;
   found();
   if (S) moved();
@@ -799,7 +798,7 @@ function see(value) {
   // In sight already: nothing moves. Pages part way through a slide are not yet where they will be.
   const still = !el.querySelector('.rv-pages').getAnimations().length;
   if (still && (m && r.width && r.top > room.top + 24 && r.bottom < lid.top - 8 && r.left >= room.left && r.right <= room.right || !m && place.page - 1 === V.at)) return;
-  V.home ??= standing(el);
+  V.home ??= { ...standing(el), at: V.at };
   V.zoomed = frame(el, q, { smooth: true, at: place.page });
   requestAnimationFrame(paged);
 }
@@ -831,6 +830,7 @@ function goHome() {
   V.bound = null;
   if (V.grown) {
     restore(sheet(), home);
+    V.at = home.at;
     V.zoomed = home.close;
     requestAnimationFrame(paged);
     return;

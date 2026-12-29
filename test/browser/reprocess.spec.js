@@ -110,6 +110,8 @@ test('a fill shows its cost before it starts, runs to the end and lists what it 
   await expect(running.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '0');
   // Over a reload, and no second one is offered.
   await page.reload();
+  // The run stands beside the list until the detail has loaded, and then in the detail.
+  await expect(nameField(page)).toHaveValue(a.name);
   await expect(running).toBeVisible();
   await expect(fillButton(page)).toBeHidden();
   const stop = running.getByRole('button', { name: 'Stop' });

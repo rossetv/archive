@@ -19,10 +19,6 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 )
 
-// naming is the turn of the one paper that may make new names: it lasts until
-// they are written, so that the next paper is given them.
-var naming turn
-
 // turn is held by one at a time. Waiting for it does not take it.
 type turn struct {
 	mu   sync.Mutex
@@ -195,7 +191,7 @@ func (p *Pipeline) nameOnce(ctx context.Context, provider string, d document, la
 		return false, err
 	}
 	for {
-		if err := naming.wait(ctx); err != nil {
+		if err := p.naming.wait(ctx); err != nil {
 			return false, err
 		}
 		makes, others, err := p.newNames(ctx, pr, *in, *res, last)
@@ -203,26 +199,26 @@ func (p *Pipeline) nameOnce(ctx context.Context, provider string, d document, la
 			return false, err
 		}
 		if !others {
-			if !naming.take() {
+			if !p.naming.take() {
 				continue
 			}
 			// One may have been made just before the turn was taken.
 			if _, others, err = p.newNames(ctx, pr, *in, *res, last); err == nil && !others {
 				return true, nil
 			}
-			naming.end()
+			p.naming.end()
 			if err != nil {
 				return false, err
 			}
 		}
 		err = p.request(ctx, provider, d.id, func() error {
-			if !naming.take() {
+			if !p.naming.take() {
 				return errTurnTaken
 			}
 			keep := false
 			defer func() {
 				if !keep {
-					naming.end()
+					p.naming.end()
 				}
 			}()
 			names, err := p.namesFor(ctx, in.Attributes, "", pr, last)

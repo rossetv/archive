@@ -117,7 +117,7 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	held := false
 	defer func() {
 		if held {
-			naming.end()
+			p.naming.end()
 		}
 	}()
 	// All calls in one report, so that only the outcome counts towards the

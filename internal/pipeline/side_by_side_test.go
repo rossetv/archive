@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/pdf"
 )
 
@@ -36,6 +37,12 @@ type holdingAI struct {
 	drawn    atomic.Int32  // pages drawn for reading
 	// refused is a page no request holding it is taken with; set, nothing is held.
 	refused atomic.Int32
+	// takesFirst answers a request that begins at page 1 without holding it.
+	takesFirst bool
+	// refusing answers every request as one sent too fast.
+	refusing  atomic.Bool
+	refusedAt atomic.Int32 // requests so answered
+	taken     atomic.Int32 // pages of the requests answered well
 }
 
 var sentImage = regexp.MustCompile(`data:image/jpeg;base64,([A-Za-z0-9+/=]+)`)
@@ -44,7 +51,7 @@ var sentImage = regexp.MustCompile(`data:image/jpeg;base64,([A-Za-z0-9+/=]+)`)
 // tell which pages a request holds.
 func holdReading(t *testing.T, e *env) *holdingAI {
 	t.Helper()
-	h := &holdingAI{arrivals: make(chan *heldCall, 100), open: make(chan struct{})}
+	h := &holdingAI{arrivals: make(chan *heldCall, 1000), open: make(chan struct{})}
 	over := make(chan struct{})
 	e.p.pageImages = func(_ *pdf.Doc, _ context.Context, n int) ([][]byte, error) {
 		h.drawn.Add(1)
@@ -67,11 +74,15 @@ func holdReading(t *testing.T, e *env) *holdingAI {
 			texts = append(texts, map[string]any{"page": i + 1, "text": "Words of " + string(name)})
 		}
 		status := http.StatusOK
-		if bad := int(h.refused.Load()); bad != 0 {
+		switch bad := int(h.refused.Load()); {
+		case h.refusing.Load():
+			status = http.StatusTooManyRequests
+		case bad != 0:
 			if slices.Contains(c.pages, bad) {
 				status = http.StatusBadRequest
 			}
-		} else {
+		case h.takesFirst && c.pages[0] == 1:
+		default:
 			h.arrivals <- c
 			select {
 			case status = <-c.answer:
@@ -80,10 +91,14 @@ func holdReading(t *testing.T, e *env) *holdingAI {
 				return
 			}
 		}
+		if status == http.StatusTooManyRequests {
+			h.refusedAt.Add(1)
+		}
 		if status != http.StatusOK {
 			w.WriteHeader(status)
 			return
 		}
+		h.taken.Add(int32(len(c.pages))) //nolint:gosec // a few pages
 		answer, _ := json.Marshal(map[string]any{"pages": texts})
 		_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
 			"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(answer)}}}}})
@@ -115,17 +130,28 @@ func (h *holdingAI) next(t *testing.T, n int) []*heldCall {
 // with another of the second name on the same stack.
 func parked(t *testing.T, in, and string) {
 	t.Helper()
+	parkedAll(t, 1, and, in)
+}
+
+// parkedAll waits until n goroutines are blocked with a function named on and
+// on their stack and one of in.
+func parkedAll(t *testing.T, n int, on string, in ...string) {
+	t.Helper()
 	buf := make([]byte, 1<<22)
 	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		found := 0
 		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
 			state, _, _ := strings.Cut(g, "\n")
-			blocked := strings.Contains(state, "[select") || strings.Contains(state, "[chan receive")
-			if blocked && strings.Contains(g, in) && strings.Contains(g, and) {
-				return
+			blocked := strings.Contains(state, "[select") || strings.Contains(state, "[chan ")
+			if blocked && strings.Contains(g, on) && slices.ContainsFunc(in, func(f string) bool { return strings.Contains(g, f) }) {
+				found++
 			}
 		}
+		if found >= n {
+			return
+		}
 	}
-	t.Fatalf("nothing blocked in %s", in)
+	t.Fatalf("fewer than %d blocked in %v", n, in)
 }
 
 // takeFirst answers the call that goes out alone.
@@ -262,5 +288,83 @@ func TestPagesReadBeforeAStopAreKept(t *testing.T) {
 	e.stop()
 	if got := e.str(t, `SELECT group_concat(page) FROM (SELECT page FROM pages WHERE document_id = ? AND source = 'ai' ORDER BY page)`, id); got != "1,2,3,4,9,10,11,12,13,14,15,16" {
 		t.Errorf("pages kept %q", got)
+	}
+}
+
+// workers runs the jobs on n workers in place of the two the env starts with.
+func (e *env) workers(t *testing.T, n int) {
+	t.Helper()
+	e.stop()
+	ctx, cancel := context.WithCancel(context.Background())
+	r := &jobs.Runner{Queue: e.p.Queue, Handlers: e.p.Handlers(), Workers: n, OnRetry: e.p.OnRetry, OnFailed: e.p.OnFailed}
+	done := make(chan struct{})
+	go func() { defer close(done); _ = r.Run(ctx) }()
+	e.stop = func() { cancel(); <-done }
+}
+
+// Not parallel, as above.
+func TestNoMoreThanTwelveBatchesAreHeldWhateverIsRefused(t *testing.T) {
+	const papers, most = 8, 12 * 4 // batches, of four pages each
+	e := newEnv(t, 0)
+	h := holdReading(t, e)
+	h.takesFirst = true
+	// Slots enough for every call, so that only the batches held hold them back.
+	e.p.Limiter.SetLimit(64)
+	e.p.Limiter.FirstPause, e.p.Limiter.MaxPause = 5*time.Millisecond, 10*time.Millisecond
+	var held atomic.Int32 // the most pages drawn and not yet read
+	draw := e.p.pageImages
+	e.p.pageImages = func(d *pdf.Doc, ctx context.Context, n int) ([][]byte, error) {
+		data, err := draw(d, ctx, n)
+		for now := h.drawn.Load() - h.taken.Load(); ; {
+			if was := held.Load(); now <= was || held.CompareAndSwap(was, now) {
+				return data, err
+			}
+		}
+	}
+	e.workers(t, papers)
+	var ids []int64
+	for i := range papers {
+		ids = append(ids, e.upload(t, fmt.Sprintf("scans-%d.pdf", i), scans(24+i)))
+	}
+	calls := h.next(t, 12)
+	// Every paper has stopped drawing.
+	parkedAll(t, papers, "(*Pipeline).ocr", "(*sideBySide).collect", "(*Pipeline).holdBatch")
+	if n := held.Load(); n > most {
+		t.Fatalf("%d pages held, want at most %d", n, most)
+	}
+	h.refusing.Store(true)
+	for _, c := range calls {
+		c.answer <- http.StatusTooManyRequests
+	}
+	for deadline := time.Now().Add(60 * time.Second); h.refusedAt.Load() < 40; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d requests refused", h.refusedAt.Load())
+		}
+	}
+	close(h.open)
+	h.refusing.Store(false)
+	for i, id := range ids {
+		e.status(t, id, "ready")
+		if got := e.pageNumbers(t, id); got != pagesUpTo(24+i) {
+			t.Errorf("paper %d: pages %q", i, got)
+		}
+	}
+	if n := held.Load(); n > most {
+		t.Errorf("%d pages held, want at most %d", n, most)
+	}
+}
+
+// Not parallel, as above.
+func TestAStopEndsTheWaitForAPlaceToDraw(t *testing.T) {
+	e := newEnv(t, 0)
+	h := holdReading(t, e)
+	for range aiCalls {
+		e.p.batches <- struct{}{}
+	}
+	e.upload(t, "scans.pdf", scans(8))
+	parked(t, "(*Pipeline).holdBatch", "(*Pipeline).ocr")
+	e.stop()
+	if n := h.drawn.Load(); n != 0 {
+		t.Errorf("%d pages drawn without a place", n)
 	}
 }

@@ -132,6 +132,13 @@ type Pipeline struct {
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
+	// batches holds one for each call's worth of page pictures a reading has in
+	// memory: across all papers as many as there are calls, so that a provider
+	// refusing them, which keeps them waiting, cannot fill the memory.
+	batches chan struct{}
+	// naming is the turn of the one paper that may make new names: it lasts until
+	// they are written, so that the next paper is given them.
+	naming turn
 	// What is asked of a PDF's page; a test replaces them to fail.
 	hasImage   func(doc *pdf.Doc, ctx context.Context, page int) (bool, error)
 	pageText   func(doc *pdf.Doc, ctx context.Context, page int) (pdf.Text, error)
@@ -159,7 +166,7 @@ func New(d Deps) *Pipeline {
 		d.Now = time.Now
 	}
 	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
-		worked: (*pdf.Doc).Worked, wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
+		worked: (*pdf.Doc).Worked, batches: make(chan struct{}, aiCalls), wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

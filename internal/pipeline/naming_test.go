@@ -231,7 +231,7 @@ func TestAPaperWaitingOutAPauseLetsOthersNameAndEndsWithTheProgram(t *testing.T)
 			return &ai.Error{Kind: ai.Temporary, Pause: true, RetryAfter: time.Hour}
 		})
 		if held {
-			naming.end()
+			e.p.naming.end()
 			err = errors.New("the turn was kept")
 		}
 		ended <- err
@@ -239,7 +239,7 @@ func TestAPaperWaitingOutAPauseLetsOthersNameAndEndsWithTheProgram(t *testing.T)
 	<-refused
 	free, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	if err := naming.wait(free); err != nil {
+	if err := e.p.naming.wait(free); err != nil {
 		t.Fatal("the turn is kept through the pause")
 	}
 	stop()

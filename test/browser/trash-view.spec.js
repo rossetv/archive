@@ -280,6 +280,20 @@ test('on an upright tablet both ways out of a grown paper are on the screen', as
   await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 1 });
 });
 
+test('Tab goes round inside a grown paper', async ({ page, browserName }) => {
+  // Safari reaches every button with Option held.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  await open(page);
+  const car = await grow(page, CAR);
+  const last = car.getByRole('button', { name: 'Delete for good…' });
+  const first = car.getByRole('button', { name: 'Previous paper' });
+  await last.focus();
+  await page.keyboard.press(tab);
+  await expect(first).toBeFocused();
+  await page.keyboard.press(`Shift+${tab}`);
+  await expect(last).toBeFocused();
+});
+
 const ringed = (page) => page.evaluate(() => document.activeElement.matches(':focus-visible'));
 
 test('a name pressed on Claude’s note opens its paper with no keyboard ring', async ({ page }) => {

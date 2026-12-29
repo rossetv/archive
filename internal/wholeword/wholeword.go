@@ -19,7 +19,7 @@ const lineHyphen = '\ue000'
 // with one kind of space, line break, quote and dash.
 type Text struct {
 	folded     []rune
-	start, end []int // of each rune in the text it was folded from
+	start, end []int32 // of each rune in the text it was folded from
 }
 
 // Letters that do not decompose into a plain letter and a mark, and the
@@ -31,9 +31,9 @@ var plain = map[rune]string{
 
 // New folds s.
 func New(s string) Text {
-	var t Text
+	t := Text{make([]rune, 0, len(s)), make([]int32, 0, len(s)), make([]int32, 0, len(s))}
 	add := func(r rune, from, to int) {
-		t.folded, t.start, t.end = append(t.folded, r), append(t.start, from), append(t.end, to)
+		t.folded, t.start, t.end = append(t.folded, r), append(t.start, int32(from)), append(t.end, int32(to)) //nolint:gosec // a page's text is far under 2 GB
 	}
 	for i := 0; i < len(s); {
 		r, size := utf8.DecodeRuneInString(s[i:])
@@ -68,6 +68,9 @@ func New(s string) Text {
 			add('"', from, to)
 		// Soft hyphens, joiners and the like show nothing.
 		case r == 0 || r == '\u00ad' || r >= '\u200b' && r <= '\u200d' || r == '\ufeff':
+		// Nothing to take apart, so it is added without the work of doing so.
+		case r < utf8.RuneSelf:
+			add(unicode.ToLower(r), from, to)
 		default:
 			for _, d := range norm.NFD.String(s[from:to]) {
 				if d >= 0x300 && d <= 0x36f {
@@ -90,19 +93,55 @@ func New(s string) Text {
 	return t
 }
 
+// Wants are values folded once, to be looked for together.
+type Wants struct {
+	byFirst map[rune][][]rune
+}
+
+// Prepare folds each of wants.
+func Prepare(wants []string) Wants {
+	w := Wants{map[rune][][]rune{}}
+	for _, s := range wants {
+		if f := New(s).folded; len(f) > 0 {
+			w.byFirst[key(f[0])] = append(w.byFirst[key(f[0])], f)
+		}
+	}
+	return w
+}
+
+// key is the rune under which a value that starts with r is kept.
+func key(r rune) rune {
+	if r == lineHyphen {
+		return '-'
+	}
+	return r
+}
+
 // Find returns the bytes of the first place where want stands whole in the text.
 func (t Text) Find(want string) (from, to int, ok bool) {
-	w := New(want).folded
-	if len(w) == 0 {
-		return 0, 0, false
-	}
-	for i := range t.folded {
-		// A match does not begin on the dash that ends the line before it.
-		if t.folded[i] == lineHyphen && !hyphen(w[0]) {
+	return t.FindAny(Prepare([]string{want}))
+}
+
+// FindAny returns the bytes of the first place where one of wants stands whole
+// in the text, reading it once: the longest of those that start there.
+func (t Text) FindAny(wants Wants) (from, to int, ok bool) {
+	for i, r := range t.folded {
+		// Most places are inside a word, where nothing whole can start.
+		if i > 0 && wordRune(r) && wordRune(t.folded[i-1]) {
 			continue
 		}
-		if j, ok := t.match(i, w); ok && t.whole(i, j, w) {
-			return t.start[i], t.end[j-1], true
+		end := 0
+		for _, w := range wants.byFirst[key(r)] {
+			// A match does not begin on the dash that ends the line before it.
+			if r == lineHyphen && w[0] != lineHyphen {
+				continue
+			}
+			if j, ok := t.match(i, w); ok && j > end && t.whole(i, j, w) {
+				end = j
+			}
+		}
+		if end > 0 {
+			return int(t.start[i]), int(t.end[end-1]), true
 		}
 	}
 	return 0, 0, false

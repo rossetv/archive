@@ -35,6 +35,8 @@ func TestReviewPlacesAnAnswerOnlyWhereItsWholeFormIsPrinted(t *testing.T) {
 		"an ID inside a longer one":      {field: "account", value: "12345678", page: "Account 9912345678."},
 		"accents and a line's hyphen":    {field: "sender", value: "Société Générale Insurance", page: "Societe Generale Insur-\nance", want: "Societe Generale Insur-\nance"},
 		"a number that looks like money": {field: "number", value: "12345", page: "Invoice 12345", want: "12345"},
+		"a date worded with of":          {field: "date", value: "2022-04-12", page: "on the 12th of April 2022", want: "12th of April 2022"},
+		"a quote too short to search":    {field: "type", value: "Curriculum vitae", printed: "CV", page: "CV attached"},
 		"a type by chance":               {field: "type", value: "Invoice", page: "An invoice follows", place: "not_printed"},
 		"a type the model quoted":        {field: "type", value: "Invoice", printed: "Tax bill", page: "TAX BILL", want: "TAX BILL"},
 		"a type quoted but not there":    {field: "type", value: "Invoice", printed: "Tax bill", page: "An invoice", place: "not_printed"},
@@ -77,6 +79,15 @@ func TestReviewSaysAScannedPageGivesNoPlace(t *testing.T) {
 	exec(t, s, `INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'From Acme Energy', 'ai')`)
 	if got := located(t, s, "sender"); got.Page != 1 || got.Place != "scan" {
 		t.Errorf("page %d, place %q", got.Page, got.Place)
+	}
+}
+
+func TestReviewPrefersQuotedWordsOnALaterPage(t *testing.T) {
+	s := newStore(t)
+	exec(t, s, `UPDATE documents SET doubt = 1, doubts = '[{"field":"sender","why":"w","others":[{"value":"Acme","printed":"ACME Energy Ltd"}]}]' WHERE id = 9`)
+	exec(t, s, `INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'Acme', 'layer'), (9, 2, 'ACME Energy Ltd', 'layer')`)
+	if got := located(t, s, "sender"); got.Page != 2 || got.Printed != "ACME Energy Ltd" {
+		t.Errorf("page %d, printed %q", got.Page, got.Printed)
 	}
 }
 

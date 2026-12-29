@@ -430,92 +430,151 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 
 // locate sets the page each candidate is printed on, where one holds it whole.
 func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, out *api.ReviewResponse) error {
-	if !slices.ContainsFunc(out.Doubts, func(d api.Doubt) bool { return len(d.Candidates()) > 0 }) {
-		return nil
-	}
-	var pages []readPage
-	err := s.each(ctx, "SELECT page, text, source FROM pages WHERE document_id = ? ORDER BY page", []any{id}, func(scan func(...any) error) error {
-		var p readPage
-		var source string
-		err := scan(&p.number, &p.text, &source)
-		p.folded, p.scanned = wholeword.New(p.text), source != "layer"
-		pages = append(pages, p)
-		return err
-	})
-	if err != nil {
-		return err
-	}
+	var seeks []*seek
 	for i := range out.Doubts {
 		field := out.Doubts[i].Field
 		a, _ := set.ByKey(field)
+		kind := a.Kind
+		if field == "date" {
+			kind = attributes.Date
+		}
 		// A title, type, tag, note or list value need not stand on the paper, so
 		// only the words the model quoted are evidence of it.
 		need := field == "date" || field == "sender" || field == "person" ||
 			a.Kind == attributes.ID || a.Kind == attributes.Date || a.Kind == attributes.Amount ||
 			a.Kind == attributes.Text && a.Builtin != "note"
 		for _, c := range out.Doubts[i].Candidates() {
-			kind := a.Kind
-			if field == "date" {
-				kind = attributes.Date
-			}
-			place(c, pages, need, kind, a.Kind == attributes.ID || a.Builtin == "number")
+			seeks = append(seeks, newSeek(c, need, kind, a.Kind == attributes.ID || a.Builtin == "number"))
 		}
+	}
+	if len(seeks) == 0 {
+		return nil
+	}
+	// One page is folded and held at a time, for all the candidates together.
+	err := s.each(ctx, "SELECT page, text, source FROM pages WHERE document_id = ? ORDER BY page", []any{id}, func(scan func(...any) error) error {
+		var number int
+		var text, source string
+		if err := scan(&number, &text, &source); err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(seeks, (*seek).wants) {
+			return nil
+		}
+		folded := wholeword.New(text)
+		for _, k := range seeks {
+			k.look(number, text, folded, source != "layer")
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, k := range seeks {
+		k.settle()
 	}
 	return nil
 }
 
-type readPage struct {
-	number  int
-	text    string
-	folded  wholeword.Text
+// seek looks for where one candidate is printed: the words quoted for it, and,
+// for a value that need stand on the paper, any form it is written in.
+type seek struct {
+	c                *api.Candidate
+	need             bool
+	short            bool     // its quoted words are too short to look for
+	ids              []string // looked for in any spacing
+	quoted, written  *wholeword.Wants
+	byQuote, byValue sighting
+}
+
+// sighting is where on the paper something was found; page is 0 until it is.
+type sighting struct {
+	page    int
+	printed string
 	scanned bool
 }
 
-// place sets where c is printed: the words quoted for it first, then, for a value
-// that need stand on the paper, any form it is written in.
-func place(c *api.Candidate, pages []readPage, need bool, kind attributes.Kind, isID bool) {
-	var tries []func(string) []string
-	// One or two letters are found anywhere and show nothing.
-	usable := func(forms ...string) []string {
-		return slices.DeleteFunc(forms, func(f string) bool { return utf8.RuneCountInString(strings.TrimSpace(f)) <= 2 })
-	}
+// longEnough drops the forms of one or two letters, which are found anywhere and
+// show nothing.
+func longEnough(forms ...string) []string {
+	return slices.DeleteFunc(forms, func(f string) bool { return utf8.RuneCountInString(strings.TrimSpace(f)) <= 2 })
+}
+
+func newSeek(c *api.Candidate, need bool, kind attributes.Kind, isID bool) *seek {
+	k := &seek{c: c, need: need}
 	quoted := c.Printed
 	if quoted != "" {
-		tries = append(tries, func(string) []string { return usable(quoted) })
+		if forms := longEnough(quoted); len(forms) > 0 {
+			w := wholeword.Prepare(forms)
+			k.quoted = &w
+		} else {
+			k.short = true
+		}
 	}
 	if need {
 		id := cmp.Or(c.ID, c.Value)
-		tries = append(tries, func(page string) []string {
-			forms := writtenForms(kind, id)
-			if isID || c.ID != "" {
-				for _, x := range []string{quoted, id} {
-					forms = append(forms, idmatch.Find(page, []string{x})...)
-				}
-			}
-			return usable(forms...)
-		})
+		w := wholeword.Prepare(longEnough(writtenForms(kind, id)...))
+		k.written = &w
+		if isID || c.ID != "" {
+			k.ids = []string{quoted, id}
+		}
 	}
-	for _, forms := range tries {
-		for _, p := range pages {
-			from, to := -1, 0
-			for _, form := range forms(p.text) {
-				if f, t, ok := p.folded.Find(form); ok && (from < 0 || f < from || f == from && t > to) {
-					from, to = f, t
-				}
-			}
-			if from < 0 {
-				continue
-			}
-			// The mark is searched for as the page spells it.
-			c.Page, c.Printed = p.number, oneSpaced(p.text[from:to])
-			if p.scanned {
-				c.Place = api.Scanned
-			}
+	return k
+}
+
+// wants reports whether a later page could still change what is found.
+func (k *seek) wants() bool {
+	return k.byQuote.page == 0 && (k.quoted != nil || k.written != nil && k.byValue.page == 0)
+}
+
+// look searches one page.
+func (k *seek) look(number int, text string, folded wholeword.Text, scanned bool) {
+	if !k.wants() {
+		return
+	}
+	at := func(from, to int) sighting {
+		// The mark is searched for as the page spells it.
+		return sighting{number, oneSpaced(text[from:to]), scanned}
+	}
+	if k.quoted != nil {
+		if from, to, ok := folded.FindAny(*k.quoted); ok {
+			k.byQuote = at(from, to)
 			return
 		}
 	}
-	if !need {
-		c.Place = api.NotPrinted
+	if k.written == nil || k.byValue.page != 0 {
+		return
+	}
+	from, to, ok := folded.FindAny(*k.written)
+	var spelt []string
+	for _, id := range k.ids {
+		spelt = append(spelt, idmatch.Find(text, []string{id})...)
+	}
+	if len(spelt) > 0 {
+		f, t, found := folded.FindAny(wholeword.Prepare(longEnough(spelt...)))
+		if found && (!ok || f < from || f == from && t > to) {
+			from, to, ok = f, t, true
+		}
+	}
+	if ok {
+		k.byValue = at(from, to)
+	}
+}
+
+// settle puts what was found on the candidate.
+func (k *seek) settle() {
+	found := k.byQuote
+	if found.page == 0 {
+		found = k.byValue
+	}
+	if found.page == 0 {
+		if !k.need && !k.short {
+			k.c.Place = api.NotPrinted
+		}
+		return
+	}
+	k.c.Page, k.c.Printed = found.page, found.printed
+	if found.scanned {
+		k.c.Place = api.Scanned
 	}
 }
 
@@ -565,7 +624,7 @@ func dateForms(d time.Time) (forms []string) {
 	for _, y := range years {
 		for _, m := range names {
 			for _, x := range days {
-				forms = append(forms, x+" "+m+" "+y, x+" "+m+", "+y, x+"-"+m+"-"+y, m+" "+x+" "+y, m+" "+x+", "+y)
+				forms = append(forms, x+" of "+m+" "+y, x+" "+m+" "+y, x+" "+m+", "+y, x+"-"+m+"-"+y, m+" "+x+" "+y, m+" "+x+", "+y)
 			}
 		}
 		for _, sep := range []string{"/", ".", "-"} {

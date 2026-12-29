@@ -327,6 +327,8 @@ test.describe('a detail’s page on a slow line', () => {
     const key = await openDetail(page, 'Club');
     await page.getByRole('textbox', { name: 'Name of the detail' }).fill('Society');
     await page.getByRole('textbox', { name: 'Name of the detail' }).press('Enter');
+    // Enter does nothing while a save is on its way: the bar then goes on saying that the rule is not saved.
+    await expect(page.locator('.sb-typed')).toBeHidden();
     await page.getByRole('textbox', { name: 'What to write here' }).fill('The society it comes from.');
     await page.getByRole('textbox', { name: 'What to write here' }).press('Enter');
     await expect.poll(async () => (await stored(page, 'Society'))?.rule).toBe('The society it comes from.');

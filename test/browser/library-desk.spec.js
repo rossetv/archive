@@ -509,3 +509,41 @@ test('two users with one first name are told apart in what Claude did', async ({
   await expect(settings(page, 'Claude')).toContainText('for Sam Reed,');
   await expect(settings(page, 'Claude')).toContainText('for Sam Okafor,');
 });
+
+// The card's questions, each made to be about page 2 of the paper and, where asked, about another field.
+const doubts = async (page, doubt) => {
+  await page.route(/\/api\/documents\/\d+\/review$/, async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    await route.fulfill({ response, json: { ...review, doubts: [{ why: '', ...doubt }] } });
+  });
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), pages: 2 } });
+  });
+  await page.route(/\/pages\/2\?/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="8"/>' }));
+};
+
+test('the card shows the page its question is about', async ({ page }) => {
+  await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.goto('/#/library');
+  const picture = page.locator('.l-desk-asked img');
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?w=(480|800|1200|1600|2400)$/);
+  await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+});
+
+test('a question that names no page shows the first', async ({ page }) => {
+  await doubts(page, { field: 'type', others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.goto('/#/library');
+  await expect(page.locator('.l-note-q')).toHaveText('What kind of paper is it?');
+  await expect(page.locator('.l-desk-asked img')).toHaveAttribute('src', /\/thumb/);
+});
+
+for (const [field, words] of [['sender', 'Someone else…'], ['date', 'Another date…'], ['title', 'Something else…']]) {
+  test(`the last choice for a ${field} says ${words}`, async ({ page }) => {
+    const values = field === 'date' ? ['2026-01-02', '2026-02-03'] : ['North Power', 'South Power'];
+    await doubts(page, { field, others: values.map((value) => ({ value })) });
+    await page.goto('/#/library');
+    await expect(page.locator('.l-note-opts .l-note-opt').last()).toHaveText(words);
+  });
+}

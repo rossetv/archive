@@ -5,7 +5,8 @@ import { icon } from '../icons.js';
 import { face } from '../art.js';
 import { api } from '../api.js';
 import { askLeave } from '../settings/ui.js';
-import { askOf, choices, valueOf } from '../review/answers.js';
+import { askOf, boxLabels, choices, valueOf } from '../review/answers.js';
+import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
 import { asAsked, attributeOf, isAdded, longDate, plural, shown, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
@@ -62,7 +63,10 @@ export function asking() {
   const after = sit.steps.indexOf(step);
   const rest = [...sit.steps.slice(after + 1), ...sit.steps.slice(0, after)].filter((s) => !s.done && !s.others && s.docs.length);
   const open = waiting().length;
-  return { paper: paperOf(step), place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
+  // The page the question is about, which is known once the paper has been read.
+  const doubt = step.data?.doubts[step.at];
+  const page = doubt ? Math.min(doubtPage(doubt), step.data.doc.pages || 1) : 1;
+  return { paper: paperOf(step), page, place: open > 1 ? `1 of ${open}` : 'The last one', behind: [...step.docs.slice(1), ...rest.map(paperOf)] };
 }
 
 // Whether what waits is still to be read, so that nobody knows yet what is asked.
@@ -432,7 +436,7 @@ function choiceNote(step, q) {
     const word = attributeOf(q.field).builtin ? wordFor(q.field).toLowerCase() : wordFor(q.field);
     return { title: `Is the ${word}…`, opts: all.map((v) => pickButton(written(v), v)) };
   }
-  return { title: askOf(q.field), opts: [...all.slice(0, 3).map((v) => pickButton(written(v), v)), toReview('Something else…', step, 'plain')] };
+  return { title: askOf(q.field), opts: [...all.slice(0, 3).map((v) => pickButton(written(v), v)), toReview(boxLabels(q.field)[0], step, 'plain')] };
 }
 
 function personButton(name) {

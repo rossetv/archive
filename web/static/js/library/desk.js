@@ -97,18 +97,19 @@ function fileFor(drawn) {
   return need <= 240 ? 240 : need <= 480 ? 480 : pageWidth(css);
 }
 
-function picture(id, file) {
+function picture(id, file, page = 1) {
   const box = h('span', { class: 'l-desk-picture' });
-  if (file <= 480) showFirstPage(box, { id }, file);
-  else box.append(h('img', { alt: '', decoding: 'async', loading: 'lazy', src: pageSrc(id, 1, file), onerror: (e) => e.currentTarget.remove() }));
+  if (page === 1 && file <= 480) showFirstPage(box, { id }, file);
+  // Only a first page is kept at 240.
+  else box.append(h('img', { alt: '', decoding: 'async', loading: 'lazy', src: pageSrc(id, page, Math.max(480, file)), onerror: (e) => e.currentTarget.remove() }));
   return box;
 }
 
-function sheet(doc, file) {
+function sheet(doc, file, page) {
   const el = h('span', { class: ['l-desk-page', doc.cause === 'locked' && 'l-desk-locked'], 'aria-hidden': 'true' });
   if (doc.cause === 'locked') {
     el.append(svg('svg', { class: 'l-desk-lock', viewBox: '0 0 24 24' }, svg('path', { d: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2' })));
-  } else if (doc.status !== 'processing') el.append(picture(doc.id, file));
+  } else if (doc.status !== 'processing') el.append(picture(doc.id, file, page));
   return el;
 }
 
@@ -330,10 +331,10 @@ function askGroup(front) {
   const among = [doc, ...behind];
   const said = [doc.sender?.name, T.desk.folders.length > 1 && doc.collection?.name].filter(Boolean).join(' · ');
   const file = fileFor(stacked() ? 206 : 250);
-  const hold = kept(`ask-${doc.id}`, [title(doc), doc.cause, behind.slice(0, 2).map((d) => d.id), file], () => h('div', { class: 'l-desk-hold' },
+  const hold = kept(`ask-${doc.id}`, [title(doc), doc.cause, behind.slice(0, 2).map((d) => d.id), file, front.page], () => h('div', { class: 'l-desk-hold' },
     behind.slice(0, 2).map((d, i) => h('span', { class: `l-desk-back l-desk-back-${i + 1}` }, sheet(d, 240))),
     h('a', { class: 'l-card l-desk-asked', href: `#/doc/${doc.id}`, 'data-id': doc.id, 'data-key': `ask-${doc.id}`, 'data-nav': true, 'aria-label': `Look at ${title(doc)}` },
-      sheet(doc, file))));
+      sheet(doc, file, front.page))));
   hold.lastChild.onclick = press(doc.id, among, (a) => a.firstChild);
   const cap = kept(`ask-cap-${doc.id}`, [title(doc), said], () => h('span', { class: 'l-desk-cap l-desk-ask-cap' }, h('b', null, title(doc)), h('i', null, said)));
   return [hold, cap];

@@ -118,6 +118,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 - Spaces, dashes, dots and capitals make no difference: `1234-5678` is the same ID.
 - An account is named after its sender until you give it a name of your own.
 - When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. A letter that prints only that account number goes to the account with the IBAN; where two IBANs end in it, you are asked. Answer **Both, it is one account** and either number finds it from then on.
+- You are asked too when a letter prints an account number with another sort code than the one in your IBAN. Later letters with that sort code follow your answer.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
 - One account that is already there twice, once by its IBAN and once by its number, stays so until you merge the two on **Account**'s page.
 - An account has a wrong ID? On **Account**'s page, press the account and remove the ID under **Its numbers**, after **Add a number** for the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.

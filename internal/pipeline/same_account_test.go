@@ -54,14 +54,7 @@ func TestAnIBANAndTheNumberItEndsInAreOneAccount(t *testing.T) {
 				text += " " + id + " and"
 			}
 			id := e.file(t, text)
-			var offered []string
-			if d := e.review(t, id).Doubts; len(d) == 1 && d[0].Guess != nil {
-				offered = []string{d[0].Guess.ID}
-				for _, o := range d[0].Others {
-					offered = append(offered, o.ID)
-				}
-			}
-			if got := e.held(t, id, "account"); got != c.held || !slices.Equal(offered, c.offer) {
+			if got, offered := e.held(t, id, "account"), e.offered(t, id); got != c.held || !slices.Equal(offered, c.offer) {
 				t.Errorf("held %q, offered %v", got, offered)
 			}
 		})
@@ -126,24 +119,121 @@ func TestAPaperWithOneWritingOfAKnownAccountJoinsIt(t *testing.T) {
 			e.fake.set("account", idAnswer(c.ids[0], c.ids[1:]...))
 			id := e.file(t, "Account "+strings.Join(c.ids, " and "))
 
-			on := 0
-			for i, ids := range c.known {
-				if e.str(t, `SELECT COUNT(*) FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = ? AND v.name = ?`, id, ids[0]) == "1" {
-					on = i + 1
-				}
-			}
-			var offered []string
-			if d := e.review(t, id).Doubts; len(d) == 1 && d[0].Guess != nil {
-				offered = []string{d[0].Guess.ID}
-				for _, o := range d[0].Others {
-					offered = append(offered, o.ID)
-				}
-			}
-			if on != c.on || !slices.Equal(offered, c.offer) {
+			if on, offered := e.landed(t, id, c.known), e.offered(t, id); on != c.on || !slices.Equal(offered, c.offer) {
 				t.Errorf("on account %d, offered %v", on, offered)
 			}
 		})
 	}
+}
+
+func TestANumberWithAnotherSortCodeThanTheIBANsIsAskedAbout(t *testing.T) {
+	t.Parallel()
+	const apart = "Sort code 99-88-77, account number 44556677"
+	for name, c := range map[string]struct {
+		known [][]string
+		ids   []string // the model's, its choice first
+		text  string
+		on    int // the known account it lands on, from 1
+		offer []string
+	}{
+		"the number of a known IBAN":      {[][]string{{sortIBAN}}, []string{"44556677"}, apart, 0, []string{sortIBAN, "99-88-77 44556677"}},
+		"a number known with its IBAN":    {[][]string{{"44556677", sortIBAN}}, []string{"44556677"}, apart, 0, []string{"44556677", "99-88-77 44556677"}},
+		"beside the known IBAN":           {[][]string{{sortIBAN}}, []string{"44556677"}, sortIBAN + " or " + apart, 0, []string{sortIBAN, "99-88-77 44556677"}},
+		"beside a new IBAN":               {nil, []string{sortIBAN, "44556677"}, sortIBAN + " or " + apart, 0, []string{sortIBAN, "99-88-77 44556677"}},
+		"chosen beside a new IBAN":        {nil, []string{"44556677", sortIBAN}, sortIBAN + " or " + apart, 0, []string{sortIBAN, "99-88-77 44556677"}},
+		"a number the model passed over":  {[][]string{{"44556677", sortIBAN}}, []string{""}, apart, 0, []string{"44556677", "99-88-77 44556677"}},
+		"in columns":                      {[][]string{{sortIBAN}}, []string{"4455 6677"}, "Account number Sort code\n4455 6677 998877", 0, []string{sortIBAN, "998877 4455 6677"}},
+		"the sort code last":              {[][]string{{sortIBAN}}, []string{"44556677"}, "Account 44556677, sort code 99-88-77", 0, []string{sortIBAN, "99-88-77 44556677"}},
+		"the IBAN's own sort code":        {[][]string{{sortIBAN}}, []string{"44556677"}, "Sort code 11-22-33, account number 44556677", 1, nil},
+		"the sort code of another number": {[][]string{{sortIBAN}}, []string{"44556677"}, "Collected from account 44556677. Pay us at sort code 99-88-77, account 12121212", 1, nil},
+		"a date before the number":        {[][]string{{sortIBAN}}, []string{"44556677"}, "Sent 01-02-26 about account 44556677", 1, nil},
+		"an IBAN that holds no sort code": {[][]string{{otherIBAN}}, []string{"44556677"}, apart, 1, nil},
+		"an account of its own":           {[][]string{{sortIBAN}, {"99-88-77 44556677"}}, []string{"44556677"}, apart, 2, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			for _, ids := range c.known {
+				e.account(t, ids...)
+			}
+			e.fake.set("account", idAnswer(c.ids[0], c.ids[1:]...))
+			id := e.file(t, c.text)
+
+			if on, offered := e.landed(t, id, c.known), e.offered(t, id); on != c.on || !slices.Equal(offered, c.offer) {
+				t.Errorf("on account %d, offered %q", on, offered)
+			}
+		})
+	}
+}
+
+func TestAnAnswerAboutAnotherSortCodeHoldsForTheNextPaper(t *testing.T) {
+	t.Parallel()
+	for answer, on := range map[string]int{sortIBAN: 1, "99-88-77 44556677": 2} {
+		t.Run(answer, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.account(t, sortIBAN)
+			e.fake.set("account", idAnswer("44556677"))
+			text := "Sort code 99-88-77, account number 44556677"
+			first := e.file(t, text)
+			if _, err := store.New(e.db).Edit(context.Background(), e.alex, first,
+				api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {IDs: []string{answer}}}, Confirm: true}); err != nil {
+				t.Fatal(err)
+			}
+			next := e.file(t, text+", page two")
+			e.status(t, next, "ready")
+			if got := e.landed(t, next, [][]string{{sortIBAN}, {"99-88-77 44556677"}}); got != on {
+				t.Errorf("the next paper is on account %d, want %d", got, on)
+			}
+		})
+	}
+}
+
+func TestAReaderWhoCannotSeeTheAccountIsNotToldOfItsSortCode(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.exec(t, `INSERT INTO collections (name) VALUES ('Medical')`)
+	e.exec(t, `INSERT INTO users (email, name, created_at) VALUES ('sam@example.com', 'Sam', 1)`)
+	e.account(t, "44556677", sortIBAN)
+	e.fake.set("account", idAnswer("44556677"))
+	e.exec(t, `UPDATE documents SET collection_id = (SELECT id FROM collections WHERE name = 'Medical'),
+		owner_id = (SELECT id FROM users WHERE name = 'Sam') WHERE id = ?`, e.file(t, "Account 44556677"))
+	id := e.file(t, "Sort code 99-88-77, account number 44556677")
+
+	kept := authz.Principal{UserID: e.alex.UserID, Perms: authz.View | authz.Edit, Collections: []int64{e.coll}}
+	r, err := store.New(e.db).Review(context.Background(), kept, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Doubts) != 1 || r.Doubts[0].Why != "" || r.Reason != store.ReasonCheckAccount {
+		t.Errorf("told %+v, reason %q", r.Doubts, r.Reason)
+	}
+}
+
+// landed is which of the accounts, from 1, the document is on, 0 for none of them.
+func (e *env) landed(t *testing.T, doc int64, accounts [][]string) int {
+	t.Helper()
+	for i, ids := range accounts {
+		if e.str(t, `SELECT COUNT(*) FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = ? AND v.name = ?`, doc, ids[0]) == "1" {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// offered lists the IDs a document's one question offers, the likeliest first.
+func (e *env) offered(t *testing.T, doc int64) (ids []string) {
+	t.Helper()
+	if d := e.review(t, doc).Doubts; len(d) == 1 && d[0].Guess != nil {
+		ids = []string{d[0].Guess.ID}
+		for _, o := range d[0].Others {
+			ids = append(ids, o.ID)
+		}
+	}
+	return ids
 }
 
 func TestAnIBANLearntFromAPaperKeepsAnotherOneOffTheAccount(t *testing.T) {

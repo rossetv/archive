@@ -204,6 +204,42 @@ test.describe('an action', () => {
   });
 });
 
+// Calls move twice around one frame, with the frames and tasks stepped by hand: whether the time is set once the
+// first call's wait has ended, and once the second's has.
+const twice = (page, move) => page.evaluate(async (move) => {
+  const { A, newlyThere } = await window.appModule('activity/ui.js');
+  const calls = {
+    activity: [() => newlyThere(), () => (A.st ??= {}).since],
+    sitting: [() => w.s.moved(), () => w.s.laid],
+  };
+  const [call, time] = calls[move];
+  if (move === 'activity') A.st = {};
+  const real = [window.requestAnimationFrame, window.setTimeout];
+  const frames = [];
+  const tasks = [];
+  window.requestAnimationFrame = (fn) => frames.push(fn);
+  window.setTimeout = (fn) => tasks.push(fn);
+  try {
+    const frame = () => frames.splice(0).forEach((fn) => fn());
+    call();
+    frame();
+    call();
+    tasks.shift()();
+    const early = Number.isFinite(time());
+    frame();
+    tasks.shift()();
+    return [early, Number.isFinite(time())];
+  } finally {
+    [window.requestAnimationFrame, window.setTimeout] = real;
+  }
+}, move);
+
+test('a second move before a paint is not counted from the first one’s', async ({ page }) => {
+  await page.evaluate(async () => { w.paper(1); await w.open({}); await w.seen(); });
+  expect(await twice(page, 'sitting')).toEqual([false, true]);
+  expect(await twice(page, 'activity')).toEqual([false, true]);
+});
+
 test('two answers to one paper go in one save, and the view hears of the filing before the next paper is drawn', async ({ page }) => {
   const got = await page.evaluate(async () => {
     w.paper(1);

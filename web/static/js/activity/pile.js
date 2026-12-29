@@ -1,6 +1,6 @@
 // The pile: the papers that need an answer, one element in two sizes, on the desk and grown over it. It is mounted once
 // and shows the sitting, which asks and saves; growing gives it another layout and draws nothing anew.
-import { h, clear } from '../dom.js';
+import { h, clear, onceSeen } from '../dom.js';
 import { icon } from '../icons.js';
 import { reasonText, sameName, when } from '../common.js';
 import { parse, replace, waiting } from '../router.js';
@@ -680,7 +680,16 @@ function progress() {
     small(next);
   });
   // "Skip" that comes or goes in a full row moves the answers from under the pointer.
-  if (answer && ['top', 'left', 'width'].some((side) => rect(answer)[side] !== lain[side])) V.changed = performance.now();
+  if (answer && ['top', 'left', 'width'].some((side) => rect(answer)[side] !== lain[side])) shifted();
+}
+
+// The bar has moved: until that is seen, every press is meant for what stood there before.
+function shifted() {
+  const mine = V;
+  // Of two calls before a paint, only the later one says when.
+  const call = mine.shift = {};
+  mine.changed = Infinity;
+  onceSeen(() => { if (mine.shift === call) mine.changed = performance.now(); });
 }
 
 // Whether there is something to go on to, and to go back to: a paper, or a question of this one's.

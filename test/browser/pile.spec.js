@@ -860,6 +860,35 @@ test('"Skip" comes and goes on the desk with the other papers, and leaves the ke
   await expect(skip).toBeHidden();
 });
 
+test('a press on an answer that "Skip" has just moved, before it is painted, files nothing', async ({ page, standin }) => {
+  // Where "Skip" takes room from the answers.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const ids = await papers(page, standin, 2);
+  let come = false;
+  await rows(page, (docs) => docs.filter((d) => d.id === ids[0] || (come && d.id === ids[1])));
+  const sent = answers(page);
+  await page.goto('/#/activity');
+  await readIt(page);
+  // Pressed the moment "Skip" is in the row, on a machine so busy that nothing is painted for a while.
+  const pressed = page.evaluate(() => new Promise((done) => {
+    const skip = document.querySelector('.rv-skip');
+    new MutationObserver((_, seen) => {
+      if (skip.hidden) return;
+      seen.disconnect();
+      for (const until = performance.now() + 400; performance.now() < until;);
+      document.querySelector('.rv-bar [data-main]').click();
+      done();
+    }).observe(skip, { attributeFilter: ['hidden'] });
+  }));
+  come = true;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await pressed;
+  // What a press sends has left by the end of this.
+  await ready(page);
+  await expect(count(page)).toHaveText('2 left');
+  expect(sent).toEqual([]);
+});
+
 test('papers that wait for the same key join the one on show, but not while a key is typed for it', async ({ page, standin }) => {
   const ids = await papers(page, standin, 3);
   let come = 1;

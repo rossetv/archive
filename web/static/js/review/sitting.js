@@ -619,10 +619,11 @@ function begin() {
 // for what stood there before.
 function laid() {
   const mine = R;
-  const { on } = mine;
+  // Of two calls before a paint, only the later one says when.
+  const call = mine.newest = {};
   mine.laid = Infinity;
   onceSeen(() => {
-    if (mine.on !== on) return;
+    if (mine.newest !== call) return;
     mine.laid = performance.now();
     mine.since = Math.min(mine.since, mine.laid);
   });

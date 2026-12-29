@@ -67,7 +67,7 @@ test('"Both" is not offered where the two printed numbers are of different accou
   await page.goto(`/#/review/${id}`);
   await expect(bar(page)).toContainText('Which account is it for?');
   await expect(button(bar(page), 'Another ID…')).toBeVisible();
-  for (const number of ['5530 1188', 'SM-44019']) await expect(bar(page).getByRole('button', { name: number })).toBeVisible();
+  for (const number of ['5530 1188', 'SM-44019']) await expect(bar(page).locator(`[data-value="${number}"]`)).toBeVisible();
   await expect(bar(page).getByRole('button', { name: /^Both/ })).toHaveCount(0);
 });
 

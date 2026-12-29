@@ -227,11 +227,13 @@ async function fill(p, arg) {
   p.onClose(dropLink);
 
   // What was typed in a form is asked about before it goes.
+  let keepEditing; // answers the question below as "Keep editing" does
   async function mayDrop() {
     if (!form?.typed()) return true;
     // An invitation on its way may be made while this is asked, and the form is then gone.
     const { el } = form;
-    const { answer } = askLeave(p.ctx, 'What you typed here is not saved.', undefined, { foot: true });
+    const { answer, stay } = askLeave(p.ctx, 'What you typed here is not saved.', undefined, { foot: true });
+    keepEditing = stay;
     const yes = await answer;
     if (yes) p.clean(el);
     return yes;
@@ -1063,7 +1065,8 @@ async function fill(p, arg) {
   }
 
   const switcher = choice('People or groups', [['people', 'People'], ['groups', 'Groups']], view, async (v) => {
-    if (v === view) return;
+    // Back to the view still on show while leaving it is asked about: that is the answer.
+    if (v === view) { keepEditing?.(); return; }
     asking?.close();
     if (!await mayDrop()) { switcher.set(view); return; }
     dropForm();

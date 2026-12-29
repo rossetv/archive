@@ -1291,3 +1291,13 @@ test('the face chosen is in sight in the row of faces', async ({ page }) => {
   await page.goto('/#/settings/users/invite');
   await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 1 });
 });
+
+test('“People” pressed again while leaving a half-typed invite is asked about keeps the invite', async ({ page }) => {
+  await page.goto('/#/settings/users/invite');
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Half Typed');
+  await panel(page).getByRole('button', { name: 'Groups', exact: true }).click();
+  await expect(panel(page).locator('.asked')).toContainText('Leave without saving?');
+  await panel(page).getByRole('button', { name: 'People', exact: true }).click();
+  await expect(panel(page).locator('.asked')).toHaveCount(0);
+  await expect(panel(page).getByRole('textbox', { name: 'Their name' })).toHaveValue('Half Typed');
+});

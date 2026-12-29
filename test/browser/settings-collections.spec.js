@@ -763,3 +763,25 @@ test('“Added by” offers somebody who has not signed in yet', async ({ page }
   await form.getByRole('button', { name: 'Add' }).click();
   await expect(rows(page).first()).toContainText('Anything Not Yet adds');
 });
+
+test('where a new rule goes stays as picked through another save, and is asked again once that folder is deleted', async ({ page }) => {
+  const id = await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  const form = panel.locator('form.route-add');
+  const goesTo = form.getByRole('combobox', { name: 'Goes to' });
+  await form.getByRole('textbox', { name: 'What it is' }).fill('Wine lists');
+  await goesTo.selectOption({ label: 'Cellar' });
+  const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/collection-rules'));
+  await panel.getByRole('combobox', { name: 'Everything else goes to' }).selectOption({ label: 'Garden' });
+  await reread;
+  await expect(panel.locator('.stand').first()).toContainText('Garden');
+  await expect(goesTo).toHaveValue(String(id('Cellar')));
+
+  await panel.getByRole('button', { name: /^Cellar/ }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await panel.getByRole('button', { name: 'Delete it' }).click();
+  await expect(panel.getByRole('button', { name: /^Cellar/ })).toHaveCount(0);
+  await expect(goesTo).toHaveValue('');
+  await expect(form.getByRole('textbox', { name: 'What it is' })).toHaveValue('Wine lists');
+});

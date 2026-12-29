@@ -135,7 +135,8 @@ export const panel = {
       const held = document.activeElement;
       const follows = next && (held === document.body || held.id === 'panel-title' || next.from?.contains(held));
       if (!find(at)) at = shelved()[0]?.id;
-      if (!find(add.to)) add.to = addTo();
+      // Its folder deleted under a rule half typed, it is asked again: another is not picked for the person.
+      if (!find(Number(add.to))) add.to = add.value.trim() || add.user ? '' : addTo();
       draw();
       fresh = -1;
       if (follows) next.to()?.focus();

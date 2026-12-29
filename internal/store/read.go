@@ -988,6 +988,9 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 	if field == "confirmed" {
 		return "Marked as looking right"
 	}
+	if note, ok := readNoDateNote(field, newV); ok {
+		return note.words()
+	}
 	if field == "date" && len(n) == 1 && n[0] == noDateMark {
 		return "Marked as having no date"
 	}

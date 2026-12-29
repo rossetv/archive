@@ -489,3 +489,97 @@ func TestAThumbnailIsTriedAgainAfterAFailedRead(t *testing.T) {
 		t.Errorf("%d bytes, %v, want a picture once the file reads", len(data), err)
 	}
 }
+
+// Making a very large form's notes part of a page can take longer than a call may.
+func TestAFileAlwaysTooSlowWithItsNotesIsTakenWithoutThem(t *testing.T) {
+	var noted atomic.Int32
+	slowly(t, func(q request) bool {
+		if q.Op == opCount || q.Plain {
+			return false
+		}
+		noted.Add(1)
+		return true
+	}, func(t *testing.T, _ *Engine, d *Doc) {
+		if _, err := d.PageText(t.Context(), 1); !errors.Is(err, ErrTooSlow) {
+			t.Fatalf("slow for the first time: %v, want ErrTooSlow", err)
+		}
+		// As a job's next try does, and then the reading and a look at the pages.
+		time.Sleep(30 * time.Second)
+		for range 3 {
+			for n := 1; n <= 9; n++ {
+				if _, err := d.PageText(t.Context(), n); err != nil {
+					t.Fatalf("text of page %d: %v", n, err)
+				}
+				if _, err := d.ViewPage(t.Context(), n, false); err != nil {
+					t.Fatalf("page %d: %v", n, err)
+				}
+			}
+			time.Sleep(25 * time.Second)
+		}
+		if got := noted.Load(); got != 3 {
+			t.Errorf("%d requests waited on the notes, want 3 before they rest for long", got)
+		}
+	})
+}
+
+// What is read or drawn is kept, so one slow moment must not cost it its notes.
+func TestASlowMomentCostsAFileNoNotes(t *testing.T) {
+	var busy atomic.Bool
+	var plain atomic.Int32
+	slowly(t, func(q request) bool {
+		if q.Plain {
+			plain.Add(1)
+		}
+		return !q.Plain && busy.Load()
+	}, func(t *testing.T, _ *Engine, d *Doc) {
+		busy.Store(true)
+		if _, err := d.PageText(t.Context(), 1); !errors.Is(err, ErrTooSlow) {
+			t.Errorf("at the slow moment: %v, want ErrTooSlow", err)
+		}
+		busy.Store(false)
+		time.Sleep(30 * time.Second)
+		for n := 1; n <= 2; n++ {
+			if _, err := d.PageText(t.Context(), n); err != nil {
+				t.Errorf("page %d after it: %v", n, err)
+			}
+		}
+		if got := plain.Load(); got != 0 {
+			t.Errorf("%d requests went without the notes", got)
+		}
+	})
+}
+
+func TestNotesThatWereTooSlowAreTriedAgainLater(t *testing.T) {
+	var busy atomic.Bool
+	var plain atomic.Bool
+	slowly(t, func(q request) bool {
+		plain.Store(q.Plain)
+		return !q.Plain && busy.Load()
+	}, func(t *testing.T, _ *Engine, d *Doc) {
+		busy.Store(true)
+		_, _ = d.PageText(t.Context(), 1)
+		if _, err := d.PageText(t.Context(), 2); err != nil || !plain.Load() {
+			t.Fatalf("slow twice: %v, without notes: %v", err, plain.Load())
+		}
+		busy.Store(false)
+		time.Sleep(25 * time.Second)
+		if _, err := d.PageText(t.Context(), 2); err != nil || plain.Load() {
+			t.Errorf("later: %v, without notes: %v", err, plain.Load())
+		}
+	})
+}
+
+func TestLeavingASlowFormEarlyDoesNotRestIt(t *testing.T) {
+	slowly(t, func(q request) bool { return q.Op != opCount && !q.Plain }, func(t *testing.T, _ *Engine, d *Doc) {
+		for n := 1; n <= 4; n++ {
+			ctx, leave := context.WithTimeout(t.Context(), 10*time.Second)
+			if _, err := d.ViewPage(ctx, n, false); !errors.Is(err, context.DeadlineExceeded) {
+				t.Errorf("leaving page %d: %v", n, err)
+			}
+			leave()
+		}
+		if _, err := d.ViewPage(t.Context(), 1, false); err != nil {
+			t.Errorf("opened again: %v", err)
+		}
+	})
+}

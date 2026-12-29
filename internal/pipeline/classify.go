@@ -142,11 +142,15 @@ func blank(pages []classify.Page) bool {
 // must be resolved against: a rule saved while the model worked has no id in it.
 func (p *Pipeline) classifyInput(ctx context.Context, d document, only string) (in classify.Input, set collections.Set, err error) {
 	in = classify.Input{Filename: d.filename, SetByPerson: d.bits, Now: p.Now(), Only: only}
-	// Only the pages the prompt shows.
-	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ?1
-		AND (page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page LIMIT ?2)
-		OR page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page DESC LIMIT ?3)) ORDER BY page`,
-		d.id, limits.ClassifyHeadPages, limits.ClassifyTailPages)
+	// Only what the prompt may show, which for a paper of hundreds of pages is not
+	// all of it: the first and last pages with text, and those from the front
+	// until there is surely enough.
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, substr(text, 1, ?2) FROM (
+		SELECT page, text, row_number() OVER (ORDER BY page) AS n, row_number() OVER (ORDER BY page DESC) AS back,
+			sum(min(length(text), ?2)) OVER (ORDER BY page) - min(length(text), ?2) AS before
+		FROM pages WHERE document_id = ?1 AND trim(text, ' ' || char(9, 10, 11, 12, 13)) <> '')
+		WHERE n <= ?3 OR back <= ?4 OR before < 2 * ?2 ORDER BY page`,
+		d.id, classify.MaxTextChars, limits.ClassifyHeadPages, limits.ClassifyTailPages)
 	if err != nil {
 		return in, set, err
 	}
@@ -359,7 +363,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if err != nil {
 			return err
 		}
+		unsure := map[string]bool{} // the accounts the model doubted
 		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
+			// A doubt whose other answers are the same account written another way is none.
+			if q.Value != "" && len(q.Others) > 0 && slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field }) &&
+				len(oneEach(offeredIDs(q))) == 1 {
+				return true
+			}
+			unsure[q.Field] = true
 			// The one known account a document prints is its account, whatever the model doubted.
 			return slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field && len(c.known) == 1 })
 		})
@@ -367,6 +378,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
 		noDate := res.Date == "" && mask&classify.FieldDate == 0 && !kept
 		res.Undated = noDate
+		// A date stored by an earlier reading that cannot be true goes.
+		impossible := noDate && cur.date.Valid
+		res.BadDate = res.BadDate || impossible
 		res.Settle(applies, func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 })
 		allowed := res.Fields &^ mask
 
@@ -390,9 +404,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		badDate := res.BadDate && noDate
-		// A date stored by an earlier reading that cannot be true goes.
-		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
-			badDate = true
+		if impossible {
 			if err := a.set("date", "doc_date", nil, strJSON(cur.date.String), nil); err != nil {
 				return err
 			}
@@ -446,7 +458,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if i >= 0 {
 				doubted = &res.Doubts[i]
 			}
-			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, have.On("sender"), owner)
+			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], have.On("sender"), owner)
 			if err != nil {
 				return err
 			}
@@ -488,38 +500,24 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				}
 			}
 		}
+		if q := res.NoDate; q != nil && q.Doubt != nil && len(q.Doubt.Others) > 0 {
+			if err := noteNoDate(ctx, tx, d.id, q, p.Now()); err != nil {
+				return err
+			}
+		}
 		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
-		if res.NeedsLook || noDate {
-			status, step = "needs_look", fixRetry
-			reason = res.Reason
-			if reason == "" && noDate && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "date" }) {
-				reason = reasonNoDate
-			}
-			if reason == "" && len(res.Doubts) > 0 {
-				reason = StoredReason(res.Doubts[0].Why)
-			}
-			reason = cmp.Or(reason, reasonUnsure)
-			has := mask
-			if kept {
-				has |= classify.FieldDate
-			}
+		if res.NeedsLook {
+			x, ok := have.ByKey("sender")
 			// A missing sender holds a document only where it would be asked about.
-			if x, ok := have.ByKey("sender"); !ok || !applies("sender") || !x.Ask {
-				has |= classify.FieldSender
-			}
-			// A document the model is sure of does without a sender it does not doubt.
-			if !res.Low && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" }) {
-				has |= classify.FieldSender
-			}
-			if a.missing(res, has) {
-				step = a.fix
-			}
+			noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && x.Ask
+			status = "needs_look"
+			step, reason = waitsOn(res, noSender)
 		}
 		if badDate {
-			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
+			status, step, reason = "needs_look", fixDate, reasonBadDate
 		}
 		// Unread pages outrank the rest: reading them again redoes the details too.
 		unread, err := missedPages(ctx, tx, d.id)
@@ -561,6 +559,22 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 	}
 	return err
+}
+
+// waitsOn is the step and the reason with which a document waits on res, a
+// settled reading that needs a look. noSender says that it has no sender and
+// could be asked for one.
+func waitsOn(res classify.Result, noSender bool) (step, reason string) {
+	step, reason = fixRetry, res.Reason
+	if reason == "" && len(res.Doubts) > 0 {
+		reason = StoredReason(res.Doubts[0].Why)
+	}
+	// One the model is sure of does without a sender it does not doubt, and so
+	// does one without a date.
+	if noSender && (res.Low && !res.Undated || slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" })) {
+		step = fixSender
+	}
+	return step, cmp.Or(reason, reasonUnsure)
 }
 
 // dateEdited reports whether the history holds a person's edit of the date.
@@ -631,25 +645,9 @@ type applier struct {
 	tx  *sql.Tx
 	id  int64
 	now int64
-	fix string
 	// batch is that of the run writing, so that it can be undone as a whole.
 	batch string
 	wrote bool
-}
-
-// missing reports whether the model left the date or sender out, and sets fix
-// to the field a person can fill in. A field in set, one a person set or one
-// already holding a date that can be true, is not missing.
-func (a *applier) missing(res classify.Result, set classify.Field) bool {
-	switch {
-	case res.Date == "" && set&classify.FieldDate == 0:
-		a.fix = fixDate
-	case res.Sender == "" && set&classify.FieldSender == 0:
-		a.fix = fixSender
-	default:
-		return false
-	}
-	return true
 }
 
 func (a *applier) log(field string, oldJ, newJ any) error {

@@ -750,7 +750,12 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	// that field, and one the AI doubted by correcting what it could have got wrong,
 	// on this document alone: a bulk change says nothing about its other details.
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
-		if err := e.markReady(id); err != nil {
+		if d.step == "date" {
+			err = e.settleDate(d)
+		} else {
+			err = e.markReady(id)
+		}
+		if err != nil {
 			return false, err
 		}
 		if err := e.logSettled(id, d.step, nil); err != nil {
@@ -786,10 +791,8 @@ func (e *editor) markReady(id int64) error {
 // noDateMark is the history value of "this document has no date".
 const noDateMark = "no date"
 
+// noDate records that d has no date, once the caller has settled it.
 func (e *editor) noDate(d *docState) error {
-	if err := e.markReady(d.id); err != nil {
-		return err
-	}
 	d.bits |= classify.FieldDate
 	if err := e.log(d.id, "date", nil, jsonString(noDateMark)); err != nil {
 		return err
@@ -814,6 +817,9 @@ func (s *Store) NoDate(ctx context.Context, p authz.Principal, id int64) (api.Do
 		}
 		if d.status != "needs_look" || d.step != "date" {
 			return invalid("this document is not waiting on a date")
+		}
+		if err := e.settleDate(d); err != nil {
+			return err
 		}
 		err = e.noDate(d)
 		wrote = e.wrote
@@ -859,6 +865,9 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 			return nil
 		case d.step == "date" && !d.date.Valid:
 			if r.Date != nil && *r.Date == "" {
+				if err := e.markReady(id); err != nil {
+					return err
+				}
 				return e.noDate(d)
 			}
 			return nil

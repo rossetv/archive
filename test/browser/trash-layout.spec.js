@@ -208,7 +208,7 @@ test('a paper put back lands in its folder, which leans open for it and counts i
   const car = folds(page).locator('.td-fold[data-c="2"]');
   await expect(car).toHaveAttribute('aria-label', 'Car, 17 papers');
   await flights(page);
-  await backButton(page, 'Car service receipt Jan 2023').click();
+  await pressPutBack(backButton(page, 'Car service receipt Jan 2023'));
   await expect.poll(() => landed(page)).toEqual([{ src: '90000', in: '2', open: true, said: 'Car17 papers' }]);
   await expect(car).toHaveAttribute('aria-label', 'Car, 18 papers');
   await expect(car).toHaveText('Car18 papers');
@@ -223,13 +223,13 @@ test('a paper on its way is not lost when another lands', async ({ page }) => {
   await flights(page);
   // Held from before the press: a flight can be over before the test first looks.
   await holdFlights(page);
-  await backButton(page, HOUSEHOLD[0]).click();
+  await pressPutBack(backButton(page, HOUSEHOLD[0]));
   await expect(page.locator('.td-flyer')).toHaveCount(1);
   // Ahead of the second, so that it lands first.
   await page.evaluate(() => { document.querySelector('.td-flyer').getAnimations()[0].currentTime = 300; });
   // A still pointer is offered no button after a put back.
   await page.mouse.move(0, 0);
-  await backButton(page, HOUSEHOLD[1]).click();
+  await pressPutBack(backButton(page, HOUSEHOLD[1]));
   await expect(page.locator('.td-flyer')).toHaveCount(2);
   await page.evaluate(() => window.letFly());
   await expect.poll(() => landed(page)).toMatchObject([{ in: '1', open: true }, { in: '1', open: true }]);
@@ -248,7 +248,7 @@ test('a paper of a laid-out day flies home too, though the day hides the folders
   await page.evaluate(() => new MutationObserver(() => {
     window.counted = document.querySelector('.td-rise small')?.textContent ?? window.counted;
   }).observe(document.body, { subtree: true, childList: true, characterData: true }));
-  await backButton(page, HOUSEHOLD[0]).click();
+  await pressPutBack(backButton(page, HOUSEHOLD[0]));
   await expect.poll(() => landed(page)).toMatchObject([{ in: '1', open: true }]);
   await expect(page.locator('.td-rise')).toHaveCount(0);
   expect(await page.evaluate(() => window.counted)).toBe('85 papers');
@@ -265,7 +265,7 @@ test('a folder that rose for a paper stays until it is in, however slowly the ma
     watch.disconnect();
     flyer.getAnimations()[0].playbackRate = 0.5;
   }).observe(document.body, { subtree: true, childList: true }));
-  await backButton(page, 'Car insurance quote Nov 2026').click();
+  await pressPutBack(backButton(page, 'Car insurance quote Nov 2026'));
   await expect.poll(() => landed(page)).toMatchObject([{ in: '2', open: true }]);
   await expect(page.locator('.td-rise')).toHaveCount(0);
 });
@@ -275,7 +275,7 @@ test('leaving while a paper flies leaves nothing of it on the next page', async 
   await page.goto('/#/trash');
   await expect(folds(page).locator('.td-fold').first()).toBeVisible();
   await holdFlights(page);
-  await backButton(page, HOUSEHOLD[0]).click();
+  await pressPutBack(backButton(page, HOUSEHOLD[0]));
   await expect(page.locator('.td-flyer')).toHaveCount(1);
   expect(await page.evaluate(() => new Promise((done) => {
     new MutationObserver((_, watch) => {
@@ -294,7 +294,7 @@ test.describe('the foot', () => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await trashAs(page, '', { count: 1 });
     await page.goto('/#/trash');
-    await backButton(page, 'Car service receipt Jan 2023').click();
+    await pressPutBack(backButton(page, 'Car service receipt Jan 2023'));
     const message = page.locator('.toast', { hasText: 'is back in Car' });
     await expect(message).toBeVisible();
     await expect(page.locator('.td-page > .bar')).toHaveCount(0);
@@ -317,7 +317,7 @@ test.describe('the foot', () => {
     expect(middle.x + middle.width / 2).toBeCloseTo(wide / 2, 0);
     // It rises into its place as the page opens.
     await expect.poll(async () => { const b = await box(bar); return Math.abs(b.y + b.height - 1420); }).toBeLessThan(3);
-    await backButton(page, HOUSEHOLD[0]).click();
+    await pressPutBack(backButton(page, HOUSEHOLD[0]));
     const message = page.locator('.toast', { hasText: 'is back in Household' });
     await expect(message).toBeVisible();
     await expect.poll(async () => { const b = await box(message); return b.x + b.width; }).toBeCloseTo(wide / 2 + 820, 0);

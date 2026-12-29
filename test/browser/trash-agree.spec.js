@@ -214,7 +214,8 @@ test('a Put back while the yes is on its way sends nothing', async ({ page }) =>
   await page.goto('/#/trash?day=claude');
   await yes(page).click();
   await expect(paper(page, CAR.id).first()).toHaveAttribute('aria-busy', 'true');
-  await page.getByRole('button', { name: `Put back ${CAR.title}` }).click({ force: true });
+  // On its way it takes no pointer, so the press is made from inside the page.
+  await page.getByRole('button', { name: `Put back ${CAR.title}` }).dispatchEvent('click');
   release();
   await expect(asks(page)).toHaveCount(0);
   expect(restores).toBe(0);

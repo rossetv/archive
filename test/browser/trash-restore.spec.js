@@ -58,7 +58,7 @@ test('a failed Put back can be pressed again', async ({ page, standin, expectErr
   expectError(500, `/api/documents/${id}/restore`);
   await page.goto('/#/trash');
   const button = putBack(page, title);
-  await button.click();
+  await pressPutBack(button);
   await expect(page.locator('.toast .msg')).toContainText('Something broke');
   await expect(button).not.toHaveAttribute('aria-busy');
   await expect(button.locator('.spinner')).toHaveCount(0);
@@ -91,7 +91,7 @@ test('a paper whose putting back fails after coming back is left ready to press'
   expectError(500, `/api/documents/${id}/restore`);
   await page.goto('/#/trash');
   const button = putBack(page, title);
-  await button.click();
+  await pressPutBack(button);
   await page.getByRole('navigation').getByRole('link', { name: 'Library' }).click();
   await expect(paper(page, id)).toHaveCount(0);
   await openPage(page, 'Trash');
@@ -405,6 +405,7 @@ test('a double tap on Put back asks once', async ({ page, standin }) => {
   });
 
   await page.goto('/#/trash');
+  await putBack(page, title).hover();
   await putBack(page, title).dblclick();
   await expect(putBack(page, title)).toHaveAttribute('aria-busy', 'true');
   release();

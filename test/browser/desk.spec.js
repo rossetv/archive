@@ -377,6 +377,15 @@ test('an envelope that goes under the keyboard does not hand it to an answer of 
   await expect(title(page)).toBeFocused();
 });
 
+test('once the last paper goes from under the keyboard, it is on the envelope’s "File…", which gives no answer', async ({ page }) => {
+  const server = await desk(page, { needs_look_total: 1, held: [letter(7)] });
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Main answer' }).focus();
+  server.now = { ...server.now, needs_look_total: 0 };
+  await comeBack(page);
+  await expect(page.getByRole('button', { name: 'File…' })).toBeFocused();
+});
+
 test('the pile grows where it lies: its field keeps the text, the keyboard and the cursor, whatever is read meanwhile', async ({ page }) => {
   const server = await desk(page, { needs_look_total: 2 });
   await page.goto('/#/activity');

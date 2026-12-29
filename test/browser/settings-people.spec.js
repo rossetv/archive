@@ -1256,3 +1256,20 @@ test('a second question about signing somebody out waits for the first', async (
   await asked.getByRole('button', { name: 'Keep it as it was' }).click();
   await expect(asked).toContainText('Later Sign');
 });
+
+test('People opened again shows what was saved after it was closed', async ({ page, standin, playwright }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Still Saving', []), a: await group(api, 'Saving first'), b: await group(api, 'Saving second') }));
+  const next = await holdAnswers(page, `**/api/users/${them.id}`);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, a.name).click();
+  await chip(page, b.name).click();
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page)).toHaveCount(0);
+  await page.getByRole('button', { name: `Open ${them.name}` }).or(page.getByRole('button', { name: /^All \d+ people$/ })).first().click();
+  await faceOf(page, 'Still[^,]*').click();
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(false));
+  next();
+  next();
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(true));
+  await expect(chip(page, a.name)).toHaveAttribute(...pressed(true));
+});

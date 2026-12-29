@@ -147,6 +147,9 @@ export const panel = {
   fill,
 };
 
+// Saves under way, which go on although their panel is closed.
+const underway = new Set();
+
 async function load(ctx) {
   const listed = ctx.can('view') || ctx.can('manage_settings');
   const [{ users }, { groups, collections = [] }, { invites }, counted] = await Promise.all([
@@ -363,7 +366,14 @@ async function fill(p, arg) {
   p.onClose(() => doubt?.remove());
   // Saves what is wished of one person or group, all of it at once and one request at a time: what is pressed meanwhile
   // goes with the next. only: the wishes that somebody has said yes to signing people out for.
-  async function send(resource, only) {
+  function send(resource, only) {
+    const run = deliver(resource, only);
+    underway.add(run);
+    const done = () => underway.delete(run);
+    run.then(done, done);
+    return run;
+  }
+  async function deliver(resource, only) {
     if (going.has(resource) || !wishes.get(resource)?.length) return;
     going.add(resource);
     showDoubt();
@@ -1061,4 +1071,6 @@ async function fill(p, arg) {
     if (first) p.focus(first, {});
   }
   show();
+  // What was read here is from before the saves still on their way from a panel since closed.
+  if (underway.size) Promise.allSettled([...underway]).then(again);
 }

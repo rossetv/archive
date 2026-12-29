@@ -15,6 +15,7 @@ const PLACE = 'archive-place';
 const ACTIVITY = 'archive-activity';
 const SORT = 'archive-sort';
 const SPOT = 'archive-spot';
+const SAID = 'archive-said';
 
 function keep(key, value) {
   if (me()) session.set(key, JSON.stringify({ person: me().user.id, value }));
@@ -38,6 +39,10 @@ export const setPlace = (place) => keep(PLACE, place);
 export const getPlace = () => kept(PLACE);
 export const setActivity = (place) => keep(ACTIVITY, place);
 export const getActivity = () => kept(ACTIVITY);
+
+// {query, q, note}: what was said of a search's words, noted as it is said, for a reload.
+export const setSaid = (said) => (said ? keep(SAID, said) : session.drop(SAID));
+export const getSaid = () => kept(SAID);
 
 // The Library as it was left: the bare address is the desk.
 export function libraryAddress() {
@@ -87,6 +92,7 @@ export function forget() {
   session.drop(ACTIVITY);
   session.drop(SORT);
   session.drop(SPOT);
+  session.drop(SAID);
   session.drop('archive-order');
   session.drop(PERSON);
   // What one recovery finished says nothing of the next.

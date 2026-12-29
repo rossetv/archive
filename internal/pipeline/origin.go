@@ -44,12 +44,13 @@ func (p *Pipeline) digital(ctx context.Context, d document) (digital, known bool
 	}
 	defer func() { _ = doc.Close(context.WithoutCancel(ctx)) }()
 	return p.digitalPages(ctx, doc, func(n int) (string, error) {
-		t, err := p.pageText(doc, ctx, n)
+		t, err := doc.OwnText(ctx, n)
 		return t.Kept, err
 	})
 }
 
-// digitalPages judges an open PDF. One page made on a computer makes the file
+// digitalPages judges an open PDF by each page's own text, without what was
+// added to it. One page made on a computer makes the file
 // digital. A picture of paper with no real text on it is a scanned page, and a
 // page with neither text nor picture says nothing. A file whose pages are all
 // scanned is scanned, and one that says nothing is digital.

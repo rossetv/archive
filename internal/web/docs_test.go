@@ -510,7 +510,7 @@ func TestDocsPageJPEGIsScoped(t *testing.T) {
 	e := newDocsEnv(t)
 	sha := strings.Repeat("8", 64)
 	id := e.addDoc(t, e.Alex, e.AlexCol, "Receipt", "application/pdf", sha)
-	if err := e.D.Files.CachePage(sha, 1, "", []byte("page")); err != nil {
+	if err := e.D.Files.CachePage(sha, 1, docsPlainVariant, []byte("page")); err != nil {
 		t.Fatal(err)
 	}
 	alex := authz.Principal{UserID: e.Alex, Perms: authz.View, Collections: []int64{e.AlexCol}}

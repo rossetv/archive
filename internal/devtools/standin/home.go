@@ -244,6 +244,9 @@ func addHomePapers(papers []homePaper) {
 		if d.needs != "" {
 			f["confidence"], f["reason"] = "low", d.needs
 			switch d.title {
+			case "Scan 27 December":
+				// Only a date that cannot be used is asked for where none is believed.
+				f["date"] = "27/12"
 			case "Service plan":
 				doubt("person", "", map[string]any{"value": "Sam", "printed": ""})
 			case "Refund letter":

@@ -156,6 +156,11 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 		_ = d.Close()
 		return nil, err
 	}
+	// Before the workers start, so that no job of this start holds a paper back.
+	if err := pipeline.ReleaseDates(ctx, d, time.Now()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
 	a, err := wire(ctx, d, cfg, key)
 	if err != nil {
 		_ = d.Close()

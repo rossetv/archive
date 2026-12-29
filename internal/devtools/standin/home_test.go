@@ -160,7 +160,7 @@ func TestHouseholdMakesTheOneTheLibraryIsDrawnWith(t *testing.T) {
 	if want := map[string]string{
 		"Service plan":     "person: Is this for Alex or Sam? | Sam",
 		"Refund letter":    "amount: Is the amount £18.20 or £182.00? | £182.00",
-		"Scan 27 December": "date: No date or sender could be read",
+		"Scan 27 December": "date: The date on this document could not be used",
 	}; !maps.Equal(asked, want) {
 		t.Errorf("questions: %v", asked)
 	}

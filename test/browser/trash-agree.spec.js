@@ -1,6 +1,6 @@
 // Answering Claude: yes, let go; Undo; and Ask again.
 const { test, expect } = require('./support/fixtures');
-const { trashAs, addAsked, paper, tray, grow, sheet, startPicking } = require('./support/trash');
+const { trashAs, addAsked, paper, tray, grow, holdMessage, sheet, startPicking } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -23,6 +23,7 @@ test('a yes moves the papers into the tray, and Undo asks again', async ({ page 
   await open(page);
   await expect(page.locator('.td-state')).toHaveText('2 wait for you');
   await yes(page).click();
+  await holdMessage(page);
   await expect(said(page, /^2 papers go on \d+ \w+$/)).toBeVisible();
   await expect(asks(page)).toHaveCount(0);
   await expect(tray(page).locator(`.td-p[data-id="${CAR.id}"]`)).toBeVisible();
@@ -98,6 +99,7 @@ test('a yes whose answer was lost says what the list then shows', async ({ page,
 test('an Undo that comes after the paper was deleted says it is gone', async ({ page }) => {
   const made = await open(page);
   await yes(page).click();
+  await holdMessage(page);
   await expect(asks(page)).toHaveCount(0);
   const list = made.papers();
   for (const id of [CAR.id, MOBILE.id]) list.splice(list.findIndex((d) => d.id === id), 1);
@@ -160,6 +162,7 @@ test('what Claude moved is agreed to, taken back and put back on the server', as
   await page.goto('/#/trash');
   await expect(asks(page).locator(`.td-p[data-id="${doc.id}"]`)).toBeVisible();
   await asks(page).getByRole('button', { name: 'Yes, let go' }).click();
+  await holdMessage(page);
   await expect(tray(page).locator(`.td-p[data-id="${doc.id}"]`)).toBeVisible();
   expect(await agreed()).toBeTruthy();
   await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
@@ -188,6 +191,7 @@ test('a yes with Archive out of reach claims nothing about the papers', async ({
 test('an Undo with Archive out of reach warns that the papers may still go', async ({ page, expectError }) => {
   await open(page);
   await yes(page).click();
+  await holdMessage(page);
   await expect(asks(page)).toHaveCount(0);
   await page.route('**/api/trash/ask-again', (route) => route.abort());
   await listAway(page, expectError);

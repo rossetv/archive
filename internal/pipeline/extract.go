@@ -99,6 +99,8 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	// A page whose text cannot be got is read from its picture instead; only a
 	// file with no page that works is a problem.
 	broken := map[int]bool{}
+	// A page that somebody wrote on is read from its picture, whatever its text.
+	added := map[int]bool{}
 	var standing map[int]bool
 	last, left := doc.Pages, limits.MaxDocumentTextBytes
 	pageCut := false
@@ -125,6 +127,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 			slog.Warn("a page's text was cut", "document", d.id, "page", n, "bytes", text.Size, "kept", len(text.Kept))
 		}
 		texts[n-1] = textcheck.Cut(text.Kept, left)
+		added[n] = text.Added
 		if left -= len(text.Kept); left < 0 {
 			slog.Warn("a document's text was cut", "document", d.id, "page", n, "pages", doc.Pages, "limit", limits.MaxDocumentTextBytes)
 			last = n
@@ -168,14 +171,15 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	}
 	if wanted && !engine.spent(ctx) {
 		digital, known, err := p.digitalPages(ctx, doc, func(n int) (string, error) {
-			// Read above, unless it failed or the document's room ran out.
-			if n <= last && !broken[n] && left >= 0 {
+			// Read above, unless it failed, the document's room ran out or
+			// the text holds what was added to the page.
+			if n <= last && !broken[n] && !added[n] && left >= 0 {
 				return texts[n-1], nil
 			}
 			if engine.spent(ctx) {
 				return "", errSpent
 			}
-			t, err := p.pageText(doc, ctx, n)
+			t, err := doc.OwnText(ctx, n)
 			return t.Kept, err
 		})
 		if err != nil {
@@ -188,7 +192,7 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		}
 	}
 	for n := 1; n <= doc.Pages; n++ {
-		if pl.ForceOCR || n <= checked && need[n-1] && !standing[n] || broken[n] {
+		if pl.ForceOCR || n <= checked && (need[n-1] || added[n]) && !standing[n] || broken[n] {
 			unread = append(unread, n)
 			// Kept in case the reading comes back with nothing.
 			if !pl.ForceOCR && textcheck.Typed(texts[n-1]) {

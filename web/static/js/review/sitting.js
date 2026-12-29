@@ -24,7 +24,7 @@ import { composed, joinable, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
-import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, undoable } from './step.js';
+import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -1061,6 +1061,8 @@ function toastFiled(step, ctx, words, kind = 'ok') {
     await undo(step, ctx);
   };
   ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
+  // The opposite of an earlier answer leaves what that one filed.
+  if (step.done === 'filed' && !step.order && 'date' in { ...step.answered, ...step.picks }) offerOthers(ctx, step.data.doc, () => dispatchEvent(new CustomEvent('archive:uploaded')));
 }
 
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the

@@ -237,3 +237,20 @@ test('put right later on its own page, the date offers to take back those it fil
   // Answered with the date, and nothing to do with how it reads.
   expect((await read(page, permit)).title).toBe('Permit for the green');
 });
+
+test('answered anew the other way, it offers to take back those an earlier answer filed', async ({ page, standin }) => {
+  const { permit, card, garden, other } = await answered(page, standin);
+  await onShow(page, other);
+  // This one alone is undone, by its History, and waits again.
+  const { id } = (await read(page, permit)).history.find((e) => e.can_undo && e.field === 'date');
+  expect((await page.request.post(`/api/history/${id}/undo`, { headers: headers(standin) })).ok()).toBe(true);
+  await page.goto('about:blank');
+  await page.goto(`/#/review/${permit}`);
+  await press(page, button(bar(page), '4 December 2022'));
+  await onShow(page, other);
+  await expect(toast(page)).toContainText('2 other papers were filed the other way, day first.');
+  await button(toast(page), 'Take them back').click();
+  await expect(toast(page)).toContainText('2 other papers wait again.');
+  expect(await stand(page, [permit, card, garden])).toEqual(['ready 2022-12-04', WAITS, WAITS]);
+  await expect(bar(page).locator('.rv-left')).toHaveText('3 left');
+});

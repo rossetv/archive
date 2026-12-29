@@ -131,6 +131,30 @@ test.describe('changing what is noted', () => {
     await expect(stop).toHaveCount(1);
   });
 
+  test('a detail’s page reached by a reload never draws its run a second time above itself', async ({ page, standin }) => {
+    await open(page);
+    const { key } = (await listed(page)).find((x) => x.name === 'Team');
+    await standin.control('/ai', { batch: 'hold' });
+    await page.evaluate(async (subjects) => {
+      const { api } = await window.appModule('api.js');
+      const { agreed } = await api.post('/api/reprocess/estimate', { subjects });
+      await api.post('/api/reprocess', { subjects, agreed });
+    }, [{ key, way: 'fill' }]);
+    await page.goto('about:blank');
+    await page.addInitScript(() => {
+      new MutationObserver(() => { if (document.querySelector('.filed-box [data-run]')) window.drawnTwice = true; })
+        .observe(document, { childList: true, subtree: true });
+    });
+    // The page is turned to only once the runs have been read.
+    const read = page.waitForResponse((r) => new URL(r.url()).pathname === '/api/reprocess');
+    await page.route('**/api/attributes', async (route) => { await read; return route.fallback(); });
+    await page.goto(`/#/settings/attributes/${key}`);
+    await expect(page.getByRole('textbox', { name: 'Name of the detail' })).toHaveValue('Team');
+    await expect(panel(page).getByRole('button', { name: 'Stop' })).toHaveCount(1);
+    expect(await page.evaluate(() => window.drawnTwice)).toBeFalsy();
+    await panel(page).getByRole('button', { name: 'Stop' }).click();
+  });
+
   test('something of your own is not sent under a name of Archive’s or a taken one, and is added under another', async ({ page }) => {
     const sent = posts(page);
     await open(page);
@@ -325,12 +349,16 @@ test.describe('a detail’s page on a slow line', () => {
 
   test('a detail deleted after its name and rule were edited goes without a word of somebody else’s change', async ({ page }) => {
     const key = await openDetail(page, 'Club');
+    const waiting = await holding(page);
     await page.getByRole('textbox', { name: 'Name of the detail' }).fill('Society');
     await page.getByRole('textbox', { name: 'Name of the detail' }).press('Enter');
-    // Enter does nothing while a save is on its way: the bar then goes on saying that the rule is not saved.
-    await expect(page.locator('.sb-typed')).toBeHidden();
+    await expect.poll(() => waiting.length).toBe(1);
+    // Pressed while the name is on its way, it counts once that has been saved.
     await page.getByRole('textbox', { name: 'What to write here' }).fill('The society it comes from.');
     await page.getByRole('textbox', { name: 'What to write here' }).press('Enter');
+    waiting[0]();
+    await expect.poll(() => waiting.length).toBe(2);
+    waiting[1]();
     await expect.poll(async () => (await stored(page, 'Society'))?.rule).toBe('The society it comes from.');
     const after = [];
     page.on('request', (r) => { if (r.method() === 'PATCH' && r.url().includes(key)) after.push(r.postDataJSON()); });

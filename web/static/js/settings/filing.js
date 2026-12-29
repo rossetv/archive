@@ -203,7 +203,8 @@ export const panel = {
       if (ran !== undefined && ran !== now) card?.ran();
       ran = now;
     };
-    const strips = reprocess.strips?.(p.ctx, { except: () => card?.turnedTo(), onEdit: (run) => list?.reworded(run), onChange: watched });
+    // Until the card is there, a detail asked for is about to have its page turned to, which shows its own runs.
+    const strips = reprocess.strips?.(p.ctx, { except: () => (card ? card.turnedTo() : key), onEdit: (run) => list?.reworded(run), onChange: watched });
     if (strips) runs.append(strips);
     await drawn;
     if (about && list && p.open) askFiled(p, sheet, slot, list.held(), about);

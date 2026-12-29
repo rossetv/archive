@@ -692,12 +692,12 @@ test('what a change ended is still told when only trying it again got an answer'
   await expect(panel(page)).toContainText('1 unused invite ended.');
 });
 
-test('“Keep it” gives the keyboard back to the button that asked', async ({ page }) => {
+test('“Keep Robin” gives the keyboard back to the button that asked', async ({ page }) => {
   const { users } = await read(page.request, '/api/users');
   await page.goto(`/#/settings/users/${users.find((u) => u.email.startsWith('robin')).id}`);
   const remove = panel(page).getByRole('button', { name: 'Remove', exact: true });
   await remove.click();
-  await panel(page).locator('.asked').getByRole('button', { name: 'Keep it' }).click();
+  await panel(page).locator('.asked').getByRole('button', { name: 'Keep Robin' }).click();
   await expect(remove).toBeFocused();
 });
 
@@ -1015,4 +1015,120 @@ test('“Only these” puts back the folders another admin has chosen since', as
   await seen('Add new ones', 'Everything');
   await one.getByRole('button', { name: 'Only these' }).click();
   await expect.poll(() => serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[1].id] });
+});
+
+// Holds the first save of this person back, then refuses it.
+async function refuseFirst(page, id) {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  let n = 0;
+  await page.route(`**/api/users/${id}`, async (route) => {
+    if (route.request().method() !== 'PATCH' || n++) return route.fallback();
+    await held;
+    return route.fulfill({ status: 400, json: { error: 'Not this one.' } });
+  });
+  return release;
+}
+
+test('a refused press leaves the ones pressed after it to be saved', async ({ page, standin, playwright, expectError }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Queue Person', []), a: await group(api, 'Queue first'), b: await group(api, 'Queue second') }));
+  expectError(400, `/api/users/${them.id}`);
+  const release = await refuseFirst(page, them.id);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, a.name).click();
+  await chip(page, b.name).click();
+  release();
+  await expect.poll(() => groupsOf(page, them.id)).toEqual([b.id]);
+  await expect(panel(page).getByRole('alert')).toHaveText('Not this one.');
+  await quiet(page);
+  await expect(chip(page, a.name)).toHaveAttribute(...pressed(false));
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(true));
+  await expect(panel(page).getByRole('alert')).toHaveText('Not this one.');
+});
+
+test('a press in doubt is kept until the lists are read, and closing asks first', async ({ page, standin, playwright, expectError }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Doubted Person', []), g: await group(api, 'Doubted group') }));
+  expectError(0, `/api/users/${them.id}`);
+  expectError(0, '/api/users');
+  await loseFirst(page, [`/api/users/${them.id}`]);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  await expect(again(page)).toBeVisible();
+  await quiet(page);
+  await page.route('**/api/users', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/users'));
+  await panel(page).getByRole('button', { name: 'Show what Archive holds' }).click();
+  await failed;
+  await quiet(page);
+  await expect(again(page)).toBeVisible();
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page).locator('.asked')).toContainText('Leave without saving?');
+});
+
+test('a link that comes while leaving its form is asked about does not stop the leaving', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/invites', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    return route.fulfill({ json: { url: 'https://archive.example.com/#/x' } });
+  });
+  await page.goto('/#/settings/users/invite');
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Slow Link');
+  await panel(page).getByRole('textbox', { name: 'Their email' }).fill('slow.link@example.com');
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await faceOf(page, 'Alex[^,]*').click();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('Leave without saving?');
+  release();
+  await expect(panel(page).locator('.link-once')).toBeVisible();
+  await asked.getByRole('button', { name: 'Leave' }).click();
+  await expect(faceOf(page, 'Alex[^,]*')).toHaveAttribute(...pressed(true));
+});
+
+test('a refusal that comes after another face was chosen names who it is about', async ({ page, standin, playwright, expectError }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Late Refusal', []), g: await group(api, 'Late group') }));
+  expectError(400, `/api/users/${them.id}`);
+  const release = await refuseFirst(page, them.id);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  await faceOf(page, 'Alex[^,]*').click();
+  release();
+  await expect(panel(page).getByRole('alert')).toHaveText('Late Refusal: Not this one.');
+});
+
+test('of many collections, every one that somebody can open is named', async ({ page }) => {
+  await page.route('**/api/groups', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.collections.push(...Array.from({ length: 13 }, (_, i) => ({ id: 9001 + i, name: `Shelf ${i + 1}` })));
+    return route.fulfill({ response, json });
+  });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Alex[^,]*').click();
+  const keys = panel(page).locator('.about .keys');
+  await expect(keys.getByText('Shelf 13', { exact: true })).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test('a press on a new group that cannot be read back is refused once, not asked for again and again', async ({ page, expectError }) => {
+  // Once after the group is made, once for the press.
+  expectError(503, '/api/groups');
+  expectError(503, '/api/groups');
+  await page.goto('/#/settings/users/groups');
+  await panel(page).getByRole('button', { name: 'New group' }).click();
+  await panel(page).getByRole('textbox', { name: 'Name' }).fill('Not read back');
+  let reads = 0;
+  await page.route('**/api/groups', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    reads += 1;
+    return route.fulfill({ status: 503, json: { error: 'Not now.' } });
+  });
+  await panel(page).getByRole('button', { name: 'Make group' }).click();
+  await expect(panel(page).getByRole('textbox', { name: 'Group name' })).toHaveValue('Not read back');
+  const everything = panel(page).getByRole('button', { name: 'Everything', exact: true });
+  await everything.click();
+  await expect(panel(page).getByRole('alert')).toBeVisible();
+  await expect(everything).toHaveAttribute('aria-pressed', 'false');
+  expect(reads).toBe(2);
 });

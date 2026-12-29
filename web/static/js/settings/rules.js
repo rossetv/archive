@@ -65,6 +65,11 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
 
   const texts = () => list.map((r) => r.text);
   const stored = () => held('rules').rules.map((r) => r.text);
+  // A line stored but no longer on the sheet is on its way out: a check sent for it now may be refused.
+  const holdGone = () => {
+    const here = new Set(texts().map((t) => t.trim()));
+    advised.hold(stored().filter((t) => !here.has(t.trim())));
+  };
 
   /* ---------- saving ---------- */
 
@@ -118,6 +123,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   const landed = () => {
     waiting = waiting.filter((x) => x.sending);
     adopt();
+    holdGone();
     if (open && !list.includes(open)) open = openNode = null;
     changed?.();
     // Drawn anew only for what differs, or it would take the keyboard, or a line being dragged, from the person.
@@ -166,6 +172,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const mine = { change, sending: true };
     waiting.push(mine);
     show(change);
+    holdGone();
     draw();
     let before;
     let version;
@@ -215,7 +222,10 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       return true;
     });
     say(`Line ${at + 1} deleted`);
-    [...foot.querySelectorAll('.put-it-back')].pop()?.focus({ preventScroll: true });
+    const undo = [...foot.querySelectorAll('.put-it-back')].pop();
+    undo?.focus({ preventScroll: true });
+    // Under the last line, which a long sheet has off screen.
+    undo?.scrollIntoView({ block: 'nearest' });
   };
 
   // lines are [{ line, text }], put back where the first of them says it stood, or at the end.
@@ -326,7 +336,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // Words that are not saved yet are saved before their line is closed; refused, the line stays open with them.
   const leaveOpen = async () => {
     const wrap = openNode?.querySelector('.ink');
-    if (!wrap || wrap.value === open.text) return true;
+    if (!wrap || wrap.value === open.text || wrap.untouched()) return true;
     const answer = await wrap.settle();
     return Boolean(answer?.rules.some((x) => x.text === wrap.value));
   };
@@ -355,6 +365,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     };
     const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
     Object.defineProperty(wrap, 'value', { get: joined });
+    // A heading written otherwise than "Name: words" is joined back differently from how it is stored.
+    const [began, beganAs] = [joined(), rule.text];
+    wrap.untouched = () => joined() === began && rule.text === beganAs;
     wrap.focus = (o) => words.focus(o);
     let before;
     p.words(wrap, 'rules', (copy, text) => {

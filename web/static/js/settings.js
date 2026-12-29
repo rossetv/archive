@@ -245,7 +245,7 @@ export async function render(root, params, ctx) {
       && e.timeStamp - before.timeStamp < TWICE_MS && Math.hypot(e.clientX - before.clientX, e.clientY - before.clientY) < SAME_PX);
     before = e;
     if (!second) pressed = where;
-    else if (where !== pressed || e.target.closest('[aria-pressed]')) {
+    else if (where !== pressed || e.target.closest('[aria-pressed], [role="switch"]')) {
       e.preventDefault();
       e.stopImmediatePropagation();
     }

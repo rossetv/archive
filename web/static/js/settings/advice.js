@@ -140,6 +140,8 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
   const entries = new Map();
   const slots = new Set();
   const queue = [];
+  // Rules whose turn waits, while a save that takes them away is not answered.
+  let waits = new Set();
   let ready = true;
   // The list as it was read.
   let stamp = '';
@@ -181,13 +183,18 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
     paintAll();
   };
 
-  const keep = async (text) => {
+  const keep = async (text, slot) => {
     try {
       const a = await source.keep(text);
       Object.assign(entries.get(text), { a });
       open = null;
       say(keptWords);
       paintAll();
+      // The button pressed has gone: the keyboard goes to the rule it stood under, unless it is elsewhere by now.
+      if (document.activeElement === document.body || slot.el.contains(document.activeElement)) {
+        const rule = slot.row.closest('.sb-line, li') || slot.row.parentElement;
+        (rule.querySelector('textarea') || rule.querySelector('button.ink, button.route, input'))?.focus({ preventScroll: true });
+      }
       tellCount();
       source.kept?.();
       return;
@@ -231,7 +238,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
         none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
           a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, flat ? 'Use this' : `Use this ${noun}`),
-          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
+          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text, slot)) }, 'Keep mine'),
           // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
     ].filter(Boolean);
@@ -346,12 +353,14 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
   };
 
   const pump = () => {
-    while (!stopped && !halted && queue.length) {
-      if (flights.size >= AT_ONCE && !flights.has(keyOf(queue[0]))) {
+    while (!stopped && !halted) {
+      const next = queue.findIndex((text) => !waits.has(text));
+      if (next < 0) return;
+      if (flights.size >= AT_ONCE && !flights.has(keyOf(queue[next]))) {
         Promise.race(flights.values()).then(pump);
         return;
       }
-      run(queue.shift()).then(pump);
+      run(queue.splice(next, 1)[0]).then(pump);
     }
   };
 
@@ -447,6 +456,12 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
       queue.push(...due);
       paintAll();
       pump();
+    },
+    // Holds the turn of these rules, and of no others.
+    hold(texts) {
+      waits = new Set(texts.map((text) => text.trim()));
+      // Later, so that only() has first dropped what the answered save took away.
+      queueMicrotask(pump);
     },
     // Words no longer in the list are asked about no more: a check of them would be refused.
     only(texts) {

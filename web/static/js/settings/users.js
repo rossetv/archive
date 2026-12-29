@@ -226,13 +226,17 @@ async function fill(p, arg) {
   // What was typed in a form is asked about before it goes.
   async function mayDrop() {
     if (!form?.typed()) return true;
+    // An invitation on its way may be made while this is asked, and the form is then gone.
+    const { el } = form;
     const { answer } = askLeave(p.ctx, 'What you typed here is not saved.', undefined, { foot: true });
     const yes = await answer;
-    if (yes) p.clean(form.el);
+    if (yes) p.clean(el);
     return yes;
   }
   const dropForm = () => { if (form) p.clean(form.el); form = null; making = false; };
   p.dirty(() => Boolean(form?.el.isConnected && form.typed()));
+  // A press that got no answer is forgotten with the panel.
+  p.dirty(() => doubted.size > 0);
 
   /* ----- questions ----- */
 
@@ -273,6 +277,7 @@ async function fill(p, arg) {
     take(next);
     if (view === 'people' && !known(who)) who = usual();
     drawAll();
+    return true;
   }
 
   const spot = h('div', { class: 'sb-spot' });
@@ -282,8 +287,9 @@ async function fill(p, arg) {
   const PLACES = { user: [spot, h('span', { class: 'sb-spot' })], group: [groupSpot, h('span', { class: 'sb-spot' })] };
   const placesOf = (resource) => PLACES[resource.split('/')[0]];
 
-  function unwish(resource) {
-    wishes.delete(resource);
+  // only: the presses to drop, those that were sent. Without it, all of them.
+  function unwish(resource, only) {
+    wishes.set(resource, only ? (wishes.get(resource) || []).filter((w) => !only.includes(w)) : []);
     doubted.delete(resource);
     showDoubt();
     take();
@@ -344,7 +350,7 @@ async function fill(p, arg) {
     doubt = h('div', { class: 'notice', role: 'alert' }, icon('warning'),
       h('p', null, h('b', null, 'No answer came back.'), ` What you pressed${names.length ? ` for ${andList(names)}` : ''} may or may not have been saved.`),
       h('div', { class: 'acts' }, act('Try again', () => left.forEach((x) => send(x)), 'small'),
-        act('Show what Archive holds', () => { left.forEach(unwish); again(); }, 'small ghost')));
+        act('Show what Archive holds', async () => { if (await again()) left.forEach((x) => unwish(x)); }, 'small ghost')));
     p.body.before(doubt);
   }
   p.onClose(() => doubt?.remove());
@@ -358,6 +364,7 @@ async function fill(p, arg) {
     const [where, at] = placesOf(resource);
     let sent = [];
     let asSent;
+    let refused;
     changes += 1;
     try {
       // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
@@ -384,27 +391,46 @@ async function fill(p, arg) {
           }
           doubted.delete(resource);
           // Refused, it is off the screen at once: the line that says so may give way to another.
-          if (!e.newSignIn) { unwish(resource); return false; }
+          // Its line says that it drops yours.
+          if (e.stale) { unwish(resource); return false; }
+          if (!e.newSignIn) {
+            // Said once what was pressed since is saved, which would otherwise take the reason away.
+            refused = e;
+            // Nothing was sent where what is there now could not be read: then all of it is refused.
+            unwish(resource, sent.length ? sent : undefined);
+            return true;
+          }
           const asked = sent;
           ask(at, { title: 'Ask for a new way to sign in?', text: e.message, yes: 'Save and sign them out', act: () => send(resource, asked), leave: () => unwish(resource) });
           return true;
         },
       });
-      if (!answer) return;
-      doubted.delete(resource);
-      wishes.set(resource, (wishes.get(resource) || []).filter((w) => !sent.includes(w)));
-      if (asSent.before) had.set(asSent.id, asSent.before);
-      answered(resource, answer);
-      told = ended(answer) || told;
-      drawAll();
-      // What this person may see has changed: Settings is drawn anew by it.
-      if (sent.some((w) => w.own)) await ctx.refreshMe().catch(() => {});
+      if (!answer && !refused) return;
+      if (answer) {
+        doubted.delete(resource);
+        wishes.set(resource, (wishes.get(resource) || []).filter((w) => !sent.includes(w)));
+        if (asSent.before) had.set(asSent.id, asSent.before);
+        answered(resource, answer);
+        told = ended(answer) || told;
+        drawAll();
+        // What this person may see has changed: Settings is drawn anew by it.
+        if (sent.some((w) => w.own)) await ctx.refreshMe().catch(() => {});
+      }
     } finally {
       going.delete(resource);
       showDoubt();
     }
     if (wishes.get(resource)?.length) await send(resource);
-    else if (p.open) await again();
+    else if (p.open && !refused) await again();
+    if (refused) p.refuse(`${otherName(resource)}${refused.message}`, where);
+  }
+
+  // "Name: " for a reason about a person or group who is no longer the one on show.
+  function otherName(resource) {
+    const [kind, id] = resource.split('/');
+    const shown = kind === 'user' ? view === 'people' && who === id : view === 'groups' && !making && chosen === Number(id);
+    const one = !shown && state[`${kind}s`].find((x) => x.id === Number(id));
+    return one ? `${whole(one)}: ` : '';
   }
 
   /* ----- people ----- */
@@ -473,7 +499,8 @@ async function fill(p, arg) {
     const open = state.collections.filter((c) => held.all || held.cols.has(c.id));
     const many = state.collections.length > 12;
     const hidden = !held.all && held.cols.has(0);
-    const list = many ? open.slice(0, 9) : state.collections;
+    // Of many, only those that are open: all of them.
+    const list = many ? open : state.collections;
     const every = held.all || (open.length === state.collections.length && ctx.me().all_collections);
     return h('div', { class: 'col' },
       h('h4', null, every ? 'Can open everything' : open.length || hidden ? 'Can open' : 'Can’t open anything yet'),
@@ -481,7 +508,6 @@ async function fill(p, arg) {
         const on = open.includes(c);
         return h('div', { class: ['keyed', !on && 'dim'], title: c.name }, folder(c, 'mid', { fly: false }), h('span', { class: 'two-lines' }, c.name), !on && h('span', { class: 'vh' }, 'not open'));
       })),
-      many && open.length > 9 && h('p', { class: 'hint' }, `and ${open.length - 9} more`),
       hidden && h('p', { class: 'hint' }, 'And collections you can’t see.'),
       h('h4', null, 'Is allowed to'),
       h('ul', { class: 'ticks' }, Object.entries(CAN).map(([k, text]) => h('li', { class: held.perms.has(k) ? '' : 'no' },
@@ -582,7 +608,7 @@ async function fill(p, arg) {
             sure(removeLabel, {
               title: linked ? `Cancel the invite for ${whole(u)}?` : `Remove ${whole(u)}?`,
               desc: [linked ? 'The link stops working.' : `${mine ? 'You lose' : `${first(u)} loses`} access at once. Their documents stay. Rules on the Collections page about what they add stop applying.`, ...removal(u)].join(' '),
-              yes: linked ? 'Cancel invite' : `Remove ${first(u)}`, keep: 'Keep it',
+              yes: linked ? 'Cancel invite' : `Remove ${first(u)}`, keep: linked ? 'Keep it' : `Keep ${first(u)}`,
             }, () => remove(`/api/users/${u.id}`)),
           ])),
       reach(idsOf(u)),

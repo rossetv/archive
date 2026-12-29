@@ -148,7 +148,24 @@ test('without a public address the switch is off limits, what was on is paused, 
   await expect(onSwitch(page)).toBeDisabled();
   await expect(panel(page)).toContainText('Paused.');
   await press(page, 'Set it');
-  await expect(page).toHaveURL(/#\/settings\/signin$/);
+  await expect(page).toHaveURL(/#\/settings\/signin\/address$/);
+});
+
+test('a double click on the switch turns it once', async ({ page, standin }) => {
+  await saveByApi(page, standin);
+  await open(page);
+  await onSwitch(page).dblclick();
+  await expect(onSwitch(page)).toHaveAttribute('aria-checked', 'false');
+  await expect.poll(async () => (await (await page.request.get('/api/settings/confirmations')).json()).on).toBe(false);
+});
+
+test('a saved server can be tested and changed while the emails are off', async ({ page, standin }) => {
+  await saveByApi(page, standin, false);
+  await open(page);
+  await press(page, 'Send me a test');
+  await expect(panel(page).getByRole('button', { name: `Sent to ${ME}.` })).toBeVisible();
+  await press(page, 'Change how they’re sent');
+  await expect(heading(page)).toBeVisible();
 });
 
 test('the emails say what was filed, partly filed and not filed, with links that open', async ({ page, standin }) => {

@@ -1013,6 +1013,38 @@ test('an answer found to have arrived does not move on somebody who went back to
   expect(got).toEqual({ show: '2 filed', said: 'Filed from Northwind' });
 });
 
+test('a lost answer found while its paper is being looked at again is not called sorted out', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const line = window.fetch;
+    w.answer = () => {
+      w.answer = null;
+      Object.assign(w.docs.get(2), { status: 'ready', sender: { id: 2, name: 'Northwind' } });
+      window.fetch = () => Promise.reject(new TypeError('down'));
+      throw new TypeError('lost');
+    };
+    w.s.answer(w.s.on, 'Northwind', false, w.late());
+    await w.until(() => w.toasts.length);
+    w.s.next();
+    await w.until(() => w.show() === '1');
+    // The look that going back starts is answered only after the one for the lost answer.
+    let release;
+    const slow = new Promise((done) => { release = done; });
+    window.fetch = async (path, init) => {
+      if (String(path).endsWith('/2/review')) await slow;
+      return line(path, init);
+    };
+    w.s.previous();
+    dispatchEvent(new Event('online'));
+    await w.until(() => w.toasts.length > 1);
+    release();
+    await w.rest();
+    return { show: w.show(), said: w.toasts.slice(1).map((t) => t.text) };
+  });
+  expect(got).toEqual({ show: '2 filed', said: ['Filed from Northwind'] });
+});
+
 test('a typed answer is in the box again on going back to its question', async ({ page }) => {
   const got = await page.evaluate(async () => {
     w.paper(1, { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] });

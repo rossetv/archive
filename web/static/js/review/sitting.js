@@ -313,7 +313,8 @@ async function check(step, stillHere) {
   // With no answer from the server, what is shown stays; saving it says what is wrong.
   try { data = await read(step.docs[0].id, R.ctx); } catch { return; }
   // A save on its way finds out for itself.
-  if (!stillHere() || R.saving || step.data !== before) return;
+  // The look for a lost answer may have settled it meanwhile.
+  if (!stillHere() || R.saving || step.data !== before || step.done) return;
   if (!data) {
     if (data === null && (await recognised(step, stillHere) || !stillHere())) return;
     if (data === null && (unsent() || theirs(step))) return hold(step);
@@ -336,7 +337,8 @@ async function recognised(step, stillHere) {
   if (!step.lost && !step.rerun) return false;
   const doc = await R.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
   if (!doc) return false;
-  if (!stillHere()) return true;
+  // Settled by now: whoever did that has shown and said it.
+  if (!stillHere() || step.done) return true;
   if (step.rerun && ran(doc, step.rerun.had)) {
     turn(step, 'again', { rerun: null });
     draw();

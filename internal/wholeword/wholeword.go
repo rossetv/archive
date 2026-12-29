@@ -9,11 +9,17 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	amounts "github.com/rossetv/archive/internal/money"
 )
 
 // lineHyphen stands in folded text for a hyphen that ends a line, which may or
 // may not be part of the value.
 const lineHyphen = '\ue000'
+
+// digitSpace stands in a folded value for a space between digits, which a line
+// break in a text is not.
+const digitSpace = '\ue001'
 
 // Text is a text in the form it is compared in: lower case, without accents,
 // with one kind of space, line break, quote and dash.
@@ -103,6 +109,11 @@ func Prepare(wants []string) Wants {
 	w := Wants{map[rune][][]rune{}}
 	for _, s := range wants {
 		if f := New(s).folded; len(f) > 0 {
+			for i := 1; i < len(f)-1; i++ {
+				if f[i] == ' ' && unicode.IsDigit(f[i-1]) && unicode.IsDigit(f[i+1]) {
+					f[i] = digitSpace
+				}
+			}
 			w.byFirst[key(f[0])] = append(w.byFirst[key(f[0])], f)
 		}
 	}
@@ -147,6 +158,22 @@ func (t Text) FindAny(wants Wants) (from, to int, ok bool) {
 	return 0, 0, false
 }
 
+// money reports whether head ends in a currency's sign or code.
+func money(head []rune) bool {
+	if head[len(head)-1] == ' ' {
+		head = head[:len(head)-1]
+	}
+	if len(head) > 0 && unicode.Is(unicode.Sc, head[len(head)-1]) {
+		return true
+	}
+	from := len(head)
+	for from > 0 && unicode.IsLetter(head[from-1]) {
+		from--
+	}
+	_, _, err := amounts.Parse("1", string(head[from:]))
+	return len(head)-from == 3 && err == nil
+}
+
 // match reports where the text's runes from i stop reading as w.
 func (t Text) match(i int, w []rune) (int, bool) {
 	if len(w) == 0 {
@@ -157,7 +184,7 @@ func (t Text) match(i int, w []rune) (int, bool) {
 	}
 	r, c := t.folded[i], w[0]
 	switch {
-	case r == c || hyphen(r) && hyphen(c) || isSpace(r) && isSpace(c):
+	case r == c || hyphen(r) && hyphen(c) || isSpace(r) && isSpace(c) || r == ' ' && c == digitSpace:
 		return t.match(i+1, w[1:])
 	case r == lineHyphen:
 		return t.match(i+1, w)
@@ -229,14 +256,21 @@ func (t Text) whole(i, j int, w []rune) bool {
 		lead++
 	}
 	// Digits before the space that end another number are no thousands.
-	if n := digits(i-2, -1); lead == 3 && at(i-1) == ' ' && n >= 1 && n <= 3 && !strings.ContainsRune(".,/-", at(i-2-n)) {
+	n := digits(i-2, -1)
+	ends := strings.ContainsRune(".,/-", at(i-2-n)) && unicode.IsDigit(at(i-3-n))
+	if lead == 3 && at(i-1) == ' ' && n >= 1 && n <= 3 && !ends {
 		return false
 	}
 	trail := 0
 	for trail < len(w) && unicode.IsDigit(w[len(w)-1-trail]) {
 		trail++
 	}
-	// Three more digits after a space carry on a number that ends in a group.
-	return trail == 0 || trail > 3 || at(j) != ' ' || digits(j+1, 1) != 3 ||
-		len(w) > trail && strings.ContainsRune(".,/-'", w[len(w)-1-trail])
+	// Three more digits after a space carry on a number that can head thousands:
+	// bare digits, money, or one already grouped.
+	if trail == 0 || trail > 3 || at(j) != ' ' || digits(j+1, 1) != 3 {
+		return true
+	}
+	head := w[:len(w)-trail]
+	grouped := trail == 3 && len(head) > 0 && head[len(head)-1] == digitSpace
+	return !grouped && len(head) > 0 && !money(head)
 }

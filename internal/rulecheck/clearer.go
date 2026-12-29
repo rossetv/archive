@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/cleantext"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/limits"
 )
 
 // Clearer is new wording offered for a rule that keeps causing questions.
@@ -128,8 +129,8 @@ func scanClearer(row interface{ Scan(...any) error }) (o Clearer, err error) {
 
 // AskClearer asks the AI for clearer words, unless it is known what it says of
 // these rules, and keeps the answer, also that there is nothing to offer. An
-// answer that cannot be offered counts as that, since asking again would pay
-// again. asked reports whether the provider was asked.
+// answer that cannot be offered, or that was lost, counts as that, since asking
+// again would pay again. asked reports whether the provider was asked.
 func AskClearer(ctx context.Context, d *db.DB, c *ai.Client, model string, q Questions) (asked bool, err error) {
 	if _, known, err := FindClearer(ctx, d, q.Field, q.Rules); known || err != nil {
 		return false, err
@@ -160,30 +161,53 @@ func AskClearer(ctx context.Context, d *db.DB, c *ai.Client, model string, q Que
 		Rules  []numbered `json:"rules"`
 		Whys   []string   `json:"whys"`
 	}{"questions", q.Name, holds, number(q.Rules), whys}, &a)
-	var e *ai.Error
-	if errors.As(err, &e) || ctx.Err() != nil {
-		return true, errors.Join(err, ctx.Err())
-	}
 	var o Clearer
 	if err == nil {
 		o = a.clean(q)
-	}
-	sent, err := json.Marshal(papers)
-	if err != nil {
+	} else if errors.Is(ctx.Err(), context.Canceled) || !maybePaid(err) {
 		return true, err
 	}
-	return true, d.Write(context.WithoutCancel(ctx), func(tx *sql.Tx) error {
-		state := clearerNone
+	// What came is kept, also as the program stops.
+	ctx = context.WithoutCancel(ctx)
+	return true, errors.Join(err, saveClearer(ctx, d, q, o, papers))
+}
+
+// maybePaid reports whether the provider may have billed for a request that
+// failed: its answer was lost or cannot be used.
+func maybePaid(err error) bool {
+	var e *ai.Error
+	if !errors.As(err, &e) {
+		return true // an answer in another form than the one asked for
+	}
+	return e.Lost || e.Kind == ai.Permanent && !e.Unsent && !e.BadRequest && !e.NoModel
+}
+
+// saveClearer keeps what the AI said of the rules of q: o, or that there is
+// nothing to offer.
+func saveClearer(ctx context.Context, d *db.DB, q Questions, o Clearer, papers []int64) error {
+	slices.Sort(papers)
+	papers = slices.Compact(papers)
+	sent, err := json.Marshal(papers)
+	if err != nil {
+		return err
+	}
+	return d.Write(ctx, func(tx *sql.Tx) error {
+		state := clearerWaiting
 		if o.Words != "" {
-			state = clearerWaiting
 			var kept bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rule_offers WHERE subject = ? AND was = ? AND state = ?)`,
-				clearerSubject(q.Field), o.Was, clearerKept).Scan(&kept); err != nil {
+			var there int
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rule_offers WHERE subject = ? AND was = ? AND state = ?),
+				(SELECT count(*) FROM documents WHERE id IN (SELECT value FROM json_each(?)))`,
+				clearerSubject(q.Field), o.Was, clearerKept, string(sent)).Scan(&kept, &there); err != nil {
 				return err
 			}
-			if kept {
-				o, state = Clearer{}, clearerNone
+			// A document may have been deleted for good while the AI was thinking.
+			if kept || there < len(papers) {
+				o = Clearer{}
 			}
+		}
+		if o.Words == "" {
+			state, sent = clearerNone, []byte("[]")
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO rule_offers (field, subject, asked, was, words, reason, papers, state, at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (field, asked) DO NOTHING`,
@@ -193,13 +217,74 @@ func AskClearer(ctx context.Context, d *db.DB, c *ai.Client, model string, q Que
 }
 
 // KeepClearer remembers that the rule of o is to stay as it is: it is offered no
-// other words while it reads so, whichever detail they were for.
-func KeepClearer(ctx context.Context, d *db.DB, o Clearer) error {
-	return d.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE rule_offers SET state = ? WHERE subject = ? AND was = ? AND state = ?`,
-			clearerKept, clearerSubject(o.Field), o.Was, clearerWaiting)
+// other words while it reads so, whichever detail they were for. It reports false,
+// with nothing done, when the rule reads otherwise by now. stored reads the rules
+// that may be behind the questions, using only tx.
+func KeepClearer(ctx context.Context, d *db.DB, o Clearer, stored func(tx *sql.Tx) ([]string, error)) (kept bool, err error) {
+	err = d.Write(ctx, func(tx *sql.Tx) error {
+		rules, err := stored(tx)
+		if err != nil {
+			return err
+		}
+		if kept = slices.ContainsFunc(rules, func(rule string) bool { return strings.TrimSpace(rule) == o.Was }); !kept {
+			return nil
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE rule_offers SET state = ?, words = '', reason = '', papers = '[]'
+			WHERE subject = ? AND was = ? AND state = ?`, clearerKept, clearerSubject(o.Field), o.Was, clearerWaiting)
 		return err
 	})
+	return kept, err
+}
+
+// PruneClearers forgets what is kept of rules that are gone: neither a rule now,
+// nor what one read before its last rewording by an offer or before a change of
+// an attribute that can still be undone. That there was nothing to offer is kept
+// as long as such a change can be undone, so that going back does not pay again.
+func PruneClearers(ctx context.Context, d *db.DB) error {
+	since := time.Now().Add(-limits.AttributeUndo).Unix()
+	return d.Write(ctx, func(tx *sql.Tx) error {
+		set, err := attributes.Load(ctx, tx)
+		if err != nil {
+			return err
+		}
+		lines, err := filingRules(ctx, tx)
+		if err != nil {
+			return err
+		}
+		now := []string{fmt.Sprintf("%X", listHash(lines))}
+		for _, a := range set {
+			now = append(now, fmt.Sprintf("%X", listHash([]string{a.Rule})))
+		}
+		current, err := json.Marshal(now)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `DELETE FROM rule_offers WHERE CASE state
+			WHEN ?1 THEN at < ?2 AND hex(asked) NOT IN (SELECT value FROM json_each(?3))
+			ELSE NOT EXISTS (SELECT 1 FROM classification_rules WHERE subject = ?4 AND text IN (was, words))
+				AND NOT EXISTS (SELECT 1 FROM attributes WHERE key = subject AND cleared_at IS NULL AND rule IN (was, words))
+				AND NOT EXISTS (SELECT 1 FROM attribute_changes c JOIN attributes a ON a.id = c.attribute_id
+					WHERE a.key = subject AND a.cleared_at IS NULL AND c.at >= ?2 AND c.old ->> 'rule' = was)
+			END`, clearerNone, since, string(current), Filing)
+		return err
+	})
+}
+
+func filingRules(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT text FROM classification_rules ORDER BY position, id`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var text string
+		if err := rows.Scan(&text); err != nil {
+			return nil, err
+		}
+		out = append(out, text)
+	}
+	return out, rows.Err()
 }
 
 // UsedClearer remembers that the words of o were taken, after which the rules

@@ -32,12 +32,15 @@ type offerEnv struct {
 	d    *Docs
 	docs int
 	now  time.Time
+	// paused is whether the provider waits out a pause.
+	paused bool
 }
 
 func newOfferEnv(t *testing.T) *offerEnv {
 	t.Helper()
 	e := &offerEnv{adviceEnv: newAdviceEnv(t), now: offerNow}
 	e.deps.Now = func() time.Time { return e.now }
+	e.deps.Paused = func(provider string) bool { return e.paused && provider == "anthropic" }
 	e.set = NewSettings(e.deps)
 	e.d, _, _, _ = newTestDocs(e.f, t.TempDir())
 	e.d.Clearer = e.set.Clearer
@@ -197,9 +200,31 @@ func TestAPaperOutOfSightCountsForNothingAndIsNotToldOf(t *testing.T) {
 	if got := e.offer(t, "sender"); got != nil {
 		t.Errorf("words written from papers out of sight: %+v", got)
 	}
-	e.press(t, 404, o, "use")
-	e.press(t, 404, o, "undo")
-	e.press(t, 404, o, "keep")
+	for _, what := range []string{"use", "undo", "keep"} {
+		e.press(t, 409, o, what)
+	}
+}
+
+func TestAReasonThatNamesSomebodyCountsAndIsNotSent(t *testing.T) {
+	e := newOfferEnv(t)
+	e.papers(t, 4, "person")
+	e.paper(t, e.f.Alex, e.f.AlexCol, 1, doubtOf("person", "Not sure about Ana Example. The letter is to a couple"))
+	e.offer(t, "person")
+	if e.calls() != 1 || strings.Contains(e.sent[0], "Ana") || !strings.Contains(e.sent[0], postedBy) {
+		t.Errorf("sent %q", e.sent)
+	}
+}
+
+func TestAPaperWithTwoReasonsIsOneInSight(t *testing.T) {
+	e := newOfferEnv(t)
+	e.papers(t, 5, "sender")
+	if _, err := e.f.DB.W.Exec(`INSERT INTO held_questions (document_id, step, reason, doubts, doubt, held_at) VALUES (?, 'retry', '', ?, 1, 0)`,
+		e.waiting(t, "sender"), doubtOf("sender", "Another reason")); err != nil {
+		t.Fatal(err)
+	}
+	if o := e.offer(t, "sender"); o == nil || o.Papers != 5 {
+		t.Errorf("%+v", o)
+	}
 }
 
 func TestWhoMayNotChangeSettingsIsOfferedNothing(t *testing.T) {
@@ -272,6 +297,18 @@ func TestWithoutAWorkingAINothingIsOfferedAndItIsLeftAlone(t *testing.T) {
 			t.Error("nothing was offered")
 		}
 	})
+	t.Run("while it is paused", func(t *testing.T) {
+		e := newOfferEnv(t)
+		e.papers(t, 5, "sender")
+		e.paused = true
+		if o := e.offer(t, "sender"); o != nil || e.calls() != 0 {
+			t.Errorf("%+v, %d calls", o, e.calls())
+		}
+		e.paused = false
+		if o := e.offer(t, "sender"); o == nil {
+			t.Error("nothing was offered after the pause")
+		}
+	})
 	t.Run("no AI", func(t *testing.T) {
 		e := newOfferEnv(t)
 		e.papers(t, 5, "sender")
@@ -299,6 +336,7 @@ func TestUsingAnOfferSavesItAsSettingsDoAndUndoPutsItBack(t *testing.T) {
 	if again := e.offer(t, "sender"); again != nil {
 		t.Errorf("after the use: %+v", again)
 	}
+	e.press(t, 409, o, "keep") // it would take the Undo away
 	e.press(t, 204, o, "undo")
 	if again := e.offer(t, "sender"); e.ruleOf(t, "sender") != senderRule || again == nil || *again != *o || e.calls() != 1 {
 		t.Errorf("once taken back: %+v, %d calls", again, e.calls())
@@ -314,7 +352,7 @@ func TestAnOfferForARuleChangedMeanwhileIsRefusedWithWords(t *testing.T) {
 	e.reword(t, "sender", "My own words.")
 	e.putRules(t, 200, newRules("Titles: Keep them short.", "Document date: My own words.")...)
 	for _, o := range []*api.RuleOffer{sender, date} {
-		for _, what := range []string{"use", "undo"} {
+		for _, what := range []string{"use", "undo", "keep"} {
 			var refusal struct {
 				Error string
 				Stale bool
@@ -323,6 +361,10 @@ func TestAnOfferForARuleChangedMeanwhileIsRefusedWithWords(t *testing.T) {
 				t.Errorf("%s: %+v, %v", what, refusal, err)
 			}
 		}
+	}
+	var left int
+	if err := e.f.DB.R.QueryRow(`SELECT count(*) FROM rule_offers WHERE subject = 'filing'`).Scan(&left); err != nil || left != 0 {
+		t.Errorf("%d offers are kept for rules that are gone, %v", left, err)
 	}
 	if rule, lines := e.ruleOf(t, "sender"), ruleTexts(e.rules(t).Rules); rule != "My own words." || lines[1] != "Document date: My own words." {
 		t.Errorf("the rules read %q and %q", rule, lines)
@@ -341,6 +383,10 @@ func TestAKeptRuleIsOfferedOtherWordsOnlyOnceItReadsOtherwise(t *testing.T) {
 	if o := e.offer(t, "sender"); o == nil || o.Was != "Whoever sent it." || e.calls() != 2 {
 		t.Errorf("reworded: %+v, %d calls", o, e.calls())
 	}
+	e.reword(t, "sender", senderRule) // as Undo in Changed does
+	if o := e.offer(t, "sender"); o != nil || e.calls() != 2 {
+		t.Errorf("put back: %+v, %d calls", o, e.calls())
+	}
 }
 
 func TestAFilingInstructionIsChosenByItsNumberAndTheOthersStay(t *testing.T) {
@@ -358,5 +404,9 @@ func TestAFilingInstructionIsChosenByItsNumberAndTheOthersStay(t *testing.T) {
 	}
 	if line := e.latest(t, 1); len(line) != 1 || !strings.Contains(line[0].Subject+line[0].What, "written") {
 		t.Errorf("the log says %+v", line)
+	}
+	e.press(t, 204, o, "undo")
+	if again := e.offer(t, "date"); e.rules(t).Rules[1].Text != dateRule || again == nil || *again != *o || e.calls() != 1 {
+		t.Errorf("once taken back: %+v, %d calls", again, e.calls())
 	}
 }

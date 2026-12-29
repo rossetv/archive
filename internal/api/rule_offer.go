@@ -10,10 +10,10 @@ type RuleOfferResponse struct {
 
 // RuleOffer is clearer words for a rule that keeps causing questions about one
 // detail. POST /api/rule-offers/{id}/use saves Words in place of Was, and
-// /undo puts Was and the offer back; both answer 204, or 409 with
-// "stale": true and nothing saved when the rule reads otherwise by now. /keep
-// leaves the rule as it is, answering 204, and it is offered no other words
-// while it reads so. All answer 404 for an offer that was kept.
+// /undo puts Was and the offer back. /keep leaves the rule as it is, and it is
+// offered no other words while it reads so. All answer 204, or 409 with
+// "stale": true and nothing done when the rule reads otherwise by now or the
+// offer is no longer there.
 type RuleOffer struct {
 	ID      int64            `json:"id"`
 	Subject RuleOfferSubject `json:"subject"`

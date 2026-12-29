@@ -85,7 +85,10 @@ type SettingsDeps struct {
 	// RuleLookDelay is how long after a start or a wake the rules are looked
 	// through unasked; zero means 10 seconds.
 	RuleLookDelay time.Duration
-	rules         *ruleSignals
+	// Paused reports whether calls to a provider wait out a pause it asked for;
+	// nil means never.
+	Paused func(provider string) bool
+	rules  *ruleSignals
 }
 
 type settingsAPI struct{ SettingsDeps }

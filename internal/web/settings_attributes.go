@@ -180,6 +180,7 @@ func (s *settingsAPI) editAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditAttribute(r, "edit", map[string]any{"name": a.Name, "key": a.Key})
+	s.pruneOffers(r.Context())
 	JSON(w, http.StatusOK, settingsAttribute(p, a))
 }
 

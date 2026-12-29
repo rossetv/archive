@@ -259,6 +259,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Reprocess: redo,
 		Verifier:  verifier,
 		Stopping:  stopping,
+		Paused:    a.Pipeline.Limiter.Paused,
 		NewAI:     func(p ai.Provider, key string) *ai.Client { return ai.New(p, key, cfg.AIOptions...) },
 		Restart: func(ctx context.Context, p ai.Provider) {
 			a.Pipeline.RestartStopped(ctx, p)

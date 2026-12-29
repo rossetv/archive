@@ -23,6 +23,7 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/cleantext"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/rulecheck"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
@@ -43,8 +44,6 @@ const (
 	// offerRest is how long after a failure nothing is asked.
 	offerRest = time.Hour
 )
-
-var errOfferGone = &apiErr{http.StatusNotFound, "This suggestion is no longer waiting."}
 
 // ruleOffers offers clearer words for a rule that keeps causing questions.
 type ruleOffers struct {
@@ -100,7 +99,7 @@ func (s *ruleOffers) ready(ctx context.Context, p authz.Principal, field string)
 	if !p.Has(authz.View) {
 		return nil, nil, nil
 	}
-	q, subjects, err := s.rulesBehind(ctx, field)
+	q, subjects, err := rulesBehind(ctx, s.DB.R, field)
 	if err != nil || len(q.Rules) == 0 {
 		return nil, nil, err
 	}
@@ -127,7 +126,7 @@ func (s *ruleOffers) ready(ctx context.Context, p authz.Principal, field string)
 // rulesBehind is the rules that say how field is filled in, with what the page
 // is told of each: an attribute's own, or the numbered ones for the title and
 // the date. There are none for anything else.
-func (s *ruleOffers) rulesBehind(ctx context.Context, field string) (rulecheck.Questions, []api.RuleOfferSubject, error) {
+func rulesBehind(ctx context.Context, from db.Queryer, field string) (rulecheck.Questions, []api.RuleOfferSubject, error) {
 	q := rulecheck.Questions{Field: field}
 	switch field {
 	case "title":
@@ -135,7 +134,7 @@ func (s *ruleOffers) rulesBehind(ctx context.Context, field string) (rulecheck.Q
 	case "date":
 		q.Name = "Date"
 	default:
-		set, err := attributes.Load(ctx, s.DB.R)
+		set, err := attributes.Load(ctx, from)
 		if err != nil {
 			return q, nil, err
 		}
@@ -146,7 +145,7 @@ func (s *ruleOffers) rulesBehind(ctx context.Context, field string) (rulecheck.Q
 		q.Name, q.Kind, q.Rules = a.Name, a.Kind, []string{a.Rule}
 		return q, []api.RuleOfferSubject{{Kind: "attribute", Key: a.Key, Name: a.Name}}, nil
 	}
-	stored, err := storedRules(ctx, s.DB.R)
+	stored, err := storedRules(ctx, from)
 	if err != nil {
 		return q, nil, err
 	}
@@ -188,6 +187,10 @@ func (s *ruleOffers) papersAbout(ctx context.Context, p authz.Principal, field s
 		}
 		for _, why := range append(whysAbout(now, field), whysAbout(held, field)...) {
 			counts = true
+			// It names somebody. The question counts, its words are not sent.
+			if strings.HasPrefix(why, classify.NotSureAbout) {
+				continue
+			}
 			if len(whys) < offerWhys && !slices.ContainsFunc(whys, func(w rulecheck.Why) bool { return w.Text == why }) {
 				whys = append(whys, rulecheck.Why{Paper: id, Text: why})
 			}
@@ -227,7 +230,7 @@ func (s *ruleOffers) ask(ctx context.Context, q rulecheck.Questions) {
 	if !s.asking.TryLock() {
 		return
 	}
-	if ready, _, err := s.aiState(ctx); err != nil || !ready || s.now().Before(s.restUntil) {
+	if !s.mayAsk(ctx) {
 		s.asking.Unlock()
 		return
 	}
@@ -251,12 +254,27 @@ func (s *ruleOffers) ask(ctx context.Context, q rulecheck.Questions) {
 	}()
 }
 
+// mayAsk reports whether the AI that files documents can be asked now. The caller
+// holds asking.
+func (s *ruleOffers) mayAsk(ctx context.Context) bool {
+	if s.now().Before(s.restUntil) {
+		return false
+	}
+	if ready, _, err := s.aiState(ctx); err != nil || !ready {
+		return false
+	}
+	cfg, err := s.Store.AI(ctx)
+	return err == nil && (s.Paused == nil || !s.Paused(cfg.Classify.Provider))
+}
+
 // seesAll reports whether p may see each of the documents. An offer may tell of
 // those it was written from.
 func (s *ruleOffers) seesAll(ctx context.Context, p authz.Principal, papers []int64) (bool, error) {
 	if seesEverything(p) {
 		return true, nil
 	}
+	// One document may have given two of the reasons.
+	papers = slices.Compact(slices.Sorted(slices.Values(papers)))
 	ids, err := json.Marshal(papers)
 	if err != nil {
 		return false, err
@@ -269,15 +287,24 @@ func (s *ruleOffers) seesAll(ctx context.Context, p authz.Principal, papers []in
 	return n == len(papers), err
 }
 
+// pruneOffers forgets the offers for rules that are gone. The save it follows
+// stands whether or not this works.
+func (s *settingsAPI) pruneOffers(ctx context.Context) {
+	if err := rulecheck.PruneClearers(context.WithoutCancel(ctx), s.DB); err != nil {
+		slog.Error("web: prune the offers of clearer words", "err", err)
+	}
+}
+
 // named finds the offer a request is about, among those its sender may be shown.
+// For any other it answers errStale: it was kept, or went with its rule.
 func (s *ruleOffers) named(r *http.Request) (rulecheck.Clearer, error) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
-		return rulecheck.Clearer{}, errOfferGone
+		return rulecheck.Clearer{}, errStale
 	}
 	o, err := rulecheck.ClearerByID(r.Context(), s.DB, id)
 	if errors.Is(err, sql.ErrNoRows) {
-		return o, errOfferGone
+		return o, errStale
 	}
 	if err != nil {
 		return o, err
@@ -285,7 +312,7 @@ func (s *ruleOffers) named(r *http.Request) (rulecheck.Clearer, error) {
 	p, _ := PrincipalFrom(r.Context())
 	ok, err := s.seesAll(r.Context(), p, o.Papers)
 	if err == nil && (!ok || !p.Has(authz.View)) {
-		err = errOfferGone
+		err = errStale
 	}
 	return o, err
 }
@@ -293,7 +320,14 @@ func (s *ruleOffers) named(r *http.Request) (rulecheck.Clearer, error) {
 func (s *ruleOffers) keep(w http.ResponseWriter, r *http.Request) {
 	o, err := s.named(r)
 	if err == nil {
-		err = rulecheck.KeepClearer(r.Context(), s.DB, o)
+		var kept bool
+		kept, err = rulecheck.KeepClearer(r.Context(), s.DB, o, func(tx *sql.Tx) ([]string, error) {
+			q, _, err := rulesBehind(r.Context(), tx, o.Field)
+			return q.Rules, err
+		})
+		if err == nil && !kept {
+			err = errStale
+		}
 	}
 	if err != nil {
 		settingsFail(w, err)

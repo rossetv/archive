@@ -14,3 +14,10 @@ CREATE TABLE rule_offers (
     at      INTEGER NOT NULL,
     UNIQUE (field, asked)
 );
+
+-- An offer may tell of the documents it was written from, so its words go with the
+-- first of them that is deleted for good.
+CREATE TRIGGER documents_rule_offers AFTER DELETE ON documents BEGIN
+    UPDATE rule_offers SET state = 'none', was = '', words = '', reason = '', papers = '[]'
+    WHERE state = 'waiting' AND EXISTS (SELECT 1 FROM json_each(papers) WHERE value = OLD.id);
+END;

@@ -1,15 +1,19 @@
 package rulecheck
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/db"
 )
 
 var dateRules = []string{
@@ -21,6 +25,23 @@ const clearerDate = "Document date: Use the day the letter was written, not the 
 
 func dateQuestions() Questions {
 	return Questions{Field: "date", Name: "Date", Rules: dateRules, Whys: []Why{{Paper: 3, Text: "A stamp gives another date."}}}
+}
+
+// asked is a database with the document that dateQuestions are about.
+func asked(t *testing.T) *db.DB {
+	t.Helper()
+	d := open(t)
+	for _, q := range []string{
+		`INSERT INTO collections (id, name) VALUES (90, 'Home')`,
+		`INSERT INTO users (id, email, name, created_at) VALUES (90, 'robin@example.com', 'Robin', 0)`,
+		`INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at)
+			VALUES (3, 90, 90, '` + strings.Repeat("d", 64) + `', 'upload', 0, 0)`,
+	} {
+		if _, err := d.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d
 }
 
 func clearerReply(line int, words, reason string) string {
@@ -53,10 +74,11 @@ func TestAnAnswerThatCannotBeOfferedIsDroppedAndNotPaidForAgain(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			ctx := context.Background()
-			d, p := open(t), &provider{reply: c.reply}
+			d, p := asked(t), &provider{reply: c.reply}
 			client := p.client(t)
 			for range 2 {
-				if _, err := AskClearer(ctx, d, client, "m", c.q); err != nil {
+				// One that is not in the form asked for comes with an error.
+				if _, err := AskClearer(ctx, d, client, "m", c.q); err != nil && c.words != "" {
 					t.Fatal(err)
 				}
 			}
@@ -71,21 +93,91 @@ func TestAnAnswerThatCannotBeOfferedIsDroppedAndNotPaidForAgain(t *testing.T) {
 	}
 }
 
-func TestARefusedRequestForClearerWordsIsNotTakenForAnAnswer(t *testing.T) {
-	ctx := context.Background()
-	d, p := open(t), &provider{status: http.StatusTooManyRequests}
-	var e *ai.Error
-	if _, err := AskClearer(ctx, d, p.client(t), "m", dateQuestions()); !errors.As(err, &e) {
-		t.Fatalf("err = %v", err)
+func TestOnlyAFailureThatMayHaveBeenPaidForIsNotAskedAboutAgain(t *testing.T) {
+	for name, c := range map[string]struct {
+		p    *provider
+		paid bool
+	}{
+		"an answer that is no JSON": {&provider{reply: "I would rather not."}, true},
+		"an answer that was lost":   {&provider{during: func() { panic(http.ErrAbortHandler) }}, true},
+		"a rate limit":              {&provider{status: http.StatusTooManyRequests}, false},
+		"a bad request":             {&provider{status: http.StatusBadRequest}, false},
+		"no such model":             {&provider{status: http.StatusNotFound}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx, d := context.Background(), asked(t)
+			var e *ai.Error
+			if _, err := AskClearer(ctx, d, c.p.client(t), "m", dateQuestions()); !errors.As(err, &e) {
+				t.Fatalf("err = %v", err)
+			}
+			if o, known, err := FindClearer(ctx, d, "date", dateRules); known != c.paid || o.ID != 0 || err != nil {
+				t.Errorf("known %v, offered %+v, %v", known, o, err)
+			}
+		})
 	}
-	if _, known, err := FindClearer(ctx, d, "date", dateRules); known || err != nil {
-		t.Errorf("known %v, %v", known, err)
+}
+
+// stopping answers a request and ends the context just after.
+type stopping struct {
+	answer string
+	stop   func()
+}
+
+func (s stopping) RoundTrip(*http.Request) (*http.Response, error) {
+	text, _ := json.Marshal(s.answer)
+	s.stop()
+	return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Body: io.NopCloser(
+		bytes.NewReader([]byte(`{"stop_reason":"end_turn","content":[{"type":"text","text":` + string(text) + `}]}`)))}, nil
+}
+
+func TestAnAnswerThatCameAsTheProgramStopsIsKept(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	d := asked(t)
+	c := ai.New(ai.Anthropic, "test-key-not-real", ai.WithHTTPClient(&http.Client{Transport: stopping{clearerReply(2, clearerDate, "It leaves two dates open."), stop}}))
+	if _, err := AskClearer(ctx, d, c, "m", dateQuestions()); err != nil {
+		t.Fatal(err)
+	}
+	if o, _, err := FindClearer(context.Background(), d, "date", dateRules); err != nil || o.Words != clearerDate {
+		t.Errorf("%+v, %v", o, err)
+	}
+}
+
+func TestNothingIsKeptOfAPaperDeletedForGood(t *testing.T) {
+	for _, when := range []string{"while the AI is asked", "afterwards"} {
+		t.Run(when, func(t *testing.T) {
+			t.Parallel()
+			ctx, d := context.Background(), asked(t)
+			remove := func() {
+				if _, err := d.W.Exec(`DELETE FROM documents WHERE id = 3`); err != nil {
+					t.Error(err)
+				}
+			}
+			p := &provider{reply: clearerReply(2, clearerDate, "It leaves two dates open.")}
+			if when != "afterwards" {
+				p.during = remove
+			}
+			c := p.client(t)
+			if _, err := AskClearer(ctx, d, c, "m", dateQuestions()); err != nil {
+				t.Fatal(err)
+			}
+			if when == "afterwards" {
+				remove()
+			}
+			var kept int
+			if err := d.R.QueryRow(`SELECT count(*) FROM rule_offers WHERE words <> '' OR reason <> '' OR papers <> '[]'`).Scan(&kept); err != nil || kept != 0 {
+				t.Errorf("%d kept, %v", kept, err)
+			}
+			if _, known, err := FindClearer(ctx, d, "date", dateRules); !known || err != nil {
+				t.Errorf("known %v, %v", known, err)
+			}
+		})
 	}
 }
 
 func TestALineKeptForOneDetailIsNotRewordedForAnother(t *testing.T) {
 	ctx := context.Background()
-	d, p := open(t), &provider{reply: clearerReply(2, clearerDate, "It leaves two dates open.")}
+	d, p := asked(t), &provider{reply: clearerReply(2, clearerDate, "It leaves two dates open.")}
 	c := p.client(t)
 	title := dateQuestions()
 	title.Field, title.Name = "title", "Title"
@@ -96,8 +188,8 @@ func TestALineKeptForOneDetailIsNotRewordedForAnother(t *testing.T) {
 	if err != nil || o.ID == 0 {
 		t.Fatalf("%+v, %v", o, err)
 	}
-	if err := KeepClearer(ctx, d, o); err != nil {
-		t.Fatal(err)
+	if kept, err := KeepClearer(ctx, d, o, func(*sql.Tx) ([]string, error) { return dateRules, nil }); err != nil || !kept {
+		t.Fatalf("kept %v, %v", kept, err)
 	}
 	if _, err := AskClearer(ctx, d, c, "m", title); err != nil {
 		t.Fatal(err)

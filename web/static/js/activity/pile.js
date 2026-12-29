@@ -93,7 +93,7 @@ export function mount(box, ctx) {
     tap: (point) => { if (S.step.data) V.zoomed = frame(sheet(), S.doubt(), { smooth: true, point: V.zoomed ? false : point }); },
   });
   part.stage.addEventListener('scroll', (e) => {
-    if (!V.grown || !e.target.matches('.rv-sheet')) return;
+    if (V !== mine || !mine.grown || !e.target.matches('.rv-sheet')) return;
     mine.place = placeOf(e.target);
     paged();
   }, true);

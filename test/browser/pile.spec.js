@@ -721,6 +721,17 @@ test('Enter on "Next page" at the last page files nothing', async ({ page, stand
   await expect(grown(page).locator(':focus')).toBeVisible();
 });
 
+// A browser can report a scroll after the screen that held it has gone.
+test('a scroll of the grown pile that is told of after it has been left does nothing', async ({ page, standin }) => {
+  await papers(page, standin, 1);
+  await page.goto('/#/review');
+  await readIt(page);
+  const sheet = await page.locator('.rv-sheet').elementHandle();
+  await leave(page);
+  await expect(page.locator('.rv-sheet')).toHaveCount(0);
+  await sheet.evaluate((el) => el.dispatchEvent(new Event('scroll')));
+});
+
 test('a second Enter at once on what makes the paper larger files nothing', async ({ page, standin }) => {
   await papers(page, standin, 2);
   const sent = answers(page);

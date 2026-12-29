@@ -13,7 +13,6 @@ import { drawPaper } from './view.js';
 import { setList, getPlace, setPlace, setAnswer, getAnswer, setDesk, getDesk } from './context.js';
 import { matchTicked, awaitingIds, heal, end as endPicking } from './pick.js';
 import { closeDocs, changedList, forgetAnswers, sync } from './meaning.js';
-import { feed } from './note.js';
 import { reveal } from './spread.js';
 
 const NO_ACCESS = 'You haven’t been given access to any documents yet. Ask an admin to add you to a group.';
@@ -92,10 +91,13 @@ const withoutPaper = (query) => {
   return p.toString();
 };
 
+// Whether an address asks for anything to be open, whatever comes of it: a filter of an attribute that is off is not
+// even read.
+const names = (query) => [...new URLSearchParams(query)].some(([k, v]) => v && !['paper', 'made', 'close', 'sort', 'view'].includes(k));
+
 // Drops what names an attribute that is off, so that it goes from the address too. With nothing else chosen, all
 // papers stay open rather than the desk, whose address would still name it.
-function prune() {
-  const had = isOpen();
+function prune(had = isOpen()) {
   pruneFilters();
   if (had && !isOpen()) S.all = true;
 }
@@ -111,7 +113,7 @@ export function openView() {
   const left = asked && place?.query === withoutPaper(query) && place.asked?.q === asked.q && place.asked.left;
   readAddress(query, left ? { ...asked, left } : asked);
   // What an earlier visit or an old link picked may be of an attribute that has since gone.
-  prune();
+  prune(names(query));
   return place && place.query === addressQuery(null) ? place : null;
 }
 
@@ -142,8 +144,9 @@ export function move(params, fresh) {
   const ours = T.expect === hash;
   T.expect = null;
   if (!ours) {
-    readAddress(hash.split('?')[1] || '');
-    prune();
+    const query = hash.split('?')[1] || '';
+    readAddress(query);
+    prune(names(query));
     // Or the next change would take the choices just left as taken off, and open all papers.
     T.want = addressQuery();
     // Back has no press to move from.
@@ -716,15 +719,7 @@ async function loadDesk({ quiet = false } = {}) {
   try {
     await Promise.all([
       desk,
-      part('/api/arrivals', (v) => {
-        const unread = T.deskAsked == null;
-        T.deskArrivals = v;
-        T.deskAsked = asked;
-        seeNewest(v.newest);
-        M.ctx.setActivityCount(v.activity_count);
-        // The redraw feeds the note only when what waits differs, and a kept list was never given to it.
-        if (unread) feed(T.deskHeld?.front.paper.id);
-      }),
+      part('/api/arrivals', (v) => { T.deskArrivals = v; T.deskAsked = asked; seeNewest(v.newest); M.ctx.setActivityCount(v.activity_count); }),
       part('/api/facets', (v) => { if (v.total !== T.base) T.query = null; T.all = T.facets = v; T.base = v.total; learnNames(v); }),
       Promise.resolve(few).then((yes) => (yes ? part('/api/piles', (v) => { T.deskPiles = v; }) : (T.deskPiles = null))),
     ]);

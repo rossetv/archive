@@ -47,13 +47,18 @@
 
 /* ---------- narrower ---------- */
 
-/* The names give way, and the bar narrows as much as the two sides need. */
-@media (width < 1288px) {
-  .l-band-dock .l-band-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* The names give way to a label shown where the pointer or the keyboard is, and the bar narrows as much as the two
+   sides need. */
+@media (width < 1260px) {
+  .l-band-dock .l-band-name { position: absolute; bottom: 100%; left: 50%; max-width: 200px; padding: 2px var(--space-8); border-radius: var(--radius-thumb); background: var(--colour-option-bg); box-shadow: var(--elevation-thumb); color: var(--colour-text-primary); translate: -50% 0; opacity: 0; pointer-events: none; }
+  .l-band-dock button:focus-visible .l-band-name { opacity: 1; }
+}
+@media (width < 1260px) and (hover: hover) {
+  .l-band-dock button:hover .l-band-name { opacity: 1; }
 }
 @media (1000px <= width < 1288px) {
   .l-band .l-band-bar { width: clamp(280px, calc(100vw - 688px), 468px); }
-  .l-band-dock > div { max-width: 320px; }
+  .l-band-dock > div { max-width: max(320px, calc(50% - 232px)); }
 }
 /* No room beside the bar: the desk in small stands over it. */
 @media (700px <= width < 1000px) {

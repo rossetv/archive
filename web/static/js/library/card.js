@@ -98,8 +98,8 @@ const WORD = /[\p{L}\p{N}]/u;
 // Words in quotes, which the server looks for side by side, by the same rule.
 const PHRASE = /(?<![\p{L}\p{N}])["“„«]([^"“”„«»]*[\p{L}\p{N}][^"“”„«»]*)["“”»](?![\p{L}\p{N}])/gu;
 
-// What was typed in quotes of the page's own: the typist's, where there are any.
-export const inQuotes = (q) => (q.search(PHRASE) < 0 ? `“${q}”` : q.replace(PHRASE, '“$1”'));
+// What was typed in quotes of the page's own: the typist's, where there are any. One still open at the start goes.
+export const inQuotes = (q) => (q.search(PHRASE) < 0 ? `“${q.replace(/^["“„«](?=[^"“”„«»]+$)/u, '')}”` : q.replace(PHRASE, '“$1”'));
 
 const wordsOf = (text) => text.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
 

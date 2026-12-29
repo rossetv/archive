@@ -195,6 +195,9 @@ test('words in quotes are looked for as a phrase, and shown in one pair', async 
   expect(narrow).toBeLessThan(await total(page, 'boiler service'));
   await expect(count(page)).toHaveText(new RegExp(`^found in ${narrow} papers?$`));
   await expect(finds(page).locator('mark').first()).toHaveText(/^boiler service$/i);
+  // One not closed yet makes no phrase, and is not shown.
+  await box.fill('"boiler serv');
+  await expect(heading(page)).toHaveText('“boiler serv”');
   await box.fill('“boiler service” 2025x');
   await expect(line(page)).toContainText('No page says “2025x”. Showing “boiler service”.');
 });

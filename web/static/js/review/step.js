@@ -254,14 +254,15 @@ export function made(doc, picks, had, strict) {
   return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id)));
 }
 
-// Whether a history entry is this person's own doing, not Claude's and not somebody else's.
-export const isOwn = (e) => {
-  const user = ctx.me()?.user;
+// Whether a history entry is this person's own doing, not Claude's and not somebody else's. context is for a page that
+// may not have called read().
+export const isOwn = (e, context = ctx) => {
+  const user = context.me()?.user;
   return !e.by_claude && e.who === (user?.name || user?.email);
 };
 
 // The entries of this person's newer than had that can be undone. Somebody else's may be as new to the page.
-export const entriesSince = (doc, had) => doc.history.filter((e) => !had.has(e.id) && e.can_undo && isOwn(e)).map((e) => e.id);
+export const entriesSince = (doc, had, context) => doc.history.filter((e) => !had.has(e.id) && e.can_undo && isOwn(e, context)).map((e) => e.id);
 
 // What takes an answer back: this person's entries since had that can be undone, in any of the readings given. One that a
 // later try has replaced can be undone once that one is, so it is taken from the reading where it still could.

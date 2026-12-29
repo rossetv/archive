@@ -268,8 +268,8 @@ const writtenBy = (doc, wrote, field) => doc.history?.find((e) => wrote?.include
 
 // What tells, once a save is made, whether it answered a date that filed other papers along, and what takes that back.
 export const asBefore = (doc) => ({ entries: new Set(doc.history.map((e) => e.id)), batch: doc.date_order?.batch });
-function alongSince(doc, before) {
-  const undo = entriesSince(doc, before.entries);
+function alongSince(mine, doc, before) {
+  const undo = entriesSince(doc, before.entries, mine.ctx);
   return { undo, order: filedAlong(doc, before.batch, undo) };
 }
 
@@ -286,7 +286,7 @@ export function saidSaved(mine, doc, wrote, field, words, before) {
   // A save that wrote nothing has nothing to say, unless the screen has words for it.
   const text = words?.(doc) || (entry && `${label} saved`);
   if (!text) return;
-  const back = before && alongSince(doc, before);
+  const back = before && alongSince(mine, doc, before);
   if (back?.order) {
     sayAnswered(mine, text, {}, back);
     return;
@@ -413,7 +413,7 @@ export async function looksRight() {
     const settled = mine.doc.status !== 'needs';
     toast(`“${mine.doc.title || mine.doc.file}” was ${settled ? 'already sorted out' : 'changed meanwhile, so nothing was saved'}`);
   }
-  const back = !changed && alongSince(mine.doc, before);
+  const back = !changed && alongSince(mine, mine.doc, before);
   if (back.order) {
     sayAnswered(mine, mine.doc.status === 'needs' ? '' : 'Marked as looking right', {}, back);
     return;

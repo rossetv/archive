@@ -481,12 +481,10 @@ export function stay(have, fresh, gone, mine, more = false) {
 
 export const isMine = (d) => touched.has(d.id);
 
-const stayDocs = (dr) => stay(T.docs, dr.documents, (d) => !dr.next_cursor || isMine(d), isMine, Boolean(T.next));
-
-// Those of a fresh answer that are not on screen and would not come with a further page.
-function waitingIn(fresh, held, more) {
-  const last = fresh.findLastIndex((d) => has(held, d));
-  return fresh.filter((d, i) => !has(held, d) && (!more || i < last)).length;
+function stayDocs(dr) {
+  const had = T.docs.length;
+  T.docs = stay(T.docs, dr.documents, (d) => !dr.next_cursor || isMine(d), isMine, Boolean(T.next));
+  if (T.next) T.laid += T.docs.length - had;
 }
 
 // The same for a folder in piles. A pile names a few of its papers only: one missing from the one-offs may be in a
@@ -597,16 +595,11 @@ export async function load({ more = false, count = 0, marks, quiet = false, hold
       const matched = dr && await matchTicked(dr.documents);
       if (mine !== M.seq) return false;
       T.matched = matched;
-      let known = still && (dr ? !T.docs.length || dr.documents.some((d) => has(T.docs, d))
+      const known = still && (dr ? !T.docs.length || dr.documents.some((d) => has(T.docs, d))
         : pr.piles.some((p) => has(T.piles.piles, p)) || pr.one_offs.some((d) => has(T.piles.one_offs, d)));
-      const held = known && dr && stayDocs(dr);
-      // Where more would wait than stay, as after a change of one's folders, the list on screen is no longer the list.
-      if (held && waitingIn(dr.documents, held, T.next) > held.length) known = false;
       if (known) {
-        if (dr) {
-          if (T.next) T.laid += held.length - T.docs.length;
-          T.docs = held;
-        } else T.piles = stayPiles(T.piles, pr);
+        if (dr) stayDocs(dr);
+        else T.piles = stayPiles(T.piles, pr);
       } else {
         T.docs = dr?.documents || [];
         T.piles = pr;

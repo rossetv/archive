@@ -115,6 +115,9 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 		p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
 	}
 	held := false
+	// How the last call for a new name ended: where it failed, the first answer
+	// is written and nameOnce says nothing, but the provider's fault is told.
+	var again error
 	defer func() {
 		if held {
 			p.naming.end()
@@ -134,14 +137,17 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 		}
 		used()
 		held, err = p.nameOnce(ctx, cfg.Classify.Provider, d, last, &in, &res, func() error {
-			err := ask()
-			if err == nil {
+			again = ask()
+			if again == nil {
 				used()
 			}
-			return err
+			return again
 		})
 		return err
 	})
+	if err == nil && again != nil {
+		_ = p.reportCalls(ctx, d.id, cfg, cfg.Classify.Provider, c, func() error { return again })
+	}
 	if err != nil {
 		return p.aiFailure(ctx, d.id, KindClassify, err)
 	}

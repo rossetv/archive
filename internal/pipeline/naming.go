@@ -128,16 +128,28 @@ func (p *Pipeline) madeSince(ctx context.Context, pr authz.Principal, x attribut
 		JOIN documents d ON d.id = j.document_id WHERE v.id > ? AND `+vis+` GROUP BY v.id`, append([]any{after}, args...))
 }
 
-// words are the words of a name without capitals, accents and apostrophes, and
-// each two neighbours written as one, as "North Wind" is also "Northwind".
+// common are the words that many unrelated names share.
+var common = map[string]bool{
+	"the": true, "of": true, "and": true, "bank": true, "group": true, "services": true, "holdings": true,
+	"ltd": true, "limited": true, "plc": true, "llp": true, "llc": true, "inc": true, "incorporated": true,
+	"corp": true, "corporation": true, "co": true, "company": true, "gmbh": true, "ag": true, "sa": true,
+	"srl": true, "sarl": true, "bv": true, "nv": true, "pty": true, "ab": true, "oy": true, "lda": true,
+}
+
+// words are the words of a name that tell it from others, without capitals,
+// accents, apostrophes and full stops, and each two neighbours written as one,
+// as "North Wind" is also "Northwind". A name of common words only keeps them.
 func words(name string) []string {
 	plain := strings.Map(func(r rune) rune {
-		if r == '\'' || unicode.Is(unicode.Mn, r) {
+		if r == '\'' || r == '.' || unicode.Is(unicode.Mn, r) {
 			return -1
 		}
 		return unicode.ToLower(r)
 	}, norm.NFD.String(db.Straight(name)))
 	out := strings.FieldsFunc(plain, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsNumber(r) })
+	if own := slices.DeleteFunc(slices.Clone(out), func(w string) bool { return common[w] }); len(own) > 0 {
+		out = own
+	}
 	for i := range len(out) - 1 {
 		out = append(out, out[i]+out[i+1])
 	}
@@ -188,6 +200,12 @@ func (p *Pipeline) newNames(ctx context.Context, pr authz.Principal, in classify
 		if !x.On() || x.Kind != attributes.One && x.Kind != attributes.Several {
 			continue
 		}
+		// Read first: a name written while the answer's are looked up is then not
+		// both unknown and made since.
+		since, err := p.madeSince(ctx, pr, x, last.of(x))
+		if err != nil {
+			return false, false, err
+		}
 		var fresh []string
 		for _, name := range answered(x, in, res) {
 			if strings.TrimSpace(name) == "" {
@@ -212,10 +230,6 @@ func (p *Pipeline) newNames(ctx context.Context, pr authz.Principal, in classify
 			continue
 		}
 		makes = true
-		since, err := p.madeSince(ctx, pr, x, last.of(x))
-		if err != nil {
-			return false, false, err
-		}
 		for _, name := range fresh {
 			if slices.ContainsFunc(since, func(n classify.Name) bool { return resemble(name, n.Name) }) {
 				return true, true, nil
@@ -283,7 +297,7 @@ func (p *Pipeline) nameOnce(ctx context.Context, provider string, d document, la
 		var e *ai.Error
 		switch {
 		case errors.Is(err, errTurnTaken):
-		case errors.As(err, &e) && ctx.Err() == nil:
+		case (errors.As(err, &e) || errors.Is(err, classify.ErrBadAnswer)) && ctx.Err() == nil:
 			slog.Warn("could not ask again about a new name", "document", d.id, "err", err)
 			*res, failed = first, true
 		default:

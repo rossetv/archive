@@ -34,6 +34,7 @@ type readers struct {
 	stubborn bool // never takes a name it was given
 	names    []string
 	once     bool // fails when asked about a paper again
+	garbled  bool // answers with nothing readable when asked about a paper again
 	rest     http.HandlerFunc
 
 	mu       sync.Mutex
@@ -60,6 +61,7 @@ func (r *readers) serve(w http.ResponseWriter, req *http.Request) {
 		close(r.all)
 	}
 	again := r.once && len(r.inputs[paper]) > 1
+	garbled := r.garbled && len(r.inputs[paper]) > 1
 	r.mu.Unlock()
 	if again {
 		w.WriteHeader(http.StatusInternalServerError)
@@ -87,6 +89,9 @@ func (r *readers) serve(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 	text, _ := json.Marshal(answer)
+	if garbled {
+		text = []byte(`{}`)
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": "completed", "output": []any{map[string]any{
 		"type": "message", "content": []any{map[string]any{"type": "output_text", "text": string(text)}}}}})
 }
@@ -280,23 +285,28 @@ func TestANameMadeSinceIsShownThoughHundredsAreUsedMore(t *testing.T) {
 func TestPapersWithUnrelatedNewSendersAreAskedAboutOnce(t *testing.T) {
 	t.Parallel()
 	const papers = 40
-	e := newEnv(t, 0)
-	r := e.readBy(t, 8, "sender")
-	r.names, r.stubborn = nil, true
-	for i := range papers {
-		r.names = append(r.names, fmt.Sprintf("Firm%c%c", 'a'+i/26, 'a'+i%26))
-	}
-	e.papers(t, papers, e.alex.UserID)
-	e.classifyAll(t, papers, 8)
-	asks := 0
-	for _, sent := range r.inputs {
-		asks += len(sent)
-	}
-	if asks != papers {
-		t.Errorf("%d asks for %d papers", asks, papers)
-	}
-	if got := e.str(t, `SELECT count(*) FROM senders`); got != "40" {
-		t.Errorf("%s senders", got)
+	for _, form := range []string{"Firm%s Ltd", "The Firm%s", "Bank of Firm%s"} {
+		t.Run(form, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 0)
+			r := e.readBy(t, 8, "sender")
+			r.names, r.stubborn = nil, true
+			for i := range papers {
+				r.names = append(r.names, fmt.Sprintf(form, fmt.Sprintf("%c%c", 'a'+i/26, 'a'+i%26)))
+			}
+			e.papers(t, papers, e.alex.UserID)
+			e.classifyAll(t, papers, 8)
+			asks := 0
+			for _, sent := range r.inputs {
+				asks += len(sent)
+			}
+			if asks != papers {
+				t.Errorf("%d asks for %d papers", asks, papers)
+			}
+			if got := e.str(t, `SELECT count(*) FROM senders`); got != "40" {
+				t.Errorf("%s senders", got)
+			}
+		})
 	}
 }
 
@@ -316,15 +326,28 @@ func TestNamesResembleThoughWrittenApart(t *testing.T) {
 
 func TestAFailedSecondAskLeavesTheFirstAnswerToBeWritten(t *testing.T) {
 	t.Parallel()
-	e := newEnv(t, 0)
-	r := e.readBy(t, 2, "sender")
-	r.once = true
-	e.papers(t, 2, e.alex.UserID)
-	e.classifyAll(t, 2, 2)
-	if got := e.str(t, `SELECT group_concat(name, ', ') FROM (SELECT name FROM senders ORDER BY name)`); got != "Northwind, Northwind Power" {
-		t.Errorf("senders %q, want each paper's first answer", got)
-	}
-	if got := e.str(t, `SELECT count(sender_id) || ' ' || count(*) FILTER (WHERE status = 'needs_look' AND ai_blocked <> 0) FROM documents`); got != "2 0" {
-		t.Errorf("papers %q, want both filed and none stopped", got)
+	for name, fail := range map[string]func(*readers){
+		"refused": func(r *readers) { r.once = true },
+		"garbled": func(r *readers) { r.garbled = true },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 0)
+			e.stop() // an embedding that works would clear the notice
+			r := e.readBy(t, 2, "sender")
+			fail(r)
+			e.papers(t, 2, e.alex.UserID)
+			e.classifyAll(t, 2, 2)
+			if got := e.str(t, `SELECT group_concat(name, ', ') FROM (SELECT name FROM senders ORDER BY name)`); got != "Northwind, Northwind Power" {
+				t.Errorf("senders %q, want each paper's first answer", got)
+			}
+			if got := e.str(t, `SELECT count(sender_id) || ' ' || count(*) FILTER (WHERE status = 'needs_look' AND ai_blocked <> 0) FROM documents`); got != "2 0" {
+				t.Errorf("papers %q, want both filed and none stopped", got)
+			}
+			// The provider's fault is still told, though the paper is filed.
+			if name == "refused" && !e.providerFailing() {
+				t.Error("the provider is not said to be failing")
+			}
+		})
 	}
 }

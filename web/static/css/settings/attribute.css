@@ -62,6 +62,9 @@
 .p-filing .sb-typed { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-8) var(--space-12); }
 .p-filing .sb-typed[hidden] { display: none; }
 .p-filing .sb-typed .hint { flex: 1; min-width: 180px; }
+.p-filing .sb-theirs { flex: 0 0 100%; font-size: var(--font-size-footnote); line-height: 18px; overflow-wrap: anywhere; }
+.p-filing .sb-theirs:empty { display: none; }
+.p-filing .sb-theirs b { color: var(--colour-bad); font-weight: var(--font-weight-semibold); }
 /* The line of the sheet that wins over this rule: a slip of the same paper. */
 .p-filing .sb-above { display: grid; justify-items: start; gap: var(--space-6); padding: var(--space-12) var(--space-16); border-radius: var(--radius-thumb); background: var(--colour-paper); color: var(--colour-ink); font-size: var(--font-size-callout); line-height: 20px; }
 .p-filing .sb-above b { font-weight: var(--font-weight-semibold); }

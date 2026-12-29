@@ -132,48 +132,126 @@ export async function detailPage(side, p, key, { changed, openLine }) {
 
   // What is typed, the name and the rule, holds only once Save is pressed. What is pressed is saved at once.
   const oneLine = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
-  const changedName = () => name.value.trim() !== a.name;
+  // As seen is for the rule, the name the typing started from.
+  let seenName = a.name;
+  const changedName = () => name.value.trim() !== seenName;
   const changedRule = () => !a.by_archive && oneLine(rule.value) !== oneLine(seen);
   let saving = false;
+  // What somebody else has saved and the note shows: the detail as it stands, null once deleted, else undefined.
+  let told;
+  const note = h('p', { class: 'sb-theirs', role: 'alert' });
+  const tellTheirs = (now) => {
+    told = now;
+    note.replaceChildren(...(now === undefined ? [] : now === null
+      ? [h('b', null, 'Someone else deleted this detail while you were writing.'), ' Save adds yours again, with nothing filled in. Cancel leaves it deleted.']
+      : [h('b', null, 'Someone else changed this while you were writing.'),
+        changedName() && now.name !== seenName && ` The name is now “${now.name}”.`,
+        changedRule() && now.rule !== seen && ` The rule is now “${now.rule}”`,
+        ' Save puts yours in its place. Cancel keeps theirs.'].filter(Boolean)));
+  };
+  // Shows what stands now in the fields, but for those told to hold what was typed.
+  const follow = (now, keepName, keepRule) => {
+    take(now);
+    seenName = now.name;
+    seen = now.rule;
+    if (!keepName) { name.value = name.title = now.name; p.clean(name); }
+    if (!keepRule && !a.by_archive) { rule.value = now.rule; p.clean(rule); }
+    paintHead();
+  };
   const keepIt = button('Save', () => keepTyped(), 'primary small');
-  const dropIt = button('Cancel', () => {
-    name.value = a.name;
-    rule.value = seen;
-    p.clean(side);
+  const dropIt = button('Cancel', async () => {
+    if (told === null) { p.clean(side); await p.back(); await changed(); return; }
+    const was = seen;
+    follow(told || held(resource) || a);
+    tellTheirs();
     paintTyped();
-    line?.words(rule.value);
+    if (seen !== was && !a.by_archive) draw();
+    else line?.words(rule.value);
     (a.by_archive ? name : rule).focus({ preventScroll: true });
   }, 'ghost small');
   const pending = h('p', { class: 'hint', role: 'status' });
-  const typedBar = h('div', { class: 'sb-typed', hidden: true }, pending, h('div', { class: 'acts' }, keepIt, dropIt));
+  const typedBar = h('div', { class: 'sb-typed', hidden: true }, note, pending, h('div', { class: 'acts' }, keepIt, dropIt));
   const paintTyped = () => {
     const [n, r] = [changedName(), changedRule()];
     const empty = !name.value.trim() ? 'It needs a name.' : r && !rule.value.trim() ? 'It needs a rule, so that the AI knows what to look for.' : '';
     typedBar.hidden = !n && !r;
+    if (typedBar.hidden) tellTheirs();
     keepIt.disabled = saving || Boolean(empty);
     pending.textContent = typedBar.hidden ? '' : empty || `Not saved yet: the old ${n && r ? 'name and rule hold' : n ? 'name holds' : 'rule holds'} until you press Save.`;
+    pending.hidden = told !== undefined && !empty;
     paintFoot();
   };
-  const keepTyped = () => busy(keepIt, async () => {
-    const [n, r] = [changedName(), changedRule()];
+  // A deleted detail is added again as typed, one that came with Archive by putting it back.
+  const addAgain = async () => {
+    const typed = { name: name.value.trim(), ...(!a.by_archive && { rule: oneLine(rule.value) }) };
+    try {
+      if (a.builtin) await api.patch(`/api/attributes/${(await api.post('/api/attributes/put-back', { builtin: a.builtin })).key}`, typed);
+      else await api.post('/api/attributes', { ...typed, kind: a.kind });
+    } catch (e) {
+      p.refuse(e.message, typedBar);
+      return;
+    }
+    p.clean(side);
+    p.saved();
+    p.changed('filing');
+    await p.back();
+    await changed();
+  };
+  const save = async (tries) => {
+    let [n, r] = [changedName(), changedRule()];
     if ((!n && !r) || keepIt.disabled) return;
+    if (told === null) { await addAgain(); return; }
+    // Pressed under their words, it is those this replaces.
+    if (told) {
+      seenName = told.name;
+      seen = told.rule;
+      tellTheirs();
+    }
+    saving = true;
+    // What others have saved since is read first, so that nothing is written over unseen.
+    const got = await read('attributes').catch(() => null);
+    const now = got && got.attributes.find((x) => x.key === key);
+    if (got && here()) {
+      const clash = !now || (n && now.name !== seenName && now.name !== name.value.trim()) || (r && now.rule !== seen && now.rule !== oneLine(rule.value));
+      if (clash) {
+        saving = false;
+        tellTheirs(now || null);
+        paintTyped();
+        note.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      follow(now, n, r);
+      [n, r] = [changedName(), changedRule()];
+    }
     const was = seen;
     const sent = [name.value, rule.value];
-    saving = true;
+    let asked = false;
+    let again = false;
     await saveNow(p, resource, (copy) => {
-      if (r && copy.rule !== seen) throw Object.assign(new Error('The rule changed.'), { stale: true });
-      if (n) copy.name = name.value.trim();
-      if (r) copy.rule = oneLine(rule.value);
+      const [newName, newRule] = [sent[0].trim(), oneLine(sent[1])];
+      if ((n && copy.name !== seenName && copy.name !== newName) || (r && copy.rule !== seen && copy.rule !== newRule)) {
+        throw Object.assign(new Error('The detail changed.'), { stale: true });
+      }
+      if (n) copy.name = newName;
+      if (r) copy.rule = newRule;
     }, {
       at: typedBar,
-      done: async (now) => {
+      // Saved by somebody else between the read and this. "Try again" is answered after the rest of this has run.
+      ask: (e) => {
+        if (!e.stale || tries > 2) return false;
+        if (asked) keepTyped();
+        else again = true;
+        return true;
+      },
+      done: async (answer) => {
         if (!here()) { await changed(); return; }
-        seen = now.rule;
-        take(now);
-        name.title = now.name;
+        seen = answer.rule;
+        seenName = answer.name;
+        take(answer);
+        name.title = answer.name;
         // What was typed on while this was on its way stays, and is not saved yet.
-        if (name.value === sent[0]) { name.value = now.name; p.clean(name); }
-        if (!a.by_archive && rule.value === sent[1]) { rule.value = now.rule; p.clean(rule); }
+        if (name.value === sent[0]) { name.value = answer.name; p.clean(name); }
+        if (!a.by_archive && rule.value === sent[1]) { rule.value = answer.rule; p.clean(rule); }
         saving = false;
         paintHead();
         paintTyped();
@@ -181,15 +259,18 @@ export async function detailPage(side, p, key, { changed, openLine }) {
         // Its name is part of what the AI checks, so either is checked again, once.
         if (!a.by_archive) { noteSaved(attributeRule(a), [], [a.rule]); draw(); }
         ctx.refreshMe().then(changed, () => {});
-        if (now.rule === was) return;
+        if (answer.rule === was) return;
         // A run over this attribute stops with the save, and its row makes the offer.
         if (running) dismiss(key);
         else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
       },
     });
+    asked = true;
     saving = false;
-    if (here()) paintTyped();
-  });
+    if (again) await save(tries + 1);
+    else if (here()) paintTyped();
+  };
+  const keepTyped = () => busy(keepIt, () => save(0));
   for (const f of [name, rule]) {
     f.addEventListener('input', paintTyped);
     f.addEventListener('keydown', (e) => {

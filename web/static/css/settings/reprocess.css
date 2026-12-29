@@ -98,6 +98,8 @@
 .p-filing .filed-box .rp-more { order: 4; flex: 1 0 100%; padding-bottom: var(--space-4); }
 .p-filing .filed-box .rp-offer .rp-cost { order: 3; flex: 1 0 100%; }
 .p-filing .filed-box .rp-offer .rp-none { display: none; }
+/* Where the band sticks, two would cover the sheet: the offer waits until the question is answered. */
+@media (width < 900px) { .p-filing .filed-box:has(> .asked) > .rp-offer:not([hidden]) { display: none; } }
 @media (width < 700px) {
   .p-filing .filed-box .rp-head p { flex: 1 1 70%; }
   .p-filing .filed-box .rp-close { order: 1; align-self: flex-start; }

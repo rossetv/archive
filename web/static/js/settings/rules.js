@@ -4,7 +4,7 @@ import { h, svg } from '../dom.js';
 import { sheet as overlaySheet } from '../sheet.js';
 import { say } from './ui.js';
 import * as reads from './reads.js';
-import { held, saveNow } from './save.js';
+import { held, read, saveNow } from './save.js';
 import { advice, noteSaved, tellCount } from './advice.js';
 import { pairAdvice } from './clash.js';
 import { firstLook } from './ask.js';
@@ -184,7 +184,15 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     if (made.length) offer(asking, { subject: { rules: made }, text: made.length === 1 ? `“${called(made[0])}” is saved for new documents` : undefined, at: p.open ? slot : undefined });
   };
 
+  // What others have saved since is read, and shown. A read that fails leaves the sheet, and the save then says so.
+  const catchUp = async () => {
+    await read('rules').catch(() => {});
+    landed();
+  };
+  let refusedAt = null;
+
   const save = async (change) => {
+    p.refuse('', refusedAt);
     const mine = { change, sending: true };
     waiting.push(mine);
     show(change);
@@ -202,7 +210,20 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       copy.version = version;
       const was = JSON.stringify(copy.rules);
       return change(copy.rules) !== false && JSON.stringify(copy.rules) !== was;
-    }, { done: () => { over(); written(before); }, undo: over });
+    }, {
+      done: () => { over(); written(before); },
+      undo: over,
+      // Somebody else saved first. The press is not made, as on their words it might take something of theirs away.
+      ask: (e) => {
+        if (!e.stale) return false;
+        mine.sending = false;
+        catchUp().then(() => {
+          refusedAt = openNode?.querySelector('.ink-acts:not([hidden])') || headCount;
+          p.refuse('Someone else changed the sheet, so that was not done. Press again if you still want it.', refusedAt);
+        });
+        return true;
+      },
+    });
     mine.sending = false;
   };
 
@@ -391,8 +412,12 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       return !text ? '' : head ? `${head}: ${text}` : text;
     };
     // A heading written otherwise than "Name: words" is joined back differently from how it is stored.
-    const [began, beganAs] = [joined(), rule.text];
-    const dirty = () => joined() !== rule.text && !(joined() === began && rule.text === beganAs);
+    let began = joined();
+    // The words the typing started from, or those of somebody else's that the person has seen and saves over.
+    let base = rule.text;
+    // What the line now holds, which is nothing once somebody else has taken it off.
+    const theirs = () => (list.includes(rule) ? rule.text : null);
+    const dirty = () => joined() !== rule.text && joined() !== began;
     const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
 
     const up = inkButton('Up', () => move(rule, list.indexOf(rule) - 1));
@@ -405,9 +430,20 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     const acts = h('div', { class: 'ink-acts' }, keep, cancel, close, up, down, check, inkButton('Delete', () => remove(rule, rule.text), 'out'));
     const about = h('div', { class: 'ink-about' });
     const num = h('span', { class: 'num' });
-    const li = h('li', { class: ['sb-line', 'open'] }, num, h('div', { class: 'ink-box' }, wrap, h('div', { class: 'under-line' }), about, pending, acts));
+    const note = h('p', { class: 'ink-theirs', role: 'alert' });
+    const li = h('li', { class: ['sb-line', 'open'] }, num, h('div', { class: 'ink-box' }, wrap, h('div', { class: 'under-line' }), about, pending, note, acts));
 
     let saving = false;
+    // What the note shows of somebody else's, or undefined while it says nothing.
+    let told;
+    const paintTheirs = () => {
+      const other = dirty() && theirs() !== base && theirs() !== joined() ? theirs() : undefined;
+      if (other === told) return;
+      told = other;
+      note.replaceChildren(...(other === undefined ? [] : other === null
+        ? [h('b', null, 'Someone else took this line off the sheet while you were writing.'), ' Save puts yours back. Cancel lets it go.']
+        : [h('b', null, 'Someone else changed this line while you were writing.'), ` It now says: “${other}” Save puts yours in its place. Cancel keeps theirs.`]));
+    };
     const paint = () => {
       const now = dirty();
       const at = document.activeElement;
@@ -417,6 +453,8 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       keep.disabled = saving || !joined();
       pending.textContent = !now ? '' : !joined() ? 'An instruction needs words. To be rid of it, press Delete.' : 'Not saved yet: the old words hold until you press Save.';
       li.classList.toggle('typed', now);
+      paintTheirs();
+      pending.hidden = told !== undefined;
       if (at?.hidden && li.contains(at)) (now ? keep : close).focus({ preventScroll: true });
     };
     const drawAbout = () => {
@@ -424,28 +462,62 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       about.replaceChildren(...(detail ? [h('p', null, `The detail ${detail.name} has a rule of its own. Where the two disagree, this line wins. `, inkButton(`Open ${detail.name}`, () => openDetail(detail.key)))] : []));
     };
     // Resolves to whether the words are saved. Refused or unanswered, the line stays open with them.
-    const save_ = async () => {
-      const text = joined();
+    const save_ = async (tries = 0) => {
       if (!dirty()) { closeLine(); return true; }
+      const text = joined();
       if (!text || saving) return false;
+      // Pressed under their words, it is those this replaces.
+      if (told !== undefined) base = told;
       saving = true;
       paint();
+      await catchUp();
+      // Changed by somebody else, and not yet seen: the note asks, and nothing is sent.
+      if (theirs() !== base && theirs() !== text) {
+        saving = false;
+        paint();
+        note.scrollIntoView({ block: 'nearest' });
+        return false;
+      }
       let before;
+      let sent = false;
+      let again = false;
       const answer = await saveNow(p, 'rules', (copy) => {
         adopt();
         before = copy.rules.map((x) => x.text);
         const i = indexOf(copy.rules, rule);
-        if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
-        copy.rules[i].text = text;
+        const stored = i < 0 ? null : copy.rules[i].text;
+        if (stored !== base && stored !== text) throw Object.assign(new Error('The line changed.'), { stale: true });
+        if (i >= 0) copy.rules[i].text = text;
+        else {
+          // Added already, by a try whose answer was lost.
+          if (before.includes(text)) return false;
+          if (copy.rules.length >= max) throw new Error(`You have all ${max} instructions. Delete one to save this.`);
+          rule.id = undefined;
+          unnumbered.set(rule, text);
+          copy.rules.splice(Math.max(0, drawn.findIndex(([line]) => line === rule)), 0, { text });
+        }
         return true;
-      }, { at: acts, done: () => {
-        // Typed on while this was on its way, the line stays open with that.
-        if (open === rule && joined() === text) closeLine();
-        landed();
-        rowOf.get(rule)?.el.classList.add('fresh');
-        written(before);
-      } });
+      }, {
+        at: acts,
+        // Saved by somebody else between the read and this. "Try again" is answered after the rest of this has run.
+        ask: (e) => {
+          if (!e.stale || tries > 2) return false;
+          if (sent) save_();
+          else again = true;
+          return true;
+        },
+        done: () => {
+          base = began = text;
+          landed();
+          // Typed on while this was on its way, the line stays open with that.
+          if (open === rule && joined() === text) closeLine();
+          rowOf.get(rule)?.el.classList.add('fresh');
+          written(before);
+        },
+      });
+      sent = true;
       saving = false;
+      if (again) return save_(tries + 1);
       if (open === rule) paint();
       return Boolean(answer) && open !== rule;
     };
@@ -463,6 +535,16 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
       box.querySelector('button').focus({ preventScroll: true });
     });
     li.place = (i) => {
+      // Nothing typed, the fields follow what somebody else saved.
+      if (joined() === began && theirs() !== null && theirs() !== base) {
+        const now = split(rule.text);
+        heading.value = now.name;
+        words.value = now.rest;
+        began = joined();
+        base = rule.text;
+        p.clean(wrap);
+        room();
+      }
       num.textContent = i < 0 ? '' : i + 1;
       // Disabled under the keyboard it would drop the focus.
       for (const [b, off] of [[up, i === 0], [down, i === list.length - 1]]) b.setAttribute('aria-disabled', String(off));
@@ -473,7 +555,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     wrap.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
-      save_();
+      if (!e.repeat) save_();
     });
     wrap.addEventListener('input', () => { room(); fit(words); paint(); line.words(joined() || rule.text); pairs.refresh(); });
     room();

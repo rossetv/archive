@@ -569,6 +569,7 @@ test.describe("the AI's advice", () => {
     await write(page, 1, 'Add the policy number as an identifier.');
     await advice(page, 1).getByRole('button', { name: 'Keep mine' }).click();
     await expect(advice(page, 1)).toHaveCount(0);
+    await expect(line(page, 1)).toBeFocused();
     const read = page.waitForResponse((r) => r.url().includes('/api/rule-advice?'));
     await page.reload();
     await read;

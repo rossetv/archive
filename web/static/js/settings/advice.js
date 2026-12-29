@@ -183,13 +183,18 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
     paintAll();
   };
 
-  const keep = async (text) => {
+  const keep = async (text, slot) => {
     try {
       const a = await source.keep(text);
       Object.assign(entries.get(text), { a });
       open = null;
       say(keptWords);
       paintAll();
+      // The button pressed has gone: the keyboard goes to the rule it stood under, unless it is elsewhere by now.
+      if (document.activeElement === document.body || slot.el.contains(document.activeElement)) {
+        const rule = slot.row.closest('.sb-line, li') || slot.row.parentElement;
+        (rule.querySelector('textarea') || rule.querySelector('button.ink, button.route, input'))?.focus({ preventScroll: true });
+      }
       tellCount();
       source.kept?.();
       return;
@@ -233,7 +238,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false } = {
         none && h('p', { class: 'adv-more' }, 'Not checked again: no AI is set up. Set one up in ', providers(), '.'),
         h('div', { class: 'adv-acts' },
           a.rewrite && h('button', { type: 'button', class: 'btn primary small', 'data-k': 'use', onclick: () => { open = null; slot.use(a.rewrite); } }, flat ? 'Use this' : `Use this ${noun}`),
-          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text)) }, 'Keep mine'),
+          !a.kept && h('button', { type: 'button', class: 'btn small', 'data-k': 'keep', onclick: (ev) => busy(ev.currentTarget, () => keep(text, slot)) }, 'Keep mine'),
           // The verdict in view is an old one.
           again && h('button', { type: 'button', class: 'adv-retry', 'data-k': 'retry', onclick: (ev) => busy(ev.currentTarget, () => retry(text)) }, 'Try again'))),
     ].filter(Boolean);

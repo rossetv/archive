@@ -403,7 +403,9 @@ export async function load() {
     if (outdated()) return;
     mine.loading = false;
     mine.stale = true;
-    Object.assign(mine, mine.shown);
+    // Back to what is shown, but not where this was the first read for a list asked for from a group: "Try again"
+    // is to bring that one.
+    if (!(mine.from && viewOf('lately'))) Object.assign(mine, mine.shown);
     if (mine.data) draw(at);
     else unreadable(e);
     mine.pause = Math.min(SLOWEST_MS, mine.pause ? mine.pause * 2 : wait(mine.data) * 2);

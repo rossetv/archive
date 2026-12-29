@@ -81,7 +81,7 @@ async function choose(show) {
   const mine = A.st;
   if (show === mine.show) return;
   // Another list: there is no reading place in it to hold.
-  Object.assign(mine, { show, count: PAGE, plain: true });
+  Object.assign(mine, { show, count: PAGE, from: null, plain: true });
   await load();
 }
 

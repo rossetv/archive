@@ -77,8 +77,11 @@
   .p-filing .grip .i { stroke-width: 2.4; }
   .p-filing .sb-line.dragged .grip { color: var(--ink-link); }
 }
-@media (width < 700px) {
+/* Stacked, the columns are padded again, which would leave the sheet narrower than drawn. */
+@media (width < 900px) {
   .spanel.p-filing .two.filing > .thing { padding: 0; }
+}
+@media (width < 700px) {
   .p-filing .sheet-of { margin: var(--space-16) var(--space-16) var(--space-8); }
   .p-filing .offer-slot { margin: var(--space-16) var(--space-16) 0; }
   .p-filing .sb-line { grid-template-columns: 40px minmax(0, 1fr); padding-right: var(--space-16); }

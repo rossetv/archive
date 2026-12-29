@@ -18,7 +18,8 @@ const open = (page, kind) => page.evaluate(async (kind) => {
     h('div', { class: 'panel-head' }, h('h2', null, kind)),
     h('div', { class: 'panel-body' }, (kind === 'form' || kind === 'edit') && h('input', { class: 'field', 'aria-label': 'Name' }),
       kind === 'long' && Array.from({ length: 12 }, () => h('input', { class: 'field' }))),
-    foot), { label: kind });
+    foot, kind === 'folded' &&
+      h('details', null, h('summary', null, 'More'), h('button', { type: 'button' }, 'Folded away'))), { label: kind });
 }, kind);
 
 // Activity first, so that Back from the page under test has somewhere to go.
@@ -259,6 +260,14 @@ test('Enter in a field presses the main button, not a destructive one beside it'
   await open(page, 'edit');
   await dialog(page).getByLabel('Name').press('Enter');
   expect(await page.evaluate(() => [window.ran, window.removed])).toEqual([1, 0]);
+});
+
+test('Tab stays in a dialog that ends in a closed fold', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'folded');
+  await dialog(page).locator('summary').focus();
+  await page.keyboard.press('Tab');
+  await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
 });
 
 test('a dialog waiting behind a menu is there after the menu has led elsewhere', async ({ page }) => {

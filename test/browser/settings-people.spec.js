@@ -81,6 +81,16 @@ test('an invite names what its person sees, shows its link once, and can be rene
   expect((await read(page.request, '/api/groups')).groups.map((g) => g.name)).not.toContain('Shared with Nora');
 });
 
+test('an invite opened from its tile or by its address has the keyboard in its first field', async ({ page }) => {
+  const name = panel(page).getByRole('textbox', { name: 'Their name' });
+  await page.goto('/#/settings');
+  await page.locator('.tile').getByRole('button', { name: 'Invite someone' }).press('Enter');
+  await expect(name).toBeFocused();
+  await page.goto('about:blank');
+  await page.goto('/#/settings/users/invite');
+  await expect(name).toBeFocused();
+});
+
 test('on a narrow screen the button for an invite comes after what they may see', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 900 });
   await page.goto('/#/settings/users/invite');

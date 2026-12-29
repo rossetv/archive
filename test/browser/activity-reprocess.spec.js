@@ -43,7 +43,11 @@ const filled = async (call, keys) => (await call('GET', '/api/attributes')).attr
 const change = (page, text) => page.locator('.of-lately [data-change]', { hasText: text });
 const row = (page) => change(page, `Filled in ${NAMES[0]} and ${NAMES[1]}`);
 const toast = (page, text) => page.locator('.toasts .msg').filter({ hasText: text });
-const openList = (page) => page.goto('/#/activity/lately');
+const openList = async (page) => {
+  await page.goto('/#/activity/lately');
+  // Its buttons drop a press for a moment from when it is drawn, so nothing is waited out before that.
+  await expect(page.locator('.of-lately .dk-days')).toBeVisible();
+};
 
 // The keyboard is on what names a change, not on a button that would take one back.
 const expectOnATitle = (page) => expect.poll(() => page.evaluate(() => document.activeElement.matches('[data-change] .what'))).toBe(true);

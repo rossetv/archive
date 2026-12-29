@@ -74,6 +74,8 @@ join({ open: () => Boolean(top?.asking()), back: () => top?.stay() });
 const covered = () => Boolean(document.querySelector('.menu, .overlay, dialog[open]'));
 let owed = null; // what in the panel gets the keyboard once nothing does: { el, how }
 function giveFocus(el, how = { preventScroll: true }) {
+  // One not shown yet cannot take it: what its filling chose waits for arrive().
+  if (top?.shell.classList.contains('unseen') && top.shell.contains(el)) { top.chosen = el; return; }
   if (!covered()) { el.focus(how); return; }
   const waiting = owed;
   owed = { el, how };
@@ -614,7 +616,7 @@ export function makePanel(host) {
     grant() { granted = true; setTimeout(() => { granted = false; }, GRANT_MS); },
     asking: () => leaving || question,
     // Opened, it has the keyboard, on what its filling has chosen or else on its title.
-    arrive() { if (!shell.contains(document.activeElement) && !shell.contains(owed?.el)) giveFocus(title); },
+    arrive() { if (!shell.contains(document.activeElement) && !shell.contains(owed?.el)) giveFocus(shell.contains(view.chosen) ? view.chosen : title); },
     stay: () => (leaving || question)?.close(),
     // Out of the way of whatever comes next; the element is grow.js's to take away.
     shut() {

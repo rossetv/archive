@@ -103,6 +103,33 @@ async function leave(ids, move, landed, alsoGone = []) {
   await load();
 }
 
+// On a phone the messages stand where Claude's answers can be: they keep above them for as long as they would
+// cover them, the page scrolling under them as it may.
+let keeping = false;
+function keepClear() {
+  const stack = document.querySelector('.toasts');
+  if (keeping || !stack || matchMedia('(width >= 700px)').matches) return;
+  keeping = true;
+  const step = () => {
+    const box = stack.getBoundingClientRect();
+    const had = parseFloat(stack.style.marginBottom) || 0;
+    const bottom = box.bottom + had;
+    let lift = 0;
+    if (document.querySelector('.td-page') && !document.querySelector('.overlay')) {
+      const answers = [...document.querySelectorAll('.td-opts')].map((el) => el.getBoundingClientRect());
+      // The lowest first: clear of it, a message may still lie over one higher up.
+      for (const a of answers.sort((x, y) => y.top - x.top)) {
+        if (a.height && bottom - lift > a.top && bottom - lift - box.height < a.bottom) lift = bottom - a.top + 8;
+      }
+    }
+    const value = box.height && lift ? `${lift}px` : '';
+    if (stack.style.marginBottom !== value) stack.style.marginBottom = value;
+    if (stack.childElementCount) return void requestAnimationFrame(step);
+    keeping = false;
+  };
+  step();
+}
+
 const flyHome = (els) => motion.goHome(els, (el) => {
   const d = st.rows.find((r) => r.id === Number(el.dataset.id));
   return d && folderEl(key(d));
@@ -155,6 +182,7 @@ export async function putBack(ids) {
       const said = done.length > 1 ? words.backMany(done) : words.backOne(done[0]);
       ctx.toast(words.withGone(said, left), { kind: 'ok', ...(open && { action: open }) });
     }
+    keepClear();
   };
   gone.forEach((d) => kept.picked.delete(d.id));
   // Where nothing flies it is said at once; else once the paper has landed, also if the page has been left.

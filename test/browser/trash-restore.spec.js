@@ -620,3 +620,21 @@ test('putting back the last paper of a swept tray keeps the focus in the tray an
   await expect(paper(page, 90009).locator('[data-role="name"]')).toBeFocused();
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
+
+test('on a phone the message of a put back keeps clear of Claude’s answers', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trashAs(page);
+  await page.goto('/#/trash');
+  await putBack(page, 'Car service receipt Jan 2023').click();
+  const message = page.locator('.toast');
+  await expect(message).toContainText('is back');
+  const answers = page.getByRole('button', { name: /^(No, put back|Yes, let go)$/ });
+  const under = async () => {
+    const [toast, ...buttons] = await Promise.all([message, ...await answers.all()].map((l) => l.boundingBox()));
+    return buttons.some((b) => toast.y < b.y + b.height && toast.y + toast.height > b.y);
+  };
+  await expect.poll(under).toBe(false);
+  // It follows the page as it scrolls under it.
+  await page.evaluate(() => scrollBy(0, 120));
+  await expect.poll(under).toBe(false);
+});

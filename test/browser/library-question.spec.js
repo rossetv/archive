@@ -1,5 +1,6 @@
 // The question on a paper, on the desk and beside the paper shown large.
 const { test, expect } = require('./support/fixtures');
+const { ready } = require('./support/helpers');
 
 // Every test answers or changes a paper, so each has an Archive of its own.
 test.use({ standinFlags: ['-household'], ownStandin: true });
@@ -12,7 +13,7 @@ const toast = (page, text) => page.locator('.toasts').getByText(text);
 // A press that comes as the question does was meant for the one before, and is not taken.
 const read = async (page) => {
   await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
-  await page.waitForTimeout(400);
+  await ready(page);
 };
 
 async function press(page, name) {
@@ -74,13 +75,13 @@ test('a press made before the next question could be seen never answers it', asy
     document.querySelector('.l-note-paper .l-note-opt').dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
   });
   await expect(question(page)).toHaveText('What kind of paper is it?');
-  await page.waitForTimeout(500);
+  await ready(page);
   expect(sent).toHaveLength(0);
   await answer(page, 'Bill').click();
   await expect.poll(() => sent.length).toBe(1);
 });
 
-test('two doubts on one paper are answered together and taken back by one Undo',async ({ page }) => {
+test('two doubts on one paper are answered together and taken back by one Undo', async ({ page }) => {
   await page.route('**/api/documents/*/review', async (route) => {
     const response = await route.fetch();
     const review = await response.json();
@@ -239,11 +240,22 @@ test('a double click on Trash takes one paper, not the next one unread', async (
 test('the second click of the double click that opens a paper large answers nothing', async ({ page }) => {
   await goTo(page, 'Service plan');
   const sent = patches(page);
-  // Long enough for the question itself to be an old one.
-  await page.waitForTimeout(1100);
+  // More than the second the second click of a double click is given, so that only the note's move can refuse it.
+  await ready(page);
+  await page.waitForTimeout(700);
+  // Clicks in the very moment the large paper has its question, however slow the machine.
+  const again = page.evaluate(() => new Promise((done) => {
+    const look = new MutationObserver(() => {
+      const sam = [...document.querySelectorAll('.l-note[data-at="view"] .l-note-person')].find((b) => b.textContent.endsWith('Sam'));
+      if (!sam?.isConnected) return;
+      look.disconnect();
+      sam.dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
+      done();
+    });
+    look.observe(document.body, { subtree: true, childList: true, attributes: true });
+  }));
   await page.getByRole('link', { name: 'Look at Service plan' }).click();
-  const sam = page.getByRole('dialog', { name: 'Service plan' }).getByRole('button', { name: 'Sam', exact: true });
-  await sam.dispatchEvent('click', { detail: 2 });
+  await again;
   await waiting(page);
   expect(sent).toEqual([]);
 });

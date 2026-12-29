@@ -724,6 +724,8 @@ test.describe('a later list', () => {
       [1, 2].forEach((id) => w.paper(id));
       await w.open({});
       const old = w.list();
+      // WebKit's clock moves by whole milliseconds: what follows has to come later than the list was asked for.
+      await w.rest();
       w.s.asIs(w.s.on, w.late());
       await w.until(() => w.show() === '1');
       w.s.feed(old);
@@ -822,6 +824,7 @@ test.describe('a later list', () => {
       w.s.asIs(w.s.on, w.late());
       await w.until(() => w.show() === '2');
       const old = w.list();
+      await w.rest();
       await w.toasts[0].undo();
       w.s.next();
       await w.until(() => w.show() === '2');

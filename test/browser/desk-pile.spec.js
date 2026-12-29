@@ -3,6 +3,7 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { bar, rows } = require('./support/pile');
+const { ready } = require('./support/helpers');
 
 const headers = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -36,7 +37,7 @@ test('Retry all covers the papers older than the rows the desk was sent', async 
   await page.goto('/#/activity');
   await expect(bar(page)).toContainText('Filing them failed');
   await expect(bar(page)).toContainText('It happened to 60 papers. Nothing is lost.');
-  await page.waitForTimeout(400);
+  await ready(page);
   await button(bar(page), 'Retry all 60').click();
   await expect(page.locator('.toasts')).toContainText('Trying 60 documents again');
   expect(sent).toMatchObject({ op: 'rerun', what: 'retry' });
@@ -155,7 +156,7 @@ test.describe('on a paper of its own', () => {
   const TWO = [doubt('sender', 'Someone else may have sent it', ['Acme Energy']), doubt('title', 'Two titles fit it', ['Water bill'])];
   const readIt = async (page) => {
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
   };
   const grown = (page) => page.getByRole('dialog', { name: 'Papers that need you' });
 

@@ -3,7 +3,7 @@ const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { bar, leaving, rows } = require('./support/pile');
 const { answerFirstPages, signIn } = require('./support/session');
-const { openQuestion } = require('./support/helpers');
+const { openQuestion, ready } = require('./support/helpers');
 
 // Papers are added and settled, so each test has an Archive of its own.
 test.use({ ownStandin: true });
@@ -51,7 +51,7 @@ async function asked(page, standin, count, { ask = true } = {}) {
 async function answer(page, title) {
   await expect(button(bar(page), 'Something else…')).toBeVisible();
   // A press this soon after a question appears is ignored.
-  await page.waitForTimeout(400);
+  await ready(page);
   await button(bar(page), 'Something else…').click();
   const field = bar(page).getByRole('textbox', { name: 'Title' });
   await field.fill(title);
@@ -144,7 +144,7 @@ for (const [name, path] of [['the Library', () => '/library'], ['a document', (i
       await button(page, 'Review').click();
     } else await page.getByRole('button', { name: /^Review \d+$/ }).click();
     await expect(button(bar(page), 'Something else…')).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Something else…').click();
     const field = bar(page).getByRole('textbox', { name: 'Title' });
     await field.fill('Half typed');
@@ -178,7 +178,7 @@ for (const [name, opener] of [['its round button', /^See .* larger$/], ['"1 left
     await expect(bar(page)).toBeVisible();
     for (const close of [() => page.keyboard.press('Escape'), () => page.goBack()]) {
       // Enter this soon after a question appears is ignored.
-      await page.waitForTimeout(400);
+      await ready(page);
       await from.focus();
       await page.keyboard.press('Enter');
       await expect(grown(page)).toBeVisible();
@@ -206,7 +206,8 @@ test('what a click opened gives the keyboard back to what was clicked', async ({
 test('the pile opened by a link, closed by Escape, leaves the keyboard on no answer', async ({ page, standin }) => {
   await asked(page, standin, 1, { ask: false });
   await page.goto('/#/review');
-  await expect(bar(page)).toBeVisible();
+  // The button is there once the question has been read.
+  await expect(bar(page).locator('[data-main]')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(grown(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: /^See .* larger$/ })).toBeFocused();

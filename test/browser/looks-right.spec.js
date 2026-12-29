@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, besidePaper, openDetails, closeDetails, openQuestion } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails, closeDetails, openQuestion, ready } = require('./support/helpers');
 
 const DOUBT = 'two different dates';
 
@@ -167,7 +167,7 @@ test.describe('with sender, type and people turned off', () => {
     const button = page.getByRole('region', { name: 'What needs a look' }).getByRole('button', { name: 'Looks right' });
     await expect(button).toBeVisible();
     // Past the moment in which a press on a question just shown is ignored.
-    await page.waitForTimeout(400);
+    await ready(page);
     await button.click();
     await expect.poll(status(page, id)).toBe('ready');
   });

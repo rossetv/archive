@@ -515,9 +515,9 @@ test('a press just as the envelopes take the place, or another lies on top, is n
   await page.route('**/api/held/*/drop', (route) => { drops++; return route.fulfill({ json: { undo: true } }); });
   await page.goto('/#/activity');
   await expect(page.locator('.dk-main')).toHaveClass(/dk-has-pile/);
+  await ready(page);
   const at = await page.evaluate(async () => {
     const { load } = await window.appModule('activity.js');
-    await new Promise((resolve) => setTimeout(resolve, 400));
     window.papers = false;
     await load();
     document.querySelector('.dk-post-large [data-f=mdrop]').click();
@@ -525,9 +525,9 @@ test('a press just as the envelopes take the place, or another lies on top, is n
   });
   expect(at).toContain('dk-has-letters');
   held = [{ id: 9002, subject: 'Another' }];
+  await ready(page);
   await page.evaluate(async () => {
     const { load } = await window.appModule('activity.js');
-    await new Promise((resolve) => setTimeout(resolve, 400));
     await load();
     document.querySelector('.dk-post-large [data-f=mdrop]').click();
   });
@@ -714,7 +714,7 @@ test.describe('where a paper takes the envelope’s place', () => {
     await press(page, discard);
     await again;
     // Read, the same answer in the same place is taken, and only then.
-    await page.waitForTimeout(400);
+    await ready(page);
     expect(changes).toBe(0);
     await page.mouse.click(at.x, at.y);
     await expect.poll(() => changes).toBe(1);

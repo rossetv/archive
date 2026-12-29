@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 const { answerFirstPages, endsSession, signIn, signOutFromMenu } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
@@ -31,7 +31,7 @@ test('documents the AI refused are one question, and Retry all files them, leavi
   const all = page.getByRole('button', { name: 'Retry all 2' });
   await expect(all).toBeVisible();
   // A press that comes sooner than anybody reads is dropped.
-  await page.waitForTimeout(400);
+  await ready(page);
   const asked = page.waitForRequest('**/api/bulk');
   await all.click();
   // The seeded document waits on a doubt, which reading again would pay to ask about twice.

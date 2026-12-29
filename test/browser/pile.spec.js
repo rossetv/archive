@@ -5,6 +5,7 @@ const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { bar, rows, leaving, leave, small } = require('./support/pile');
+const { ready } = require('./support/helpers');
 
 // Every test settles documents, so each has an Archive of its own.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -41,7 +42,7 @@ async function papers(page, standin, count) {
 // A press this soon after a question appears was meant for the one before it, and is ignored.
 const readIt = async (page) => {
   await expect(bar(page)).toBeVisible();
-  await page.waitForTimeout(400);
+  await ready(page);
 };
 
 async function type(page, text) {
@@ -294,14 +295,20 @@ test('the second click of a double click on the paper answers nothing', async ({
   await page.goto('/#/activity');
   await readIt(page);
   await page.waitForTimeout(1000);
+  // Clicks again in the very moment the pile has grown, however slow the machine.
+  const again = page.evaluate(() => new Promise((resolve) => {
+    const look = new MutationObserver(() => {
+      if (!document.querySelector('.dk-grown')) return;
+      look.disconnect();
+      const bar = document.querySelector('.rv-bar');
+      bar.querySelector('[data-main]').dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
+      resolve(bar.hasAttribute('aria-busy'));
+    });
+    look.observe(document.body, { subtree: true, childList: true, attributes: true });
+  }));
   await larger(page).click();
+  expect(await again).toBe(false);
   await expect(grown(page)).toBeVisible();
-  const sends = await page.evaluate(() => {
-    const bar = document.querySelector('.rv-bar');
-    bar.querySelector('[data-main]').dispatchEvent(new MouseEvent('click', { detail: 2, bubbles: true }));
-    return bar.hasAttribute('aria-busy');
-  });
-  expect(sends).toBe(false);
   await expect(count(page)).toHaveText('2 left');
   expect((await read(page, first)).status).toBe('needs');
 });

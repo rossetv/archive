@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument, newPDF, filed } = require('./support/documents');
 const { bar, rows, leaving, leave } = require('./support/pile');
-const { openDetails, saveSaid, openQuestion, SOON } = require('./support/helpers');
+const { openDetails, saveSaid, openQuestion, ready, SOON } = require('./support/helpers');
 
 // Every test changes documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
@@ -269,7 +269,7 @@ test.describe('in Review', () => {
   // Past the moment in which a press counts for the question before.
   const settle = async (page) => {
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
   };
 
   async function answer(page, title) {
@@ -348,7 +348,7 @@ test.describe('in Review', () => {
       main().dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
     });
     await expect(bar(page)).toContainText('The top is cut off');
-    await page.waitForTimeout(500);
+    await ready(page);
     expect((await read(page, id)).status).toBe('needs');
     await keep(page).click();
     await expect.poll(async () => (await read(page, id)).status).toBe('ready');
@@ -618,7 +618,7 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     page.on('request', (r) => { if (r.method() === 'PATCH') { saved = true; line.down = true; } });
     await page.goto(`/#/review/${ids[0]}`);
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Mine').click();
     await expect(bar(page)).toContainText(DOUBT);
     return { ids, line };
@@ -635,7 +635,7 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
   test('and is in the Trash on coming back to it, is not said to be filed', async ({ page, standin, expectError }) => {
     const { ids: [, second], line } = await half(page, standin, expectError, { in_trash: true });
     line.down = false;
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Skip').click();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
     await page.keyboard.press('ArrowLeft');
@@ -670,11 +670,11 @@ for (const twin of [true, false]) {
     });
     await page.goto(`/#/review/${id}`);
     await expect(bar(page)).toBeVisible();
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Lee’s').click();
     await expect(bar(page)).toContainText(DOUBT);
     down = false;
-    await page.waitForTimeout(400);
+    await ready(page);
     await button(bar(page), 'Someone else…').click();
     const field = bar(page).getByRole('textbox', { name: 'Sender' });
     await field.fill("Lee's");

@@ -995,6 +995,36 @@ for (const [what, { fix, open, label, typed }] of Object.entries(boxes)) {
   });
 }
 
+for (const grown of [false, true]) {
+  test(`the box for a name stays where it is as the names above it come and go, ${grown ? 'grown' : 'on the desk'}`, async ({ page, standin }) => {
+    const [id] = await papers(page, standin, 1);
+    await asks(page, id, { field: 'sender', others: [{ value: 'Globex Gas' }] });
+    const names = ['Umbrella Bank', 'Oakridge School', 'Hill Water', 'Corner Hardware', 'Initech Insurance', 'Stark Motors'];
+    await page.route('**/api/values/sender?q=*', (route) => {
+      const q = new URL(route.request().url()).searchParams.get('q').toLowerCase();
+      return route.fulfill({ json: { values: names.filter((name) => name.toLowerCase().includes(q)).map((name) => ({ name })) } });
+    });
+    await page.goto(grown ? `/#/review/${id}` : '/#/activity');
+    await readIt(page);
+    await button(bar(page), 'Someone else…').click();
+    const box = bar(page).getByRole('textbox', { name: 'Sender' });
+    await expect(button(bar(page), 'Hill Water')).toBeVisible();
+    const top = () => box.evaluate((el) => el.getBoundingClientRect().top);
+    const was = await top();
+    const tops = {};
+    const type = async (typed, seen) => {
+      await box.fill(typed);
+      await seen();
+      tops[typed] = Math.abs(await top() - was) < 1;
+    };
+    await type('Hill', () => expect(button(bar(page), 'Umbrella Bank')).toHaveCount(0));
+    const long = 'Northwind Traders and Sons of the Upper Valley, Household Department';
+    await type(long, () => expect(bar(page).getByRole('status').filter({ hasText: 'would be a new name' })).toBeVisible());
+    await type('', () => expect(button(bar(page), 'Umbrella Bank')).toBeVisible());
+    expect(tops).toEqual({ Hill: true, [long]: true, '': true });
+  });
+}
+
 test('a press on an answer that the row with "Skip" has just moved, before it is painted, files nothing', async ({ page, standin }) => {
   const ids = await papers(page, standin, 2);
   let come = false;

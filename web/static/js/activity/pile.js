@@ -420,7 +420,11 @@ function question(how) {
       // The finger's way to look: on, and off again.
       see: (value) => (V.seeing === value ? unsee() : see(value)),
       save: (e) => S.save(on, e),
-      suggest: (e) => offer(e.target.value.trim()),
+      suggest: (e) => {
+        // The names above the box come and go from here on, in the room they have now, so that the box stays put.
+        V.chips.style.height ||= getComputedStyle(V.chips).height;
+        offer(e.target.value.trim());
+      },
     },
   }), how);
 }
@@ -448,6 +452,8 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   put(V.given, ...(key ? [] : given ?? []));
   put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat()));
   put(V.field, field);
+  bar.classList.toggle('naming', Boolean(field && 'named' in field.dataset));
+  if (!typing) V.chips.style.height = '';
   if (!field && !key && step?.data && !step.done) V.offered = { step, field: S.doubt()?.field, values: [...V.chips.querySelectorAll('[data-value]')].map((b) => b.dataset.value) };
   put(V.acts, ...(acts ?? []));
   V.now.textContent = now || '';
@@ -576,7 +582,7 @@ async function offer(typed) {
   V.hint.textContent = '';
   if (typed) {
     suggest(...chips(names.slice(0, NAMES), pick));
-    if (named && !names.some((n) => sameName(n, typed))) V.hint.textContent = `“${typed}” would be a new ${q.field === 'type' ? 'type of paper' : 'name'}.`;
+    if (named && !names.some((n) => sameName(n, typed))) V.hint.append(h('span', null, `“${typed}”`), ` would be a new ${q.field === 'type' ? 'type of paper' : 'name'}.`);
     return;
   }
   const suggested = unoffered(others(q, pick));

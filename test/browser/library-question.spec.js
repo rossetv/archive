@@ -391,6 +391,8 @@ test('the first of two answers is kept while the Library is left, and sent once 
   expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   await page.evaluate(() => { location.hash = '#/trash'; });
   await expect(note(page)).toHaveCount(0);
+  // Away from the Library a reload would lose it as well.
+  expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
   await page.evaluate(() => { location.hash = '#/library'; });
   await expect(question(page)).toHaveText('What kind of paper is it?');
   await expect(page.getByRole('link', { name: 'Look at Service plan' })).toBeVisible();
@@ -413,6 +415,96 @@ test('“Someone else…” opens the box to type in, and the answer before it g
   await bar(page).getByRole('button', { name: 'File it' }).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(sent[0]).toMatchObject({ people: [{ name: 'Sam' }], sender: { name: 'Oakridge Garage' } });
+});
+
+// The paper that is asked for a field is asked these questions in its place.
+const asksOf = (page, field, doubts) => page.route('**/api/documents/*/review', async (route) => {
+  const response = await route.fetch();
+  const review = await response.json();
+  if (review.doubts[0]?.field === field) review.doubts = doubts.map((q) => ({ why: '', guess: null, others: [], ...q }));
+  await route.fulfill({ response, json: review });
+});
+
+test('a typed first answer goes along to the box asked for on the second, with nothing asked about leaving', async ({ page }) => {
+  await asksOf(page, 'date', [{ field: 'date' }, KIND]);
+  const sent = patches(page);
+  await goTo(page, 'Scan 27 December');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-20');
+  await press(page, 'Save');
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await press(page, 'Something else…');
+  const field = bar(page).getByRole('textbox', { name: 'Type' });
+  await expect(field).toBeVisible();
+  await expect(bar(page)).toContainText('Date: 20 December 2026');
+  await field.fill('Ticket');
+  await ready(page);
+  await bar(page).getByRole('button', { name: 'File it' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ date: '2026-12-20', type: { name: 'Ticket' } });
+});
+
+test('a refused answer is forgotten once another is to be typed, and the one before it stays', async ({ page, expectError }) => {
+  await firstOfTwo(page, KIND);
+  await page.route('**/api/documents/*', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    expectError(400, new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 400, json: { error: 'The disk is full' } });
+  });
+  await press(page, 'Bill');
+  await expect(note(page).getByRole('alert')).toBeVisible();
+  await press(page, 'Something else…');
+  await expect(bar(page).getByRole('textbox', { name: 'Type' })).toBeVisible();
+  await expect(bar(page)).toContainText('Person: Sam');
+});
+
+test('the box opens on the question it was asked for on, past one that left things as they are', async ({ page }) => {
+  await asksOf(page, 'person', [{ field: 'read', page: 1 }, KIND]);
+  await goTo(page, 'Service plan');
+  await press(page, 'Leave it so');
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await press(page, 'Something else…');
+  await expect(bar(page).getByRole('textbox', { name: 'Type' })).toBeVisible();
+  await expect(bar(page)).not.toContainText('can’t be read');
+});
+
+for (const [asked, title, opener, name] of [['two people', 'Service plan', 'Someone else…', 'Person'], ['two amounts', 'Refund letter', 'Another amount…', 'Amount']]) {
+  test(`between ${asked} the person can still type their own`, async ({ page }) => {
+    await goTo(page, title);
+    await press(page, opener);
+    await expect(bar(page).getByRole('textbox', { name })).toBeVisible();
+  });
+}
+
+const goAway = async (page) => {
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await expect(note(page)).toHaveCount(0);
+};
+
+test('an answer kept for a paper settled meanwhile is said, once, not to have been sent', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  await goAway(page);
+  // Nothing at all waits any more.
+  for (const { id } of await waiting(page)) {
+    await page.evaluate(async (n) => (await window.appModule('api.js')).api.patch(`/api/documents/${n}`, { confirm: true, date: '2026-12-20', seen: {} }), id);
+  }
+  expect(await waiting(page)).toEqual([]);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  const said = toast(page, '“Service plan” was sorted out meanwhile. What you changed was not sent.');
+  await expect(said).toBeVisible();
+  expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false);
+});
+
+test('an answer kept for a paper changed meanwhile is said not to have been saved', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  await goAway(page);
+  await page.route(`**/api/documents/${plan.id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), title: 'Yearly plan' } });
+  });
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(toast(page, '“Service plan” was changed meanwhile, so nothing was saved')).toBeVisible();
+  await goOn(page, 'Is this for Alex or Sam?');
 });
 
 test('a box asked for and closed again does not open by itself later', async ({ page }) => {

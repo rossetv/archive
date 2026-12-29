@@ -106,7 +106,7 @@ export function feed(first) {
   if (!list || T.deskAsked == null || !can('edit')) return;
   const read = { rows: list.needs_look, total: list.needs_look_total, asked: T.deskAsked };
   if (sit) sit.feed(read);
-  else if (read.total) start(read, read.rows.some((d) => d.id === first) ? first : undefined);
+  else if (read.total || sitting.keeps()) start(read, read.rows.some((d) => d.id === first) ? first : undefined);
 }
 
 // Whether the Library may be left.
@@ -438,14 +438,14 @@ function choiceNote(step, q) {
   const { data } = step;
   const all = choices(data, q);
   if (q.field === 'person' && all.length === 2) {
-    return { title: `Is this for ${all[0]} or ${all[1]}?`, opts: all.map((name) => personButton(name)) };
+    return { title: `Is this for ${all[0]} or ${all[1]}?`, opts: [...all.map((name) => personButton(name)), toBox(boxLabels(q.field)[0], step)] };
   }
   const idKind = isAdded(q.field) && attributeOf(q.field).kind === 'id';
   const candidates = [q.guess, ...q.others].filter(Boolean);
   const written = (v) => (idKind ? candidates.find((c) => valueOf(c) === v)?.value ?? v : shown(q.field, v));
   if (all.length === 2 && isAdded(q.field)) {
     const word = attributeOf(q.field).builtin ? wordFor(q.field).toLowerCase() : wordFor(q.field);
-    return { title: `Is the ${word}…`, opts: all.map((v) => pickButton(written(v), v)) };
+    return { title: `Is the ${word}…`, opts: [...all.map((v) => pickButton(written(v), v)), toBox(boxLabels(q.field)[0], step)] };
   }
   return { title: askOf(q.field), opts: [...all.slice(0, 3).map((v) => pickButton(written(v), v)), toBox(boxLabels(q.field)[0], step)] };
 }
@@ -468,6 +468,7 @@ function formNote(step, doubts) {
       value: guess, required: true,
       oninput: (e) => {
         e.target.dataset.changed = '';
+        empty();
         if (e.target.hasAttribute('aria-invalid')) say('');
         e.target.removeAttribute('aria-invalid');
         drafts.set(id, { ...drafts.get(id), [q.field]: e.target.value });
@@ -478,6 +479,9 @@ function formNote(step, doubts) {
       input.value = draft[q.field];
       input.dataset.changed = '';
     }
+    // An empty date is written by Safari as today's.
+    const empty = () => input.classList.toggle('rv-empty', date && !input.value);
+    empty();
     // A box holds one line, so a name longer than it is written out over it while it is not being typed in. The
     // stylesheet writes it, so that the label says the field's name alone.
     const whole = !date && h('i', { class: 'l-note-whole', 'aria-hidden': 'true', 'data-said': input.value });

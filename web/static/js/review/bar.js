@@ -249,7 +249,7 @@ function asked({ step, data, edit, on, me }, q) {
       ...(kind === 'date' && { min: '1900-01-01', max: '2199-12-31' }),
       value: named ? '' : step.picks[field] ?? current(doc, field) ?? '',
       placeholder: named ? (field === 'type' ? 'A kind of paper' : kind === 'id' ? 'An ID' : step.how[field]?.adds ? 'Another name' : 'A name') : null,
-      oninput: named ? on.suggest : null,
+      oninput: named ? on.suggest : null, 'data-named': named ? '' : null,
     });
     const kept = step.kept[field] !== undefined;
     const { extras } = parts(data, q, me, on, step);

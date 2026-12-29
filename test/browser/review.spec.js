@@ -2,7 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { noSidewaysScroll, openQuestion, SOON } = require('./support/helpers');
+const { noSidewaysScroll, openQuestion, ready, SOON } = require('./support/helpers');
 const { bar, rows, leaving: question, leave, small } = require('./support/pile');
 const { account, answerFirstPages, signIn, ask } = require('./support/session');
 
@@ -95,8 +95,28 @@ for (const [name, { keys, at }] of Object.entries(PAGES)) {
 // A press this soon after a question appears was meant for the one before it, and is ignored; a person reading takes longer.
 const read_it = async (page) => {
   await expect(bar(page)).toBeVisible();
-  await page.waitForTimeout(500);
+  await ready(page);
 };
+
+// Two presses that say they came 100 ms apart, however slowly this machine sends them.
+async function atOnce(page, press) {
+  await page.evaluate(() => {
+    const own = Object.getOwnPropertyDescriptor(Event.prototype, 'timeStamp');
+    let first;
+    Object.defineProperty(Event.prototype, 'timeStamp', {
+      configurable: true,
+      get() {
+        const at = own.get.call(this);
+        if (!/^(pointer|mouse|touch|key|click)/.test(this.type)) return at;
+        first ??= at;
+        return Math.min(at, first + 100);
+      },
+    });
+    window.ownTimes = () => Object.defineProperty(Event.prototype, 'timeStamp', own);
+  });
+  await press();
+  await page.evaluate(() => window.ownTimes());
+}
 
 test.describe('a second press that comes at once', () => {
   test.use({ hasTouch: true });
@@ -120,10 +140,10 @@ test.describe('a second press that comes at once', () => {
       await page.goto(`/#/review/${id}`);
       await expect(bar(page)).toContainText('Two dates appear on it');
       await read_it(page);
-      await press(keep(page), page);
+      await atOnce(page, () => press(keep(page), page));
+      await expect(bar(page)).toContainText('The top is cut off');
       // Long enough for a second answer to have been saved.
       await read_it(page);
-      await expect(bar(page)).toContainText('The top is cut off');
       expect((await read(page, id)).status).toBe('needs');
       await press(keep(page), page);
       await expect.poll(async () => (await read(page, id)).status).toBe('ready');
@@ -944,8 +964,9 @@ test.describe('the pictures of a page', () => {
       // An A4 page stops a little short of 2400, at the most pixels the server draws.
       await expect.poll(() => natural(page, 1)).toBeGreaterThan(2300);
       await sheet(page).locator('[data-page="3"]').evaluate((el) => el.scrollIntoView());
-      await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300).catch((e) => {
-        throw new Error(`${e.message}\n\nThe third page's picture:\n${third.join('\n') || 'never asked for'}`, { cause: e });
+      await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300).catch(async (e) => {
+        const stands = await sheet(page).locator('[data-page="3"]').evaluate((el) => `${el.getBoundingClientRect().top} px down the screen, asking for ${el.querySelector('img').getAttribute('src')}`);
+        throw new Error(`${e.message}\n\nThe third page's picture:\n${third.join('\n') || 'never asked for'}\nIt stands ${stands}`, { cause: e });
       });
       expect(sharp).not.toContain('12');
     });

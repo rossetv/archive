@@ -1,7 +1,7 @@
 // What Review, and a document's own page, ask about the household's attributes.
 const { test, expect } = require('./support/fixtures');
 const { bar, leave } = require('./support/pile');
-const { openDetails, closeDetails, openQuestion, closeQuestion, SOON } = require('./support/helpers');
+const { openDetails, closeDetails, openQuestion, closeQuestion, ready, SOON } = require('./support/helpers');
 
 // Each test settles the document that waits, or changes what the household records.
 test.use({ ownStandin: true, standinFlags: ['-attributes', 'library'] });
@@ -22,7 +22,7 @@ async function plan(page) {
 // longer.
 const readIt = async (page, question) => {
   await expect(question).toBeVisible();
-  await page.waitForTimeout(500);
+  await ready(page);
 };
 
 // Stands in for the server's question, on the same document, which a save then answers for real.

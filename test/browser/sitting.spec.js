@@ -170,6 +170,7 @@ test.describe('an action', () => {
     const taken = await page.evaluate(async () => {
       w.paper(1);
       await w.open({});
+      await w.seen();
       await new Promise((done) => setTimeout(done, 1100));
       const { s } = w;
       const now = (detail) => ({ timeStamp: performance.now() + 50, detail });

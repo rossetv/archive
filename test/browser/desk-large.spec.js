@@ -56,6 +56,7 @@ test('in a very large window a panel grows from its place on the desk to where i
   await page.goto('/#/activity');
   const button = page.getByRole('button', { name: 'Everything lately' });
   await expect(button).toBeVisible();
+  const desk = await onScreen(page.locator('.dk-desk'));
   await hold(page);
   const from = await onScreen(page.locator('.dk-came'));
   await button.click();
@@ -65,9 +66,8 @@ test('in a very large window a panel grows from its place on the desk to where i
   await land(page);
   const [x, y, width, height] = await onScreen(panel);
   near(await shown(panel), [x, y, width, height], 'ends whole');
-  // A browser that draws scrollbars keeps room for one.
-  const room = await page.evaluate(() => document.documentElement.clientWidth);
-  near([x + width / 2, width, height], [room / 2, 1240 * MOST, 730 * MOST], 'lies in the middle, grown');
+  // Not the middle of the window, which some browsers tell with the room kept for a scrollbar.
+  near([x + width / 2, width, height], [desk[0] + desk[2] / 2, 1240 * MOST, 730 * MOST], 'lies in the middle of the desk, grown');
 });
 
 test('in a very large window the pile grows from its paper, and its mark lies on the words', async ({ page, samples }) => {

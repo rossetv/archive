@@ -1,7 +1,7 @@
 // The desk kept up to date, and what it says when something is wrong.
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { SOON } = require('./support/helpers');
+const { ready, SOON } = require('./support/helpers');
 
 const doc = (id, more) => ({ id, title: `Letter ${id}`, file: `letter-${id}.pdf`, status: 'needs', pages: 1, added_at: '2026-01-05T12:00:00Z', ...more });
 const undated = (id, more) => doc(id, { fix: 'date', reason: 'No date was found', cause: 'no_date', ...more });
@@ -328,7 +328,7 @@ test.describe('with papers on the pile', () => {
     const bar = page.getByRole('region', { name: 'What needs a look' });
     await expect(bar).toContainText(first.file);
     // A press this soon after the question appears is not taken.
-    await page.waitForTimeout(400);
+    await ready(page);
     await bar.getByRole('button', { name: 'Something else…' }).click();
     const field = bar.getByRole('textbox', { name: 'Title' });
     await field.fill('Summer fair');

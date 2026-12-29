@@ -1,7 +1,7 @@
 // The frame of Activity: what stands where, what grows open and goes back, and reading. A small pile with one field
 // stands in for the real one, whose own tests are elsewhere.
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 const PILE = `
 import { A } from './ui.js';
@@ -447,7 +447,7 @@ test('a press just as another thing takes the pile’s place does nothing', asyn
   });
   // The next letter, a paper, and a letter again: each is another thing under the finger.
   for (const [now, stands] of [[{ held: [letter(2)] }, /dk-has-letters/], [{ needs_look_total: 1 }, /dk-has-pile/], [{ held: [letter(2)], needs_look_total: 0 }, /dk-has-letters/]]) {
-    await page.waitForTimeout(360);
+    await ready(page);
     server.now = { ...server.now, ...now };
     const [before, soon] = await page.evaluate(async () => {
       window.pressed = 0;

@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-rules', 'change'] });
 
@@ -46,18 +46,22 @@ test('each note\u2019s button leads to its rule', async ({ page }) => {
   for (const [i, title] of TITLES.entries()) {
     first = i;
     await page.goto('/#/settings/account');
+    // Back on Activity before it was left, the page would read nothing anew.
+    await expect(lines(page)).toHaveCount(0);
     await page.goto('/#/activity');
     await expect(lines(page).getByRole('link', { name: `${i ? 'Fix' : 'Settle'}: ${title}` })).toHaveAttribute('href', to[i]);
   }
   // A press this soon after the note came is meant for what lay there before.
-  await page.waitForTimeout(400);
+  await ready(page);
   await page.getByRole('link', { name: `Fix: ${TITLES[3]}` }).click();
   await expect(page).toHaveURL(new RegExp(`${to[3]}$`));
   await expect(lines(page)).toHaveCount(0);
   first = 0;
   await page.goto('/#/activity');
-  await page.waitForTimeout(400);
-  await page.getByRole('link', { name: `Settle: ${TITLES[0]}` }).click();
+  const clashed = page.getByRole('link', { name: `Settle: ${TITLES[0]}` });
+  await expect(clashed).toBeVisible();
+  await ready(page);
+  await clashed.click();
   // The rules page takes the clash out of the address as it opens it, so what is open says where the button led.
   const settle = page.getByRole('button', { name: 'Clashes with line 5' });
   await expect(settle).toHaveAttribute('aria-expanded', 'true');
@@ -75,9 +79,11 @@ test.describe('a collection rule that can’t work', () => {
     const before = await rules();
     const { advice } = await (await page.request.get('/api/rule-advice?list=collection')).json();
     const { reason, rewrite } = advice.find((a) => a.text === before[1][0]);
+    const fix = page.getByRole('link', { name: `Fix: ${TITLES[2]}` });
+    await expect(fix).toBeVisible();
     // A press this soon after the note came is meant for what lay there before.
-    await page.waitForTimeout(400);
-    await page.getByRole('link', { name: `Fix: ${TITLES[2]}` }).click();
+    await ready(page);
+    await fix.click();
     const rule = page.getByRole('dialog', { name: 'Collections', exact: true }).locator('.routes > li').nth(1);
     await expect(rule.getByRole('textbox', { name: 'What it is' })).toHaveValue(before[1][0]);
     await expect(rule).toContainText('Can’t work.');
@@ -206,7 +212,7 @@ test('"and 2 more" turns the note to each instruction in turn, by key, and a ref
   await expect(lines(page).getByRole('button', { name: 'and 1 more' })).toBeVisible();
   await expect(lines(page)).toContainText(TITLES[2]);
   // A press this soon after the note came is meant for what lay there before.
-  await page.waitForTimeout(400);
+  await ready(page);
   await lines(page).getByRole('link', { name: `Fix: ${TITLES[2]}` }).click();
   await expect(page).toHaveURL(/#\/settings\/collections\/2$/);
   expect(third.numbers).toEqual([2]);

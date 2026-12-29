@@ -321,8 +321,10 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		}
 	}
 	// No date is asked for where the model gave none that could not be used.
+	var forgot Doubt
+	var forgotten bool
 	if r.Undated && !r.BadDate {
-		r.forgetDate()
+		forgot, forgotten = r.forgetDate()
 	}
 	// What it says of the document as a whole is no reason to ask about one detail.
 	if !r.Low {
@@ -356,6 +358,11 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
+	// The reason may say that the date is missing, which is not asked about: the
+	// questions left speak for themselves, and without any it is all there is to say.
+	if forgotten && (len(kept) > 0 || r.Reason == forgot.Why) {
+		r.Reason = ""
+	}
 	// A low reading waits even where nothing of it is asked about, unless a
 	// person has answered every doubt it named.
 	answered := len(r.named) > 0 && !slices.ContainsFunc(r.named, func(key string) bool { return !byPerson(key) })
@@ -364,14 +371,15 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 }
 
 // forgetDate takes out a doubt about a date that no value was believed for: the
-// document has none. With nothing else doubted, it is no longer low either.
-func (r *Result) forgetDate() {
-	n := len(r.Doubts)
-	r.Doubts = slices.DeleteFunc(r.Doubts, func(d Doubt) bool { return d.Field == "date" })
-	if len(r.Doubts) == n {
-		return
+// document has none. With nothing else doubted, it is no longer low either. It
+// returns the doubt it took out, and whether there was one.
+func (r *Result) forgetDate() (Doubt, bool) {
+	i := slices.IndexFunc(r.Doubts, func(d Doubt) bool { return d.Field == "date" })
+	if i < 0 {
+		return Doubt{}, false
 	}
-	r.Reason = "" // it may say that the date is missing
+	forgot := r.Doubts[i]
+	r.Doubts = slices.Delete(r.Doubts, i, i+1)
 	left := slices.ContainsFunc(r.named, func(key string) bool {
 		if key == "date" {
 			return false
@@ -383,6 +391,7 @@ func (r *Result) forgetDate() {
 	if !left && len(r.Doubts) == 0 {
 		r.Low = false
 	}
+	return forgot, true
 }
 
 // naming is why d is asked, saying which names it is about where that is only
@@ -506,7 +515,7 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) []Doubt {
 			}
 			if ok {
 				clipped.Value = v.word()
-			} else if unprintedIsSilent(x) && len(clipped.Others) == 0 {
+			} else if len(clipped.Others) == 0 && unprintedIsSilent(x, g, d.Others) {
 				continue
 			}
 		}
@@ -529,7 +538,11 @@ func (r reading) doubtedNames(doubts []Doubt, x attributes.Attribute, held []str
 }
 
 // unprintedIsSilent reports whether x holds only what the document prints, so
-// that with nothing printed there is no question to put.
-func unprintedIsSilent(a attributes.Attribute) bool {
-	return a.Kind == attributes.ID || a.Kind == attributes.Amount || a.Kind == attributes.Date || a.Builtin == "number"
+// that with nothing printed there is no question to put. A date the model gave or
+// offered is on the paper, though not one that can be stored.
+func unprintedIsSilent(a attributes.Attribute, g given, offered []Alternative) bool {
+	if a.Kind == attributes.Date {
+		return strings.TrimSpace(g.s) == "" && !slices.ContainsFunc(offered, func(o Alternative) bool { return strings.TrimSpace(o.Value) != "" })
+	}
+	return a.Kind == attributes.ID || a.Kind == attributes.Amount || a.Builtin == "number"
 }

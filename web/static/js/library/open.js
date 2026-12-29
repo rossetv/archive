@@ -271,7 +271,6 @@ export function redrawOpen(keep) {
   const searching = Boolean(S.q || S.made.length);
   const none = settled && !T.matches && !searching;
   const name = heading(at);
-  const names = (at.key === 'pile' ? S.pile.size : S.f[at.key]?.size) > 1;
 
   let body;
   if (T.noAccess && T.error) body = noAccess();
@@ -283,7 +282,7 @@ export function redrawOpen(keep) {
   put(el,
     h('div', { class: ['l-open-head', M.ctx.can('edit') && 'l-pick-head'] },
       searching ? found() : [
-        h('h1', { class: ['title-1', names && 'l-open-many'], tabindex: '-1', 'data-key': 'heading' }, name),
+        h('h1', { class: 'title-1', tabindex: '-1', 'data-key': 'heading' }, name),
         settled && !T.stale && h('span', { class: 'l-open-count' }, papers(T.matches)),
       ],
       h('span', { class: 'l-open-gap' }),

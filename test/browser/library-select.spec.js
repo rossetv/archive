@@ -172,6 +172,34 @@ test('every match can be picked, up to 500', async ({ page, expectError }) => {
   await expect.poll(() => sent[0]?.ids).toEqual(far);
 });
 
+test('a pile of more than 500 is put back when pressed again', async ({ page, expectError }) => {
+  const far = Array.from({ length: 501 }, (_, i) => 10_000 + i);
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 501 } }));
+  // The last four picked are shown in the bar, and these are no papers of this server's.
+  for (const id of far.slice(496, 500)) expectError(404, `/api/documents/${id}/thumb`);
+  await open(page);
+  await run(page, 'pickPile', { key: 'long' });
+  await expect(bar(page)).toContainText('500 picked');
+  await run(page, 'pickPile', { key: 'long' });
+  await expect(bar(page)).toHaveCount(0);
+});
+
+test('All lays the list out again where a match has come among those drawn and another gone', async ({ page }) => {
+  const [a, b, c, newcomer] = (await (await page.request.get('/api/documents?limit=60')).json()).documents.map((d) => d.id);
+  await moreToLoad(page, 900);
+  // As many as before, one of them not in the list on screen.
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: [a, newcomer, b, c], total: 900 } }));
+  await open(page);
+  await pickCards(page, 0);
+  const again = page.waitForRequest(/\/api\/documents\?/, { timeout: 5000 });
+  if (page.viewportSize().width >= 700) await button(page, 'First 500 of 900').click();
+  else {
+    await button(page, 'More').click();
+    await item(page, 'Pick the first 500 of 900').click();
+  }
+  await again;
+});
+
 test('a server that cannot list every match picks only what is shown', async ({ page, expectError }) => {
   expectError(404, '/api/documents/ids');
   await moreToLoad(page, 900);
@@ -577,7 +605,7 @@ for (const [what, paged] of [['what is loaded', false], ['more than is loaded', 
     await expect(page.locator('.l-find-under .l-card')).toHaveCount(2);
     await run(page, 'start');
     const count = hits.total + 2;
-    // A phone has it first under the dots, once a paper is picked.
+    // A phone has it first under the dots.
     if (page.viewportSize().width >= 700) await button(page, `All ${count}`).click();
     else {
       await cards(page).first().click();

@@ -273,15 +273,17 @@ function rise() {
 
 function follow() {
   if (!refocus || !box) return;
-  const { step, at } = refocus;
+  const { step, at, keys } = refocus;
   // The same question can be drawn anew under the focus, which then has nowhere to be.
   if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;
   if (sit.loading) return;
   const next = !box.hidden && box.querySelector('.l-note-opts :is(button, input), .l-note-next');
   if (!next && !sit.ended && !sit.step?.others) return;
   refocus = null;
-  if (next) return next.focus();
-  T.deskEl?.querySelector('.l-desk-paper')?.focus();
+  if (!next) return T.deskEl?.querySelector('.l-desk-paper')?.focus();
+  // A field focused after a tap would raise a phone's keyboard over the question.
+  if (next.matches('input') && !keys) return box.firstElementChild.focus({ preventScroll: true });
+  next.focus();
 }
 
 /* ---------- drawing ---------- */
@@ -294,12 +296,16 @@ function render() {
   if (!here) return rest(at === 'desk' && settled && (!sit || sit.ended));
   // Read, the question; unread, what is up stays until it has come.
   if (!step.done && !step.key && !step.data && !sit.problem) return undefined;
-  const foot = at === 'desk' && !step.key ? footOf() : null;
+  // The key's note has a way past only while something else waits to be asked.
+  const foot = at === 'desk' && (!step.key || (!step.others && waiting().length > 1)) ? footOf() : null;
   const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, sit.problem?.message, refused]);
   box.hidden = false;
   if (sig !== drawn) {
     drawn = sig;
+    // A paper that joins those the key holds up draws the note anew under whoever stands on its button.
+    const onKey = step.key && box.querySelector('.l-note-go') === document.activeElement;
     paint(step);
+    if (onKey) box.querySelector('.l-note-go')?.focus({ preventScroll: true });
   }
   // The count changes by itself, and the buttons in the foot are not typed into.
   const paper = box.firstElementChild;
@@ -329,7 +335,8 @@ function footOf() {
 function act(e, fn, opens) {
   const before = [pressed, refocus];
   waited = e.currentTarget;
-  refocus = !opens && box.contains(document.activeElement) ? { step: sit.step, at: sit.step.at } : null;
+  // A click that a key made counts no clicks.
+  refocus = !opens && box.contains(document.activeElement) ? { step: sit.step, at: sit.step.at, keys: e.detail === 0 } : null;
   pressed = sit.step;
   refused = '';
   if (!fn()) [pressed, refocus] = before;
@@ -348,7 +355,7 @@ function paint(step) {
   const { title, why, opts, form, hard } = content(step);
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
-  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q' },
+  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },
     h('p', { class: 'l-note-q', id: 'l-note-q' }, title),
     why && h('p', { class: 'l-note-why' }, why),
     h('div', { class: 'l-note-opts' }, opts),
@@ -402,9 +409,11 @@ function folderNote(step) {
   const now = step.data.doc.collection.id;
   const folders = M.ctx.me().collections;
   const mine = folders.find((c) => c.id === now);
+  const others = folders.filter((c) => c !== mine);
   return {
     title: 'Where does it belong?',
-    opts: [mine && pickButton(`Keep in ${mine.name}`, mine.id, 'go'), ...folders.filter((c) => c !== mine).map((c) => pickButton(c.name, c.id))].filter(Boolean),
+    // A button for each of many folders would hang far under the tray.
+    opts: [mine && pickButton(`Keep in ${mine.name}`, mine.id, 'go'), ...others.slice(0, 3).map((c) => pickButton(c.name, c.id)), others.length > 3 && toReview('Something else…', step, 'plain')].filter(Boolean),
   };
 }
 
@@ -452,7 +461,7 @@ function formNote(step, doubts) {
       input.value = draft[q.field];
       input.dataset.changed = '';
     }
-    return { q, label: h('label', null, date ? 'Date' : 'From', input), input };
+    return { q, label: h('label', null, h('span', null, date ? 'Date' : 'From'), input), input };
   });
   const both = doubts.length === 2;
   const title = both ? 'Who is it from, and when?' : askOf(doubts[0].field);
@@ -507,7 +516,7 @@ async function putInTrash(step) {
       M.ctx.refreshMe();
       dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] }));
       return askAgain();
-    }).catch((e) => M.ctx.toast(e.message, { kind: 'bad' })) : undefined,
+    }).catch((e) => M.ctx.toast(e.unanswered ? 'No answer came back, so it may or may not have been saved.' : e.message, { kind: 'bad' })) : undefined,
   });
   return undefined;
 }

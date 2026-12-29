@@ -518,7 +518,7 @@ async function trying(page, ids, answer) {
   await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'no_key', can_retry: false, reason: 'No key', doubts: [] } }));
   let go;
   const gate = new Promise((resolve) => { go = resolve; });
-  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
+  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
   await page.route('**/api/settings/ai/test', async (route) => { await gate; return route.fulfill({ json: answer }); });
   await page.goto('/#/review');
   await readIt(page);
@@ -595,6 +595,53 @@ const settleElsewhere = async (page, standin, id) => {
   expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) })).ok()).toBe(true);
   await page.evaluate(() => dispatchEvent(new Event('focus')));
 };
+
+test('a link to another paper followed while an answer is on its way is answered, not dropped', async ({ page, standin }) => {
+  const [first, second] = await papers(page, standin, 2);
+  const { sent, go } = await held(page, first);
+  await page.goto('/#/review');
+  await type(page, 'Gas bill');
+  await field(page).press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await page.evaluate((id) => { location.hash = `#/review/${id}`; }, second);
+  await expect(toast(page)).toContainText('still being saved');
+  await at(page, `#/review/${first}`);
+  go((route) => route.fallback());
+  await expect.poll(async () => (await read(page, first)).title).toBe('Gas bill');
+});
+
+test('pressing the small paper of a skipped one is not said to be coming round again', async ({ page, standin }) => {
+  const [first, second] = await papers(page, standin, 2);
+  await page.goto('/#/review');
+  await readIt(page);
+  await button(grown(page), 'Skip').click();
+  await at(page, `#/review/${second}`);
+  await small(page).nth(0).click();
+  await at(page, `#/review/${first}`);
+  await expect(toast(page)).not.toContainText('Back to what you skipped', { timeout: 2000 });
+});
+
+test('leaving Activity while who settled the paper is asked for is quiet', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await page.goto('/#/review');
+  await readIt(page);
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  let reads = 0;
+  // The first look finds it settled; the one after asks by whom.
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    if (++reads === 2) await gate;
+    return route.fallback();
+  });
+  await settleElsewhere(page, standin, id);
+  await expect.poll(() => reads).toBe(2);
+  await leave(page);
+  await expect(page.locator('.rv-sheet')).toHaveCount(0);
+  const answered = page.waitForResponse(`**/api/documents/${id}`);
+  go();
+  await (await answered).finished();
+  await ready(page);
+});
 
 // What may bring another question on show, or take away what the keyboard is on, and is no answer. waits: how many
 // papers there are; go opens the pile and does it, and gives the ids of those that were answered on the way.
@@ -881,6 +928,11 @@ test('"Skip" comes and goes on the desk with the other papers, and leaves the ke
   expect(await place()).toEqual(lay);
   await settleElsewhere(page, standin, ids[1]);
   await expect(count(page)).toHaveText('1 left');
+  // It stays where it was, switched off: gone, it would bring the answers under a finger on its way to it.
+  await expect(skip).toBeDisabled();
+  expect(await place()).toEqual(lay);
+  await readIt(page);
+  await button(bar(page), 'Something else…').click();
   await expect(skip).toBeHidden();
 });
 
@@ -938,6 +990,109 @@ test('papers that wait for the same key join the one on show, but not while a ke
   await refresh(3);
   await expect(bar(page)).toContainText('3 papers can’t be read without one');
 });
+
+test('others that join a paper with a marked page leave no mark under their one question', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  let come = 1;
+  await rows(page, (docs) => docs.filter((d) => ids.slice(-come).includes(d.id)).map((d) => ({ ...d, cause: 'ai_refused', can_retry: true })));
+  await asks(page, ids[1], { field: 'sender', guess: { value: 'Globex Gas', page: 1, box: { x: 0.1, y: 0.1, w: 0.3, h: 0.05 } } });
+  await page.goto('/#/activity');
+  await expect(page.locator('.rv-mark.shown')).toHaveCount(1);
+  come = 2;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(button(bar(page), 'Retry all 2')).toBeVisible();
+  await expect(page.locator('.rv-mark.shown')).toHaveCount(0);
+});
+
+test('"Skip" pressed before the settings are read does not lead from the next paper to Settings', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  await rows(page, (docs) => docs.filter((d) => ids.includes(d.id)).map((d) => (d.id === ids[0] ? { ...d, cause: 'no_key' } : d)));
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  await page.route('**/api/settings/ai', async (route) => { await gate; return route.fulfill({ json: { read: { model: '' }, classify: { model: '' } } }); });
+  await page.goto('/#/activity');
+  await readIt(page);
+  const asked = page.waitForRequest('**/api/settings/ai');
+  await button(bar(page), 'Add the key').click();
+  await asked;
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('What should it be called?');
+  const read = page.waitForResponse('**/api/settings/ai');
+  go();
+  await read;
+  await expect(page).not.toHaveURL(/settings/, { timeout: 2000 });
+  await expect(bar(page)).toContainText('What should it be called?');
+});
+
+test('an older key box whose key works leaves a newer one, and what is typed in it', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  // A scan: no text yet, so the reading key is asked for first and the other is still needed after it.
+  await page.route(`**/api/documents/${ids[0]}/text*`, (route) => route.fulfill({ json: { text: '' } }));
+  // Reading and filing use different providers, and neither has a key: one alone moves nothing on.
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() === 'PUT') return route.fulfill({ json: {} });
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), openai_key: { set: false }, anthropic_key: { set: false }, read: { provider: 'openai', model: 'm' }, classify: { provider: 'anthropic', model: 'm' } } });
+  });
+  const go = await trying(page, ids, { ok: true });
+  await button(grown(page), 'Skip').click();
+  await small(page).nth(0).click();
+  await expect(bar(page)).toContainText('There is no AI key');
+  await readIt(page);
+  await button(bar(page), 'Add the key').click();
+  const key = bar(page).getByLabel('Key', { exact: true });
+  await key.fill('another-made-up-key');
+  go();
+  await expect(toast(page)).toContainText('still needs');
+  await expect(key).toHaveValue('another-made-up-key');
+});
+
+test('a paper the AI refused that also waits for a folder can be read again', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'ai_refused', can_retry: true, reason: 'Refused', doubts: [] },
+  }));
+  // A collection rule may still claim it.
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), waiting: true } });
+  });
+  const sent = [];
+  await page.route(`**/api/documents/${id}/rerun`, (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+  await page.goto('/#/review');
+  await readIt(page);
+  await expect(bar(page)).toContainText('Where does it belong?');
+  await button(bar(page), 'Try again').click();
+  await expect.poll(() => sent).toEqual([{ what: 'retry' }]);
+});
+
+const unasked = {
+  'where the settings could not be read': async (page, add, expectError) => {
+    expectError(500, '/api/settings/ai');
+    await page.route('**/api/settings/ai', (route) => route.fulfill({ status: 500, json: { error: 'The disk is full' } }));
+    await readIt(page);
+    await add.click();
+    await expect(toast(page)).toContainText('The disk is full');
+  },
+  // The second click of a double click that began before the question came up.
+  'after a press that came too soon': async (page, add) => {
+    await readIt(page);
+    await add.dispatchEvent('click', { detail: 2 });
+  },
+};
+for (const [when, pressIt] of Object.entries(unasked)) {
+  test(`papers that wait for the same key still join ${when}`, async ({ page, standin, expectError }) => {
+    const ids = await papers(page, standin, 2);
+    let come = 1;
+    await rows(page, (docs) => docs.filter((d) => ids.slice(-come).includes(d.id)).map((d) => ({ ...d, cause: 'no_key' })));
+    await page.goto('/#/activity');
+    await expect(bar(page)).toContainText('1 paper can’t be read without one');
+    await pressIt(page, button(bar(page), 'Add the key'), expectError);
+    come = 2;
+    await page.evaluate(() => dispatchEvent(new Event('focus')));
+    await expect(bar(page)).toContainText('2 papers can’t be read without one');
+  });
+}
 
 for (const [size, address] of [['on the desk', '/#/activity'], ['in the grown pile', '/#/review']]) {
   for (const [how, leaves] of [['Escape', (page) => page.keyboard.press('Escape')], ['"Cancel"', (page) => button(bar(page), 'Cancel').press('Enter')]]) {

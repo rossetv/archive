@@ -909,3 +909,184 @@ test.describe('a later list', () => {
     expect(show).toEqual(['problem', '1']);
   });
 });
+
+test('the desk is read anew only once the paper counts as filed here', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const first = w.s.step;
+    const read = [];
+    w.s.ctx.refreshMe = async () => { read.push(first.done); };
+    w.s.asIs(w.s.on, w.late());
+    await w.until(() => w.show() === '1');
+    return read;
+  });
+  expect(got).toEqual(['filed']);
+});
+
+test('once an Undo is refused, the later look for the one that was lost says nothing', async ({ page }) => {
+  const said = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    w.s.asIs(w.s.on, w.late());
+    await w.until(() => w.show() === '1');
+    // The line goes down with the answer, so that nobody can tell.
+    w.answer = () => {
+      const line = window.fetch;
+      window.fetch = () => { window.fetch = line; return Promise.reject(new TypeError('down')); };
+      throw new TypeError('lost');
+    };
+    await w.toasts[0].undo();
+    w.answer = () => {
+      w.docs.get(2).title = 'Renamed elsewhere';
+      return new Response('{"error":"Changed"}', { status: 409 });
+    };
+    await w.toasts.findLast((t) => t.undo).undo();
+    await w.rest();
+    // The first one reaches the server after all.
+    const doc = w.docs.get(2);
+    doc.history = doc.history.map((e) => ({ ...e, undone: true }));
+    const from = w.toasts.length;
+    dispatchEvent(new Event('online'));
+    await w.rest();
+    return w.toasts.slice(from).map((t) => t.text);
+  });
+  expect(said).toEqual([]);
+});
+
+test('an answer found to have arrived does not move on somebody who went back to its paper', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const line = window.fetch;
+    // The answer arrives, and the line goes down before that is heard.
+    w.answer = () => {
+      w.answer = null;
+      Object.assign(w.docs.get(2), { status: 'ready', sender: { id: 2, name: 'Northwind' } });
+      window.fetch = () => Promise.reject(new TypeError('down'));
+      throw new TypeError('lost');
+    };
+    w.s.answer(w.s.on, 'Northwind', false, w.late());
+    await w.until(() => w.toasts.length);
+    w.s.next();
+    await w.until(() => w.show() === '1');
+    w.s.previous();
+    await w.until(() => w.show() === '2');
+    window.fetch = line;
+    dispatchEvent(new Event('online'));
+    await w.until(() => w.toasts.length > 1);
+    await w.rest();
+    return { show: w.show(), said: w.toasts.at(-1).text };
+  });
+  expect(got).toEqual({ show: '2 filed', said: 'Filed from Northwind' });
+});
+
+test('a lost answer found while its paper is being looked at again is not called sorted out', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const line = window.fetch;
+    w.answer = () => {
+      w.answer = null;
+      Object.assign(w.docs.get(2), { status: 'ready', sender: { id: 2, name: 'Northwind' } });
+      window.fetch = () => Promise.reject(new TypeError('down'));
+      throw new TypeError('lost');
+    };
+    w.s.answer(w.s.on, 'Northwind', false, w.late());
+    await w.until(() => w.toasts.length);
+    w.s.next();
+    await w.until(() => w.show() === '1');
+    // The look that going back starts is answered only after the one for the lost answer.
+    let release;
+    const slow = new Promise((done) => { release = done; });
+    window.fetch = async (path, init) => {
+      if (String(path).endsWith('/2/review')) await slow;
+      return line(path, init);
+    };
+    w.s.previous();
+    dispatchEvent(new Event('online'));
+    await w.until(() => w.toasts.length > 1);
+    release();
+    await w.rest();
+    return { show: w.show(), said: w.toasts.slice(1).map((t) => t.text) };
+  });
+  expect(got).toEqual({ show: '2 filed', said: ['Filed from Northwind'] });
+});
+
+test('a typed answer is in the box again on going back to its question', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1, { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+    await w.open({});
+    w.type('Northwind Water');
+    w.s.save(w.s.on, w.late());
+    w.s.change(w.s.on, 0);
+    const box = w.text?.value;
+    w.s.save(w.s.on, w.late());
+    w.type('Water bill');
+    w.s.save(w.s.on, w.late());
+    await w.until(() => w.sent().length);
+    return { box, sent: [w.sent()[0].body.sender.name, w.sent()[0].body.title] };
+  });
+  expect(got).toEqual({ box: 'Northwind Water', sent: ['Northwind Water', 'Water bill'] });
+});
+
+test('a name typed to be added is still added after going back to its question', async ({ page }) => {
+  const names = await page.evaluate(async () => {
+    w.paper(1, { tags: [{ id: 5, name: 'bills' }], doubts: [{ field: 'tag', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+    await w.open({});
+    w.s.edit(w.s.on, false, w.late());
+    w.text.value = 'water';
+    w.s.save(w.s.on, w.late());
+    w.s.change(w.s.on, 0);
+    w.s.save(w.s.on, w.late());
+    return w.s.step.picks.tag;
+  });
+  expect(names).toBe('bills\nwater');
+});
+
+test('a paper opened by its address stays alone when another of its cause arrives', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    const refused = { cause: 'ai_refused', can_retry: true };
+    w.paper(1, refused);
+    await w.open({ groups: true, wanted: 1 });
+    w.paper(2, refused);
+    await w.read();
+    const asked = w.order();
+    // The one already on show is not opened anew by naming it, and others still join it.
+    w.s.end();
+    w.docs.delete(2);
+    await w.open({ groups: true });
+    w.s.visit(1);
+    w.paper(3, refused);
+    await w.read();
+    return [asked, w.order()];
+  });
+  expect(got).toEqual([['1', '2'], ['1+3']]);
+});
+
+test('papers that start waiting for the key join the one step it has', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1);
+    w.paper(2, { cause: 'no_key' });
+    await w.open({});
+    w.paper(3, { cause: 'no_key' });
+    w.paper(4, { cause: 'no_key' });
+    await w.read();
+    return w.order();
+  });
+  expect(got).toEqual(['1', '2+4+3']);
+});
+
+test('the last paper of one’s own put in Trash turns to those only an admin can settle', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.admin = false;
+    w.paper(1);
+    w.paper(2, { cause: 'no_key' });
+    await w.open({ others: true });
+    w.docs.get(1).in_trash = true;
+    w.s.drop(1);
+    await w.rest();
+    return w.show();
+  });
+  expect(got).toBe('2');
+});

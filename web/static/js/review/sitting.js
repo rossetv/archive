@@ -226,14 +226,17 @@ function gather() {
     // Its answer is now for all of them.
     begin();
     question();
+    R.view.mark();
   }
 }
 
 // The step of the document id. One asked about with others gets a step of its own.
 function pull(id) {
   const step = R.steps.find((s) => s.docs.some((d) => d.id === id));
-  if (!step?.group || step.done) return step;
-  R.alone.add(id);
+  if (!step || step.done) return step;
+  // Turned to by its address, it stays its own; others still join the one that is on show already.
+  if (step.group || step !== cur()) R.alone.add(id);
+  if (!step.group) return step;
   if (step.docs.length < 2) {
     step.group = '';
     return step;
@@ -310,7 +313,8 @@ async function check(step, stillHere) {
   // With no answer from the server, what is shown stays; saving it says what is wrong.
   try { data = await read(step.docs[0].id, R.ctx); } catch { return; }
   // A save on its way finds out for itself.
-  if (!stillHere() || R.saving || step.data !== before) return;
+  // The look for a lost answer may have settled it meanwhile.
+  if (!stillHere() || R.saving || step.data !== before || step.done) return;
   if (!data) {
     if (data === null && (await recognised(step, stillHere) || !stillHere())) return;
     if (data === null && (unsent() || theirs(step))) return hold(step);
@@ -333,7 +337,8 @@ async function recognised(step, stillHere) {
   if (!step.lost && !step.rerun) return false;
   const doc = await R.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
   if (!doc) return false;
-  if (!stillHere()) return true;
+  // Settled by now: whoever did that has shown and said it.
+  if (!stillHere() || step.done) return true;
   if (step.rerun && ran(doc, step.rerun.had)) {
     turn(step, 'again', { rerun: null });
     draw();
@@ -362,8 +367,8 @@ function asHeld(step, doc, sent) {
   step.undo = undoable(step.lost.had, [...step.undo, ...(step.lost.undo || [])], doc);
   step.typed.clear();
   step.lost = null;
-  R.ctx.refreshMe();
   if (doc.status === 'needs') {
+    R.ctx.refreshMe();
     // One more thing to ask.
     fresh(step);
     step.data = null;
@@ -371,6 +376,7 @@ function asHeld(step, doc, sent) {
   }
   turn(step, 'filed', { picks: { ...sent }, partly: false });
   step.data.doc = doc;
+  R.ctx.refreshMe();
 }
 
 // Takes out a document the person has just put in Trash, without a word. A list asked for from here on may bring it
@@ -387,7 +393,8 @@ function remove(id) {
     return true;
   }
   step.waiting?.();
-  const next = shown && nextOpen(step);
+  // What only others can settle is shown before all is said to be filed.
+  const next = shown && (nextOpen(step) ?? R.steps.find((s) => s.others && !s.done && s !== step));
   drop([step]);
   if (!shown) R.view.progress();
   else if (next) visit(next, 'next');
@@ -485,7 +492,8 @@ function turnTo(which) {
   if (!step) return false;
   if (step === cur() && !R.ended && !R.problem && (step.data || unopened(step) || step.done)) return true;
   keepTyped();
-  visit(step, 'next');
+  // Picked out by the person, which is not coming round to it.
+  visit(step, 'to');
   return true;
 }
 
@@ -600,7 +608,13 @@ function leaveOut(listed, asked, shown) {
 function add(rows) {
   const theirs = R.others ? rows.filter(notTheirs) : [];
   const last = R.steps.find((s) => s.others);
-  const steps = rows.filter((d) => !notTheirs(d)).map((d) => newStep([d]));
+  const mine = rows.filter((d) => !notTheirs(d));
+  // As they are laid out: without groups, one step holds all that waits for the key.
+  const held = R.groups ? [] : mine.filter(needsKey);
+  const steps = mine.filter((d) => !held.includes(d)).map((d) => newStep([d]));
+  const key = R.steps.find((s) => s.key && !s.done && !s.others);
+  if (key) key.docs.push(...held);
+  else if (held.length) steps.push(newStep(held));
   R.steps.splice(last ? R.steps.indexOf(last) : R.steps.length, 0, ...steps);
   if (last) last.docs.push(...theirs);
   else if (theirs.length) R.steps.push(newStep(theirs, { others: true }));
@@ -794,8 +808,8 @@ function submit(step) {
     step.typed.clear();
     step.lost = null;
     step.undo.push(...result.undo);
-    ctx.refreshMe();
     if (!result.done) {
+      ctx.refreshMe();
       // One more thing to ask, such as which collection it goes to.
       fresh(step);
       step.data = null;
@@ -805,6 +819,8 @@ function submit(step) {
     const picks = { ...step.picks };
     turn(step, 'filed', { partly: false });
     step.data.doc = result.doc;
+    // Only now: a desk read at once tells what still waits by what counts as filed here.
+    ctx.refreshMe();
     const words = R === mine ? filing(step, title, picks) : { text: said(title, picks) };
     if (here) forward('filed');
     toastFiled(step, ctx, words);
@@ -828,6 +844,8 @@ async function gone(step) {
 // An answer lost with the line down is looked for once it is back. Only reads: nothing is sent without a press.
 function settleLater(step) {
   const mine = R;
+  // Changes once the person turns to anything, this paper again included.
+  const { seq } = mine;
   step.waiting?.();
   const stillAsked = () => R === mine && !mine.ended && cur() === step && !!step.lost;
   step.waiting = whenBack(async () => {
@@ -852,7 +870,9 @@ function settleLater(step) {
     asHeld(step, doc, sent);
     if (step.done) {
       const words = filing(step, title, sent);
-      forward('late');
+      // Somebody who has gone to it since is looking at it, and is not moved on.
+      if (mine.seq === seq) forward('late');
+      else draw();
       toastFiled(step, mine.ctx, words);
       return;
     }
@@ -1004,6 +1024,8 @@ async function undo(step, ctx) {
 
 // It stays filed, as somebody else left it, with nothing to take back.
 function showLatest(step, ctx, doc, text) {
+  // Nothing of an earlier try is looked for any more.
+  step.waiting?.();
   ctx.toast(text, { kind: 'bad' });
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
@@ -1175,7 +1197,8 @@ function edit(replace) {
 
 function addTheKey() {
   const step = cur();
-  addKey(R.ctx, step.docs, () => keyed(step));
+  const mine = R;
+  addKey(R.ctx, step.docs, () => keyed(step), () => R === mine && !mine.ended && cur() === step);
 }
 
 function save() {
@@ -1208,7 +1231,16 @@ function cancel() {
 function change(at) {
   stow();
   cur().at = at;
+  // An answer of theirs that was typed is asked again with the box holding it, to be added as before.
+  const step = cur();
+  const { field } = doubt();
+  const [typedValue, how] = step.typed.has(field) ? [step.picks[field] ?? step.kept[field], step.how[field]] : [];
   forget();
+  if (typedValue) {
+    step.kept[field] = typedValue;
+    step.typed.add(field);
+    step.how[field] = how;
+  }
   begin();
   question();
   R.view.mark();

@@ -61,6 +61,30 @@ test('in a folder the words look in there, and can be looked for everywhere', as
   await expect(everywhere).toHaveCount(0);
 });
 
+test('words that all became filters in a folder can be looked for everywhere, and the folder stands before them', async ({ page }) => {
+  const matching = async (query) => (await (await page.request.get(`/api/documents?limit=1&${query}`)).json()).total;
+  const { year: years } = await (await page.request.get('/api/facets')).json();
+  const { collections } = await (await page.request.get('/api/me')).json();
+  let folder;
+  let year;
+  for (const c of collections) {
+    for (const { value } of years) {
+      const here = await matching(`collection=${c.id}&year=${value}`);
+      if (here && here < await matching(`year=${value}`)) [folder, year] = [c, value];
+    }
+    if (folder) break;
+  }
+  const box = await open(page, `#/library?collection=${folder.id}`);
+  await box.fill(year);
+  const everywhere = line(page).getByRole('button', { name: `Look everywhere, ${await matching(`year=${year}`)} papers` });
+  await expect(everywhere).toBeVisible();
+  await expect(line(page)).toHaveText(new RegExp(`^${folder.name}.*Understood as.*${year}`));
+  await everywhere.click();
+  await expect(page).not.toHaveURL(/collection=/);
+  await expect(page).toHaveURL(new RegExp(`year=${year}`));
+  await expect(everywhere).toHaveCount(0);
+});
+
 test('where no page says it, it is said, with a way back and a kind of paper to start from', async ({ page }) => {
   const box = await open(page);
   await box.fill('flamingo');

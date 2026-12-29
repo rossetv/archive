@@ -2,7 +2,7 @@
 import { T, S, M, layer, selectionOn } from './state.js';
 import { closePaper } from './view.js';
 import { away } from './open.js';
-import { end as endPicking, pick, pickPile } from './pick.js';
+import { end as endPicking, pick, pickPile, tab } from './pick.js';
 import { take } from './find.js';
 import { reveal } from './spread.js';
 import { load } from './data.js';
@@ -18,6 +18,7 @@ export function onKey(e) {
   if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
   // A menu or sheet that this same key has just closed is still leaving.
   if (document.querySelector('.menu,.overlay,.leaving:not(.toast, .bar)')) return;
+  if (e.key === 'Tab') return tab(e);
   const typing = e.target.closest?.('input,textarea,select,[contenteditable="true"]');
   if (e.key === 'Escape') return escape(e, typing);
   if (typing) {

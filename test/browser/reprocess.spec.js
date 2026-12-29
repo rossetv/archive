@@ -780,6 +780,18 @@ test('“Check filed ones too” on an open line of the sheet asks with the cost
   expect(sent).toHaveLength(1);
 });
 
+test('a question about a line far down the sheet leaves that line in sight', async ({ page }) => {
+  await home(page);
+  const { version, rules } = await api(page, 'get', '/api/rules');
+  await api(page, 'put', '/api/rules', { version, rules: [...rules, ...Array.from({ length: 12 }, (_, i) => ({ text: `Line ${i}: file the made-up leaflet number ${i} as it comes.` }))] });
+  await page.reload();
+  await panel(page).getByRole('button', { name: /^Change line \d+: Line 11/ }).click();
+  const line = panel(page).locator('li.open');
+  await panel(page).getByRole('button', { name: 'Check filed ones too' }).click();
+  await expect(question(page, /^Check the \d+ documents already filed\?$/)).toBeInViewport();
+  await expect(line).toBeInViewport();
+});
+
 // The first line of the sheet, written anew.
 async function rewrite(page) {
   await panel(page).getByRole('button', { name: /^Change line 1:/ }).click();

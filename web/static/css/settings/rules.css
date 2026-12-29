@@ -11,6 +11,8 @@
 /* The offer stays in sight however far down the changed line is, and a line brought into view stops below it. */
 .p-filing .sheet-box > .rp-offer { position: sticky; top: var(--space-8); z-index: 3; background: linear-gradient(var(--colour-accent-wash) 0 0), var(--panel); }
 .p-filing .rp-offer { scroll-margin-bottom: var(--space-16); }
+/* The question stands in its place, so that pressing a line far down does not leave the line. */
+.p-filing .sheet-box > .asked { position: sticky; top: var(--space-8); z-index: 3; background: var(--panel); }
 .p-filing .sheet-box:has(> .rp-offer:not([hidden])) .sheet-of * { scroll-margin-top: 150px; }
 
 .p-filing .sb-line { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); padding-right: 26px; border-top: 1px solid var(--colour-ink-line); }

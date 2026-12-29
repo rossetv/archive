@@ -682,7 +682,7 @@ function several(a) {
 function tagMenu(at) {
   const a = attr('tag');
   const { add: give, create } = several(a);
-  finder(at, { a, hint: 'New tag', top: 8, counts: false, choose: give, create });
+  finder(at, { a, hint: `Find or add ${some(oneOf(a))}`, top: 8, counts: false, choose: give, create });
 }
 
 function addSeveral(at, a, n) {

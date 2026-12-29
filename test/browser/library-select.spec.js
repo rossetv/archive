@@ -270,7 +270,7 @@ test('a new tag is typed and given', async ({ page }) => {
   await open(page);
   await pickCards(page, 0, 1);
   await button(page, 'Tag').click();
-  await page.getByRole('searchbox', { name: 'New tag' }).fill('Keep');
+  await page.getByRole('searchbox', { name: 'Find or add a tag' }).fill('Keep');
   await item(page, 'Add “Keep”').click();
   await expect.poll(() => sent[0]).toMatchObject({ op: 'add_tag', value: { name: 'Keep' } });
   await expect(page.locator('.toast .msg')).toHaveText('Tagged 2 papers “Keep”');
@@ -685,7 +685,7 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await pickCards(page, 0);
     await button(page, 'Tag').click();
     await expect(item(page, 'Taxes')).toBeVisible();
-    return page.getByRole('searchbox', { name: 'New tag' });
+    return page.getByRole('searchbox', { name: 'Find or add a tag' });
   };
 
   test('the name typed is given, once however often Enter is pressed', async ({ page }) => {
@@ -747,7 +747,7 @@ test.describe('Enter before the list has caught up with what was typed', () => {
     await expect.poll(() => sent).toMatchObject([{ op: 'add_tag', value: { id: 3 } }]);
     // The first menu's field stays in the page a moment while it fades: the new one is found within the new menu.
     await button(page, 'Tag').click();
-    field = menu(page).getByRole('searchbox', { name: 'New tag' });
+    field = menu(page).getByRole('searchbox', { name: 'Find or add a tag' });
     await field.fill('Yak');
     await expect(item(page, 'Add “Yak”')).toBeVisible();
     await field.press('Enter');

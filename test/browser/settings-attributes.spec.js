@@ -7,8 +7,10 @@ test.describe.configure({ mode: 'parallel' });
 
 const panel = (page) => page.getByRole('dialog', { name: 'Filing' });
 const row = (page, name) => page.locator('.index-card > div', { has: page.getByRole('button', { name: `Open ${name}`, exact: true }) });
-const note = (page, name) => page.getByRole('button', { name: `Note the ${name}`, exact: true });
+const note = (page, name) => page.getByRole('button', { name: `Fill in the ${name}`, exact: true });
 const own = (page) => page.getByRole('button', { name: 'Something of your own' });
+// The offer's own press: the boxes that add a detail are called "Fill in the …" too.
+const offeredFill = (page, name) => page.getByRole('group', { name: `${name} is on for new documents` }).getByRole('button', { name: 'Fill in', exact: true });
 const posts = (page) => {
   const sent = [];
   // A check of the rule is paid for, so it counts as sent too.
@@ -39,9 +41,9 @@ test('each detail that is on has the example the server gave, and those off stan
   });
   await open(page);
   await expect(row(page, 'Sender')).toContainText('Acme Energy');
-  await expect(row(page, 'Sender').getByRole('img', { name: 'its rule could be better' })).toBeVisible();
-  await expect(row(page, 'People').getByRole('img')).toHaveCount(0);
-  await expect(row(page, 'Type')).toContainText('Nothing yet');
+  await expect(row(page, 'Sender')).toContainText('Could be clearer');
+  await expect(row(page, 'People')).not.toContainText(/Could be clearer|Can’t work/);
+  await expect(row(page, 'Type')).toContainText('None yet');
   await expect(note(page, 'Due')).toBeVisible();
   await expect(row(page, 'Due')).toHaveCount(0);
   await noSidewaysScroll(page);
@@ -55,7 +57,7 @@ test('the list does not wait for the examples, says nothing of them until they c
     await route.fulfill({ json: { examples: { type: { key: 'type', kind: 'one', refs: [{ id: 1, name: 'Bill' }] } } } });
   });
   await open(page);
-  await expect(panel(page).getByText('Nothing yet')).toHaveCount(0);
+  await expect(panel(page).getByText('None yet')).toHaveCount(0);
   // The panel has grown to its place.
   await settled(page);
   const before = await row(page, 'Club').boundingBox();
@@ -82,7 +84,7 @@ test('a deleted ready-made one is put back', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Put back Due' }).click();
   await expect.poll(() => sent).toEqual({ builtin: 'due' });
-  await expect(page.getByRole('button', { name: /Fill in/ }).first()).toBeVisible();
+  await expect(offeredFill(page, 'Due')).toBeVisible();
 });
 
 test.describe('changing what is noted', () => {
@@ -99,7 +101,7 @@ test.describe('changing what is noted', () => {
     expect(starts).toEqual([]);
   });
 
-  test('what goes through filed documents stands on the card under the list, once, also after a detail’s page', async ({ page, standin }) => {
+  test('what goes through filed documents stays in sight over a detail’s page, and stands on its own page once', async ({ page, standin }) => {
     await open(page);
     const { key } = (await listed(page)).find((x) => x.name === 'Team');
     await standin.control('/ai', { batch: 'hold' });
@@ -110,21 +112,22 @@ test.describe('changing what is noted', () => {
     }, [{ key, way: 'fill' }]);
     await page.reload();
     const stop = panel(page).getByRole('button', { name: 'Stop' });
-    const onCard = page.locator('.side.details .card-of').getByRole('button', { name: 'Stop' });
-    const under = () => onCard.evaluate((el) => {
-      const after = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-      const card = el.closest('.card-of');
-      return [after(card.querySelector('.index-card'), el), after(el, card.querySelector('h4'))];
-    });
-    await expect(onCard).toBeVisible();
+    const inBand = panel(page).locator('.filed-box').getByRole('button', { name: 'Stop' });
+    await expect(inBand).toBeVisible();
     await expect(stop).toHaveCount(1);
-    expect(await under()).toEqual([true, true]);
 
     await page.getByRole('button', { name: 'Open Club' }).click();
     await expect(page.getByRole('textbox', { name: 'Name of the detail' })).toHaveValue('Club');
-    await expect(stop).toBeHidden();
+    await expect(inBand).toBeInViewport({ ratio: 0.99 });
     await page.getByRole('button', { name: 'All details' }).click();
-    await expect(onCard).toBeVisible();
+
+    await page.getByRole('button', { name: 'Open Team' }).click();
+    await expect(page.getByRole('textbox', { name: 'Name of the detail' })).toHaveValue('Team');
+    await expect(inBand).toHaveCount(0);
+    await expect(stop).toHaveCount(1);
+    await expect(stop).toBeVisible();
+    await page.getByRole('button', { name: 'All details' }).click();
+    await expect(inBand).toBeVisible();
     await expect(stop).toHaveCount(1);
   });
 
@@ -404,7 +407,7 @@ test.describe('a detail’s page on a slow line', () => {
     await note(page, 'Due').click();
     await page.getByRole('button', { name: 'Try again' }).click();
     await expect(row(page, 'Due')).toBeVisible();
-    await expect(page.getByRole('button', { name: /Fill in/ }).first()).toBeVisible();
+    await expect(offeredFill(page, 'Due')).toBeVisible();
 
     const { key } = await stored(page, 'Team');
     expectError(0, `/api/attributes/${key}`);

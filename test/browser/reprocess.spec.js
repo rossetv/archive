@@ -792,24 +792,37 @@ test('a question about a line far down the sheet leaves that line in sight', asy
   await expect(line).toBeInViewport();
 });
 
+test('a question asked from the sheet stays in sight while a detail’s page is open', async ({ page }) => {
+  await home(page);
+  await panel(page).getByRole('button', { name: /^Change line 1:/ }).click();
+  await panel(page).getByRole('button', { name: 'Check filed ones too' }).click();
+  const asked = question(page, /^Check the \d+ documents already filed\?$/);
+  await expect(asked).toContainText(/(About|Less than) \$\d/);
+  await panel(page).getByRole('button', { name: 'Open Team' }).click();
+  await expect(nameField(page)).toHaveValue('Team');
+  await expect(asked).toBeInViewport({ ratio: 0.99 });
+});
+
 // The first line of the sheet, written anew.
 async function rewrite(page) {
   await panel(page).getByRole('button', { name: /^Change line 1:/ }).click();
   await panel(page).locator('li.open textarea').last().fill('Write every title in capital letters.');
-  await panel(page).getByRole('button', { name: 'Done' }).click();
+  await panel(page).locator('li.open').getByRole('button', { name: 'Save', exact: true }).click();
 }
-const messages = (page) => page.locator('.toasts .toast').filter({ hasText: 'Saved for new documents' });
+// One line saved is named in what is said of it.
+const SAVED = /is saved for new documents$/;
+const messages = (page) => page.locator('.toasts .toast').filter({ hasText: /saved for new documents/i });
 
 test('new words saved on the sheet are offered for the filed ones in the page, above the sheet, and not as a message', async ({ page }) => {
   await home(page);
   await rewrite(page);
-  const offer = page.getByRole('group', { name: 'Saved for new documents' });
+  const offer = page.getByRole('group', { name: SAVED });
   await expect(offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
   expect(await messages(page).count()).toBe(0);
   // It stays in sight over the sheet once the panel is scrolled, so what is measured is its own place in the page.
   const sheet = await panel(page).locator('.sheet-of').elementHandle();
   expect(await offer.evaluate((o, s) => {
-    o.style.position = 'static';
+    o.closest('.filed-box').style.position = 'static';
     return s.getBoundingClientRect().top - o.getBoundingClientRect().bottom;
   }, sheet)).toBeGreaterThanOrEqual(0);
 });

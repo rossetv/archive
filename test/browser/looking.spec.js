@@ -109,6 +109,42 @@ for (const grown of [false, true]) {
   });
 }
 
+test('a page’s picture that comes while the pages glide does not stop them on their way', async ({ page }) => {
+  // Taller than the room kept for it by less than a pixel: the pages stop, and where they go to stays the same.
+  await page.route('**/api/documents/*/pages/2*', (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6400" height="9055"/>' }));
+  // The page hears of it only once the third page fills the middle of the screen, however fast it came.
+  await page.addInitScript(() => {
+    let late;
+    let told = false;
+    document.addEventListener('load', (e) => {
+      if (told || !e.target.matches?.('.rv-page[data-page="2"] img')) return;
+      late = e.target;
+      e.stopImmediatePropagation();
+      late.closest('.rv-page').dataset.late = '';
+    }, true);
+    addEventListener('scroll', ({ target: el }) => {
+      if (told || !late?.isConnected || !el.matches?.('.rv-sheet')) return;
+      const box = el.getBoundingClientRect();
+      if (el.querySelector('[data-page="3"]').getBoundingClientRect().top > box.top + box.height / 2) return;
+      told = true;
+      late.dispatchEvent(new Event('load'));
+    }, true);
+  });
+  await open(page, { grown: true });
+  // Not every browser asks for a page this far down before it is near.
+  await page.locator('.rv-page[data-page="2"] img').evaluate((img) => { img.loading = 'eager'; });
+  await expect(page.locator('.rv-page[data-late]')).toHaveCount(1);
+  await button(page, 'Next page').evaluate((el) => { el.click(); el.click(); });
+  await expect(page.locator('.rv-page[data-late]')).not.toHaveClass(/loading/);
+  // The third page comes to rest at the top, or as near it as the end of the paper lets it.
+  await expect.poll(() => page.locator('.rv-sheet').evaluate((el) => {
+    const third = el.querySelector('[data-page="3"]');
+    const top = Math.min(third.offsetParent.offsetTop + third.offsetTop - 16, el.scrollHeight - el.clientHeight);
+    return Math.abs(el.scrollTop - top) < 2;
+  })).toBe(true);
+  await expect(label(page)).toHaveText('Page 3 of 3');
+});
+
 test('the keyboard on an answer shows where it was read, and gives the page back when it leaves the answers', async ({ page, browserName }) => {
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await open(page);
@@ -182,6 +218,39 @@ test('closed while an answer is pointed at, the paper is on the page being read'
   await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toHaveCount(0);
   await expect(label(page)).toHaveCount(1);
   await expect(label(page)).toHaveText('Page 1 of 3');
+});
+
+const closings = {
+  'the cross': (page) => button(page.getByRole('dialog', { name: 'Papers that need you' }), 'Close').click(),
+  Escape: (page) => page.keyboard.press('Escape'),
+};
+for (const [how, close] of Object.entries(closings)) {
+  test(`turned to another page and closed by ${how}, the paper is on that page and can be answered`, async ({ page }) => {
+    await open(page, { grown: true });
+    await button(page, 'Next page').click();
+    await expect(label(page)).toHaveText('Page 2 of 3');
+    await close(page);
+    await expect(page.locator('.dk-dim, .dk-grown')).toHaveCount(0);
+    await expect(label(page)).toHaveCount(1);
+    await expect(label(page)).toHaveText('Page 2 of 3');
+    await expect(page.locator('.rv-page[data-big]')).toHaveAttribute('data-page', '2');
+    await ready(page);
+    await button(bar(page), 'Another date…').click();
+    await expect(bar(page).locator('#rv-input')).toBeVisible();
+  });
+}
+
+test('closed while an answer is pointed at, the paper is on the page turned to before', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a finger does not point');
+  await open(page, { grown: true });
+  await button(page, 'Next page').click();
+  await expect(label(page)).toHaveText('Page 2 of 3');
+  await button(bar(page), ON_THREE).hover();
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.dk-dim, .dk-grown')).toHaveCount(0);
+  await expect(label(page)).toHaveCount(1);
+  await expect(label(page)).toHaveText('Page 2 of 3');
 });
 
 // Where on its page the suggested answer was read, in place of where it was.

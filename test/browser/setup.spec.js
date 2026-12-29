@@ -3,6 +3,7 @@ const { noSidewaysScroll } = require('./support/helpers');
 const { totp } = require('./support/totp');
 const { startStandin, startFromNothing } = require('./support/standin');
 const { newPDF } = require('./support/documents');
+const { readsAnswered } = require('./support/reads');
 const { behindAGateway, signOutFromMenu } = require('./support/session');
 
 test.use({ standinFlags: ['-empty'], ownStandin: true, user: null });
@@ -512,7 +513,7 @@ test('choosing the gateway in setup makes signing out end its session too', asyn
   await page.getByRole('link', { name: 'Open the library' }).click();
   await expect(page.getByRole('heading', { name: 'Your archive is empty' })).toBeVisible();
   // What the desk asks for is answered before the session ends.
-  await page.waitForLoadState('networkidle');
+  await readsAnswered(page);
   await signOutFromMenu(page);
   await expect(page.getByRole('heading', { name: 'Gateway signed out' })).toBeVisible();
 });

@@ -1,6 +1,6 @@
 // Dialogs and menus: Back on a phone, taps and keys that must not lose or destroy anything, and Cancel.
 const { test, expect } = require('./support/fixtures');
-const { ask, slowPasskey, touch, quiet, answerFirstPages } = require('./support/session');
+const { ask, slowPasskey, touch, quiet, answerFirstPages, dropSession } = require('./support/session');
 
 const dialog = (page) => page.getByRole('dialog');
 
@@ -226,7 +226,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   await visit(page, 'library');
   await slowPasskey(page);
   await deskLoaded(page);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
   const reauth = page.locator('dialog.reauth');
@@ -241,7 +241,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
 test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError, isMobile }) => {
   await visit(page, 'library');
   await deskLoaded(page);
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
   const button = page.locator('dialog.reauth').getByRole('button', { name: 'Leave this page' });

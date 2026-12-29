@@ -76,6 +76,8 @@ test('in a very large window the pile grows from its paper, and its mark lies on
   await page.goto('/#/activity');
   const paper = page.locator('.dk-pile .rv-page[data-big]');
   await expect(paper.locator('.rv-mark.cur').first()).toBeVisible();
+  // While anything is routed Chromium keeps no picture, so each copy of the paper would start out empty.
+  await page.unrouteAll();
   const small = await onScreen(paper);
   await hold(page);
   await page.locator('.rv-look').click();

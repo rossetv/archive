@@ -212,8 +212,7 @@ function found() {
 
 export function shrink() {
   unsee();
-  // The page being read is the one the desk shows.
-  paged();
+  if (!V.scrolled) V.at = first();
   V.grown = false;
   found();
   if (S) moved();
@@ -348,6 +347,8 @@ function draw(how) {
         if (!V || S?.step !== step || !img.isConnected) return;
         // The place looked at is known once its page has a size.
         if (V.seeing !== undefined && Number(img.closest('.rv-page').dataset.page) === placeOfValue(S.doubt(), V.seeing)?.page) seeAnew();
+        // Its height has put the pages right again, which stops them on their way to the one turned to.
+        if (V.grown && V.bound !== null) toPage(V.bound, true);
         if (V.scrolled || V.home) return;
         const target = V.stage.querySelector(`[data-page="${doubtPage(S.doubt())}"]`);
         if (!target || target === img.closest('.rv-page') || target.classList.contains('loading')) settle();
@@ -729,8 +730,13 @@ function toPage(at, moving) {
   const el = sheet();
   const to = el?.querySelectorAll('.rv-page')[at];
   if (!to) return;
-  // Not where the pages are drawn, which is elsewhere while a zoom is moving.
-  el.scrollTo({ top: to.offsetParent.offsetTop + to.offsetTop - 16, behavior: calm() || !moving ? 'auto' : 'smooth' });
+  // Not where the pages are drawn, which is elsewhere while a zoom is moving. A short last page stops below the top.
+  const top = Math.min(to.offsetParent.offsetTop + to.offsetTop - 16, el.scrollHeight - el.clientHeight);
+  const behavior = calm() || !moving ? 'auto' : 'smooth';
+  // Stopped on their way there, Chromium takes the pages to be going still and drops the call, unless one for another
+  // place comes between.
+  if (behavior === 'smooth') el.scrollTo({ top: (el.scrollTop + top) / 2, behavior });
+  el.scrollTo({ top, behavior });
 }
 
 // On the desk the card lies over the foot of the paper: the wheel slides the paper up from under it, and past either
@@ -799,7 +805,7 @@ function see(value) {
   // In sight already: nothing moves. Pages part way through a slide are not yet where they will be.
   const still = !el.querySelector('.rv-pages').getAnimations().length;
   if (still && (m && r.width && r.top > room.top + 24 && r.bottom < lid.top - 8 && r.left >= room.left && r.right <= room.right || !m && place.page - 1 === V.at)) return;
-  V.home ??= standing(el);
+  V.home ??= { ...standing(el), at: V.at };
   V.zoomed = frame(el, q, { smooth: true, at: place.page });
   requestAnimationFrame(paged);
 }
@@ -831,6 +837,7 @@ function goHome() {
   V.bound = null;
   if (V.grown) {
     restore(sheet(), home);
+    V.at = home.at;
     V.zoomed = home.close;
     requestAnimationFrame(paged);
     return;

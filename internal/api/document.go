@@ -157,6 +157,9 @@ type Doubt struct {
 	// Apart is set for an editor where IDs printed on the document belong to
 	// different accounts, so that no save puts them on one.
 	Apart bool `json:"apart,omitempty"`
+	// Clearer is set where clearer words are ready for the rule behind the
+	// question, for a reader who may change settings.
+	Clearer *RuleOffer `json:"clearer,omitempty"`
 }
 
 // Candidates are all the values the doubt holds, to be changed in place.

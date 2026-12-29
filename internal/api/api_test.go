@@ -160,6 +160,7 @@ var golden = map[string]func() any{
 	"reprocess_undo.json":                    func() any { return new(UndoRunResponse) },
 	"rules_add_request.json":                 func() any { return new(AddRuleRequest) },
 	"rules_added.json":                       func() any { return new(RulesResponse) },
+	"rule_offer.json":                        func() any { return new(RuleOfferResponse) },
 	"rule_request.json":                      func() any { return new(RuleRequest) },
 	"suggestion.json":                        func() any { return new(Suggestion) },
 	"suggestion_failed.json":                 func() any { return new(Suggestion) },

@@ -274,6 +274,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		RuleLookDelay: cfg.RuleLookDelay})
 	areas.Settings = own.Area()
 	a.checkRules = own.CheckRules
+	docs.Clearer = own.Clearer
 	// An attribute turned on or off changes what a rule may ask for.
 	attrs.Changed = func() {
 		tryForm()

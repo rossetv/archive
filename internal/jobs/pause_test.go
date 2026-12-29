@@ -132,6 +132,83 @@ func TestASuccessThatBeganBeforeAPauseDoesNotResetIt(t *testing.T) {
 	})
 }
 
+func TestASuccessThatBeganAfterTheRowStartedEndsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(2)
+		l.FirstPause = time.Second
+		underWay, finish := make(chan struct{}), make(chan struct{})
+		done := make(chan struct{})
+		var at []time.Duration
+		start := time.Now()
+		_ = l.Do(context.Background(), "a", func() error {
+			at = append(at, time.Since(start))
+			switch len(at) {
+			case 1:
+				return RateLimited(errRefused, 0)
+			case 2: // a second call starts beside this one, which is then refused
+				go func() {
+					_ = l.Do(context.Background(), "a", func() error { close(underWay); <-finish; return nil })
+					close(done)
+				}()
+				<-underWay
+				return RateLimited(errRefused, 0)
+			case 3:
+				close(finish)
+				<-done
+				return RateLimited(errRefused, 0)
+			}
+			return nil
+		})
+		if len(at) != 4 || at[3]-at[2] != time.Second {
+			t.Fatalf("calls at %v, want the pause after the success to be 1s", at)
+		}
+	})
+}
+
+// A call under way since before the row may be refused after a success ended it.
+func TestALateRefusalThatNamesTooLongIsNotWaitedFor(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(3)
+		l.FirstPause = time.Second
+		start := time.Now()
+		held := func(result error) (finish func()) {
+			underWay, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			go func() {
+				first := true
+				_ = l.Do(context.Background(), "a", func() error {
+					if !first {
+						return nil
+					}
+					first = false
+					close(underWay)
+					<-release
+					return result
+				})
+				close(done)
+			}()
+			<-underWay
+			return func() { close(release); <-done }
+		}
+		late := held(RateLimited(errRefused, time.Hour))
+		calls := 0
+		if err := l.Do(context.Background(), "a", func() error {
+			if calls++; calls == 1 {
+				return RateLimited(errRefused, 0)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		beside := held(nil)
+		late()
+		beside() // a success after the late refusal does not undo the hour
+		err := l.Do(context.Background(), "a", func() error { t.Error("called during the pause"); return nil })
+		if !errors.Is(err, errRefused) || time.Since(start) != time.Second {
+			t.Fatalf("err %v after %v, want the refusal at once", err, time.Since(start))
+		}
+	})
+}
+
 func TestEveryCallerWaitsOutAPauseWithoutASlotAndNeverExceedsThem(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := NewLimiter(2)

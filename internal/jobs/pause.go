@@ -72,7 +72,7 @@ func (l *Limiter) Do(ctx context.Context, provider string, call func() error) er
 			l.refused(provider, number, began, r)
 			continue
 		case err == nil:
-			l.succeeded(provider, number)
+			l.succeeded(provider, number, began)
 		}
 		return err
 	}
@@ -87,7 +87,12 @@ func (l *Limiter) Wait(ctx context.Context, provider string) error {
 		l.mu.Lock()
 		p := l.pauseOf(provider)
 		left := time.Until(p.until)
-		tooLong := p.err != nil && !p.since.IsZero() && p.until.Sub(p.since) > cmp.Or(l.GiveUp, giveUpAfter)
+		// With no row under way, as after a late refusal, it counts from now.
+		since := p.since
+		if since.IsZero() {
+			since = time.Now()
+		}
+		tooLong := p.err != nil && p.until.Sub(since) > cmp.Or(l.GiveUp, giveUpAfter)
 		refusal := p.err
 		l.mu.Unlock()
 		if left <= 0 {
@@ -160,11 +165,12 @@ func (l *Limiter) refused(provider string, number int, began time.Time, r *rateL
 	p.extend(now.Add(d))
 }
 
-// succeeded ends the row of refusals, unless the call began before the last pause.
-func (l *Limiter) succeeded(provider string, number int) {
+// succeeded ends the row of refusals after a call that began since the last pause
+// was set, or since the row started: the provider is answering.
+func (l *Limiter) succeeded(provider string, number int, began time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if p := l.pauseOf(provider); number == p.number {
+	if p := l.pauseOf(provider); number == p.number || began.After(p.since) {
 		p.since, p.grown = time.Time{}, 0
 	}
 }

@@ -397,7 +397,7 @@ func speaksOfDate(reason string, date *Doubt) bool {
 // document does not print, so that there is nothing to look at.
 func (r *Result) lowOverNothing(undated bool, byPerson func(key string) bool) bool {
 	if len(r.silent) == 0 || slices.ContainsFunc(r.named, func(key string) bool {
-		return !byPerson(key) && !(undated && key == "date") && !slices.ContainsFunc(r.silent, func(d Doubt) bool { return d.Field == key })
+		return !byPerson(key) && (!undated || key != "date") && !slices.ContainsFunc(r.silent, func(d Doubt) bool { return d.Field == key })
 	}) {
 		return false
 	}

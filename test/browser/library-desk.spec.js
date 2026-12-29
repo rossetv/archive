@@ -568,6 +568,8 @@ test('pressing the card opens the large paper on the page asked about, with no o
   await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
   await page.goto('/#/library');
   const picture = page.locator('.l-desk-asked img');
+  // The first page stands there until the question has been read.
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
   await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
   // Held, so that what stands on the paper meanwhile can be read.
   let letGo;

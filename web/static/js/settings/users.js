@@ -566,7 +566,7 @@ async function fill(p, arg) {
 
   function signs(u) {
     const last = u.last_seen_at ? ` · last here ${midSentence(u.last_seen_at)}` : '';
-    if (NEEDS_LINK.includes(u.signin)) return `${u.signin === 'needs_setup' ? 'Password, code lost. ' : ''}Needs a recovery link to sign in again`;
+    if (NEEDS_LINK.includes(u.signin)) return `${u.signin === 'needs_setup' ? 'Password, code lost. ' : ''}Needs a recovery link to sign in again${last}`;
     if (u.invited) return sso ? 'Not signed in yet' : 'Invited, hasn’t joined yet';
     return `${SIGNS[u.signin] || u.signin}${last}`;
   }

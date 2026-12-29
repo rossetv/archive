@@ -1273,3 +1273,15 @@ test('People opened again shows what was saved after it was closed', async ({ pa
   await expect(chip(page, b.name)).toHaveAttribute(...pressed(true));
   await expect(chip(page, a.name)).toHaveAttribute(...pressed(true));
 });
+
+test('somebody who needs a recovery link still shows when they were last here', async ({ page }) => {
+  await page.route('**/api/users', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    Object.assign(json.users.find((u) => u.email.startsWith('sam')), { signin: 'needs_link', last_seen_at: '2020-03-04T10:00:00Z' });
+    return route.fulfill({ response, json });
+  });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Sam[^,]*').click();
+  await expect(panel(page).locator('.about')).toContainText(/Needs a recovery link to sign in again · last here .*2020/);
+});

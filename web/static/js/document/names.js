@@ -30,12 +30,14 @@ export async function lookUp(api, kind, typed, { ids, of } = {}) {
 // The list under a box. look(typed) is a lookUp(); take(name, ref) gets what was chosen, ref being {id} or {name}.
 // Returns the list; enter(), which takes at once only what was typed, or the adding of it where that is all there is,
 // and else points at the nearest and waits to be told; settle(), which only says whether it would be taken;
-// lit(), the row pointed at; and known(typed), the ref of what was typed where the list already tells.
+// lit(), the row pointed at; known(typed), the ref of what was typed where the list already tells; and
+// unanswered(), whether the list was made without an answer.
 export function offers(input, listId, { look, take }) {
   let latest = 0;
   let timer;
   let drawn = null; // the text the rows stand for
   let word = null; // what is sent for that text, where it can be taken at its word
+  let unanswered = false; // the look-up for that text failed
   let at = -1;
   let asked = 0; // the Enter that may still choose: typing or another Enter ends it
 
@@ -75,7 +77,7 @@ export function offers(input, listId, { look, take }) {
     const typed = input.value.trim();
     clearTimeout(timer);
     // With no list to go by, adding is still said.
-    const got = await look(typed).catch(() => ({ found: [], sure: false }));
+    const got = await look(typed).catch(() => ({ found: [], sure: false, unanswered: true }));
     // A row pointed at meanwhile is about to be taken, and stays.
     if (mine !== latest || over() || lit()) return;
     // The server, which knows every stored name, matches one that is spelled another way.
@@ -84,6 +86,7 @@ export function offers(input, listId, { look, take }) {
     if (typed && !got.found.some((v) => v.exact)) made.push(row(typed, { name: typed }, made.length, `Add “${typed}”`, icon('plus', 's')));
     clear(beside()).append(...made);
     drawn = typed;
+    unanswered = Boolean(got.unanswered);
     word = !got.sure ? null : got.found.length && got.found[0].very ? ref(got.found[0]) : { name: typed };
     point(-1);
   }
@@ -92,7 +95,9 @@ export function offers(input, listId, { look, take }) {
   async function settle() {
     const typed = input.value.trim();
     const mine = ++asked;
-    if (drawn !== typed || !rows().length) await fill();
+    // Asked again, as a row lit by the failed try would keep the list from being filled.
+    if (unanswered) point(-1);
+    if (drawn !== typed || !rows().length || unanswered) await fill();
     if (mine !== asked || over() || drawn !== typed) return false;
     if (word) return true;
     input.focus({ preventScroll: true });
@@ -128,5 +133,5 @@ export function offers(input, listId, { look, take }) {
     point(at < 0 ? (by > 0 ? 0 : length - 1) : (at + by + length) % length);
   });
   fill();
-  return { list, enter, settle, lit, known: (typed) => (drawn === typed ? word : null) };
+  return { list, enter, settle, lit, known: (typed) => (drawn === typed ? word : null), unanswered: () => unanswered };
 }

@@ -65,6 +65,7 @@ function keyNotice(missing) {
 }
 
 const CHANGED = 'Not saved: this document was changed meanwhile.';
+const UNCHECKED = 'Not saved: the name couldn’t be looked up. Try again.';
 
 // What the review would ask about the document as it now is; its data comes a moment later, and what was asked
 // before stands until then. data.doc is the document as the person knows it: as it was read for the questions, and
@@ -203,14 +204,19 @@ const isListed = (field) => ['sender', 'type', 'person', 'tag'].includes(field) 
 const look = (mine, field, typed) => lookUp(mine.ctx.api, field, typed, { ids: isAdded(field) && attributeOf(field)?.kind === 'id' });
 
 // Looks up each name typed as an answer, before a save that takes the answers along: that of key in the details, or
-// all kept as it is. ask.looked has what was found, with near where it is only part of a name.
+// all kept as it is. ask.looked has what was found, with near where it is only part of a name; a look-up that fails
+// is said.
 export async function lookAnswers(mine, key, typed) {
   const { ask, doc } = mine;
   if (!ask?.data || (key && !files(doc, key, typed))) return;
+  if (ask.failed === UNCHECKED) ask.failed = false;
   await Promise.all([...ask.open].filter(isListed).map(async (field) => {
     const text = ask.typed[field]?.trim();
     if (!text) return;
-    const { found, sure } = await look(mine, field, text).catch(() => ({ found: [], sure: false }));
+    const { found, sure } = await look(mine, field, text).catch(() => {
+      ask.failed = UNCHECKED;
+      return { found: [], sure: false };
+    });
     (ask.looked ??= {})[field] = { text, sure, near: !sure && found[0] };
     // A phone shows one question: turned to the one that asks.
     if (!sure) ask.at = Math.max(0, ask.data.doubts.findIndex((q) => q.field === field));
@@ -405,7 +411,7 @@ function typedAnswer(field) {
   };
   // An account is answered by one of its IDs, not by its name.
   const names = isListed(field) ? offers(input, `answers-${field}`, { look: (typed) => look(mine, field, typed), take: given }) : null;
-  Object.assign(input, { enter: names?.enter, settle: names?.settle, lit: names?.lit });
+  Object.assign(input, { enter: names?.enter, settle: names?.settle, lit: names?.lit, unanswered: names?.unanswered });
   const file = (e) => {
     if (early(e)) return;
     const box = e.target.closest('.answers').querySelector('input');
@@ -571,7 +577,16 @@ async function keepIt() {
   if (!whole()) return;
   // Part of a name there is waits to be told which is meant.
   for (const box of all(mine, '.callout .answers input')) {
-    if (box.settle && box.value.trim() && !(await box.settle())) return;
+    if (box.settle && box.value.trim() && !(await box.settle())) {
+      const said = box.unanswered() ? UNCHECKED : ask.failed === UNCHECKED ? false : ask.failed;
+      if (st === mine && mine.ask === ask && said !== ask.failed) {
+        ask.failed = said;
+        draw();
+        // The redraw empties the list under the box.
+        await box.settle();
+      }
+      return;
+    }
     if (st !== mine || mine.ask !== ask || mine.confirming) return;
   }
   // So does that in a question a phone does not show.

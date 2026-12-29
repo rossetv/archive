@@ -330,7 +330,7 @@ const look = (page, root) => page.evaluate((sel) => {
 // Its pictures are in, and two looks a moment apart are the same.
 async function still(page, root = 'body') {
   // Those out of sight, such as further along a row, are not fetched until they are near, and take no room that could change.
-  await page.waitForFunction(() => new Promise((done) => {
+  await expect.poll(() => page.evaluate(() => new Promise((done) => {
     const coming = [...document.images].filter((i) => !i.complete);
     if (!coming.length) { done(true); return; }
     const sight = new IntersectionObserver((all) => {
@@ -338,7 +338,7 @@ async function still(page, root = 'body') {
       done(!all.some((one) => one.isIntersecting));
     });
     coming.forEach((i) => sight.observe(i));
-  }));
+  }))).toBe(true);
   await settled(page);
   let last;
   await expect.poll(async () => {

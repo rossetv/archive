@@ -653,3 +653,23 @@ for (const what of ['a password', 'an authenticator code', 'a passkey’s remova
     await read;
   });
 }
+
+test('the theme tile listens once, however often the board is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const add = window.addEventListener.bind(window);
+    window.themeListeners = 0;
+    window.addEventListener = (type, ...rest) => {
+      if (type === 'archive-theme') window.themeListeners += 1;
+      add(type, ...rest);
+    };
+  });
+  const board = page.getByRole('group', { name: 'Theme' });
+  await page.goto('/#/settings');
+  await expect(board).toBeVisible();
+  const first = await page.evaluate(() => window.themeListeners);
+  await page.goto('/#/library');
+  await expect(board).toHaveCount(0);
+  await page.goto('/#/settings');
+  await expect(board).toBeVisible();
+  expect(await page.evaluate(() => window.themeListeners)).toBe(first);
+});

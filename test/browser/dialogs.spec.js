@@ -30,8 +30,9 @@ async function visit(page, name) {
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(name, 'i') })).toBeVisible();
 }
 const back = (page) => page.evaluate(() => history.back());
-// The desk's pictures load when near: still on their way as a session ends, they would be refused.
-async function picturesLoaded(page) {
+// The desk's question and pictures: still on their way as a session ends, they would be refused.
+async function deskLoaded(page) {
+  await expect(page.locator('.l-note-q')).toBeVisible();
   await expect(page.locator('#page img').first()).toBeAttached();
   await page.waitForFunction(() => [...document.querySelectorAll('#page img')].every((img) => {
     const { top, bottom } = img.getBoundingClientRect();
@@ -223,7 +224,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   await page.route('**/api/login/passkey/finish', (route) => { finished++; return route.fulfill({ status: 204 }); });
   await visit(page, 'library');
   await slowPasskey(page);
-  await picturesLoaded(page);
+  await deskLoaded(page);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
@@ -238,7 +239,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
 
 test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError, isMobile }) => {
   await visit(page, 'library');
-  await picturesLoaded(page);
+  await deskLoaded(page);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');

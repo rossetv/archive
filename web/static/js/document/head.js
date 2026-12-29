@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
 import { draw, refresh } from '../document.js';
-import { askLine, askSheet, callout, kindOf } from './callout.js';
+import { askLine, askSheet, callout, kindOf, newlyAsked } from './callout.js';
 import { st as open, pill } from './state.js';
 import { along, head, summary, details, tags, note, addAttribute, actions, historyList, fitBoxes, savepill } from './side.js';
 
@@ -22,7 +22,7 @@ export function openQuestion(i, j) {
     return;
   }
   // The line, pressed twice, must not answer what comes up under the finger.
-  if (mine.ask) mine.ask.since = performance.now();
+  if (mine.ask) newlyAsked(mine.ask);
   const content = askSheet(callout());
   if (!content) return;
   const onClose = () => {

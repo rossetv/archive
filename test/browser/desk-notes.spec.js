@@ -38,20 +38,25 @@ const pressedAtOnce = (page, first, others) => page.evaluate(([first, others]) =
   else document.querySelector(first).click();
 }), [first, others]);
 
-test('a change by Claude is undone on its note, which then says so and keeps the keyboard', async ({ page, standin }) => {
-  const { id, title } = await addDocument(page, standin);
-  const claude = await connectClaude(page);
-  await claude('move_to_trash', { id });
-  await page.goto('/#/activity');
-  const trashed = note(page, `Moved ‘${title}’ to Trash`);
-  await expect(trashed).toContainText('Claude');
-  await ready(page);
-  await trashed.getByRole('button', { name: 'Undo' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(said(page, 'Brought back 1 document from Trash')).toBeVisible();
-  await expect(trashed.getByText('Undone')).toBeFocused();
-  await expect(trashed.getByRole('button')).toHaveCount(0);
-  expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
+// What others did before on a shared Archive would be told on the same note.
+test.describe('on an Archive of its own', () => {
+  test.use({ ownStandin: true });
+
+  test('a change by Claude is undone on its note, which then says so and keeps the keyboard', async ({ page, standin }) => {
+    const { id, title } = await addDocument(page, standin);
+    const claude = await connectClaude(page);
+    await claude('move_to_trash', { id });
+    await page.goto('/#/activity');
+    const trashed = note(page, `Moved ‘${title}’ to Trash`);
+    await expect(trashed).toContainText('Claude');
+    await ready(page);
+    await trashed.getByRole('button', { name: 'Undo' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(said(page, 'Brought back 1 document from Trash')).toBeVisible();
+    await expect(trashed.getByText('Undone')).toBeFocused();
+    await expect(trashed.getByRole('button')).toHaveCount(0);
+    expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
+  });
 });
 
 test('an undo answered late keeps the button busy, and cannot be sent twice', async ({ page }) => {
@@ -149,7 +154,7 @@ test('a run offers carrying on at its price, what it changed, and its undo', asy
   await desk(page, [run()]);
   const on = note(page, 'Money');
   await expect(on).toContainText('Stopped');
-  await expect(on.getByRole('button')).toHaveText(['Carry on · $0.20', 'See changes', 'Undo']);
+  await expect(on.getByRole('button')).toHaveText(['Carry on · about $0.20', 'See changes', 'Undo']);
 
   await ready(page);
   const carryOn = on.getByRole('button', { name: /^Carry on/ });
@@ -214,6 +219,16 @@ test('changes made together are one stack, which says what waits inside and open
   await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/activity/lately');
 });
 
+test('a group that runs past midnight is opened whole from its note on the desk', async ({ page }) => {
+  const night = (id, day, hour, minute) => change(id, 0, { at: new Date(2026, 0, day, hour, minute).toISOString() });
+  const changes = [night('c3', 6, 0, 3), night('c2', 6, 0, 2), night('c1', 5, 23, 58)];
+  await desk(page, [line(changes)], changes.map((c) => ({ at: c.at, change: c })));
+  await ready(page);
+  await note(page, '3 changes in Settings').getByRole('button', { name: /^Show 3/ }).click();
+  await expect(page.locator('.of-lately [data-change="c2"]')).toBeVisible();
+  await expect(page.locator('.of-lately [data-change="c1"]')).toBeVisible();
+});
+
 test('what a change is called stays text, and somebody who may not see changes gets no notes', async ({ page }) => {
   const server = await desk(page, [change('c1', 0, { what: '<img src=x onerror=alert(1)> ‘Acme’', who: '<b>Alex</b>' })]);
   await expect(note(page, '<img src=x')).toContainText('<b>Alex</b>');
@@ -260,6 +275,24 @@ test('a press as a new change pushes the notes along does not undo the one that 
     const { load } = await window.appModule('activity.js');
     await load();
     const button = document.querySelector('.dk-notes [data-change="c2"] [data-act="undo"]');
+    button.click();
+    return button.getAttribute('aria-busy');
+  });
+  expect(busy).toBeNull();
+});
+
+test('a press as something new arrives in "Everything lately" does not undo the one that came under it', async ({ page }) => {
+  await page.route('**/api/changes/*/undo', (route) => route.fulfill({ json: {} }));
+  const entry = (c) => ({ at: c.at, change: c });
+  const server = await desk(page, [], [entry(change('c1', 0))]);
+  await page.goto('/#/activity/lately');
+  await expect(page.locator('.of-lately [data-change="c1"]')).toBeVisible();
+  await ready(page);
+  server.lately = { ...server.lately, entries: [entry(change('c2', 30, { maker: 2 })), entry(change('c1', 0))] };
+  const busy = await page.evaluate(async () => {
+    const { load } = await window.appModule('activity.js');
+    await load();
+    const button = document.querySelector('.of-lately [data-change="c2"] [data-act="undo"]');
     button.click();
     return button.getAttribute('aria-busy');
   });

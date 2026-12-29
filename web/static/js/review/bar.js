@@ -200,5 +200,7 @@ function asked({ step, data, edit, on, me }, q) {
   for (const b of answers) if (b.matches('.chip')) b.className = 'btn';
   if (field !== 'collection') return { label, ask: askOf(field), answers };
   const [keep, folders] = [answers.filter((b) => 'main' in b.dataset), answers.filter((b) => !('main' in b.dataset))];
+  // One that may read better a second time is not left with a folder as its only way on.
+  if (review.can_retry) keep.push(button('Try again', on.retry));
   return { label, ask: askOf(field), answers: keep, shelf: shelfOf(folders, me.collections) };
 }

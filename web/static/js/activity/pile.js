@@ -1,6 +1,6 @@
 // The pile: the papers that need an answer, one element in two sizes, on the desk and grown over it. It is mounted once
 // and shows the sitting, which asks and saves; growing gives it another layout and draws nothing anew.
-import { h, clear } from '../dom.js';
+import { h, clear, onceSeen } from '../dom.js';
 import { icon } from '../icons.js';
 import { reasonText, sameName, when } from '../common.js';
 import { parse, replace, waiting } from '../router.js';
@@ -93,7 +93,7 @@ export function mount(box, ctx) {
     tap: (point) => { if (S.step.data) V.zoomed = frame(sheet(), S.doubt(), { smooth: true, point: V.zoomed ? false : point }); },
   });
   part.stage.addEventListener('scroll', (e) => {
-    if (!V.grown || !e.target.matches('.rv-sheet')) return;
+    if (V !== mine || !mine.grown || !e.target.matches('.rv-sheet')) return;
     mine.place = placeOf(e.target);
     paged();
   }, true);
@@ -142,6 +142,8 @@ export function grow(params) {
 export function move({ id }) {
   if (!S) return;
   found();
+  // The pile stays on its paper until the answer is in; the address goes back to it.
+  if (!S.ended && S.saving && id && Number(id) !== S.step.docs[0].id) S.ctx.toast('Your answer is still being saved');
   if (S.ended || (id && !S.visit(id) && !S.saving)) find(id);
   else address();
 }
@@ -235,6 +237,7 @@ function layout() {
   foot.hidden = !grown || Boolean(S?.step?.done && !S.ended);
   head.hidden = under.hidden = grown;
   skip.hidden = grown || !V.skips;
+  skip.disabled = false;
   V.look.hidden = grown || !V.looks;
 }
 
@@ -295,7 +298,7 @@ function draw(how) {
     }
     const [doc, doubts] = step.data ? [step.data.doc, step.data.doubts] : [{ ...step.docs[0], pages: Math.min(1, step.docs[0].pages) }, [{}]];
     // One more question about the same paper leaves its page alone.
-    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how, !V.grown && angleOf(step));
+    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how === 'to' ? 'next' : how, !V.grown && angleOf(step));
     question(how);
     show();
     // The doubt is found once its page has a size; pages that load after that one move nothing.
@@ -343,7 +346,13 @@ function question(how) {
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
       apart: (e) => S.apart(on, e),
-      key: (e) => { V.keyFor = step; V.opener = e.currentTarget.textContent; S.key(on, e); },
+      key: (e) => {
+        const had = V.keyFor;
+        V.keyFor = step;
+        V.opener = e.currentTarget.textContent;
+        // Only a press that is taken holds others off the paper a key is asked for.
+        if (!S.key(on, e)) V.keyFor = had;
+      },
       change,
       open: () => V.ctx.navigate('#/doc/' + step.docs[0].id),
       // A second press meant for the question before would open this one to type in.
@@ -547,6 +556,8 @@ async function whoSettled(step) {
   if (step.by !== undefined || !step.data) return;
   step.by = null;
   const doc = await V.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
+  // Activity may have been left meanwhile.
+  if (!V || !doc) return;
   const had = new Set(step.data.doc.history.map((e) => e.id));
   const last = doc?.history.find((e) => !had.has(e.id) && !e.undone);
   if (!last || last.who === V.ctx.me().user.name && !last.by_claude) return;
@@ -589,13 +600,15 @@ function turnPage(by) {
   const to = el?.querySelectorAll('.rv-page')[V.at + by];
   if (!to) return;
   V.scrolled = true;
-  el.scrollTo({ top: el.scrollTop + (rect(to).top - rect(el).top) / zoomOf(el) - 16, behavior: calm() ? 'auto' : 'smooth' });
+  // Not where the pages are drawn, which is elsewhere while a zoom is moving.
+  el.scrollTo({ top: to.offsetParent.offsetTop + to.offsetTop - 16, behavior: calm() ? 'auto' : 'smooth' });
 }
 
 // Shows on the page which value is meant.
 function show(value) {
   const { step } = S;
-  if (!step.data) return;
+  // Nothing is marked for a question that is not about one paper.
+  if (!step.data) return mark(V.stage, '');
   const q = S.doubt();
   const meant = step.done ? step.picks[q.field] : value ?? likeliest(step.data.doc, q);
   mark(V.stage, step.done ? '' : q.field, meant == null ? undefined : String(meant));
@@ -676,11 +689,23 @@ function progress() {
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
   keeping(() => {
     ways();
-    V.skip.hidden = V.grown || !V.skips;
+    // Gone at once, "Skip" would bring the answers under a finger on its way to it: it is switched off where it
+    // stands, and goes with the next question.
+    V.skip.disabled = !V.skips && !V.skip.hidden;
+    if (V.skips) V.skip.hidden = V.grown;
     small(next);
   });
   // "Skip" that comes or goes in a full row moves the answers from under the pointer.
-  if (answer && ['top', 'left', 'width'].some((side) => rect(answer)[side] !== lain[side])) V.changed = performance.now();
+  if (answer && ['top', 'left', 'width'].some((side) => rect(answer)[side] !== lain[side])) shifted();
+}
+
+// The bar has moved: until that is seen, every press is meant for what stood there before.
+function shifted() {
+  const mine = V;
+  // Of two calls before a paint, only the later one says when.
+  const call = mine.shift = {};
+  mine.changed = Infinity;
+  onceSeen(() => { if (mine.shift === call) mine.changed = performance.now(); });
 }
 
 // Whether there is something to go on to, and to go back to: a paper, or a question of this one's.

@@ -183,7 +183,7 @@ type editAttributeIn struct {
 	Name        *string  `json:"name,omitempty" jsonschema:"a new name"`
 	Rule        *string  `json:"rule,omitempty" jsonschema:"a new rule, which replaces the old one whole"`
 	On          *bool    `json:"on,omitempty" jsonschema:"false hides its values until it is on again"`
-	Ask         *bool    `json:"ask,omitempty" jsonschema:"whether an unsure AI asks in Review rather than leave it empty"`
+	Ask         *bool    `json:"ask,omitempty" jsonschema:"whether an unsure AI asks in Activity rather than leave it empty"`
 	OnRows      *bool    `json:"on_rows,omitempty" jsonschema:"show its value on each row of the Library; only one attribute can"`
 	Everywhere  *bool    `json:"everywhere,omitempty" jsonschema:"apply in every collection"`
 	Collections *[]int64 `json:"collection_ids,omitempty" jsonschema:"apply only in these collections, from list_filter_values"`

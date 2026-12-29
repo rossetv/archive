@@ -5,7 +5,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { load, redraw } from '../activity.js';
 import { lossLines } from '../settings/attribute-delete.js';
-import { takeUp } from '../settings/reprocess.js';
+import { restPress, takeUp } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
 import { grow, shrink } from './grow.js';
 import { sheet } from './things.js';
@@ -32,7 +32,8 @@ const once = (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); };
 const button = (label, more, ...inside) => h('button', { type: 'button', onkeydown: once, ...more, class: ['dk-nb', more.class] }, inside, label);
 // Where its button stood; it takes the keyboard from it.
 const stays = (r, words, cls) => h('div', { class: ['dk-gone', cls], 'data-act': 'undo', 'data-f': `n-${r.id}`, tabindex: '-1' }, words);
-const price = (label, run) => (run.rest ? `${label} · ${run.rest}` : label);
+// A known price is a guess, as Settings says it; with none, rest counts tokens.
+const price = (label, run) => (run.known ? restPress(label, run) : run.rest ? `${label} · ${run.rest}` : label);
 const noteEl = (r) => document.querySelector(`${A.st?.grown.length ? '.dk-open:not(.leaving) ' : ''}[data-change="${CSS.escape(r.id)}"]`);
 
 // What stands at the foot of a change's note: els, and what they were drawn from besides the change.

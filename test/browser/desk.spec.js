@@ -15,7 +15,8 @@ export function mount(b) {
   window.fed = [];
 }
 export const feed = (data, asked) => window.fed.push(asked);
-export const grow = () => {}, shrink = () => {}, move = () => {}, unmount = () => {}, keepClear = () => {};
+export const move = (params) => { (window.moved ??= []).push(params.id); };
+export const grow = () => {}, shrink = () => {}, unmount = () => {}, keepClear = () => {};
 export const mayLeave = () => window.mayLeave?.() ?? true;
 export const lies = () => (!A.st.data.needs_look_total ? '' : A.st.ctx.can('edit') ? 'mine' : 'others');
 `;
@@ -187,6 +188,17 @@ test('"Show 4" on a group of notes opens the list out of that group and back int
   await shut();
   expect(await froms()).toEqual(['n-g-c1']);
 
+  // Back and Forward keep what it was opened out of.
+  await show.click();
+  await expect(open(page)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await froms();
+  await page.goForward();
+  await expect(open(page)).toBeVisible();
+  await shut();
+  expect(await froms()).toEqual(['n-g-c1']);
+
   await lately(page).click();
   await expect(open(page)).toBeVisible();
   await shut();
@@ -330,6 +342,17 @@ test('an address under Activity that leads nowhere is leaving it, and the pile i
   await expect(title(page)).toBeVisible();
 });
 
+test('the pile is told of an address it was opened with, once it has gone on to another paper', async ({ page }) => {
+  await desk(page, { needs_look_total: 2 });
+  await page.goto('/#/activity');
+  await go(page, '#/review/1');
+  await expect(open(page)).toBeVisible();
+  // The pile rewrites the address as its papers go by.
+  await page.evaluate(async () => { (await window.appModule('router.js')).replace('#/review/2'); window.moved = []; });
+  await go(page, '#/review/1');
+  await expect.poll(() => page.evaluate(() => window.moved)).toContain(1);
+});
+
 test('what is open holds the keyboard, and gives it back to what was pressed', async ({ page }) => {
   await desk(page, { needs_look_total: 1 });
   await page.goto('/#/activity');
@@ -363,6 +386,15 @@ test('an envelope that goes under the keyboard does not hand it to an answer of 
   await comeBack(page);
   await expect(page.getByRole('button', { name: 'Main answer' })).toBeVisible();
   await expect(title(page)).toBeFocused();
+});
+
+test('once the last paper goes from under the keyboard, it is on the envelope’s "File…", which gives no answer', async ({ page }) => {
+  const server = await desk(page, { needs_look_total: 1, held: [letter(7)] });
+  await page.goto('/#/activity');
+  await page.getByRole('button', { name: 'Main answer' }).focus();
+  server.now = { ...server.now, needs_look_total: 0 };
+  await comeBack(page);
+  await expect(page.getByRole('button', { name: 'File…' })).toBeFocused();
 });
 
 test('the pile grows where it lies: its field keeps the text, the keyboard and the cursor, whatever is read meanwhile', async ({ page }) => {

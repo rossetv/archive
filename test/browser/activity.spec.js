@@ -181,12 +181,12 @@ test('a change older than today says its clock time in the list, spread out too,
   await expect(said).toHaveText([/^Alex\s*11:20$/, /^Alex\s*11:12$/, /^Alex\s*11:11$/]);
 });
 
-test('a paper on its way says how it came', async ({ page }) => {
+test('a paper on its way says how it came and when', async ({ page }) => {
   const server = await answer(page, []);
   const coming = (id, via) => ({ id, file: `scan-${id}.pdf`, status: 'processing', step: 1, added_at: new Date().toISOString(), via });
   server.more = { processing: [coming(1, { how: 'upload', by: 'Sam' }), coming(2, { how: 'email' })], processing_total: 2 };
   await openList(page);
-  await expect(cards(page)).toContainText(['Uploaded by Sam', 'By email']);
+  await expect(cards(page)).toContainText([/Uploaded by Sam · just now/, /By email · just now/]);
 });
 
 test('"Show older" adds below what was there, which stays where it stood', async ({ page }) => {
@@ -233,6 +233,30 @@ test('"Show 3" on the desk opens a list with those three, however much is newer'
   await page.goto('/#/activity');
   await page.getByRole('button', { name: /^Show 3/ }).click();
   await expect(page.locator('.of-lately [data-change^="o"]')).toHaveCount(3);
+});
+
+test('where the read for "Show 3" fails, trying again brings those three and not everything', async ({ page, expectError }) => {
+  const older = ['11:02', '11:01', '11:00'].map((time, i) => edit(`o${i}`, time, { at: at(time, '04') })).map((e) => ({ ...e, at: e.change.at }));
+  const server = await answer(page, [edit('n0', '11:30', { maker: 2 }), ...older]);
+  server.since = true;
+  server.more = { changed: [{ changes: older.map((e) => e.change), total: 3, undone: 0, first: { id: 'o2', at: older[2].at } }] };
+  let down = true;
+  const asked = [];
+  await page.route(/\/api\/activity(\?|$)/, (route) => {
+    const from = new URL(route.request().url()).searchParams.get('from');
+    asked.push(from);
+    return down && from ? route.fulfill({ status: 500, json: { error: 'Down' } }) : route.fallback();
+  });
+  await page.goto('/#/activity');
+  expectError(500, '/api/activity');
+  await ready(page);
+  await page.getByRole('button', { name: /^Show 3/ }).click();
+  const panel = page.locator('.of-lately');
+  await expect(panel).toContainText('Couldn’t refresh');
+  down = false;
+  await panel.getByRole('button', { name: 'Try again' }).click();
+  await expect(panel).not.toContainText('Couldn’t refresh');
+  expect(asked.at(-1)).toBe(older[2].at);
 });
 
 test('a paper’s card says its day and time, and opened it says how it came', async ({ page }) => {

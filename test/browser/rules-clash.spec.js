@@ -57,6 +57,9 @@ test.describe('a clash with a suggestion', () => {
     await open(page, await named(page, 3, 5));
     await expect(clash(page, 3, 5)).toHaveAttribute('aria-expanded', 'true');
     await expect(clash(page, 5, 3)).toHaveAttribute('aria-expanded', 'false');
+    // The other line is called by its heading too.
+    const [, heading] = /^([^:]+):/.exec((await texts(page))[4]);
+    await expect(clash(page, 3, 5)).toHaveText(`Clashes with line 5, ${heading}`);
     await expect(row(page, 3).locator('.clash-quote mark')).toHaveText(['Spell out the currency in a note', 'keep the currency symbol or code the document uses and its own number format']);
     await expect(row(page, 3)).toContainText('If you do nothing, line 3 wins, because it is nearer the top.');
     await expect(row(page, 3).locator('.clash-instead')).toHaveCount(2);
@@ -70,7 +73,7 @@ test.describe('a clash with a suggestion', () => {
     const before = await texts(page);
     await clash(page, 3, 5).click();
     expect(writes).toEqual([]);
-    await press(row(page, 3), 'Use this');
+    await press(row(page, 3), 'Use both');
     await expect.poll(async () => (await texts(page))[2]).not.toBe(before[2]);
     expect((await texts(page))[4]).not.toBe(before[4]);
     await press(foot(page), 'Put the wording back');
@@ -127,12 +130,12 @@ test.describe('a clash with a suggestion', () => {
     await open(page);
     const before = await texts(page);
     await clash(page, 3, 5).click();
-    await press(row(page, 3), 'Use this');
+    await press(row(page, 3), 'Use both');
     await expect.poll(async () => (await texts(page))[4]).not.toBe(before[4]);
     await edit(page, 5).click();
     await page.getByRole('textbox', { name: 'Heading' }).fill('');
     await words(page).fill('Keep the made-up typed words.');
-    await press(page.getByRole('dialog'), 'Done');
+    await press(page.getByRole('dialog'), 'Save');
     await expect.poll(async () => (await texts(page))[4]).toBe('Keep the made-up typed words.');
     await press(foot(page), 'Put the wording back');
     await expect.poll(async () => (await texts(page))[2]).toBe(before[2]);
@@ -215,7 +218,7 @@ test.describe('a clash the AI asks about', () => {
     await standin.control('/ai', { mode: 'ok' });
     await again.press('Enter');
     await expect(row(page, 3).locator('.clash-instead').first()).toBeVisible();
-    await expect(row(page, 3).getByRole('button', { name: 'Use this' })).toBeFocused();
+    await expect(row(page, 3).getByRole('button', { name: 'Use both' })).toBeFocused();
 
     await page.goto('/#/library');
     await page.reload();

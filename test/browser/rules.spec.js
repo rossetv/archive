@@ -26,11 +26,91 @@ async function open(page, at = 'rules') {
   await expect(page.locator('.p-filing').getByRole('heading', { name: 'How to file' })).toBeVisible();
 }
 
-test('words, a move and a deletion each save by themselves, and a deleted line goes back where it stood', async ({ page }) => {
+// What the page sends that changes the sheet or costs a check.
+function sent(page) {
+  const all = { saves: [], checks: [] };
+  page.on('request', (r) => {
+    if (r.method() === 'PUT' && r.url().endsWith('/api/rules')) all.saves.push(r.postDataJSON());
+    if (r.url().endsWith('/api/rule-advice/check')) all.checks.push(r.postDataJSON().text);
+  });
+  return all;
+}
+const asks = (page) => page.getByRole('group', { name: 'Save this line first?' });
+
+for (const way of ['Cancel', 'the close button', 'Escape']) {
+  test(`words typed into a line and left by ${way} are neither saved nor checked`, async ({ page }) => {
+    const { saves, checks } = sent(page);
+    await open(page);
+    const before = await texts(page);
+    await line(page, 1).click();
+    await words(page).fill('Typed and never saved.');
+    await page.getByRole('heading', { name: 'How to file' }).click();
+    if (way === 'Cancel') await press(page, 'Cancel').click();
+    else {
+      const leave = () => (way === 'Escape' ? page.keyboard.press('Escape') : page.locator('.p-filing .panel-top').getByRole('button', { name: 'Close', exact: true }).click());
+      await leave();
+      await page.getByRole('button', { name: 'Keep editing' }).click();
+      await expect(words(page)).toHaveValue('Typed and never saved.');
+      await leave();
+      await page.getByRole('button', { name: 'Leave', exact: true }).click();
+      await expect(page.locator('.p-filing')).toHaveCount(0);
+      await open(page);
+    }
+    await expect(words(page)).toHaveCount(0);
+    // Saves go one at a time, so one for the typed words would be in before this.
+    await line(page, 2).click();
+    await press(page, 'Down').click();
+    await expect.poll(async () => (await texts(page))[2]).toBe(before[1]);
+    expect(saves).toHaveLength(1);
+    expect((await texts(page))[0]).toBe(before[0]);
+    expect(checks.filter((t) => t.includes('never saved'))).toEqual([]);
+  });
+}
+
+for (const answer of ['Save', 'Don’t save', 'Keep writing']) {
+  test(`another line pressed while words are typed asks first, and "${answer}" does that`, async ({ page }) => {
+    const { saves } = sent(page);
+    await open(page);
+    const before = await texts(page);
+    await line(page, 1).click();
+    await words(page).fill('Typed words.');
+    await line(page, 3).click();
+    await expect(words(page)).toHaveValue('Typed words.');
+    await asks(page).getByRole('button', { name: answer, exact: true }).click();
+    await expect(asks(page)).toHaveCount(0);
+    if (answer === 'Keep writing') {
+      await expect(words(page)).toHaveValue('Typed words.');
+      await expect(words(page)).toBeFocused();
+      await expect(press(page, 'Save')).toBeVisible();
+    } else await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
+    if (answer === 'Save') await expect.poll(async () => (await texts(page))[0]).toBe(`${heading(before[0])}: Typed words.`);
+    else expect(await texts(page)).toEqual(before);
+    expect(saves).toHaveLength(answer === 'Save' ? 1 : 0);
+  });
+}
+
+test('a save that is refused keeps the words in the open line, with the reason', async ({ page, expectError }) => {
+  await open(page);
+  const before = await texts(page);
+  expectError(422, '/api/rules');
+  await page.route('**/api/rules', (route) => (route.request().method() === 'PUT' ? route.fulfill({ status: 422, json: { error: 'not today' } }) : route.fallback()));
+  await line(page, 2).click();
+  await words(page).fill('Words the server will not take.');
+  await press(page, 'Save').click();
+  await expect(page.getByRole('alert')).toHaveText(/not today/i);
+  await expect(words(page)).toHaveValue('Words the server will not take.');
+  await expect(press(page, 'Save')).toBeEnabled();
+  expect(await texts(page)).toEqual(before);
+});
+
+test('words are saved by Save, a move and a deletion at once, and a deleted line goes back where it stood', async ({ page }) => {
   await open(page);
   const before = await texts(page);
   await line(page, 2).click();
   await words(page).fill('Changed words.');
+  await press(page, 'Save').click();
+  await expect(words(page)).toHaveCount(0);
+  await line(page, 2).click();
   await press(page, 'Down').click();
   await expect.poll(async () => (await texts(page))[2]).toBe(`${before[1].split(':')[0]}: Changed words.`);
 
@@ -137,12 +217,14 @@ test('a move still being saved stays on the sheet, and a line deleted then goes 
   const next = await holdSaves(page);
   await line(page, 2).click();
   await words(page).fill('Changed words.');
+  await press(page, 'Save').click();
   await press(page, 'Down').click();
   const moved = [before[0], before[2], `${heading(before[1])}: Changed words.`, ...before.slice(3)];
   await next();
   // The words are in, and the move behind them waits for its answer.
-  await expect(page.getByText('Saved', { exact: true }).first()).toBeAttached();
+  await expect(words(page)).toHaveCount(0);
   expect(await headings(page)).toEqual(moved.map(heading));
+  await line(page, 3).click();
   await press(page, 'Delete').click();
   await press(page, 'Put it back').click();
   await expect.poll(() => headings(page)).toEqual(moved.map(heading));
@@ -250,28 +332,58 @@ for (const lost of [false, true]) {
   });
 }
 
-for (const way of ['the close button', 'Escape']) {
-  test(`closing by ${way} keeps the words typed into a line`, async ({ page }) => {
+test('somebody else’s change to another line does not stop the words being saved', async ({ page, standin }) => {
+  await open(page);
+  const before = await texts(page);
+  await line(page, 1).click();
+  await words(page).fill('Mine.');
+  await theirs(page, standin, (rules) => [{ text: 'Added by another.' }, ...rules]);
+  await press(page, 'Save').click();
+  await expect.poll(() => texts(page)).toEqual(['Added by another.', `${heading(before[0])}: Mine.`, ...before.slice(1)]);
+});
+
+for (const answer of ['Save', 'Cancel']) {
+  test(`a line somebody else has changed shows theirs and keeps the words, and ${answer} says which stays`, async ({ page, standin }) => {
     await open(page);
+    const before = await texts(page);
     await line(page, 1).click();
-    await words(page).fill('Typed and then closed.');
-    if (way === 'Escape') await page.keyboard.press('Escape');
-    else await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(page.locator('.p-filing')).toHaveCount(0);
-    await expect.poll(async () => (await texts(page))[0]).toContain('Typed and then closed.');
+    await words(page).fill('Mine.');
+    await theirs(page, standin, (rules) => [{ ...rules[0], text: 'Changed by another.' }, ...rules.slice(1)]);
+    await press(page, 'Save').click();
+    await expect(page.getByRole('alert')).toContainText('It now says: “Changed by another.”');
+    await expect(words(page)).toHaveValue('Mine.');
+    expect((await texts(page))[0]).toBe('Changed by another.');
+    await press(page, answer).click();
+    await expect(words(page)).toHaveCount(0);
+    await expect.poll(async () => (await texts(page))[0]).toBe(answer === 'Save' ? `${heading(before[0])}: Mine.` : 'Changed by another.');
   });
 }
 
-test("a line written over somebody else's change is refused, and theirs stays", async ({ page, standin, expectError }) => {
+for (const act of ['Down', 'Delete']) {
+  test(`${act} pressed over somebody else’s change is not carried out`, async ({ page, standin, expectError }) => {
+    await open(page);
+    await line(page, 1).click();
+    await theirs(page, standin, (rules) => [...rules, { text: 'Added by another.' }]);
+    const stored = await texts(page);
+    expectError(409, '/api/rules');
+    await press(page, act).click();
+    await expect(page.getByRole('alert')).toContainText('so that was not done');
+    expect(await texts(page)).toEqual(stored);
+  });
+}
+
+test('words typed after Save is pressed stay in the line, not saved yet', async ({ page }) => {
   await open(page);
-  await theirs(page, standin, (rules) => [{ text: 'Added by another.' }, ...rules]);
+  const before = await texts(page);
+  const next = await holdSaves(page);
   await line(page, 1).click();
-  await words(page).fill('Mine, over an older copy.');
-  expectError(409, '/api/rules');
-  await press(page, 'Done').click();
-  await expect(page.getByRole('alert')).toContainText('Someone else changed this');
-  await expect(words(page)).toHaveValue('Mine, over an older copy.');
-  expect((await texts(page))[0]).toBe('Added by another.');
+  await words(page).fill('Sent.');
+  await press(page, 'Save').click();
+  await words(page).fill('Sent. Typed later.');
+  await next();
+  await expect.poll(async () => (await texts(page))[0]).toBe(`${heading(before[0])}: Sent.`);
+  await expect(words(page)).toHaveValue('Sent. Typed later.');
+  await expect(press(page, 'Save')).toBeVisible();
 });
 
 test('the line on the tile adds on top and can be undone, and the sheet keeps it', async ({ page }) => {
@@ -400,7 +512,7 @@ test('a line whose heading is followed by two spaces can be closed', async ({ pa
   await theirs(page, standin, (rules) => [{ text: 'Money:  Keep the currency.' }, ...rules.slice(1)]);
   await page.reload();
   await line(page, 1).click();
-  await press(page, 'Done').click();
+  await page.locator('.p-filing .ink-acts').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(line(page, 1)).toBeVisible();
 });
 
@@ -412,6 +524,7 @@ test('a line deleted near the top of a long sheet brings "Put it back" into view
   await press(page, 'Delete').click();
   await expect(press(page, 'Put it back')).toBeFocused();
   await expect(press(page, 'Put it back')).toBeInViewport();
+  await expect(page.locator('.p-filing ol > li').nth(1)).toHaveClass('sb-gone');
 });
 
 test('an address naming a line opens it for writing', async ({ page }) => {
@@ -424,11 +537,13 @@ test('a line dragged with the mouse stays where it was dropped', async ({ page }
   test.skip(testInfo.project.use.hasTouch, 'a finger drags by the grip, tried below');
   await open(page);
   const before = await texts(page);
+  // Waits until the line has stopped moving under the pointer.
+  await lines(page).nth(0).hover({ position: { x: 100, y: 20 } });
   const from = await lines(page).nth(0).boundingBox();
   const to = await lines(page).nth(2).boundingBox();
-  await page.mouse.move(from.x + 100, from.y + 20);
   await page.mouse.down();
-  await page.mouse.move(from.x + 100, to.y + to.height - from.height + 30, { steps: 8 });
+  // Its foot ends where the third line's does.
+  await page.mouse.move(from.x + 100, from.y + 20 + (to.y + to.height) - (from.y + from.height), { steps: 8 });
   await page.mouse.up();
   await expect.poll(() => texts(page)).toEqual([before[1], before[2], before[0], ...before.slice(3)]);
 });
@@ -463,8 +578,8 @@ test('a list emptied says so, and takes Archive’s own back at once', async ({ 
   await theirs(page, standin, () => []);
   await open(page);
   await expect(page.getByText('None yet. The AI files documents by its own judgement.')).toBeVisible();
-  await press(page, 'Put back one of Archive’s own').click();
-  await press(page, `All ${defaults.length}`).click();
+  await press(page, 'Show them').click();
+  await press(page, `Put back all ${defaults.length}`).click();
   await expect.poll(() => texts(page)).toEqual(defaults);
 });
 
@@ -476,76 +591,39 @@ test('new words are offered for the documents already filed, and a move is not',
   await expect(page.getByText('Saved', { exact: true }).first()).toBeAttached();
   await words(page).fill('New words.');
   await expect(offer).toHaveCount(0);
-  await press(page, 'Done').click();
+  await press(page, 'Save').click();
   await expect(offer).toHaveCount(1);
 });
 
-// Down, held for as long as a person does while what the press sent is answered, and up.
-async function slowPress(page, target) {
-  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/rules'));
-  await target.hover();
-  await page.mouse.down();
-  await (await saved).finished();
-  await page.waitForTimeout(150);
-  await page.mouse.up();
+// Whatever an answer just heard would redraw has been drawn by then.
+const painted = (page) => page.evaluate(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(done)); }));
+
+for (const pointer of ['mouse', 'finger']) {
+  test(`a ${pointer}’s press on Down moves the line, though the words saved before it are answered under it`, async ({ page, browserName }, testInfo) => {
+    test.skip(pointer === 'finger' && (!testInfo.project.use.hasTouch || browserName !== 'chromium'), 'only Chromium can be given real touches');
+    await open(page);
+    const before = await texts(page);
+    const next = await holdSaves(page);
+    await line(page, 2).click();
+    await words(page).fill('Changed words.');
+    await press(page, 'Save').click();
+    await press(page, 'Down').scrollIntoViewIfNeeded();
+    const { x, y, width, height } = await press(page, 'Down').boundingBox();
+    const at = { x: x + width / 2, y: y + height / 2 };
+    const touches = pointer === 'finger' && await page.context().newCDPSession(page);
+    if (touches) await touches.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at] });
+    else {
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+    }
+    await next();
+    await painted(page);
+    if (touches) await touches.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    else await page.mouse.up();
+    await next();
+    await expect.poll(() => texts(page)).toEqual([before[0], before[2], `${heading(before[1])}: Changed words.`, ...before.slice(3)]);
+  });
 }
-
-test('one press on Done closes the line, though its words are saved before the button is let go', async ({ page }) => {
-  await open(page);
-  await line(page, 2).click();
-  await words(page).fill('Changed words.');
-  await slowPress(page, press(page, 'Done'));
-  await expect(words(page)).toHaveCount(0);
-  await expect(line(page, 2)).toContainText('Changed words.');
-});
-
-test('one press on Down moves the line, though its words are saved before the button is let go', async ({ page }) => {
-  await open(page);
-  const before = await texts(page);
-  await line(page, 2).click();
-  await words(page).fill('Changed words.');
-  await slowPress(page, press(page, 'Down'));
-  await expect.poll(() => texts(page)).toEqual([before[0], before[2], `${heading(before[1])}: Changed words.`, ...before.slice(3)]);
-});
-
-test('one press on another line opens it, though the words of the first are saved before it is let go', async ({ page }) => {
-  await open(page);
-  const before = await texts(page);
-  await line(page, 1).click();
-  await words(page).fill('Changed words.');
-  await slowPress(page, line(page, 3));
-  await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
-});
-
-test('a finger’s press does what it was aimed at when an earlier save is answered under it', async ({ page, browserName }, testInfo) => {
-  test.skip(!testInfo.project.use.hasTouch || browserName !== 'chromium', 'only Chromium can be given real touches');
-  await open(page);
-  const before = await texts(page);
-  const next = await holdSaves(page);
-  await line(page, 1).click();
-  await words(page).fill('Changed words.');
-  await page.getByRole('heading', { name: 'How to file' }).click();
-  const { x, y, width, height } = await line(page, 3).boundingBox();
-  const touches = await page.context().newCDPSession(page);
-  await touches.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + width / 2, y: y + height / 2 }] });
-  await next();
-  await page.waitForTimeout(150);
-  await touches.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
-});
-
-test('the keyboard stays on the line it has gone to when the words it left are saved', async ({ page }) => {
-  await open(page);
-  const before = await texts(page);
-  const next = await holdSaves(page);
-  await line(page, 2).click();
-  await words(page).fill('Changed words.');
-  await line(page, 3).focus();
-  await next();
-  await expect(page.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
-  await page.keyboard.press('Enter');
-  await expect(words(page)).toHaveValue(before[2].replace(/^[^:]+: /, ''));
-});
 
 test('a press that ends without a click holds no save back', async ({ page }) => {
   await open(page);
@@ -564,22 +642,14 @@ test('a press that ends without a click holds no save back', async ({ page }) =>
   await expect(page.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
 });
 
-test('the offer for the filed documents is in sight after a change far down, and off the line being changed', async ({ page, standin }) => {
+test('the offer for the filed documents is in sight after a change far down, and so is the line changed', async ({ page, standin }) => {
   await theirs(page, standin, () => Array.from({ length: 15 }, (_, i) => ({ text: `Line ${i + 1}: File the papers of kind ${i + 1} by the year they were sent, and name them after who sent them.` })));
   await open(page);
   await line(page, 12).click();
   await words(page).fill('Changed words.');
-  // As far up as it goes, where the offer comes.
-  await words(page).evaluate((el) => el.closest('.sb-line').scrollIntoView({ block: 'start' }));
-  await press(page, 'Down').click();
-  const offer = page.getByRole('group', { name: 'Saved for new documents' });
-  await expect(offer).toBeInViewport({ ratio: 0.99 });
-  await expect(words(page)).toBeInViewport({ ratio: 0.99 });
-  await expect(press(page, 'Done')).toBeInViewport({ ratio: 0.99 });
-  await expect.poll(async () => {
-    const [over, under] = await Promise.all([offer.boundingBox(), page.locator('.p-filing .sb-line.open').boundingBox()]);
-    return over.y + over.height <= under.y;
-  }).toBe(true);
+  await press(page, 'Save').click();
+  await expect(page.getByRole('group', { name: /saved for new documents$/ })).toBeInViewport({ ratio: 0.99 });
+  await expect(line(page, 12)).toBeInViewport({ ratio: 0.99 });
 });
 
 test.describe("the AI's advice", () => {
@@ -590,13 +660,19 @@ test.describe("the AI's advice", () => {
     await line(page, n).click();
     await expect(lines(page).nth(n - 1)).toHaveClass(/open/);
     await words(page).fill(text);
-    await press(page, 'Done').click();
+    await press(page, 'Save').click();
   }
+  const label = (page, n) => lines(page).nth(n - 1).getByRole('button', { name: /^Can’t work/ });
 
-  test('a line that can’t work says why under it, and the suggestion is taken at once', async ({ page }) => {
+  test('a line that can’t work opens its reason by itself once saved, folds at the next visit, and takes the suggestion at once', async ({ page }) => {
     await open(page);
     await write(page, 2, REMIND);
-    await expect(advice(page, 2)).toContainText('Can’t work.');
+    await expect(label(page, 2)).toHaveAttribute('aria-expanded', 'true');
+    await expect(advice(page, 2)).toBeVisible();
+    await page.reload();
+    await expect(label(page, 2)).toHaveAttribute('aria-expanded', 'false');
+    await expect(advice(page, 2)).toBeHidden();
+    await label(page, 2).click();
     await advice(page, 2).getByRole('button', { name: 'Use this' }).click();
     await expect.poll(async () => (await texts(page))[1]).toContain('write it in the note');
     await expect(advice(page, 2)).toHaveCount(0);
@@ -622,6 +698,6 @@ test.describe("the AI's advice", () => {
     await expect(lines(page).first().getByText('Saved, but not checked: the AI didn’t answer.')).toBeVisible();
     await standin.control('/ai', { mode: 'ok' });
     await lines(page).first().getByRole('button', { name: 'Try again' }).click();
-    await expect(advice(page, 1)).toContainText('Can’t work.');
+    await expect(label(page, 1)).toBeVisible();
   });
 });

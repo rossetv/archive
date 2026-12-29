@@ -114,7 +114,7 @@ export const leaving = () => sit?.leaving() ?? true;
 
 const beforeUnload = (e) => {
   // Not once the page has been emptied for someone else.
-  if (!M.ctx.me() || !box?.isConnected || !sit?.unsaved()) return;
+  if (!M.ctx.me() || !box?.isConnected || !(sit?.unsaved() || sit?.halfway())) return;
   e.preventDefault();
   e.returnValue = '';
 };
@@ -352,8 +352,12 @@ const goButton = (text, fn, opens) => button(text, fn, 'go', opens);
 // A button for what is not an answer. A press meant for another question, or a second click, does nothing.
 const other = (text, fn, more, opens) => button(text, (e) => sit.press(on, fn, e), more, opens);
 const toReview = (text, step, more = 'go') => other(text, () => openReview(M.ctx.navigate, paperOf(step).id), more, true);
+// To the same question there, with the box to type in open.
+const toBox = (text, step) => other(text, () => { sit.typeNext(); openReview(M.ctx.navigate, paperOf(step).id); }, 'plain', true);
 // The first click also counts as a move, for a second one that comes before the paper has gone.
 const trash = (step) => can('trash') && other('Trash', () => { sit.moved(); putInTrash(step); }, 'plain');
+
+const refusal = (text) => h('p', { class: 'l-note-refused', role: 'alert' }, text);
 
 function paint(step) {
   const { title, why: asks, opts, form, hard } = content(step);
@@ -366,7 +370,7 @@ function paint(step) {
     h('p', { class: 'l-note-q', id: 'l-note-q' }, title),
     why && h('p', { class: 'l-note-why' }, why),
     h('div', { class: 'l-note-opts' }, opts),
-    refused && h('p', { class: 'l-note-refused', role: 'alert' }, refused));
+    refused && refusal(refused));
   box.replaceChildren(paper);
 }
 
@@ -443,7 +447,7 @@ function choiceNote(step, q) {
     const word = attributeOf(q.field).builtin ? wordFor(q.field).toLowerCase() : wordFor(q.field);
     return { title: `Is the ${word}…`, opts: all.map((v) => pickButton(written(v), v)) };
   }
-  return { title: askOf(q.field), opts: [...all.slice(0, 3).map((v) => pickButton(written(v), v)), toReview(boxLabels(q.field)[0], step, 'plain')] };
+  return { title: askOf(q.field), opts: [...all.slice(0, 3).map((v) => pickButton(written(v), v)), toBox(boxLabels(q.field)[0], step)] };
 }
 
 function personButton(name) {
@@ -464,6 +468,7 @@ function formNote(step, doubts) {
       value: guess, required: true,
       oninput: (e) => {
         e.target.dataset.changed = '';
+        if (e.target.hasAttribute('aria-invalid')) say('');
         e.target.removeAttribute('aria-invalid');
         drafts.set(id, { ...drafts.get(id), [q.field]: e.target.value });
         if (whole) whole.dataset.said = e.target.value;
@@ -480,14 +485,18 @@ function formNote(step, doubts) {
   });
   const both = doubts.length === 2;
   const title = both ? 'Who is it from, and when?' : askOf(doubts[0].field);
-  const save = (e) => {
-    const wrong = fields.find(({ input }) => !input.value.trim() || !input.validity.valid);
+  const save = (e, undated) => {
+    const none = ({ q }) => undated && q.field === 'date';
+    for (const { input } of fields) input.removeAttribute('aria-invalid');
+    const wrong = fields.find((f) => !none(f) && (!f.input.value.trim() || !f.input.validity.valid));
     if (wrong) {
+      const half = wrong.input.validity.badInput || wrong.input.value.trim();
       wrong.input.setAttribute('aria-invalid', 'true');
+      say(wrong.q.field === 'sender' ? 'Type who it is from first.' : half ? 'That is not a whole date yet.' : 'Choose a date first, or press No date.');
       wrong.input.focus();
       return false;
     }
-    const answers = fields.map(({ input }) => [input.value.trim(), input.value !== input.defaultValue]);
+    const answers = fields.map((f) => (none(f) ? [null, false] : [f.input.value.trim(), f.input.value !== f.input.defaultValue]));
     if (!both) return sit.answer(on, ...answers[0], e);
     answeringAll = true;
     try { return sit.answerAll(on, answers, e); } finally { answeringAll = false; }
@@ -495,7 +504,14 @@ function formNote(step, doubts) {
   const senders = fields.some(({ q }) => q.field === 'sender') && h('datalist', { id: 'l-note-senders' }, (T.facets?.sender ?? []).map((s) => h('option', { value: s.name })));
   // From before when, whichever the server asked first; the answers go in its order.
   const labels = [...fields].sort((a, b) => (a.q.field === 'sender' ? -1 : 1) - (b.q.field === 'sender' ? -1 : 1)).map((f) => f.label);
-  return { title, form: true, opts: [...labels, senders, button('Save', save, 'go l-note-save')].filter(Boolean) };
+  return { title, form: true, opts: [...labels, senders, button('Save', (e) => save(e), 'go l-note-save'),
+    doubts.some((q) => q.field === 'date') && button('No date', (e) => save(e, true), 'plain')].filter(Boolean) };
+}
+
+// Says what a field lacks, under the answers, with nothing drawn anew: a date typed half way would be lost.
+function say(text) {
+  box.querySelector('.l-note-refused')?.remove();
+  if (text) box.querySelector('.l-note-opts').after(refusal(text));
 }
 
 function onKey(e) {

@@ -50,8 +50,8 @@ function unsentSaid() {
 // The question about leaving while it is open.
 let leaving = null;
 
-// Kept from one sitting of Activity to the next, for the same person and until the page is loaded anew: what they
-// filed, the oldest first, for Back; and what they had picked on a paper with more to ask, by its document.
+// Kept from one sitting to the next, for the same person and until the page is loaded anew: what they filed in
+// Activity, the oldest first, for Back; and what they had picked on a paper with more to ask, by its document.
 let earlier = { of: null, filed: [] };
 const halves = new Map();
 // So many papers can be gone back to.
@@ -73,30 +73,34 @@ function keepFiled(step, ctx) {
 const reconsidered = (step) => (step.back ? [] : Object.keys(step.was).filter((field) => !step.typed.has(field)));
 
 function keepForNext() {
-  if (!R.groups) return;
-  const filed = R.steps.filter((s) => s.done === 'filed' && !s.group && s.undo.length).sort((a, b) => a.turned - b.turned);
-  earlier = { of: whose(R.ctx), filed: [...R.earlier, ...filed].slice(-FAR) };
+  if (R.groups) {
+    const filed = R.steps.filter((s) => s.done === 'filed' && !s.group && s.undo.length).sort((a, b) => a.turned - b.turned);
+    earlier = { of: whose(R.ctx), filed: [...R.earlier, ...filed].slice(-FAR) };
+  }
   for (const step of R.steps) {
     // What is on its way to the server is sent, not half answered.
     if (step.done || !step.data || R.saving && step === R.about) continue;
     // What was typed is asked about on leaving. What was picked is kept without a word.
     const picked = Object.keys(step.picks).filter((field) => !step.typed.has(field));
     const over = reconsidered(step);
-    if (!picked.length && !over.length) continue;
+    const box = R.toType === step ? doubtOf(step).field : '';
+    if (!picked.length && !over.length && !box) continue;
     const only = (all) => Object.fromEntries(picked.filter((f) => f in all).map((f) => [f, all[f]]));
-    halves.set(step.docs[0].id, { asked: asAsked(step.data), picks: only(step.picks), seen: only(step.seen), how: only(step.how), was: Object.fromEntries(over.map((f) => [f, step.was[f]])) });
+    halves.set(step.docs[0].id, { asked: asAsked(step.data), picks: only(step.picks), seen: only(step.seen), how: only(step.how), was: Object.fromEntries(over.map((f) => [f, step.was[f]])), box });
   }
 }
 
-// What was picked on this paper before Activity was left, where the same is still asked.
+// What was picked on this paper before the last sitting was left, where the same is still asked.
 function resume(step) {
-  const half = R.groups && halves.get(step.docs[0].id);
+  const half = halves.get(step.docs[0].id);
   if (!half) return;
   halves.delete(step.docs[0].id);
   if (half.asked !== asAsked(step.data)) return;
   Object.assign(step, { picks: half.picks, seen: half.seen, how: half.how, was: half.was });
   const open = step.data.doubts.findIndex((q) => !(q.field in half.picks));
   step.at = Math.max(0, open);
+  // Only Activity has the box, and it opens for the question it was asked for on.
+  step.box = R.groups && !!half.box && half.box === doubtOf(step).field;
 }
 
 const cur = () => R.trail[R.pos];
@@ -106,7 +110,8 @@ const nameOf = (s) => s.docs[0].title || s.docs[0].file;
 const calledOf = (s) => (s.group ? plural(s.docs.length, 'document') : `“${nameOf(s)}”`);
 // Asked about by its cause, without reading a document.
 const unopened = (step) => step.key || !!step.group;
-const doubt = () => cur().data?.doubts[cur().at] ?? { field: 'none' };
+const doubtOf = (step) => step.data?.doubts[step.at] ?? { field: 'none' };
+const doubt = () => doubtOf(cur());
 // A form has a field for each of its questions, and says which one an input is for.
 const fieldOf = (input) => input.dataset.field || doubt().field;
 
@@ -210,7 +215,7 @@ async function start(mine, { rows, total, asked } = {}) {
   if (!R.steps.length) { finish(); return; }
   const { wanted } = mine;
   // One left with some of its questions answered comes first.
-  const first = wanted ? pull(wanted) : R.groups && R.steps.find((s) => !s.group && halves.has(s.docs[0].id));
+  const first = wanted ? pull(wanted) : R.steps.find((s) => !s.group && !s.key && !s.others && halves.has(s.docs[0].id));
   if (wanted && !first) mine.ctx.toast('That one was already sorted out');
   await visit(first || R.steps[0]);
 }
@@ -359,8 +364,8 @@ function readAhead(step) {
   // A locked PDF has no page to fetch.
   if (step.docs[0].pages) fetchAhead(step.docs[0].id);
   const mine = R;
-  // A failure is left for the visit, which reads it then. So is an answer that comes after this sitting has ended.
-  if (!step.data) read(step.docs[0].id, mine.ctx).then((data) => { if (R === mine && data && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
+  // A failure is left for the visit, which reads it then. So is an answer that comes after the step or the sitting has gone.
+  if (!step.data) read(step.docs[0].id, mine.ctx).then((data) => { if (R === mine && data && R.steps.includes(step) && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
 }
 
 // What is on show may have changed or gone since it was read.
@@ -784,7 +789,12 @@ function kept() {
   return value === undefined ? undefined : typedPart(field, value);
 }
 
-const reopenField = () => { if (kept() !== undefined) R.editing = true; };
+function reopenField() {
+  const step = cur();
+  if (kept() !== undefined) R.editing = true;
+  else if (step.box && step.data && !step.done) openBox(true);
+  step.box = false;
+}
 
 function draw(how) {
   begin();
@@ -1358,10 +1368,14 @@ async function suggest(typed) {
   return values.flatMap((v) => (attributeOf(field).kind === 'id' ? v.ids?.[0] ?? [] : [v.name]));
 }
 
-function edit(replace) {
+function openBox(replace) {
   const q = doubt();
   if (joinable(q.field)) cur().how[q.field] = pressed(cur().data.doc, q, cur().picks[q.field], undefined, replace);
   R.editing = true;
+}
+
+function edit(replace) {
+  openBox(replace);
   laid();
   question();
 }
@@ -1438,7 +1452,7 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     message?.close();
     return (message = ctx.toast(text, opts));
   };
-  if (groups && earlier.of !== whose(ctx)) {
+  if (earlier.of !== whose(ctx)) {
     earlier = { of: whose(ctx), filed: [] };
     halves.clear();
   }
@@ -1446,7 +1460,9 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     ctx: { ...ctx, toast: inTurn }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
     problem: null, on: null, earlier: groups && earlier.of === whose(ctx) ? earlier.filed.filter((s) => s.undo.length) : [],
     // The question whose answer was sent last, while that can be sent again.
-    tried: null, seq: 0, since: 0, laid: 0,
+    tried: null,
+    // The step whose question is to be typed an answer to in Activity, where the box for it then opens at once.
+    toType: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
     // Those that come after the one on show, in their order.
     get ahead() { return cur() ? ahead(cur()) : waiting(); },
@@ -1504,6 +1520,12 @@ const ACTIONS = {
   key: (on, e) => once(on, e, addTheKey),
   edit: (on, replace, e) => once(on, e, () => edit(replace)),
   save: (on, e) => once(on, e, save),
+  // Leaves the question on show to a box in Activity, which is opened next.
+  typeNext() {
+    // One that was refused is not the answer any more.
+    delete cur().picks[doubt().field];
+    R.toType = cur();
+  },
   again: (on, e) => on === R?.tried && once(on, e, tryAgain),
   cancel(on) {
     if (on !== R.on || R.loading || R.saving) return false;
@@ -1526,7 +1548,11 @@ const ACTIONS = {
   leaving() {
     if (!typed()) return true;
     // A second ask while the first is still being answered gets the same answer.
-    leaving ||= mayLeave(R).finally(() => { leaving = null; });
+    const mine = R;
+    leaving ||= mayLeave(mine).then((go) => {
+      if (!go) mine.toType = null;
+      return go;
+    }).finally(() => { leaving = null; });
     return leaving;
   },
   end() {

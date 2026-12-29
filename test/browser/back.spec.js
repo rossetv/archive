@@ -359,6 +359,8 @@ async function fromLibrary(page) {
   await readIt(page, more);
   await more.click();
   await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toBeVisible();
+  // It opens with the box to type in.
+  await button(bar(page), 'Cancel').click();
 }
 
 const BACKS = {

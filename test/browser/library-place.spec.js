@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { newPDF } = require('./support/documents');
 const { searchBox } = require('./support/helpers');
-const { account, answerFirstPages, endsSession, signIn, signOutFromMenu, ask } = require('./support/session');
+const { account, answerFirstPages, endsSession, signIn, signOutFromMenu, ask, boardRead } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -18,7 +18,7 @@ const heading = (page, name) => page.getByRole('heading', { level: 1, name, exac
 
 async function away(page, screen = 'settings/account') {
   await goto(page, `#/${screen}`);
-  await expect(page.getByRole('heading', { level: 1 }).filter({ hasNotText: 'Library' })).toBeVisible();
+  await expect(screen === 'activity' ? heading(page, 'Activity') : page.getByRole('dialog', { name: 'You' })).toBeVisible();
   await expect(cards(page)).toHaveCount(0);
 }
 
@@ -67,8 +67,12 @@ test('signing out forgets the last search, and the next sign-in starts on the de
   await expect(cards(page).first()).toBeVisible();
   await away(page);
   await page.reload();
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
   expect(await stored(page)).toEqual(KEPT);
+  // A phone's panel covers the menu. Closing it would load the list again, so on to the board.
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await boardRead(page);
   await endsSession(page);
   expectError(401, '/api/me');
   await signOutFromMenu(page);

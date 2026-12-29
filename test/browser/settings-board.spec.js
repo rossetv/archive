@@ -318,7 +318,7 @@ test('Back with something typed in the mailbox form asks, a second Back keeps it
 const look = (page, root) => page.evaluate((sel) => {
   const WANTED = ['display', 'color', 'backgroundColor', 'backgroundImage', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle',
     'lineHeight', 'letterSpacing', 'textTransform', 'textAlign', 'margin', 'padding', 'border', 'borderRadius', 'boxShadow', 'opacity', 'transform'];
-  const name = (el) => (el === document.body ? 'body' : `${name(el.parentElement)}>${el.localName}${el.classList.length ? `.${el.classList[0]}` : ''}`);
+  const name = (el) => (el === document.body ? 'body' : `${name(el.parentElement)}>${el.localName}${[...el.classList].filter((c) => c !== 'fresh').slice(0, 1).map((c) => `.${c}`).join('')}`);
   return [...document.querySelector(sel).querySelectorAll('*')].flatMap((el) => {
     const r = el.getBoundingClientRect();
     if (!r.width || !r.height || el.closest('.toasts, #savepill, .spanel, .sb-scrim, .vh')) return [];
@@ -404,6 +404,9 @@ test('the board and its panels look the same after the rest of Archive as on a f
     }
     return seen;
   };
+  // Both drawings read the same date: past midnight "today 23:59" turns into an older, wider date. It is held at the
+  // real now, as the server's times are real ones.
+  await page.clock.setFixedTime(Date.now());
   await page.goto('/#/settings');
   const fresh = await all();
   await library(page);

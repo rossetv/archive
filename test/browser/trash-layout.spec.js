@@ -70,6 +70,8 @@ test.describe('the frame', () => {
       await page.setViewportSize({ width, height: 890 });
       await noSidewaysScroll(page);
     }
+    // The made-up papers have no pictures to lay out.
+    await page.route(/\/api\/documents\/9\d{4}\/(thumb|pages)/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="30"/>' }));
     await page.goto('/#/trash?day=claude');
     await expect(page.getByRole('heading', { name: 'Can these go?' })).toBeVisible();
     for (const width of [390, 1440]) {

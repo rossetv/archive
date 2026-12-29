@@ -157,12 +157,25 @@ const walk = (page) => page.evaluate(async () => {
 
 test('with 1,200 papers no more than 1,000 are in the page, and nothing in sight jumps either way', async ({ page }) => {
   test.slow();
+  // Three windows high: a third of the steps to walk, each of them slow on a machine with no graphics chip, and still
+  // far from 1,000 papers filled at once.
+  const { width, height } = page.viewportSize();
+  await page.setViewportSize({ width, height: height * 3 });
   await pictures(page);
   await madeUp(page, 1200);
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   await page.evaluate(async () => (await window.appModule('library/state.js')).T.picked.add(1003));
   await loadAll(page, 2199);
+  // Nor are the papers painted there, which moves none of them.
+  await page.evaluate(() => {
+    const unpainted = new CSSStyleSheet();
+    unpainted.replaceSync('.l-card { visibility: hidden; }');
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, unpainted];
+  });
+  // The walk starts at the top: the jump there from the foot is no step of it, and is filled in its own time.
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(card(page, 1000)).toBeAttached();
   const all = await walk(page);
   expect(all.seen).toBe(1200);
   expect(all.most).toBeLessThanOrEqual(1000);

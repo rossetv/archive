@@ -88,7 +88,10 @@ test('a folder pressed with the keyboard keeps the focus when what it says arriv
   expectError(500, '/api/facets');
   let asked = 0;
   await page.route('**/api/facets', (route) => (asked++ ? route.continue() : route.fulfill({ status: 500, json: { error: 'no' } })));
+  const refused = page.waitForResponse('**/api/facets');
   await page.goto('/#/trash');
+  // A press while the counts are still on their way would wait for those, which fail, and read none again.
+  await (await refused).finished();
   await page.getByRole('button', { name: 'Car', exact: true }).press('Enter');
   const car = page.getByRole('button', { name: /^Car, \d+ papers?$/ });
   await expect(car).toHaveAttribute('aria-pressed', 'true');

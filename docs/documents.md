@@ -142,6 +142,8 @@ Until the answers are in, the text of those documents can be held at your AI pro
 
 Press `/` or the search field, and papers come out as you type. With a folder or a face open, it looks in there; **Look everywhere** widens it. Names of senders, people and types, and a year, become filters: "how much did I pay for water last year" is your water company and last year. Where your words can be read another way, that is offered under the heading. Take a filter off with its cross, or press **Clear all**. A misspelt word is put right, and the page says so.
 
+Before you type, the field offers kinds of paper, tags and **More ways to choose**: senders, dates, amounts and more.
+
 With an OpenAI key, added in **Settings, AI**, documents **Close in meaning** follow those with your words, so that "car insurance" finds a "motor policy". OpenAI is then sent:
 
 - the words left once some became filters, once for each search, when you pause, press Enter or open a link to a search;

@@ -17,6 +17,7 @@ const paperIsAStep = (page) => expect.poll(() => page.evaluate(() => Boolean(his
 const get = async (page, path) => (await page.request.get(path)).json();
 const facetsOf = (page) => get(page, '/api/facets');
 const opened = (page) => page.evaluate(async () => (await window.appModule('library/state.js')).opened());
+const kindOpened = async (page) => (await opened(page))?.kind;
 const state = (page, name, ...args) => page.evaluate(async ([name, args]) => {
   await (await window.appModule('library/state.js'))[name](...args);
 }, [name, args]);
@@ -75,7 +76,7 @@ test('each address shows what it says', async ({ page }) => {
 
   await goto(page, 'sort=newest');
   await expect(openHead(page)).toHaveText('All papers');
-  expect(await opened(page)).toEqual({ kind: 'all', id: null, key: null });
+  await expect.poll(() => opened(page)).toEqual({ kind: 'all', id: null, key: null });
   await expect.poll(() => list.at(-1)?.get('sort')).toBe('newest');
 
   await goto(page, `collection=${home}`);
@@ -99,7 +100,7 @@ test('each address shows what it says', async ({ page }) => {
 
   await goto(page, 'pile=1.1.electricity%20bill');
   await expect.poll(() => list.at(-1)?.get('pile')).toBe('1.1.electricity bill');
-  expect((await opened(page)).kind).toBe('pile');
+  await expect.poll(() => kindOpened(page)).toBe('pile');
 
   await goto(page, `collection=${home}&loose=1`);
   await expect.poll(() => list.at(-1)?.get('loose')).toBe('1');
@@ -107,7 +108,7 @@ test('each address shows what it says', async ({ page }) => {
   await goto(page, `paper=${doc.id}`);
   await expect(view(page)).toBeVisible();
   await expect(page.locator('.l-desk')).toContainText('Library');
-  expect(await opened(page)).toBeNull();
+  await expect.poll(() => opened(page)).toBeNull();
 
   await goto(page, `collection=${home}&paper=${doc.id}`);
   await expect(view(page)).toBeVisible();
@@ -119,7 +120,7 @@ test('a folder pressed lies in piles, one named in an address is a list, after a
   await goto(page, '');
   await page.locator(`.l-desk [data-key="folder-${home}"]`).click();
   await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toBeVisible();
-  expect(await hash(page)).toBe(`#/library?collection=${home}&view=piles`);
+  await expect.poll(() => hash(page)).toBe(`#/library?collection=${home}&view=piles`);
   await page.reload();
   await expect(page.getByRole('button', { name: 'Electricity bill, pile of 3' })).toBeVisible();
 
@@ -136,22 +137,22 @@ test('what was opened stays first, and what narrows it comes after', async ({ pa
   const sender = (await facetsOf(page)).sender[0].value;
 
   await goto(page, `collection=${home}&person=${person}`);
-  expect(await opened(page)).toEqual({ kind: 'folder', id: home, key: 'collection' });
+  await expect.poll(() => opened(page)).toEqual({ kind: 'folder', id: home, key: 'collection' });
   expect(await hash(page)).toBe(`#/library?collection=${home}&person=${person}`);
 
   await goto(page, `person=${person}&collection=${home}`);
-  expect(await opened(page)).toEqual({ kind: 'face', id: Number(person), key: 'person' });
+  await expect.poll(() => opened(page)).toEqual({ kind: 'face', id: Number(person), key: 'person' });
   expect(await hash(page)).toBe(`#/library?person=${person}&collection=${home}`);
 
   await goto(page, `sort=newest&sender=${sender}`);
-  expect((await opened(page)).kind).toBe('all');
+  await expect.poll(() => kindOpened(page)).toBe('all');
   expect(await hash(page)).toBe(`#/library?sort=newest&sender=${sender}`);
 
   // Taken off, the next one is what is open; with none left, all papers.
   await goto(page, `collection=${home}&person=${person}`);
   await state(page, 'takeOff', 'collection', home);
   await expect.poll(() => hash(page)).toBe(`#/library?person=${person}`);
-  expect((await opened(page)).kind).toBe('face');
+  await expect.poll(() => kindOpened(page)).toBe('face');
   await state(page, 'takeOff', 'person', person);
   await expect.poll(() => hash(page)).toBe('#/library?sort=newest');
 });
@@ -212,14 +213,15 @@ test('Back closes the large paper, then what is open, also after narrowing', asy
   await state(page, 'narrow', 'view', '');
   await state(page, 'takeOff', 'year');
   await expect(cards(page).first()).toBeVisible();
-  const open = await hash(page);
+  const open = `#/library?collection=${home}`;
+  await expect.poll(() => hash(page)).toBe(open);
 
   await cards(page).first().click();
   await expect(view(page)).toBeVisible();
   await paperIsAStep(page);
   await page.goBack();
   await expect(view(page)).toHaveCount(0);
-  expect(await hash(page)).toBe(open);
+  await expect.poll(() => hash(page)).toBe(open);
   await page.goBack();
   await expect(desk(page)).toBeVisible();
   await at(page, /^#\/library$/);
@@ -300,7 +302,7 @@ test('the Library link goes back to the desk from anything open', async ({ page 
   await goto(page, 'sort=newest');
   await page.locator('a[href="#/library"]:visible').first().click();
   await expect(desk(page)).toBeVisible();
-  expect(await hash(page)).toBe('#/library');
+  await expect.poll(() => hash(page)).toBe('#/library');
 });
 
 test('the desk asks while it is on show, not while the tab is hidden, and hears of a paper filed between', async ({ page }) => {
@@ -376,7 +378,7 @@ test('a link between two amounts or dates asks for the same papers', async ({ pa
   await goto(page, 'amount.from=100&due.to=2030-01-01');
   await expect.poll(() => list.at(-1)?.get('amount.from')).toBe('100');
   expect(list.at(-1).get('due.to')).toBe('2030-01-01');
-  expect((await opened(page)).kind).toBe('chosen');
+  await expect.poll(() => kindOpened(page)).toBe('chosen');
 });
 
 test('Keep editing keeps the address, after "Put away" has stepped back', async ({ page }) => {
@@ -388,12 +390,12 @@ test('Keep editing keeps the address, after "Put away" has stepped back', async 
   await expect(desk(page)).toBeVisible();
   await at(page, /^#\/library$/);
 
-  await page.evaluate(() => { location.hash = '#/settings/rules'; });
-  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
-  await page.getByRole('textbox', { name: 'Instruction 1', exact: true }).fill('Bills: Tag boat papers.');
+  await page.evaluate(() => { location.hash = '#/settings/email'; });
+  await page.getByRole('button', { name: 'Change', exact: true }).click();
+  await page.getByLabel('Folder').fill('Half typed');
   await page.goBack();
   await page.getByRole('button', { name: 'Keep editing' }).click();
-  await expect.poll(() => hash(page)).toBe('#/settings/rules');
+  await expect.poll(() => hash(page)).toBe('#/settings/email');
 });
 
 test('"Put away" and Esc bring the desk back to where it was scrolled', async ({ page }) => {

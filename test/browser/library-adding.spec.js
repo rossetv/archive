@@ -45,6 +45,8 @@ test.describe('with something open', () => {
 for (const where of ['the desk', 'a folder', 'a large paper']) {
   test(`Show over ${where} brings out the latest first, and one Back returns to the desk`, async ({ page, standin }) => {
     await at(page, '#/library');
+    // Papers added before the Library is up are told of by the tray, not by the message.
+    await expect(page.locator('.l-desk [data-key="all"]')).toBeVisible();
     if (where === 'a folder') {
       await page.locator('.l-desk [data-key^="folder-"]').first().click();
       await expect.poll(() => hashOf(page)).toContain('collection=');

@@ -73,8 +73,10 @@ test('two doubts on one paper are answered together and taken back by one Undo',
   expect(sent[0]).toMatchObject({ sender: { name: 'Corner Hardware' }, date: '2026-12-27', confirm: true });
   await page.locator('.toasts').getByRole('button', { name: 'Undo' }).click();
   await expect(question(page)).toHaveText('Who is it from, and when?');
-  const [scan] = (await waiting(page)).filter((d) => d.title === 'Scan 27 December');
-  expect([scan.sender, scan.date]).toEqual([undefined, undefined]);
+  await expect.poll(async () => {
+    const scan = (await waiting(page)).find((d) => d.title === 'Scan 27 December');
+    return scan && [scan.sender, scan.date];
+  }).toEqual([undefined, undefined]);
 });
 
 test('a paper answered by somebody else meanwhile is not saved over', async ({ page }) => {

@@ -340,7 +340,7 @@ func (d *Docs) lineFacts(ctx context.Context, p authz.Principal, set attributes.
 func (d *Docs) reasons(ctx context.Context, into map[string]string, lists, attrs []string, together bool) error {
 	ofLists, ofAttrs := d.Taxonomy.Undoable, d.Attributes.Undoable
 	if together {
-		ofLists, ofAttrs = d.Taxonomy.UndoableTogether, d.Attributes.UndoableTogether
+		ofAttrs = d.Attributes.UndoableTogether
 	}
 	if len(lists) > 0 {
 		why, err := ofLists(ctx, d.DB.R, lists)
@@ -1675,8 +1675,22 @@ func (d *Docs) able(ctx context.Context, f *lineFacts, changes []claudeEntry) (m
 		}
 	}
 	out := map[string]string{}
-	if err := d.reasons(ctx, out, lists, attrs, true); err != nil {
+	if err := d.reasons(ctx, out, nil, attrs, true); err != nil {
 		return nil, err
+	}
+	if len(lists) > 0 {
+		// The values of an attribute that these bring back can come back too.
+		var back []string
+		for _, c := range changes {
+			if a := c.attr; a != nil && (a.Action == "delete" || a.Action == "merge") && f.barred(c, out[c.batch]) == "" {
+				back = append(back, a.Key)
+			}
+		}
+		why, err := d.Taxonomy.UndoableBringing(ctx, d.DB.R, lists, back)
+		if err != nil {
+			return nil, err
+		}
+		maps.Copy(out, why)
 	}
 	// The history entries that will have been undone by then.
 	gone := map[int64]bool{}

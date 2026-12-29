@@ -181,36 +181,53 @@ func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, confirm bool, pi
 	}
 }
 
-// undoStep is one call of a package's undo: one change, or the saves of one
-// attribute's settings, which go as one.
+// undoStep is one call of a package's undo: one change, or saves of one
+// attribute's settings that go as one.
 type undoStep struct {
 	c     claudeEntry
 	saves []string
-	at    int64
-	rank  int
 }
 
-// undoSteps orders the changes, newest first, into the calls to make. The saves
-// of an attribute go when the oldest of them is reached, as whatever is newer
-// than that and in their way is gone by then. Within one second an attribute's
-// adding goes last: everything else of that second may rest on it.
+// undoSteps orders the changes into the calls to make: strictly newest first, as
+// what can go with them is judged. Only saves of one attribute with nothing
+// between them go in one call, which records one undo for them.
+//
+// Times are kept in seconds. Within one, the changes to attributes keep the order
+// they were made in and go after those to lists and papers, but the values of an
+// attribute that comes back wait for it, and an attribute's adding goes last:
+// everything else of that second may rest on it.
 func undoSteps(changes []claudeEntry) []*undoStep {
-	var out []*undoStep
-	edits := map[string]*undoStep{}
+	back := map[string]bool{}
 	for _, c := range changes {
-		s := &undoStep{c: c, at: c.at}
+		if a := c.attr; a != nil && (a.Action == "delete" || a.Action == "merge") {
+			back[a.Key] = true
+		}
+	}
+	rank := func(c claudeEntry) int {
+		switch {
+		case c.attr != nil && (c.attr.Action == "add" || c.attr.Action == "put_back"):
+			return 3
+		case c.list != nil && back[c.list.Kind]:
+			return 2
+		case c.attr != nil:
+			return 1
+		}
+		return 0
+	}
+	ordered := slices.Clone(changes)
+	slices.SortStableFunc(ordered, func(a, b claudeEntry) int { return cmp.Or(cmp.Compare(b.at, a.at), cmp.Compare(rank(a), rank(b))) })
+	var out []*undoStep
+	for _, c := range ordered {
+		s := &undoStep{c: c}
 		if a := c.attr; a != nil && a.Action == "edit" {
-			if had := edits[a.Key]; had != nil {
-				had.saves, had.at = append(had.saves, c.batch), c.at
+			if n := len(out); n > 0 && out[n-1].saves != nil && out[n-1].c.attr.Key == a.Key {
+				out[n-1].saves = append(out[n-1].saves, c.batch)
 				continue
 			}
-			s.saves, s.rank, edits[a.Key] = []string{c.batch}, 1, s
-		} else if a != nil && (a.Action == "add" || a.Action == "put_back") {
-			s.rank = 2
+			s.saves = []string{c.batch}
 		}
 		out = append(out, s)
 	}
-	slices.SortStableFunc(out, func(a, b *undoStep) int { return cmp.Or(cmp.Compare(b.at, a.at), cmp.Compare(a.rank, b.rank)) })
 	return out
 }
 

@@ -477,6 +477,19 @@ test.describe('answering', () => {
     await expect(card(page).getByRole('alert')).toHaveCount(0);
   });
 
+  for (const [how, ask] of [['a click', (box) => box.click()], ['an arrow key', (box) => box.press('ArrowDown')]]) {
+    test(`${how} brings the names back to an answer box the page was drawn again under`, async ({ page, samples }) => {
+      await open(page, samples.certificate);
+      await typeAnswer(page, 0, 'Globex');
+      const box = card(page).locator('[data-q="0"] input');
+      await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
+      await box.blur();
+      await page.evaluate(async () => (await window.appModule('document.js')).draw());
+      await ask(box);
+      await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
+    });
+  }
+
   for (const [said, name] of [['Globex Water', 'Globex Water'], ['Add “Globex”', 'Globex']]) {
     test(`part of a name typed as an answer stays there, asked about, when the title files the document: ${said}`, async ({ page, samples }) => {
       await open(page, samples.certificate);

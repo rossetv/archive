@@ -116,14 +116,23 @@ export function offers(input, listId, { look, take }) {
     clearTimeout(timer);
     timer = setTimeout(() => fill().then(() => show(document.activeElement === input)), 150);
   });
-  input.addEventListener('click', () => show(true));
+  // A redraw leaves the box a list with nothing in it.
+  const refill = () => !rows().length && fill();
+  input.addEventListener('click', async () => {
+    await refill();
+    show(document.activeElement === input);
+  });
   const left = () => { if (document.activeElement !== input) show(false); };
   input.addEventListener('blur', () => {
     if (pressed) addEventListener('mouseup', () => setTimeout(left), { once: true });
     else left();
   });
-  input.addEventListener('keydown', (e) => {
+  input.addEventListener('keydown', async (e) => {
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+    if (!rows().length) {
+      e.preventDefault();
+      await refill();
+    }
     const { length } = rows();
     // A list for other words than those typed offers nothing that was asked for.
     if (!length || drawn !== input.value.trim()) return;

@@ -549,9 +549,11 @@ const doubts = async (page, ...asked) => {
     const review = await response.json();
     await route.fulfill({ response, json: { ...review, doubts: asked.map((doubt) => ({ why: '', ...doubt })) } });
   });
-  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+  // A paper has two pages wherever it is told of, in the lists too.
+  await page.route(/\/api\/(documents(\/\d+)?|arrivals|desk)(\?|$)/, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), pages: 2 } });
+    const told = JSON.parse(await response.text(), (key, value) => (value?.pages === 1 ? { ...value, pages: 2 } : value));
+    await route.fulfill({ response, json: told });
   });
   await page.route(/\/pages\/2\?/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="8"/>' }));
 };

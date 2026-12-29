@@ -26,7 +26,6 @@ const capital = (word) => word.charAt(0).toUpperCase() + word.slice(1);
 let anchor = null; // the last paper picked by itself, where a range starts
 let busy = false;
 let healing = false; // whether the ids of what lies in piles are being asked for
-let moved = null; // what a change reached, until the list says whether that is still part of what is open
 let noIds = false; // the server cannot list every match
 let el = null;
 let parts = null;
@@ -252,26 +251,6 @@ function forgetMatched() {
   drawPicked();
 }
 
-// Picks that a change took out of what is open are let go of, and the message says what became of them. Those the
-// person's own filters hide stay: after a change of filters nothing is let go of.
-function letGo() {
-  if (!moved || T.busy || healing || T.matched?.old) return false;
-  const { lib, query, ids, at, keyed } = moved;
-  if (lib !== T.lib || query !== String(filterParams()) || T.error) { moved = null; return false; }
-  const here = new Set(sendable());
-  // Without the ids of what is open, a pick that is on no row may only not be loaded.
-  if (!T.matched && [...T.picked].some((id) => !here.has(id))) return false;
-  moved = null;
-  const left = ids.filter((id) => T.picked.has(id) && !here.has(id));
-  if (!left.length) return false;
-  const held = el?.contains(document.activeElement);
-  for (const id of left) T.picked.delete(id);
-  if (!T.picked.size) T.selecting = false;
-  redraw();
-  if (held) keepKeyboard(at, keyed);
-  return true;
-}
-
 /* ---------- the bar ---------- */
 
 // All is every match of the words and filters, and what is shown as close in meaning.
@@ -433,7 +412,6 @@ export function drawPicked() {
   const count = n ? `${fmtN(n)} picked` : '';
   if (T.said && T.said.textContent !== count && (count || T.said.textContent.endsWith(' picked'))) T.said.textContent = count;
   if (!selectionOn()) {
-    moved = null;
     seen.clear();
     inPile.clear();
     return dismiss();
@@ -447,7 +425,6 @@ export function drawPicked() {
     T.barHost.append(jump, el);
   }
   heal();
-  if (letGo()) return;
   const can = sendable().length;
   drawHand();
   parts.num.textContent = `${fmtN(n)} picked`;
@@ -519,9 +496,7 @@ async function bulk(body, message, undo = true, refused) {
     if (!T.picked.size) T.selecting = false;
     forgetMatched();
     drawBand();
-    const query = String(filterParams());
     await load();
-    if (T.lib === lib) moved = { lib, query, ids, at, keyed };
     if (held && T.lib === lib) keepKeyboard(at, keyed);
   } catch (e) {
     await failed(e);

@@ -420,21 +420,6 @@ test.describe('against the server itself', () => {
     await expect(page.locator(`.l-open .l-card[data-id="${id}"]`)).toHaveCount(0);
   });
 
-  for (const view of ['', '&view=piles']) {
-    test(`picking ends when what was picked is moved out of what is open${view && ', also out of piles'}`, async ({ page }) => {
-      await page.unroute('**/api/bulk');
-      const { collections } = await (await page.request.get('/api/me')).json();
-      const [{ collection }] = (await (await page.request.get('/api/documents?limit=1')).json()).documents;
-      await page.goto(`/#/library?collection=${collection.id}${view || '&sort=newest'}`);
-      await expect(cards(page).first()).toBeVisible();
-      await pickCards(page, 0);
-      await button(page, 'Move').click();
-      await item(page, collections.find((c) => c.id !== collection.id).name).click();
-      await expect(page.getByRole('button', { name: 'Undo' })).toBeVisible();
-      await expect(bar(page)).toHaveCount(0);
-    });
-  }
-
   test('papers put in the Trash and brought back lie where they were', async ({ page }) => {
     await page.unroute('**/api/bulk');
     await open(page);

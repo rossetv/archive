@@ -188,6 +188,17 @@ test('"Show 4" on a group of notes opens the list out of that group and back int
   await shut();
   expect(await froms()).toEqual(['n-g-c1']);
 
+  // Back and Forward keep what it was opened out of.
+  await show.click();
+  await expect(open(page)).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await froms();
+  await page.goForward();
+  await expect(open(page)).toBeVisible();
+  await shut();
+  expect(await froms()).toEqual(['n-g-c1']);
+
   await lately(page).click();
   await expect(open(page)).toBeVisible();
   await shut();

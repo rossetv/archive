@@ -187,8 +187,8 @@ function open({ kind, params }, { over, fresh, quiet }) {
     else home();
     return;
   }
-  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it.
-  if (kind === 'lately' && fresh) params = { group: mine.wish?.group };
+  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it, also after Back and a reload.
+  if (kind === 'lately') params = { group: fresh ? mine.wish?.group : mine.kept.group };
   // Safari gives a clicked button no focus, so a click just made says what was pressed.
   const { clicked } = mine;
   const at = clicked?.el && performance.now() - clicked.at < 1000 ? clicked.el : document.activeElement;
@@ -341,7 +341,8 @@ export function openLately({ show: what = 'all', group, also = [], from = null }
 }
 
 function listAnew() {
-  const { show: what = 'all', from = null, open: groups } = A.st.wish ?? {};
+  const { show: what = 'all', from = null, open: groups, group } = A.st.wish ?? {};
+  A.st.kept.group = group;
   Object.assign(A.st, { wish: null, show: what, count: PAGE, from, open: new Map(groups), spot: null });
 }
 // As it was left, for Back, Forward and a reload.

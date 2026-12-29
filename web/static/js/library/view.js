@@ -104,7 +104,15 @@ function build(host) {
   }
   // The list may arrive, and the counts with it, after the paper is up.
   // Its row, with the page the words are on, may be in the list alone.
-  v.watch = new MutationObserver(() => { if (up === v) { v.row = rowOf(v.id) ?? v.row; controls(); fill(); } });
+  // The note beside the paper may ask its next question, which is about a page of its own.
+  v.watch = new MutationObserver((seen) => {
+    if (up !== v) return;
+    const asked = seen.some((m) => m.target === v.ask.firstElementChild) && asking();
+    if (asked && asked.paper.id === v.id) v.asked = asked.page;
+    v.row = rowOf(v.id) ?? v.row;
+    controls();
+    fill();
+  });
   for (const el of [T.deskEl, T.openEl]) v.watch.observe(el, { childList: true, subtree: true });
   v.keys = new AbortController();
   document.addEventListener('keydown', onKey, { signal: v.keys.signal });
@@ -271,7 +279,7 @@ function show(id, way) {
   const v = up;
   const same = v.id === id;
   v.id = id;
-  if (!same) Object.assign(v, { doc: null, row: rowOf(id), pile: null, error: '' });
+  if (!same) Object.assign(v, { doc: null, row: rowOf(id), pile: null, error: '', asked: 0 });
   controls();
   fill();
   if (way && !still()) v.paper.animate([{ transform: `translateX(${way * MOTION.turn.by}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: MOTION.turn.ms, easing: spring() });
@@ -324,7 +332,7 @@ const pageOfMatch = (row) => row?.match?.page || 1;
 
 function picture(v, d) {
   const at = T.at?.id === v.id ? T.at : null;
-  const page = at?.page || pageOfMatch(v.row);
+  const page = v.asked || at?.page || pageOfMatch(v.row);
   const shown = d && d.status !== 'processing' && d.cause !== 'locked' && d.pages > 0;
   const key = `${v.id} ${d?.pages || 0} ${shown ? page : d?.cause || d?.status || ''}`;
   if (v.paged === key) return;
@@ -335,7 +343,7 @@ function picture(v, d) {
     pages > 1 && h('span', { class: 'l-view-under', 'aria-hidden': 'true' }), sheet].filter(Boolean));
   if (d?.cause === 'locked') sheet.append(padlock());
   if (!shown) return;
-  const soft = page === 1 ? standIn(v.id) : at?.soft && h('img', { class: 'page-soft', alt: '', src: at.soft });
+  const soft = page === 1 ? standIn(v.id) : at?.page === page && at.soft && h('img', { class: 'page-soft', alt: '', src: at.soft });
   if (soft) sheet.append(soft);
   load1(sheet, pageSrc(v.id, page, pageWidth(sheet.clientWidth || v.paper.clientWidth || 548)));
 }
@@ -477,8 +485,11 @@ function fill() {
     if (at) v.facts.querySelector(`[data-key="${at}"]`)?.focus({ preventScroll: true });
   }
   // The question of one that needs a look stands here too.
-  if (v.doc && v.doc.status === 'needs' && can('edit')) v.ask.append(note(v.doc, { at: 'view' }));
-  else homeNote(v);
+  if (v.doc && v.doc.status === 'needs' && can('edit')) {
+    const box = note(v.doc, { at: 'view' });
+    v.ask.append(box);
+    v.watch.observe(box, { childList: true });
+  } else homeNote(v);
 }
 
 function failed(v, d) {

@@ -1,6 +1,6 @@
 // The desk that #/library shows.
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
+const { noSidewaysScroll, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-household'] });
 
@@ -526,11 +526,11 @@ test('two users with one first name are told apart in what Claude did', async ({
 });
 
 // The card's questions, each made to be about page 2 of the paper and, where asked, about another field.
-const doubts = async (page, doubt) => {
+const doubts = async (page, ...asked) => {
   await page.route(/\/api\/documents\/\d+\/review$/, async (route) => {
     const response = await route.fetch();
     const review = await response.json();
-    await route.fulfill({ response, json: { ...review, doubts: [{ why: '', ...doubt }] } });
+    await route.fulfill({ response, json: { ...review, doubts: asked.map((doubt) => ({ why: '', ...doubt })) } });
   });
   await page.route(/\/api\/documents\/\d+$/, async (route) => {
     const response = await route.fetch();
@@ -563,6 +563,21 @@ test('pressing the card opens the large paper on the page asked about, with no o
   for (const src of await sources()) expect(src).toContain('/pages/2?');
   letGo();
   await expect(page.locator('.l-view-paper img:not(.page-soft)')).toHaveAttribute('src', /\/pages\/2\?/);
+});
+
+test('the large paper turns to the page of the next question', async ({ page }) => {
+  await doubts(page, { field: 'sender', page: 2, others: [{ value: 'North Power' }, { value: 'South Power' }] },
+    { field: 'date', page: 1, others: [{ value: '2026-01-02' }, { value: '2026-02-03' }] });
+  await page.goto('/#/library');
+  await page.locator('.l-desk-asked').click();
+  const view = page.getByRole('dialog');
+  const picture = view.locator('.l-view-paper img:not(.page-soft)');
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
+  // A press that comes as the question does is not taken.
+  await ready(page);
+  await view.getByRole('button', { name: 'North Power' }).click();
+  await expect(view.getByRole('button', { name: 'Another date…' })).toBeVisible();
+  await expect(picture).toHaveAttribute('src', /\/pages\/1\?/);
 });
 
 test('a question that names no page shows the first', async ({ page }) => {

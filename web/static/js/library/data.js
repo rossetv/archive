@@ -482,7 +482,10 @@ export const isMine = (d) => touched.has(d.id);
 
 function stayDocs(dr) {
   const had = T.docs.length;
-  T.docs = stay(T.docs, dr.documents, (d) => !dr.next_cursor || isMine(d), isMine, Boolean(T.next));
+  const at = new Map(T.docs.map((d, i) => [d.id, i]));
+  // Where the answer ends before the list does, those after the last one it shares may only have been pushed past its end.
+  const end = dr.next_cursor ? at.get(dr.documents.findLast((d) => at.has(d.id))?.id) ?? -1 : Infinity;
+  T.docs = stay(T.docs, dr.documents, (d) => at.get(d.id) < end || isMine(d), isMine, Boolean(T.next));
   if (T.next) T.laid += T.docs.length - had;
 }
 

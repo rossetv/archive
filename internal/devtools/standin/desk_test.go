@@ -69,8 +69,16 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 	if !sam.Claude || sam.Who != "Sam Okafor" || !alex.Claude || alex.Who != "Alex Rivera" || alex.Documents != 3 {
 		t.Errorf("Claude: %+v %+v", sam, alex)
 	}
-	if own.Claude || own.Who != "Alex Rivera" || own.Changes != 4 || own.Undo != "/api/changes/"+own.ID+"/"+own.First+"/undo" || !own.See {
+	if own.Claude || own.Who != "Alex Rivera" || own.Changes != 4 || own.Undo != "" || !own.See {
 		t.Errorf("Alex's own: %+v", own)
+	}
+	// Several changes are taken back from their sheet.
+	var sheet struct {
+		Undo *struct{ At string }
+	}
+	s.send("GET", s.info.URL+"/api/changes/"+own.ID+"/"+own.First, "", &sheet)
+	if sheet.Undo == nil || sheet.Undo.At != "/api/changes/"+own.ID+"/"+own.First+"/undo" {
+		t.Errorf("the sheet of Alex's own: %+v", sheet.Undo)
 	}
 	at := func(l api.ChangeLine) time.Time {
 		t.Helper()

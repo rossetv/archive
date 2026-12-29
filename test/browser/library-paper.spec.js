@@ -303,7 +303,7 @@ const pageSaid = (page) => view(page).locator('.l-view-pager [role="status"]');
 const shown = (page) => page.locator('.l-view-paper:not([hidden]) img').last();
 const openLink = (page) => view(page).getByRole('link', { name: 'Open' });
 
-test('the pages of a paper turn by button, key and click, and Open goes to the one shown', async ({ page }) => {
+test('the pages of a paper turn by button, key and click, and Open goes to the one shown', async ({ page, isMobile }) => {
   await page.goto('/#/library?sort=newest');
   await expect(cards(page).first()).toBeVisible();
   const [, id, after] = await cards(page).evaluateAll((all) => all.slice(0, 3).map((el) => Number(el.dataset.id)));
@@ -318,7 +318,9 @@ test('the pages of a paper turn by button, key and click, and Open goes to the o
   await expect(shown(page)).toHaveAttribute('src', /pages\/2\?/);
   await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}?page=2`);
 
-  await page.keyboard.press('ArrowDown');
+  // Safari gives a clicked button no focus. On a phone the arrows scroll what is below the paper.
+  await next.focus();
+  await page.keyboard.press(isMobile ? 'PageDown' : 'ArrowDown');
   await expect(pageSaid(page)).toHaveText('Page 3 of 3');
   await expect(next).toBeDisabled();
   // The button that went off under the keyboard handed it to the other.

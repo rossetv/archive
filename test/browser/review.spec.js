@@ -964,6 +964,8 @@ test.describe('the pictures of a page', () => {
       await page.touchscreen.tap(box.x + box.width / 2, box.y + 100);
       // An A4 page stops a little short of 2400, at the most pixels the server draws.
       await expect.poll(() => natural(page, 1)).toBeGreaterThan(2300);
+      // scrollIntoView aims at where a page is drawn, which is elsewhere until the zoom has ended.
+      await sheet(page).locator('.rv-pages').evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
       await sheet(page).locator('[data-page="3"]').evaluate((el) => el.scrollIntoView());
       await expect.poll(() => natural(page, 3)).toBeGreaterThan(2300).catch(async (e) => {
         const stands = await sheet(page).locator('[data-page="3"]').evaluate((el) => `${el.getBoundingClientRect().top} px down the screen, asking for ${el.querySelector('img').getAttribute('src')}`);

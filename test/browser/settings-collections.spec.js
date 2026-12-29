@@ -713,3 +713,17 @@ for (const [done, change, result] of [
     expect((await stored(page)).map((r) => r.split(' > ')[0])).toEqual(result);
   });
 }
+
+test('a rule can be saved while another is still being added', async ({ page }) => {
+  await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  const { sent, release } = await holdSaves(page);
+  await addRule(page, 'Wine lists', 'Cellar');
+  await expect.poll(() => sent.length).toBe(1);
+  await panel.getByRole('button', { name: 'Change: Seed catalogues' }).click();
+  await what(page).fill('Bulb orders');
+  await panel.locator('li.open').getByRole('button', { name: 'Save' }).click();
+  release();
+  await expect.poll(() => stored(page)).toEqual(['Wine lists > Cellar', 'Bulb orders > Garden']);
+});

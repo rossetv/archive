@@ -648,7 +648,7 @@ func (r *Runner) call(ctx context.Context, p *pass, run reprocess.Run) error {
 		slog.Warn("reprocessing: no answer for a document", "run", run.ID, "document", doc, "err", failure)
 		f, about = judge(failure, e == nil || !e.Unsent)
 		// A provider that only asks to wait uses no try up.
-		if down && e.Pause && !jobs.RefusedAlone(failure) && !r.askedTooLong(run.ID, doc) {
+		if down && e.Pause && !r.askedTooLong(run.ID, doc) {
 			f = wait
 		}
 	} else {

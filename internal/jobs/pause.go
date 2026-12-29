@@ -41,23 +41,11 @@ func RateLimited(err error, retryAfter time.Duration) error {
 	return &rateLimited{err, retryAfter}
 }
 
-type refusedAlone struct{ error }
-
-func (e *refusedAlone) Unwrap() error { return e.error }
-
-// RefusedAlone reports whether an error of Do is the refusal of a call that the
-// provider went on refusing while it took others. Any other refusal Do returns
-// is the provider asking everybody to wait.
-func RefusedAlone(err error) bool {
-	var e *refusedAlone
-	return errors.As(err, &e)
-}
-
 // Do calls a provider while holding one slot. While call returns a RateLimited
 // error it is made again after the provider's pause, so it must be safe to
 // repeat. Once the provider has refused everybody for too long, or the pause
 // would reach past that, the last refusal is returned; so is that of a call
-// refused for as long while others got through, which RefusedAlone tells apart.
+// refused for as long while others got through.
 // ctx ends a wait, with its error. The caller must not already hold a slot, or
 // it would keep it through the pause.
 func (l *Limiter) Do(ctx context.Context, provider string, call func() error) error {
@@ -91,7 +79,7 @@ func (l *Limiter) Do(ctx context.Context, provider string, call func() error) er
 				first = last
 			}
 			if answering && last.Sub(first) > cmp.Or(l.GiveUp, giveUpAfter) {
-				return &refusedAlone{r.error}
+				return r.error
 			}
 			continue
 		case err == nil:

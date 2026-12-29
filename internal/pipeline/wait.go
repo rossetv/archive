@@ -50,11 +50,10 @@ func (p *Pipeline) runningWaitedLongEnough(ctx context.Context, document int64, 
 }
 
 // asksToWait reports a refusal that only waiting cures, and how long the
-// provider asked for, 0 when it did not say. One call refused while the provider
-// takes others is an ordinary failure, or it might be made for ever.
+// provider asked for, 0 when it did not say.
 func asksToWait(err error) (time.Duration, bool) {
 	var e *ai.Error
-	if errors.As(err, &e) && e.Kind == ai.Temporary && e.Pause && !jobs.RefusedAlone(err) {
+	if errors.As(err, &e) && e.Kind == ai.Temporary && e.Pause {
 		return e.RetryAfter, true
 	}
 	return 0, false

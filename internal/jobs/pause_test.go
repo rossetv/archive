@@ -332,7 +332,7 @@ func answered(ctx context.Context, t *testing.T, l *Limiter) {
 	}
 }
 
-func TestACallRefusedEveryTimeWhileOthersGetThroughEndsAsRefusedAlone(t *testing.T) {
+func TestACallRefusedEveryTimeWhileOthersGetThroughIsGivenUp(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := NewLimiter(2)
 		var wg sync.WaitGroup
@@ -342,8 +342,8 @@ func TestACallRefusedEveryTimeWhileOthersGetThroughEndsAsRefusedAlone(t *testing
 		wg.Go(func() { answered(ctx, t, l) })
 		start := time.Now()
 		err := l.Do(ctx, "a", refuseLater)
-		if took := time.Since(start); !errors.Is(err, errRefused) || !RefusedAlone(err) || took < 10*time.Minute || took > 11*time.Minute {
-			t.Fatalf("err %v, alone %v, after %v", err, RefusedAlone(err), took)
+		if took := time.Since(start); !errors.Is(err, errRefused) || took < 10*time.Minute || took > 11*time.Minute {
+			t.Fatalf("err %v after %v", err, took)
 		}
 	})
 }
@@ -365,7 +365,7 @@ func TestCallsAProviderTakesAreNotGivenUpForOneItGoesOnRefusing(t *testing.T) {
 	})
 }
 
-func TestAProviderThatStopsAnsweringRefusesNobodyAlone(t *testing.T) {
+func TestCallsAreWaitedOutFromTheLastAnswerOfTheirProvider(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := NewLimiter(4)
 		start := time.Now()
@@ -374,8 +374,8 @@ func TestAProviderThatStopsAnsweringRefusesNobodyAlone(t *testing.T) {
 			wg.Go(func() {
 				err := l.Do(context.Background(), "a", refuseLater)
 				// Ten minutes from the last answer, not from the first refusal.
-				if took := time.Since(start); !errors.Is(err, errRefused) || RefusedAlone(err) || took < 13*time.Minute || took > 16*time.Minute {
-					t.Errorf("err %v, alone %v, after %v", err, RefusedAlone(err), took)
+				if took := time.Since(start); !errors.Is(err, errRefused) || took < 13*time.Minute || took > 16*time.Minute {
+					t.Errorf("err %v after %v", err, took)
 				}
 			})
 		}

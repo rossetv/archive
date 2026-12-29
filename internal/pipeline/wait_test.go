@@ -126,7 +126,7 @@ func TestARefusalThatLastsHoursIsToldAsAnyOtherFailure(t *testing.T) {
 	e.until(t, `SELECT state || ' ' || attempts FROM jobs WHERE kind = 'classify'`, nil, "queued 1")
 }
 
-func TestACallRefusedWhileOthersGetThroughUsesATry(t *testing.T) {
+func TestACallRefusedWhileOthersGetThroughUsesNoTry(t *testing.T) {
 	t.Parallel()
 	e, _ := throttledEnv(t, 0, 200*time.Millisecond, always)
 	e.p.Limiter.SetLimit(2)
@@ -142,9 +142,10 @@ func TestACallRefusedWhileOthersGetThroughUsesATry(t *testing.T) {
 	}()
 	defer func() { cancel(); <-done }()
 	id := e.upload(t, "bill.pdf", pdfOf(billText))
-	e.until(t, `SELECT state || ' ' || attempts FROM jobs WHERE kind = 'classify' AND last_error IS NOT NULL`, nil, "queued 1")
-	if got := e.str(t, `SELECT reason FROM documents WHERE id = ?`, id); got != reasonProviderDown {
-		t.Errorf("reason %q", got)
+	e.until(t, `SELECT state || ' ' || attempts FROM jobs WHERE kind = 'classify' AND run_after >= ?`,
+		[]any{time.Now().Add(4 * time.Minute).Unix()}, "queued 0")
+	if got := e.str(t, `SELECT status || ' ' || ai_blocked || reason FROM documents WHERE id = ?`, id); got != "processing 0" {
+		t.Errorf("the paper shows %q", got)
 	}
 }
 

@@ -156,6 +156,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	if len(v.IDs) > 0 {
 		main = v.IDs[0]
 	}
+	ids := oneEach(v.IDs)
 	of := func(id string) choice { return choice{c.book.owner[idmatch.Norm(id)], id} }
 	add := func(more ...choice) {
 		for _, m := range more {
@@ -200,12 +201,12 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 			add(pick)
 		case idmatch.BadIBAN(main):
 			why = whyDigits
-		case len(v.IDs) > 1 && !otherKnown:
+		case len(ids) > 1 && !otherKnown:
 			why = whyTwo
-			if len(v.IDs) > 2 {
+			if len(ids) > 2 {
 				why = whySeveral
 			}
-			for _, id := range v.IDs {
+			for _, id := range ids {
 				add(of(id))
 			}
 		}

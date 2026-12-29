@@ -181,7 +181,7 @@ func TestALineSaysWhatCannotBeTakenBackAndWhatUndoingDeletes(t *testing.T) {
 	e := newAttrEnv(t)
 	key := e.add(t, "Colour", "text")
 	got := e.detail(t, e.Alex, e.lines(t, e.Alex)[0])
-	if got.Undo == nil || got.Undo.At == "" || !got.Things[0].Deletes || !strings.Contains(got.Undo.Does, "goes, which is asked about first.") {
+	if got.Undo == nil || got.Undo.At == "" || !got.Things[0].Deletes || !strings.HasSuffix(got.Undo.Does, "goes.") {
 		t.Errorf("an add: %+v %+v", got.Undo, got.Things)
 	}
 	// Somebody else's later change of the same setting is what the older save waits for.

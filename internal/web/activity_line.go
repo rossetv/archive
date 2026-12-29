@@ -1264,18 +1264,37 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 		out.Undo, _, err = d.undoAddress(ctx, f, newest)
 		return out, err
 	}
-	// What can go with the others can go alone first: one is enough to offer all.
-	for _, c := range l.changes {
-		address, _, err := d.undoAddress(ctx, f, c)
-		if err != nil {
-			return out, err
-		}
-		if address != "" {
-			out.Undo = "/api/changes/" + out.ID + "/" + out.First + "/undo"
-			break
+	goes, err := d.anyGoes(ctx, f, l)
+	if goes {
+		out.Undo = "/api/changes/" + out.ID + "/" + out.First + "/undo"
+	}
+	return out, err
+}
+
+// anyGoes reports whether any thing of the line would be taken back with it, by
+// the judgment its sheet goes by.
+func (d *Docs) anyGoes(ctx context.Context, f *lineFacts, l *changeLine) (bool, error) {
+	things := f.lineThings(l)
+	// A change to papers that is offered and is all of its thing goes whatever
+	// else does, which saves asking after the rest of a long line.
+	for _, t := range things {
+		if c := f.standing(t.changes); len(c) == 1 && c[0].list == nil && c[0].attr == nil {
+			address, _, err := d.undoAddress(ctx, f, c[0])
+			if err != nil || address != "" {
+				return address != "", err
+			}
 		}
 	}
-	return out, nil
+	whys, err := d.together(ctx, f, l.changes, things)
+	if err != nil {
+		return false, err
+	}
+	for i, t := range things {
+		if whys[i] == "" && len(f.standing(t.changes)) > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (f *lineFacts) who(c claudeEntry) string {
@@ -1584,12 +1603,14 @@ func (f *lineFacts) detail(p *paperNet, field string) api.ReprocessedChange {
 
 // standing is a thing of a line that is not undone, and why it would stay if the
 // whole line were taken back. papers are all it wrote on, and trashed says that
-// every one of them it moved to the Trash.
+// every one of them it moved to the Trash. asks says that deleting what it added
+// will be asked about first.
 type standing struct {
 	changedThing
 	why     string
 	papers  []int64
 	trashed bool
+	asks    bool
 }
 
 func (f *lineFacts) standingThing(t lineThing, thing changedThing, why string) standing {
@@ -1748,7 +1769,11 @@ func does(things []standing, partly bool) (words string, timed bool) {
 	for _, t := range able {
 		if t.Deletes {
 			name := strings.TrimPrefix(strings.TrimPrefix(t.What, "Added "), "Put back ")
-			deletes += " " + strings.ToUpper(name[:1]) + name[1:] + " goes, which is asked about first."
+			deletes += " " + strings.ToUpper(name[:1]) + name[1:] + " goes"
+			if t.asks {
+				deletes += ", which is asked about first"
+			}
+			deletes += "."
 		}
 	}
 	switch {
@@ -1813,6 +1838,9 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 			can++
 		}
 	}
+	if err := d.questions(ctx, f, l, things, whys, stand); err != nil {
+		return out, err
+	}
 	if can == 0 {
 		if len(stand) > 0 {
 			out.Stays = stand[0].why
@@ -1825,6 +1853,37 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		out.Undo.DoesBefore = line.From
 	}
 	return out, nil
+}
+
+// questions marks the things of stand whose undo will be asked about: those that
+// delete an attribute which some paper still holds a value in once the line's own
+// changes to papers are taken back. things and whys are all of the line's.
+func (d *Docs) questions(ctx context.Context, f *lineFacts, l *changeLine, things []lineThing, whys []string, stand []standing) error {
+	var goes []claudeEntry
+	for i, t := range things {
+		if whys[i] == "" {
+			goes = append(goes, f.standing(t.changes)...)
+		}
+	}
+	papers := f.paperNets(goes)
+	for _, c := range f.standing(l.changes) {
+		i := slices.IndexFunc(stand, func(s standing) bool { return s.ID == c.row() && s.Deletes })
+		if i < 0 || c.attr == nil {
+			continue
+		}
+		impact, err := d.Attributes.Impact(ctx, f.p, c.attr.Key)
+		if err != nil {
+			return err
+		}
+		field, held := attributes.HistoryField(c.attr.Key), impact.Documents+impact.InTrash
+		for _, p := range papers {
+			if n := p.net[field]; n != nil {
+				held += btoi(f.value(field, n.old) != "") - btoi(f.value(field, n.new) != "")
+			}
+		}
+		stand[i].asks = held > 0
+	}
+	return nil
 }
 
 // lineAt finds the line whose newest change is id and oldest first, as the

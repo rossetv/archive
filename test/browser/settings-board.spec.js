@@ -494,6 +494,8 @@ async function unmoved(page, root, slow, path) {
   let last;
   await expect.poll(async () => {
     before = last;
+    // A panel still growing can stand still between two looks where frames are slow to come.
+    await settled(page);
     last = await shown(page, root);
     return JSON.stringify(before) === JSON.stringify(last);
   }, { intervals: [500] }).toBe(true);

@@ -353,10 +353,17 @@ test.describe('signing in from an address', () => {
 });
 
 test('the Library link of a document opened from a paper large leads back to it', async ({ page }) => {
-  await page.goto(ALL);
+  // The document's code comes only after its address, as on a slow line.
+  let opened;
+  const asked = new Promise((resolve) => { opened = resolve; });
+  await page.route('**/js/document/side.js', async (route) => { await asked; await route.fallback(); });
+  // WebKit holds the page's load event for it.
+  await page.goto(ALL, { waitUntil: 'commit' });
   await rows(page).first().click();
   const large = page.getByRole('dialog');
   await large.getByRole('link', { name: 'Open', exact: true }).click();
+  await expect(page).toHaveURL(/#\/doc\/\d+/);
+  opened();
   await page.getByRole('link', { name: 'Library', exact: true }).and(page.locator('.back')).click();
   await expect(large).toBeVisible();
   await expect(page).toHaveURL(/paper=\d+/);

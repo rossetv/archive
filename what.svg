@@ -1,0 +1,247 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="764" viewBox="0 0 830 764" role="img" aria-label="Papers wait in a queue, newest first. Eight are read side by side, where it was two, and a long scan has up to four requests at once, four pages in each. Their calls go through one gate, at most twelve at once, to the AI provider. Asked to slow down, the calls that read and file papers wait together and then go on by themselves. At a spend limit the work stops and Settings says what to do. A paper with a new name that looks like one just made is asked about again, one paper at a time, so that they can share one name. Each is then filed in the Library. Measured with 30 made-up papers and a stand-in for the AI: the batch took 187 seconds before and 72 now, one paper added late 174 before and 8 now."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:9.9s linear infinite}
+@keyframes k0{0%,5.03%{opacity:0}7.04%,9.05%{opacity:1}11.06%,100%{opacity:0}}@keyframes k1{0%,8.04%{opacity:0;stroke-dashoffset:104}8.24%{opacity:1;stroke-dashoffset:104}10.55%,13.57%{opacity:1;stroke-dashoffset:0}16.58%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,8.04%{transform:translate(260px,170px);opacity:0}8.34%{transform:translate(260px,170px);opacity:1}10.55%{transform:translate(364px,170px);opacity:1}12.56%,100%{transform:translate(364px,170px);opacity:0}}@keyframes k3{0%,10.55%{opacity:0}12.56%,15.58%{opacity:1}17.59%,100%{opacity:0}}@keyframes k4{0%,14.57%{opacity:0;stroke-dashoffset:52}14.77%{opacity:1;stroke-dashoffset:52}16.58%,19.6%{opacity:1;stroke-dashoffset:0}22.61%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,14.57%{transform:translate(420px,352px);opacity:0}14.87%{transform:translate(420px,352px);opacity:1}16.58%{transform:translate(420px,404px);opacity:1}18.59%,100%{transform:translate(420px,404px);opacity:0}}@keyframes k6{0%,16.58%{opacity:0}18.59%,20.6%{opacity:1}22.61%,100%{opacity:0}}@keyframes k7{0%,19.6%{opacity:0;stroke-dashoffset:72}19.8%{opacity:1;stroke-dashoffset:72}21.61%,24.62%{opacity:1;stroke-dashoffset:0}27.64%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k8{0%,19.6%{transform:translate(560px,444px);opacity:0}19.9%{transform:translate(560px,444px);opacity:1}21.61%{transform:translate(632px,444px);opacity:1}23.62%,100%{transform:translate(632px,444px);opacity:0}}@keyframes k9{0%,21.61%{opacity:0}23.62%,25.63%{opacity:1}27.64%,100%{opacity:0}}@keyframes k10{0%,24.62%{opacity:0;stroke-dashoffset:52}24.82%{opacity:1;stroke-dashoffset:52}26.63%,29.65%{opacity:1;stroke-dashoffset:0}32.66%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k11{0%,24.62%{transform:translate(719px,404px);opacity:0}24.92%{transform:translate(719px,404px);opacity:1}26.63%{transform:translate(719px,352px);opacity:1}28.64%,100%{transform:translate(719px,352px);opacity:0}}@keyframes k12{0%,26.63%{opacity:0;stroke-dashoffset:104}26.83%{opacity:1;stroke-dashoffset:104}29.15%,32.16%{opacity:1;stroke-dashoffset:0}35.18%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k13{0%,26.63%{transform:translate(364px,334px);opacity:0}26.93%{transform:translate(364px,334px);opacity:1}29.15%{transform:translate(260px,334px);opacity:1}31.16%,100%{transform:translate(260px,334px);opacity:0}}@keyframes k14{0%,29.15%{opacity:0}31.16%,33.67%{opacity:1}35.68%,100%{opacity:0}}@keyframes k15{0%,32.66%{opacity:0;stroke-dashoffset:44}32.86%{opacity:1;stroke-dashoffset:44}34.67%,37.69%{opacity:1;stroke-dashoffset:0}40.7%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k16{0%,32.66%{transform:translate(142px,462px);opacity:0}32.96%{transform:translate(142px,462px);opacity:1}34.67%{transform:translate(142px,506px);opacity:1}36.68%,100%{transform:translate(142px,506px);opacity:0}}@keyframes k17{0%,34.67%{opacity:0}36.68%,39.2%{opacity:1}41.21%,100%{opacity:0}}@keyframes k18{0%,42.21%{opacity:0}44.22%,47.74%{opacity:1}49.75%,100%{opacity:0}}@keyframes k19{0%,46.73%{opacity:0;stroke-dashoffset:104}46.93%{opacity:1;stroke-dashoffset:104}49.75%,52.76%{opacity:1;stroke-dashoffset:0}55.78%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k20{0%,46.73%{transform:translate(260px,170px);opacity:0}47.04%{transform:translate(260px,170px);opacity:1}49.75%{transform:translate(364px,170px);opacity:1}51.76%,100%{transform:translate(364px,170px);opacity:0}}@keyframes k21{0%,49.75%{opacity:0}51.76%,54.27%{opacity:1}56.28%,100%{opacity:0}}@keyframes k22{0%,57.29%{opacity:0;stroke-dashoffset:228.5}57.49%{opacity:1;stroke-dashoffset:228.5}61.31%,64.32%{opacity:1;stroke-dashoffset:0}67.34%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k23{0%,57.29%{transform:translate(648px,484px);opacity:0}57.59%{transform:translate(648px,484px);opacity:1}58.04%{transform:translate(648px,512px);opacity:1}58.16%{transform:translate(645.8px,518.8px);opacity:1}58.27%{transform:translate(639px,521px);opacity:1}60.71%{transform:translate(489px,521px);opacity:1}60.83%{transform:translate(482.3px,523.3px);opacity:1}60.94%{transform:translate(480px,530px);opacity:1}61.31%{transform:translate(480px,552px);opacity:1}63.32%,100%{transform:translate(480px,552px);opacity:0}}@keyframes k24{0%,61.31%{opacity:0}63.32%,67.34%{opacity:1}69.35%,100%{opacity:0}}@keyframes k25{0%,66.33%{opacity:0;stroke-dashoffset:68}66.53%{opacity:1;stroke-dashoffset:68}68.84%,71.86%{opacity:1;stroke-dashoffset:0}74.87%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k26{0%,66.33%{transform:translate(400px,552px);opacity:0}66.63%{transform:translate(400px,552px);opacity:1}68.84%{transform:translate(400px,484px);opacity:1}70.85%,100%{transform:translate(400px,484px);opacity:0}}@keyframes k27{0%,68.84%{opacity:0}70.85%,73.37%{opacity:1}75.38%,100%{opacity:0}}@keyframes k28{0%,76.38%{opacity:0;stroke-dashoffset:68}76.58%{opacity:1;stroke-dashoffset:68}79.4%,82.41%{opacity:1;stroke-dashoffset:0}85.43%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k29{0%,76.38%{transform:translate(668px,484px);opacity:0}76.68%{transform:translate(668px,484px);opacity:1}79.4%{transform:translate(668px,552px);opacity:1}81.41%,100%{transform:translate(668px,552px);opacity:0}}@keyframes k30{0%,79.4%{opacity:0}81.41%,87.44%{opacity:1}89.45%,100%{opacity:0}}@keyframes k31{0%,86.43%{opacity:0;stroke-dashoffset:68}86.63%{opacity:1;stroke-dashoffset:68}88.94%,91.96%{opacity:1;stroke-dashoffset:0}94.97%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k32{0%,86.43%{transform:translate(786px,552px);opacity:0}86.73%{transform:translate(786px,552px);opacity:1}88.94%{transform:translate(786px,484px);opacity:1}90.95%,100%{transform:translate(786px,484px);opacity:0}}@keyframes k33{0%,5.03%{opacity:0}7.04%,39.2%{opacity:1}41.21%,100%{opacity:0}}@keyframes k34{0%,42.21%{opacity:0}44.22%,54.27%{opacity:1}56.28%,100%{opacity:0}}@keyframes k35{0%,57.29%{opacity:0}59.3%,73.37%{opacity:1}75.38%,100%{opacity:0}}@keyframes k36{0%,76.38%{opacity:0}78.39%,89.95%{opacity:1}91.96%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="763" rx="14" class="page"/>
+<text x="24" y="40" textLength="349.6" class="f-title c-ink">How a batch of papers is now read</text>
+<text x="24" y="63" textLength="501.9" class="f-sub c-quiet">Eight at a time, the newest first, and their calls to the AI go through one gate</text>
+<circle cx="29" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k33">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="43" y="90" textLength="136.9" class="f-label c-blue">A batch, eight at a time</text>
+<circle cx="210.9" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k34">
+<circle cx="210.9" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="224.9" y="90" textLength="126.1" class="f-label c-blue">Added late, read next</text>
+<circle cx="382" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k35">
+<circle cx="382" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="396" y="90" textLength="168.9" class="f-label c-blue">Slow down: all wait, all go on</text>
+<circle cx="595.9" cy="85.8" r="4" class="solid-blue"/>
+<g class="play" style="animation-name:k36">
+<circle cx="595.9" cy="85.8" r="7.5" class="ring l-blue"/>
+</g>
+<text x="609.9" y="90" textLength="167.5" class="f-label c-blue">A spend limit stops the work</text>
+<g transform="translate(0 28)">
+<rect x="24" y="93.5" width="236" height="188" rx="10" class="shade"/>
+<rect x="24" y="92" width="236" height="188" rx="10" class="card marked"/>
+<rect x="36" y="106" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 111.4) scale(0.8)" class="icon s-white"><path d="M9.6 6.2H20M9.6 12H20M9.6 17.8H20M4 6.2l1.2 1.2L7.4 5M4 12l1.2 1.2 2.2-2.4M4 17.8L5.2 19l2.2-2.4"/></g>
+<text x="76" y="119" textLength="66.5" class="f-bold c-ink">The queue</text>
+<text x="76" y="135" textLength="138.4" class="f-small c-quiet">Papers wait, newest first</text>
+<g transform="translate(38 148) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="60" y="160" textLength="157.7" class="f-small c-ink">Dentist receipt, Willow Lane</text>
+<text x="60" y="175.5" textLength="85.5" class="f-small c-quiet">Waiting its turn</text>
+<text x="60" y="191" textLength="148.5" class="f-small c-blue">Added late, so it goes first</text>
+<g transform="translate(38 201) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="60" y="213" textLength="158.9" class="f-small c-ink">Water bill, Clearbrook Water</text>
+<text x="60" y="228.5" textLength="85.5" class="f-small c-quiet">Waiting its turn</text>
+<g transform="translate(38 238) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="60" y="250" textLength="133.6" class="f-small c-ink">Payslip, Larkfield Books</text>
+<text x="60" y="265.5" textLength="85.5" class="f-small c-quiet">Waiting its turn</text>
+<rect x="364" y="93.5" width="442" height="260" rx="10" class="shade"/>
+<rect x="364" y="92" width="442" height="260" rx="10" class="card marked"/>
+<rect x="376" y="106" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(381.4 111.4) scale(0.8)" class="icon s-white"><path d="M2.8 12c4.6-7.2 13.8-7.2 18.4 0-4.6 7.2-13.8 7.2-18.4 0z"/><circle cx="12" cy="12" r="2.7"/></g>
+<text x="416" y="119" textLength="189.8" class="f-bold c-ink">Eight papers read side by side</text>
+<text x="416" y="135" textLength="56.8" class="f-small c-quiet">It was two</text>
+<g transform="translate(378 160) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="172" textLength="148.3" class="f-small c-ink">Gas bill, Northgate Energy</text>
+<g transform="translate(378 186) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="198" textLength="166.3" class="f-small c-ink">School letter, Hillside Primary</text>
+<g transform="translate(378 212) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="224" textLength="171.5" class="f-small c-ink">Car insurance, Redfern Mutual</text>
+<g transform="translate(378 238) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="250" textLength="122.9" class="f-small c-ink">Council tax, Eastmere</text>
+<g transform="translate(378 264) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="276" textLength="156.6" class="f-small c-ink">Bank statement, Alder Bank</text>
+<g transform="translate(378 290) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="302" textLength="142.5" class="f-small c-ink">Phone bill, Pebble Mobile</text>
+<g transform="translate(378 316) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="400" y="328" textLength="155.7" class="f-small c-ink">Vet receipt, Thornbury Vets</text>
+<rect x="598" y="157.5" width="194" height="180" rx="10" class="shade"/>
+<rect x="598" y="156" width="194" height="180" rx="10" class="tint-blue marked"/>
+<g transform="translate(610 182) scale(0.667)" class="icon s-quiet"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="632" y="194" textLength="149.4" class="f-small c-ink">House survey, Oak &amp; Reed</text>
+<rect x="610" y="218" width="34" height="34" rx="9.5" class="solid-blue"/>
+<g transform="translate(616.1 224.1) scale(0.907)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<rect x="653" y="218" width="34" height="34" rx="9.5" class="solid-blue"/>
+<g transform="translate(659.1 224.1) scale(0.907)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<rect x="696" y="218" width="34" height="34" rx="9.5" class="solid-blue"/>
+<g transform="translate(702.1 224.1) scale(0.907)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<rect x="739" y="218" width="34" height="34" rx="9.5" class="solid-blue"/>
+<g transform="translate(745.1 224.1) scale(0.907)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="612" y="284" textLength="128" class="f-small c-quiet">A long scan: up to four</text>
+<text x="612" y="300.5" textLength="124.2" class="f-small c-quiet">requests at once, four</text>
+<text x="612" y="317" textLength="78.4" class="f-small c-quiet">pages in each</text>
+<path d="M260 170L364 170" class="line"/>
+<path d="M359.2 166.4L364 170L359.2 173.6" class="line"/>
+<text x="312" y="157" text-anchor="middle" textLength="82" class="f-small c-quiet">the next paper</text>
+<rect x="364" y="405.5" width="196" height="80" rx="10" class="shade"/>
+<rect x="364" y="404" width="196" height="80" rx="10" class="card marked"/>
+<rect x="376" y="429" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(381.4 434.4) scale(0.8)" class="icon s-white"><path d="M4.6 18a8.8 8.8 0 1 1 14.8 0M12 14l4-5"/><circle cx="12" cy="14" r="1.4"/></g>
+<text x="416" y="432" textLength="112.2" class="f-bold c-ink">The gate to the AI</text>
+<text x="416" y="448.5" textLength="112.5" class="f-small c-quiet">At most twelve calls</text>
+<text x="416" y="465" textLength="42" class="f-small c-quiet">at once</text>
+<rect x="632" y="405.5" width="174" height="80" rx="10" class="shade"/>
+<rect x="632" y="404" width="174" height="80" rx="10" class="card"/>
+<rect x="644" y="429" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(649.4 434.4) scale(0.8)" class="icon s-white"><rect x="4.4" y="8" width="15.2" height="11" rx="2.8"/><path d="M12 8V4.4M9 12.6v1.6M15 12.6v1.6M2.4 12.4v3M21.6 12.4v3"/></g>
+<text x="684" y="440.3" textLength="96.7" class="f-bold c-ink">The AI provider</text>
+<text x="684" y="456.8" textLength="52.9" class="f-small c-quiet">as before</text>
+<path d="M420 352L420 404" class="line"/>
+<path d="M416.4 399.2L420 404L423.6 399.2" class="line"/>
+<text x="432" y="380" textLength="25.7" class="f-small c-quiet">calls</text>
+<path d="M560 444L632 444" class="line"/>
+<path d="M627.2 440.4L632 444L627.2 447.6" class="line"/>
+<text x="596" y="431" text-anchor="middle" textLength="25.7" class="f-small c-quiet">calls</text>
+<path d="M719 404L719 352" class="line"/>
+<path d="M715.4 356.8L719 352L722.6 356.8" class="line"/>
+<text x="731" y="382" textLength="46.4" class="f-small c-quiet">answers</text>
+<rect x="364" y="553.5" width="196" height="156" rx="10" class="shade"/>
+<rect x="364" y="552" width="196" height="156" rx="10" class="tint-blue marked"/>
+<rect x="376" y="566" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(381.4 571.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="12" r="8.6"/><path d="M12 7v5.2l3.4 2"/></g>
+<text x="416" y="586" textLength="100.6" class="f-bold c-ink">The shared wait</text>
+<text x="378" y="615" textLength="137.4" class="f-small c-quiet">Asked to slow down, the</text>
+<text x="378" y="631.5" textLength="125" class="f-small c-quiet">calls that read and file</text>
+<text x="378" y="648" textLength="148.5" class="f-small c-quiet">papers wait together, then</text>
+<text x="378" y="664.5" textLength="134.9" class="f-small c-quiet">carry on by themselves.</text>
+<rect x="590" y="553.5" width="216" height="156" rx="10" class="shade"/>
+<rect x="590" y="552" width="216" height="156" rx="10" class="card marked"/>
+<rect x="602" y="566" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(607.4 571.4) scale(0.8)" class="icon s-white"><path d="M3.6 8h16.8M3.6 16h16.8M7 5.4v5.2M15.4 13.4v5.2"/></g>
+<text x="642" y="586" textLength="53" class="f-bold c-ink">Settings</text>
+<text x="604" y="615" textLength="117.7" class="f-label c-ink">Spend limit reached</text>
+<text x="604" y="632" textLength="149.7" class="f-small c-quiet">Get the limit raised at your</text>
+<text x="604" y="648.5" textLength="162.5" class="f-small c-quiet">provider or wait until it starts</text>
+<text x="604" y="665" textLength="126.3" class="f-small c-quiet">anew, then press Test.</text>
+<text x="604" y="681.5" textLength="163.6" class="f-small c-quiet">Documents wait until you do.</text>
+<path d="M648 484L648 512Q648 521 639 521L489 521Q480 521 480 530L480 552" class="line"/>
+<path d="M476.4 547.2L480 552L483.6 547.2" class="line"/>
+<text x="564" y="508" text-anchor="middle" textLength="69.9" class="f-small c-quiet">“slow down”</text>
+<path d="M400 552L400 484" class="line"/>
+<path d="M396.4 488.8L400 484L403.6 488.8" class="line"/>
+<text x="412" y="522" textLength="47.9" class="f-small c-quiet">all go on</text>
+<path d="M668 484L668 552" class="line"/>
+<path d="M664.4 547.2L668 552L671.6 547.2" class="line"/>
+<text x="680" y="530" textLength="62" class="f-small c-quiet">spend limit</text>
+<path d="M786 552L786 484" class="line"/>
+<path d="M782.4 488.8L786 484L789.6 488.8" class="line"/>
+<text x="776" y="506" text-anchor="end" textLength="23.9" class="f-small c-quiet">Test</text>
+<rect x="24" y="307.5" width="236" height="156" rx="10" class="shade"/>
+<rect x="24" y="306" width="236" height="156" rx="10" class="tint-blue marked"/>
+<rect x="36" y="320" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 325.4) scale(0.8)" class="icon s-white"><path d="M4 20l1-4.2L16.2 4.6l3.2 3.2L8.2 19zM14 6.8l3.2 3.2"/></g>
+<text x="76" y="340" textLength="69.1" class="f-bold c-ink">The names</text>
+<text x="38" y="369" textLength="174.5" class="f-small c-quiet">A paper with a new sender, tag</text>
+<text x="38" y="385.5" textLength="169.7" class="f-small c-quiet">or type that looks like one just</text>
+<text x="38" y="402" textLength="178.2" class="f-small c-quiet">made is asked about again, one</text>
+<text x="38" y="418.5" textLength="182.9" class="f-small c-quiet">paper at a time, so that they can</text>
+<text x="38" y="435" textLength="93.4" class="f-small c-quiet">share one name.</text>
+<path d="M364 334L260 334" class="line"/>
+<path d="M264.8 330.4L260 334L264.8 337.6" class="line"/>
+<text x="312" y="321" text-anchor="middle" textLength="67.5" class="f-small c-quiet">papers read</text>
+<rect x="24" y="507.5" width="236" height="56" rx="10" class="shade"/>
+<rect x="24" y="506" width="236" height="56" rx="10" class="card"/>
+<rect x="36" y="519" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 524.4) scale(0.8)" class="icon s-white"><path d="M3.4 6h6l2 2.4h9.2v10.8H3.4z"/></g>
+<text x="76" y="530.3" textLength="72.2" class="f-bold c-ink">The Library</text>
+<text x="76" y="546.8" textLength="132.7" class="f-small c-quiet">Each paper is filed here</text>
+<path d="M142 462L142 506" class="line"/>
+<path d="M138.4 501.2L142 506L145.6 501.2" class="line"/>
+<text x="154" y="488" textLength="80.5" class="f-small c-quiet">named papers</text>
+<text x="24" y="594" textLength="120.3" class="f-label c-ink">30 made-up papers,</text>
+<text x="24" y="610.5" textLength="117.6" class="f-label c-ink">a stand-in for the AI</text>
+<text x="24" y="637" textLength="93.6" class="f-small c-ink">The whole batch</text>
+<text x="24" y="653" textLength="36.6" class="f-small c-quiet">before</text>
+<rect x="70" y="644" width="127.2" height="9" rx="2" class="solid-grey"/>
+<text x="205.2" y="653" textLength="31" class="f-label c-quiet">187 s</text>
+<text x="24" y="668" textLength="23.2" class="f-small c-quiet">now</text>
+<rect x="70" y="659" width="49" height="9" rx="2" class="solid-blue"/>
+<text x="127" y="668" textLength="24.5" class="f-label c-blue">72 s</text>
+<text x="24" y="688" textLength="122.3" class="f-small c-ink">One paper added late</text>
+<text x="24" y="704" textLength="36.6" class="f-small c-quiet">before</text>
+<rect x="70" y="695" width="118.3" height="9" rx="2" class="solid-grey"/>
+<text x="196.3" y="704" textLength="30.3" class="f-label c-quiet">174 s</text>
+<text x="24" y="719" textLength="23.2" class="f-small c-quiet">now</text>
+<rect x="70" y="710" width="5.4" height="9" rx="2" class="solid-blue"/>
+<text x="83.4" y="719" textLength="17.9" class="f-label c-blue">8 s</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="91" width="238" height="190" rx="11" class="ring l-blue"/>
+</g>
+<path d="M260 170L364 170" stroke-dasharray="104" class="play hot l-blue" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="363" y="91" width="444" height="262" rx="11" class="ring l-blue"/>
+</g>
+<path d="M420 352L420 404" stroke-dasharray="52" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="363" y="403" width="198" height="82" rx="11" class="ring l-blue"/>
+</g>
+<path d="M560 444L632 444" stroke-dasharray="72" class="play hot l-blue" style="animation-name:k7"/>
+<g class="play" style="animation-name:k8"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k9">
+<rect x="631" y="403" width="176" height="82" rx="11" class="ring l-grey"/>
+</g>
+<path d="M719 404L719 352" stroke-dasharray="52" class="play hot l-blue" style="animation-name:k10"/>
+<g class="play" style="animation-name:k11"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<path d="M364 334L260 334" stroke-dasharray="104" class="play hot l-blue" style="animation-name:k12"/>
+<g class="play" style="animation-name:k13"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k14">
+<rect x="23" y="305" width="238" height="158" rx="11" class="ring l-blue"/>
+</g>
+<path d="M142 462L142 506" stroke-dasharray="44" class="play hot l-grey" style="animation-name:k15"/>
+<g class="play" style="animation-name:k16"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k17">
+<rect x="23" y="505" width="238" height="58" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k18">
+<rect x="29" y="143" width="226" height="56" rx="9" class="ring l-blue"/>
+</g>
+<path d="M260 170L364 170" stroke-dasharray="104" class="play hot l-blue" style="animation-name:k19"/>
+<g class="play" style="animation-name:k20"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k21">
+<rect x="363" y="91" width="444" height="262" rx="11" class="ring l-blue"/>
+</g>
+<path d="M648 484L648 512Q648 521 639 521L489 521Q480 521 480 530L480 552" stroke-dasharray="228.5" class="play hot l-blue" style="animation-name:k22"/>
+<g class="play" style="animation-name:k23"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k24">
+<rect x="363" y="551" width="198" height="158" rx="11" class="ring l-blue"/>
+</g>
+<path d="M400 552L400 484" stroke-dasharray="68" class="play hot l-blue" style="animation-name:k25"/>
+<g class="play" style="animation-name:k26"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k27">
+<rect x="363" y="403" width="198" height="82" rx="11" class="ring l-blue"/>
+</g>
+<path d="M668 484L668 552" stroke-dasharray="68" class="play hot l-blue" style="animation-name:k28"/>
+<g class="play" style="animation-name:k29"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k30">
+<rect x="589" y="551" width="218" height="158" rx="11" class="ring l-blue"/>
+</g>
+<path d="M786 552L786 484" stroke-dasharray="68" class="play hot l-blue" style="animation-name:k31"/>
+<g class="play" style="animation-name:k32"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<rect x="168.9" y="81" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="178.9" y="96.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="714.9" y="81" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="724.9" y="96.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="730.9" y="145" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="740.9" y="160.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="468.9" y="393" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="478.9" y="408.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="498.9" y="541" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="508.9" y="556.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="688.9" y="541" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="698.9" y="556.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="198.9" y="295" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="208.9" y="310.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

@@ -909,3 +909,17 @@ test.describe('a later list', () => {
     expect(show).toEqual(['problem', '1']);
   });
 });
+
+test('the desk is read anew only once the paper counts as filed here', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    const first = w.s.step;
+    const read = [];
+    w.s.ctx.refreshMe = async () => { read.push(first.done); };
+    w.s.asIs(w.s.on, w.late());
+    await w.until(() => w.show() === '1');
+    return read;
+  });
+  expect(got).toEqual(['filed']);
+});

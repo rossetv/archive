@@ -362,8 +362,8 @@ function asHeld(step, doc, sent) {
   step.undo = undoable(step.lost.had, [...step.undo, ...(step.lost.undo || [])], doc);
   step.typed.clear();
   step.lost = null;
-  R.ctx.refreshMe();
   if (doc.status === 'needs') {
+    R.ctx.refreshMe();
     // One more thing to ask.
     fresh(step);
     step.data = null;
@@ -371,6 +371,7 @@ function asHeld(step, doc, sent) {
   }
   turn(step, 'filed', { picks: { ...sent }, partly: false });
   step.data.doc = doc;
+  R.ctx.refreshMe();
 }
 
 // Takes out a document the person has just put in Trash, without a word. A list asked for from here on may bring it
@@ -794,8 +795,8 @@ function submit(step) {
     step.typed.clear();
     step.lost = null;
     step.undo.push(...result.undo);
-    ctx.refreshMe();
     if (!result.done) {
+      ctx.refreshMe();
       // One more thing to ask, such as which collection it goes to.
       fresh(step);
       step.data = null;
@@ -805,6 +806,8 @@ function submit(step) {
     const picks = { ...step.picks };
     turn(step, 'filed', { partly: false });
     step.data.doc = result.doc;
+    // Only now: a desk read at once tells what still waits by what counts as filed here.
+    ctx.refreshMe();
     const words = R === mine ? filing(step, title, picks) : { text: said(title, picks) };
     if (here) forward('filed');
     toastFiled(step, ctx, words);

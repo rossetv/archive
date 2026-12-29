@@ -75,3 +75,60 @@ func TestAPersonNamedLiftsAPaperOnlyWhilePeopleAreOn(t *testing.T) {
 		t.Errorf("people off: ranked %v", got)
 	}
 }
+
+func TestSmallWordsLiftNothing(t *testing.T) {
+	d := open(t)
+	about := func(text string) string {
+		return strings.Repeat(text+" ", 20)
+	}
+	aside := func(text string) string {
+		filler := strings.Repeat("Nothing else of note was said. ", 100)
+		return filler + text + " " + filler
+	}
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Loan agreement", about("The mortgage and the rate of the mortgage."))
+		addDoc(t, tx, 2, 1, 1, false, "Minutes of the allotment society", aside("Someone asked about a mortgage."))
+		addDoc(t, tx, 3, 1, 1, false, "School report", aside("A sum about a mortgage."))
+		addDoc(t, tx, 4, 1, 1, false, "Darlehensvertrag", about("Die Hypothek, die Zinsen und die Hypothek."))
+		addDoc(t, tx, 5, 1, 1, false, "Die Kleingarten Nachrichten", aside("Eine Frage zur Hypothek."))
+		if err := search.IndexDetails(ctx, tx, 3, search.Meta{Title: "School report", People: []string{"Theodora Quill"}}); err != nil {
+			t.Fatal(err)
+		}
+		for _, q := range []string{
+			`INSERT INTO people (id, name) VALUES (7, 'Theodora Quill')`,
+			`INSERT INTO document_people (document_id, person_id) VALUES (3, 7)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	for q, first := range map[string]int64{
+		"the mortgage":    1,
+		"The Mortgage of": 1,
+		"die Hypothek":    4,
+		"of the":          1,
+	} {
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: q})
+		if err != nil || len(got) == 0 || got[0] != first {
+			t.Errorf("%q ranked %v, %v; want %d first", q, got, err, first)
+		}
+	}
+}
+
+func TestAShortWordThatMeansSomethingStillLifts(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		for i, title := range []string{"Car", "Tax", "AXA", "E.ON"} {
+			id := int64(i)*2 + 1
+			addDoc(t, tx, id, 1, 1, false, title+" letter", strings.Repeat("the figures ", 500))
+			addDoc(t, tx, id+1, 1, 1, false, "Diary", strings.Repeat("the "+title+" came up. ", 30))
+		}
+	})
+	for q, first := range map[string]int64{"the car": 1, "tax": 3, "AXA": 5, "e.on": 7} {
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: q})
+		if err != nil || len(got) == 0 || got[0] != first {
+			t.Errorf("%q ranked %v, %v; want %d first", q, got, err, first)
+		}
+	}
+}

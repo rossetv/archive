@@ -46,6 +46,10 @@ type asked struct {
 	forms  []form   // every token the words look for
 	whole  []form   // and those for them written as one
 	split  []split  // the words that are also looked for as two
+	// The terms, and their tokens, by which a title or a name lifts a paper:
+	// none for a small word.
+	lifts  []string
+	lifted []form
 }
 
 // split is one word's terms as typed, and as the two words it may be printed as.
@@ -75,12 +79,19 @@ func parse(q string) []asked {
 		for _, w := range g {
 			n++
 			t, fs := term(w.text, n == len(ws)), forms(w.text, n == len(ws))
+			if !small(w.text) {
+				a.lifts, a.lifted = append(a.lifts, t), append(a.lifted, fs...)
+			}
 			// Two words typed may be printed as one, and one as two.
 			for _, i := range []int{n - 2, n - 1} {
 				if i >= 0 && i+1 < len(ws) && letters(ws[i].text) && letters(ws[i+1].text) {
 					one := join(ws[i : i+2])
 					t += " OR " + term(one, i+2 == len(ws))
 					fs = append(fs, forms(one, i+2 == len(ws))...)
+					if !small(ws[i].text) || !small(ws[i+1].text) {
+						a.lifts = append(a.lifts, term(one, i+2 == len(ws)))
+						a.lifted = append(a.lifted, forms(one, i+2 == len(ws))...)
+					}
 				}
 			}
 			if two := halved(w.text); two != "" {
@@ -93,6 +104,14 @@ func parse(q string) []asked {
 		if len(g) > 1 {
 			a.joined = term(join(g), true)
 			a.whole = forms(join(g), true)
+			// "E.ON" is a name, though both halves of it are small words: it
+			// lifts as written, in one piece or as a phrase.
+			texts := make([]string, len(g))
+			for i, w := range g {
+				texts[i] = w.text
+			}
+			a.lifts = append(a.lifts, a.joined, `"`+strings.Join(texts, " ")+`"`)
+			a.lifted = append(a.lifted, a.whole...)
 		}
 		out = append(out, a)
 	}
@@ -346,14 +365,10 @@ func MatchClause(p authz.Principal, q string) (c query.Clause, ok bool) {
 	return c, len(all) > 0
 }
 
-// peopleNamed is the ids, as a JSON array, of the people whose name holds a word
-// of q.
-func peopleNamed(ctx context.Context, r DBTX, q string) (string, error) {
-	var all []form
-	for _, a := range parse(q) {
-		all = append(append(all, a.forms...), a.whole...)
-	}
-	found := matcher(all)
+// peopleNamed is the ids, as a JSON array, of the people whose name holds one of
+// words.
+func peopleNamed(ctx context.Context, r DBTX, words []form) (string, error) {
+	found := matcher(words)
 	rows, err := r.QueryContext(ctx, `SELECT id, name FROM people`)
 	if err != nil {
 		return "", fmt.Errorf("search: people: %w", err)
@@ -380,8 +395,8 @@ func peopleNamed(ctx context.Context, r DBTX, q string) (string, error) {
 // Rank orders every document p may see that matches f (including f.Q) by
 // relevance, best first. A date typed comes first, then a number whole rather
 // than in parts and a word as typed rather than split in two, then a paper whose
-// title, sender, people or tags hold a word; the title weighs most, and of equal
-// matches the newest comes first.
+// title, sender, people or tags hold a word that is not a small one; the title
+// weighs most, and of equal matches the newest comes first.
 func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
 	c, ok := MatchClause(p, f.Q)
 	if !ok {
@@ -405,7 +420,10 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 		all = append(all, twice(terms)...)
 	}
 	n := 0
+	var lifts []string
+	var lifted []form
 	for _, a := range parse(f.Q) {
+		lifts, lifted = append(lifts, a.lifts...), append(lifted, a.lifted...)
 		for _, s := range a.split {
 			halves, word := fmt.Sprintf("h%d", n), fmt.Sprintf("o%d", n)
 			holding(halves, s.halves)
@@ -417,15 +435,17 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 	}
 	// A paper named after a word stands above one that only mentions it. The
 	// people are not columns of fts, and may have been turned off since indexing.
-	people, err := peopleNamed(ctx, r, f.Q)
-	if err != nil {
-		return nil, err
+	if len(lifts) > 0 {
+		people, err := peopleNamed(ctx, r, lifted)
+		if err != nil {
+			return nil, err
+		}
+		whole += fmt.Sprintf(`, named AS MATERIALIZED (SELECT rowid / %d AS did FROM fts WHERE fts MATCH ?
+			UNION SELECT document_id FROM document_people WHERE person_id IN (SELECT value FROM json_each(?))
+				AND EXISTS (SELECT 1 FROM attributes WHERE key = 'person' AND enabled = 1 AND deleted_at IS NULL))`, pageStride)
+		all = append(all, "{title sender tags} : ("+strings.Join(lifts, " OR ")+")", people)
+		first += "d.id IN (SELECT did FROM named) DESC,"
 	}
-	whole += fmt.Sprintf(`, named AS MATERIALIZED (SELECT rowid / %d AS did FROM fts WHERE fts MATCH ?
-		UNION SELECT document_id FROM document_people WHERE person_id IN (SELECT value FROM json_each(?))
-			AND EXISTS (SELECT 1 FROM attributes WHERE key = 'person' AND enabled = 1 AND deleted_at IS NULL))`, pageStride)
-	all = append(all, "{title sender tags} : ("+expr+")", people)
-	first += "d.id IN (SELECT did FROM named) DESC,"
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
 		WITH m AS MATERIALIZED (%s),
 		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)%s

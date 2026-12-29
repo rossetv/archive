@@ -531,5 +531,5 @@ func (r reading) doubtedNames(doubts []Doubt, x attributes.Attribute, held []str
 // unprintedIsSilent reports whether x holds only what the document prints, so
 // that with nothing printed there is no question to put.
 func unprintedIsSilent(a attributes.Attribute) bool {
-	return a.Kind == attributes.ID || a.Kind == attributes.Amount || a.Builtin == "number"
+	return a.Kind == attributes.ID || a.Kind == attributes.Amount || a.Kind == attributes.Date || a.Builtin == "number"
 }

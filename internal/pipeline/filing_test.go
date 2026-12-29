@@ -200,3 +200,20 @@ func TestADocumentWithAnUnreadPageIsFiledAndMarked(t *testing.T) {
 		t.Fatalf("got %q, want %q", got, want)
 	}
 }
+
+func TestADateThatIsNotPrintedIsLeftEmptyWithoutAQuestion(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 1)
+	e.on(t, "due", "expires")
+	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key IN ('due', 'expires')`)
+	e.fake.set("due", "")
+	e.fake.set("expires", "")
+	e.fake.set("date", "")
+	e.fake.set("confidence", "low")
+	e.fake.set("doubts", []any{
+		offeredDates("2024-03-01", "2024-04-01"),
+		anID{"field": "due", "why": "No day to pay by is printed", "printed": "", "others": []any{}},
+		anID{"field": "expires", "why": "No end is printed", "printed": "", "others": []any{}},
+	})
+	e.status(t, e.file(t, "A recipe for bread"), "ready")
+}

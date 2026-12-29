@@ -738,7 +738,8 @@ test.describe('where a paper takes the envelope’s place', () => {
     }));
     let dropped = false;
     await holds(page, () => (dropped ? [] : [{ subject: 'Letter' }]), {
-      also: () => (dropped ? {} : { needs_look: [], needs_look_total: 0 }),
+      // The only one, so that its card has no row with "Skip" under the answers, where the press would fall on nothing.
+      also: (json) => (dropped ? { needs_look: json.needs_look.filter((d) => d.id === id), needs_look_total: 1 } : { needs_look: [], needs_look_total: 0 }),
     });
     await page.route('**/api/held/9000/drop', (route) => { dropped = true; return route.fulfill({ json: { undo: true } }); });
     let changes = 0;

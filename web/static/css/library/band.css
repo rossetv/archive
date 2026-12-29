@@ -15,6 +15,11 @@
 .l-band-dock button { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; align-content: end; gap: var(--space-6); flex: 0 1 auto; min-width: 48px; height: 64px; padding: 0 6px 2px; border-radius: var(--radius-row); color: var(--colour-text-secondary); font-size: var(--font-size-caption); line-height: 16px; white-space: nowrap; pointer-events: auto; }
 .l-band-dock:where(.l-at-open *) button { transition: color var(--duration-quick); }
 .l-band-name { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+/* Somebody named whole, as one who shares a first name is, takes two lines, so that the two can be told apart. */
+@media (width >= 1260px) {
+  .l-band-dock button.l-band-whole { gap: var(--space-2); height: auto; min-height: 64px; }
+  .l-band-whole .l-band-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 13px; text-align: center; white-space: normal; overflow-wrap: anywhere; }
+}
 .l-band-dock button > :first-child { transition: transform var(--duration-standard) var(--easing-spring); }
 @media (hover: hover) {
   .l-band-dock button:hover { color: var(--colour-text-primary); }

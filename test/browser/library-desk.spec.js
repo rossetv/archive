@@ -465,6 +465,21 @@ test('two who share a first name are named whole on the desk, anyone else by the
   await expect(said.filter({ hasText: 'Robin' })).toHaveText(['Robin']);
 });
 
+test('long names that share a first name stay inside the faces’ row, and More with them', async ({ page }) => {
+  const names = ['Alexandrina Featherstonehaugh', 'Alexandrina Featherington', 'Alexandrina Fotheringay', 'Alexandrina Featherby', 'Alexandrina Feld'];
+  await deskAs(page, (d) => ({ ...d, people: names.map((name, i) => ({ id: i + 1, name, count: 9 - i })) }));
+  await page.goto('/#/library');
+  await expect(page.getByRole('button', { name: '2 more people' })).toBeVisible();
+  // Everything that is drawn of a face lies within the row, and the row within the window.
+  const outside = () => page.locator('.l-desk-faces').evaluate((row) => {
+    const box = row.getBoundingClientRect();
+    const out = (el) => { const r = el.getBoundingClientRect(); return r.left < box.left - 1 || r.right > box.right + 1; };
+    return [...row.querySelectorAll('.l-desk-face, .l-desk-face > span')].filter(out).length + (box.right > document.documentElement.clientWidth ? 1 : 0);
+  });
+  await expect.poll(outside).toBe(0);
+  await noSidewaysScroll(page);
+});
+
 const twoSams = (page) => renamed(page, /\/api\/(users|collections|collection-rules|invites)(\?|$)/, { Alex: 'Sam Reed', Sam: 'Sam Okafor' });
 const settings = (page, name) => page.getByRole('dialog', { name, exact: true });
 

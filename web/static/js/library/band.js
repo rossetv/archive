@@ -274,15 +274,15 @@ const folderName = (id) => (M.ctx.me().collections || []).find((c) => c.id === i
 
 const thing = (cls, ...kids) => h('span', { class: cls, 'aria-hidden': 'true' }, kids);
 
-function button({ key, name, pic, current, fn, from, label, more }) {
+function button({ key, name, pic, current, fn, from, label, more, whole }) {
   return h('button', {
-    type: 'button', 'data-nav': true, 'data-key': key, 'aria-label': label, 'aria-current': current ? 'true' : null,
+    type: 'button', class: whole && 'l-band-whole', 'data-nav': true, 'data-key': key, 'aria-label': label, 'aria-current': current ? 'true' : null,
     'aria-haspopup': more ? 'menu' : null, 'aria-expanded': more ? 'false' : null, 'data-from': from && JSON.stringify(from),
     onclick: (e) => fn(e.currentTarget),
     // Only for a name that is cut: a label or the name itself says the others.
     onpointerenter: (e) => {
       const said = e.currentTarget.lastChild;
-      e.currentTarget.title = said.scrollWidth > said.clientWidth ? name : '';
+      e.currentTarget.title = said.scrollWidth > said.clientWidth || said.scrollHeight > said.clientHeight ? name : '';
     },
   }, pic, h('span', { class: 'l-band-name' }, name));
 }
@@ -303,8 +303,9 @@ function drawDock() {
       key: `folder-${f.id}`, name: f.name, pic: folder({ id: f.id, name: f.name, documents: f.count }, '', { fly: false }),
       current: is('folder', f.id), from: { folder: f.id }, fn: (el) => open({ collection: f.id }, el),
     });
+    const faceName = (p) => shortName(p.name, faces.map((x) => x.name));
     const faceButton = (p) => button({
-      key: `face-${p.id}`, name: shortName(p.name, faces.map((x) => x.name)), label: p.name, pic: face(p, 'm', { fly: false }),
+      key: `face-${p.id}`, name: faceName(p), label: p.name, pic: face(p, 'm', { fly: false }), whole: faceName(p).includes(' '),
       current: is('face', p.id), from: { face: p.id }, fn: (el) => open({ person: p.id }, el),
     });
     // What is left over, behind one button that names it all.

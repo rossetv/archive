@@ -146,7 +146,9 @@ export function stack(changes, { desk = false, tilt = 0, line = whole(changes) }
       return el;
     }),
     n > listed.length && h('button', { type: 'button', class: 'btn dk-more', 'data-key': 'more', 'data-f': `m-${key}`, onclick: set('all') }, `Show ${n - listed.length} more`),
-    h('button', { type: 'button', class: 'btn small ghost dk-hide chg-line', 'data-key': 'hide', 'data-f': `f-${key}`, 'data-act': 'fold', 'aria-expanded': 'true', 'aria-label': `Hide: ${text}`, onclick: set(false) }, 'Hide'));
+    // In a row of its own, so that it is not read as hiding what comes after the group.
+    h('div', { class: 'dk-hiderow', 'data-box': '', 'data-key': 'hide' },
+      h('button', { type: 'button', class: 'btn small ghost dk-hide chg-line', 'data-key': 'hidden', 'data-f': `f-${key}`, 'data-act': 'fold', 'aria-expanded': 'true', 'aria-label': `Hide: ${text}`, onclick: set(false) }, 'Hide')));
 }
 
 // The newest lines that fit n columns. A wide note takes two, and is kept before the others.

@@ -235,12 +235,15 @@ function renderChrome() {
 
   const u = state.me.user || {};
   const recovering = Boolean(state.me.recovery);
+  // What has the keyboard in the bar keeps it: the account button is put back, the others are made anew.
+  const held = parts.top.contains(document.activeElement) && [...document.activeElement.classList].filter((c) => c !== 'on');
   const topbar = clear(parts.top);
   topbar.append(h('a', { class: 'brand', href: recovering ? '#/settings/account' : '#/library' }, h('span', { class: 'brand-mark', 'aria-hidden': 'true' }), 'Archive'));
   topbar.append(h('div', { class: 'top-end' },
     !recovering && healthPill(),
     !recovering && can('upload') && h('button', { type: 'button', class: 'top-tool glass add', 'aria-label': 'Upload', onclick: openPicker }, icon('upload', 's'), h('span', { class: 'lbl' }, 'Upload')),
     accountButton(u)));
+  if (held) topbar.querySelector(`.${held.join('.')}`)?.focus({ preventScroll: true });
 
   // A recovery session may fix sign-in and nothing else.
   const tabs = recovering ? [['settings', 'Settings']] : [['library', 'Library']];

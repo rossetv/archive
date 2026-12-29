@@ -85,6 +85,28 @@ test('a pick that the filters hide is said and not acted on', async ({ page }) =
   await expect(bar(page).getByText('not shown here')).toBeHidden();
 });
 
+test('on a phone More stands whole under a message while a pick is not shown', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a wider screen’s menu drops from its button');
+  const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
+  const bill = documents.find((d) => d.type?.name === 'Bill');
+  const other = documents.find((d) => d.type && d.type.name !== 'Bill');
+  await open(page);
+  await run(page, 'start');
+  for (const d of [bill, other]) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
+  await page.evaluate((id) => window.appModule('./library/state.js').then((m) => m.narrow('type', id)), bill.type.id);
+  await expect(bar(page)).toContainText('1 not shown here');
+  await button(page, 'Move').click();
+  await page.getByRole('menuitem').first().click();
+  await expect(page.locator('.toast').getByRole('button', { name: 'Undo' })).toBeVisible();
+  await button(page, 'More').click();
+  await expect(item(page, 'Read the text again')).toBeEnabled();
+  // The messages end above it, instead of stretching down the screen and leaving it a strip at the foot.
+  const bottom = (el) => el.getBoundingClientRect().bottom;
+  await expect.poll(async () => await page.locator('.toasts').evaluate(bottom) <= (await menu(page).boundingBox()).y).toBe(true);
+  await expect(item(page, 'Search')).toBeInViewport({ ratio: 1 });
+  await expect(item(page, 'Read the text again')).toBeInViewport({ ratio: 1 });
+});
+
 test('Drop forgets the picks that are not shown', async ({ page }) => {
   const { documents } = await (await page.request.get('/api/documents?limit=60')).json();
   const bill = documents.find((d) => d.type?.name === 'Bill');

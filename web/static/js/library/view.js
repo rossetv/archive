@@ -79,12 +79,19 @@ function build(host) {
     paper: h('div', { class: 'l-view-full' }),
     prev: turn(-1, 'Previous paper', 'chevron-left'),
     next: turn(1, 'Next paper', 'chevron-right'),
+    // The page asked for, the one on the paper, the one on its way, and those fetched ahead.
+    page: 1, showing: 1, pages: 0, coming: null, ahead: new Map(),
+    up: h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Previous page', 'data-nav': true, onclick: () => turnPage(-1) }, icon('chevron-left', 's')),
+    at: h('span', { role: 'status' }),
+    down: h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Next page', 'data-nav': true, onclick: () => turnPage(1) }, icon('chevron-right', 's')),
   };
+  v.pager = h('div', { class: 'l-view-pager', hidden: true }, v.up, v.at, v.down);
   v.veil = h('div', { class: 'l-view-veil', onclick: () => closePaper() });
   v.side = h('div', { class: 'l-view-side' }, h('div', { class: 'l-view-top' }, v.count, v.cross), v.title, v.when, v.fee, v.ask, v.facts);
   v.box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title' },
     v.veil, h('div', { class: 'l-view-mid' }, v.prev, v.paper, v.next, v.side));
   swipe(v.paper);
+  press(v);
   host.append(v.box);
   up = v;
   // The page beneath stays where it was.
@@ -244,10 +251,33 @@ async function step(by) {
 function onKey(e) {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (document.querySelector('.menu, .overlay') || e.target.closest?.('input, textarea, select, [contenteditable="true"]')) return;
+  // Up and down turn the paper's own pages, but for a window so low that they are needed to scroll.
+  const { box } = up;
+  const scrolls = box.scrollHeight > box.clientHeight + 1;
+  const page = { PageUp: -1, PageDown: 1, ...(!scrolls && { ArrowUp: -1, ArrowDown: 1 }) }[e.key];
+  if (page && up.pages > 1) {
+    e.preventDefault();
+    turnPage(page);
+    return;
+  }
   const by = { ArrowLeft: -1, p: -1, ArrowRight: 1, n: 1 }[e.key];
   if (!by) return;
   e.preventDefault();
   step(by);
+}
+
+// A press on the paper turns it to the next page, and the last to the first. A drag or a selection is no press.
+function press(v) {
+  let from = null;
+  // Read as the press begins: on bare paper the browser lets the words go before the click comes.
+  v.paper.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY, words: !getSelection().isCollapsed }; });
+  v.paper.addEventListener('click', (e) => {
+    if (!e.target.closest('.l-view-paper') || e.target.closest('.l-view-unloaded')) return;
+    if (from && Math.hypot(e.clientX - from.x, e.clientY - from.y) > 6) return;
+    // A press with words selected only lets them go. On its picture the paper does not do that by itself.
+    if (from?.words || !getSelection().isCollapsed) return getSelection().removeAllRanges();
+    turnPage(v.page < v.pages ? 1 : 1 - v.page);
+  });
 }
 
 function swipe(el) {
@@ -320,22 +350,107 @@ function passOver(v, id, way) {
 const pageOfMatch = (row) => row?.match?.page || 1;
 
 function picture(v, d) {
-  const page = pageOfMatch(v.row);
   const shown = d && d.status !== 'processing' && d.cause !== 'locked' && d.pages > 0;
-  const key = `${v.id} ${d?.pages || 0} ${shown ? page : d?.cause || d?.status || ''}`;
+  const key = `${v.id} ${d?.pages || 0} ${shown ? pageOfMatch(v.row) : d?.cause || d?.status || ''}`;
   if (v.paged === key) return;
   v.paged = key;
+  const page = Math.min(pageOfMatch(v.row), d?.pages || 1);
+  Object.assign(v, { page, showing: page, pages: shown ? d.pages : 0, coming: null, ahead: new Map() });
   const sheet = h('div', { class: 'l-view-paper', 'aria-hidden': 'true' });
   const pages = d?.pages || 0;
   v.paper.replaceChildren(...[pages > 2 && h('span', { class: 'l-view-under l-view-under-2', 'aria-hidden': 'true' }),
-    pages > 1 && h('span', { class: 'l-view-under', 'aria-hidden': 'true' }), sheet].filter(Boolean));
+    pages > 1 && h('span', { class: 'l-view-under', 'aria-hidden': 'true' }), sheet, v.pager].filter(Boolean));
+  paged(v);
   if (d?.cause === 'locked') sheet.append(padlock());
   if (!shown) return;
   if (page === 1) {
     const soft = standIn(v.id);
     if (soft) sheet.append(soft);
   }
-  load1(sheet, pageSrc(v.id, page, pageWidth(sheet.clientWidth || v.paper.clientWidth || 548)));
+  load1(sheet, srcOf(v, page));
+  fetchAhead(v);
+}
+
+const srcOf = (v, page) => pageSrc(v.id, page, pageWidth(v.paper.clientWidth || 548));
+
+// The pages beside the one shown, so that they are there when they are turned to.
+function fetchAhead(v) {
+  for (const n of [v.page + 1, v.page - 1]) {
+    if (n < 1 || n > v.pages || v.ahead.has(n)) continue;
+    const img = new Image();
+    img.onerror = () => v.ahead.delete(n);
+    img.src = srcOf(v, n);
+    v.ahead.set(n, img);
+  }
+}
+
+// Which page is shown, where there are several.
+function paged(v) {
+  v.pager.hidden = v.pages < 2;
+  v.paper.classList.toggle('turns', v.pages > 1);
+  const words = `Page ${v.page} of ${v.pages}`;
+  if (v.at.textContent !== words) v.at.textContent = words;
+  const on = document.activeElement;
+  v.up.disabled = v.page <= 1;
+  v.down.disabled = v.page >= v.pages;
+  // A button that goes off under the keyboard hands it to the other.
+  if (on === v.up && v.up.disabled) v.down.focus({ preventScroll: true });
+  if (on === v.down && v.down.disabled) v.up.focus({ preventScroll: true });
+}
+
+function turnPage(by) {
+  const v = up;
+  const to = v ? v.page + by : 0;
+  if (!by || to < 1 || to > v.pages) return;
+  v.page = to;
+  paged(v);
+  // One still on its way is no longer wanted.
+  v.coming?.remove();
+  v.coming = null;
+  if (to !== v.showing) bring(v, to);
+  fetchAhead(v);
+}
+
+// The page on the paper stays until the new one has come, and stays if it does not.
+function bring(v, page) {
+  const img = h('img', { alt: '', src: srcOf(v, page) });
+  const sheet = h('div', { class: 'l-view-paper', hidden: true }, img);
+  v.coming = sheet;
+  img.onload = () => {
+    if (v.coming !== sheet) return;
+    v.coming = null;
+    sheet.hidden = false;
+    const by = Math.sign(page - v.showing);
+    v.showing = page;
+    openAt(v);
+    const done = () => { while (sheet.previousElementSibling?.matches('.l-view-paper')) sheet.previousElementSibling.remove(); };
+    if (still()) return done();
+    sheet.animate([{ transform: `translateY(${by * MOTION.leaf.by}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: MOTION.leaf.ms, easing: spring() }).finished.then(done, done);
+  };
+  img.onerror = () => {
+    if (v.coming !== sheet) return;
+    v.coming = null;
+    sheet.remove();
+    v.page = v.showing;
+    paged(v);
+    M.ctx.toast(`Page ${page} didn’t load.`, { kind: 'bad' });
+  };
+  [...v.paper.querySelectorAll('.l-view-paper')].at(-1).after(sheet);
+}
+
+// "Open" goes to the page that is shown.
+function openAt(v) {
+  const a = v.facts.querySelector('[data-key="open"]');
+  if (a && v.doc) a.setAttribute('href', hrefOf(v, v.doc));
+}
+
+function hrefOf(v, d) {
+  const found = docQuery(v.row || d);
+  if (v.pages < 2) return `#/doc/${v.id}${found}`;
+  const query = new URLSearchParams(found);
+  if (v.showing > 1) query.set('page', v.showing);
+  else query.delete('page');
+  return `#/doc/${v.id}${query.size ? `?${query}` : ''}`;
 }
 
 // The page's picture, with a way to ask again where it did not come.
@@ -455,7 +570,7 @@ function fill() {
     details(d),
     h('div', { class: 'l-view-do' },
       can('download') && !d.in_trash && h('a', { class: 'btn primary large', href: `/api/documents/${v.id}/download`, download: '', 'data-nav': true, 'data-key': 'download' }, icon('download', 's'), 'Download'),
-      h('a', { class: ['btn', 'large', !can('download') && 'primary'], href: `#/doc/${v.id}${docQuery(v.row || d)}`, 'data-nav': true, 'data-key': 'open' }, 'Open')),
+      h('a', { class: ['btn', 'large', !can('download') && 'primary'], href: hrefOf(v, d), 'data-nav': true, 'data-key': 'open' }, 'Open')),
     came(d),
   ].filter(Boolean);
   const when = d.status === 'processing' ? 'Being read'
@@ -466,6 +581,7 @@ function fill() {
   v.title.textContent = title(d);
   v.when.textContent = when;
   v.fee.replaceChildren(...money);
+  // First, as "Open" goes to the page it shows.
   picture(v, d);
   const wanted = facts();
   const same = wanted.length === v.facts.children.length && wanted.every((el, i) => el.isEqualNode(v.facts.children[i]));

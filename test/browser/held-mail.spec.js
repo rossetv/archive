@@ -172,6 +172,23 @@ test('a discard answered after Activity was left and opened again shows no error
   await expect(toast(page)).toHaveCount(1);
 });
 
+test('a discarded letter that is brought back lies on top again', async ({ page }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
+  await page.route(/\/api\/held\/\d+\/(un)?drop$/, (route) => {
+    const [id, op] = route.request().url().split('/').slice(-2);
+    if (op === 'drop') gone.add(Number(id));
+    else gone.delete(Number(id));
+    return route.fulfill(op === 'drop' ? { json: { undo: true } } : { status: 204 });
+  });
+  await page.goto('/#/activity');
+  const top = post(page).locator('.dk-envs button').first();
+  await press(page, button(post(page), 'Discard'));
+  await expect(top).toHaveAccessibleName(/Second/);
+  await button(toast(page), 'Undo').click();
+  await expect(top).toHaveAccessibleName(/First/);
+});
+
 test('a second drop keeps the first one’s Undo, by keyboard too', async ({ page }) => {
   const gone = new Set();
   await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));

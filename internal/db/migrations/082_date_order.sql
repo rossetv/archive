@@ -13,11 +13,13 @@ CREATE INDEX date_answers_form  ON date_answers(form);
 CREATE INDEX date_answers_batch ON date_answers(batch);
 
 -- Undone on another paper it filed, an answer files no more, but the paper it was given on still speaks against an opposite one.
+-- That paper holds an entry about its date, or, where the date was only accepted, one about what was put right along with it.
 CREATE TRIGGER date_answers_undone AFTER UPDATE OF undone_at ON history
-WHEN NEW.undone_at IS NOT NULL AND NEW.batch IS NOT NULL AND NEW.field IN ('date', 'confirmed')
+WHEN NEW.undone_at IS NOT NULL AND NEW.batch IS NOT NULL
 BEGIN
     UPDATE date_answers SET asked = 0 WHERE batch = NEW.batch AND document_id <> NEW.document_id;
-    DELETE FROM date_answers WHERE batch = NEW.batch AND document_id = NEW.document_id;
+    DELETE FROM date_answers WHERE batch = NEW.batch AND document_id = NEW.document_id AND NOT EXISTS (SELECT 1 FROM history
+        WHERE batch = NEW.batch AND document_id = NEW.document_id AND field IN ('date', 'confirmed') AND undone_at IS NULL);
 END;
 
 -- An answer that goes with its paper may be the one that spoke against the others, so the form is asked about anew.

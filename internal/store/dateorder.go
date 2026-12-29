@@ -188,10 +188,6 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 	return q, nil
 }
 
-// unsaid is the reason of a document whose reading was in doubt and did not say
-// of what.
-const unsaid = "The details may be wrong"
-
 // waitsForOrder is the question of a document that waits to be told whether its
 // date is day or month first, else nil. With only, it waits for nothing else.
 func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
@@ -219,7 +215,12 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 			return nil, nil
 		}
 		// Its reason may be about something that no question names.
-		if d.reason != doubts[i].Why && d.reason != unsaid {
+		set, err := e.attrs()
+		if err != nil {
+			return nil, err
+		}
+		left := classify.Stored(set, d.reason, doubts)
+		if left.Settle(func(string) bool { return true }, func(string) bool { return false }) {
 			return nil, nil
 		}
 	}
@@ -274,12 +275,13 @@ func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, e
 
 // tookBack reports whether a person undid what Archive took the date of the
 // document to be, which is then theirs to say. Undone together with the answer
-// that filed it, it is not.
+// that filed it, or after that, it is not.
 func (e *editor) tookBack(id int64) (yes bool, err error) {
 	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
 		WHERE h.document_id = ? AND h.note IS NOT NULL AND h.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history a
-			WHERE a.batch = h.batch AND a.document_id <> h.document_id AND a.note IS NULL AND a.field IN ('date', 'confirmed')
-				AND a.undone_at = h.undone_at))`, id).Scan(&yes)
+			WHERE a.batch = h.batch AND a.document_id <> h.document_id AND a.note IS NULL AND a.undone_at <= h.undone_at
+				AND NOT EXISTS (SELECT 1 FROM history o WHERE o.batch = a.batch AND o.document_id = a.document_id
+					AND o.field IN ('date', 'confirmed') AND (o.undone_at IS NULL OR o.undone_at > h.undone_at))))`, id).Scan(&yes)
 	return yes, err
 }
 
@@ -480,7 +482,7 @@ func (s *Store) dateOrder(ctx context.Context, p authz.Principal, id int64) (*ap
 	err := s.db.R.QueryRowContext(ctx, `SELECT h.batch, h.note LIKE ? || '%', COUNT(DISTINCT d.id) FROM history a
 		JOIN history h ON h.batch = a.batch AND h.document_id <> a.document_id AND h.note IS NOT NULL AND h.undone_at IS NULL
 		JOIN documents d ON d.id = h.document_id
-		WHERE a.document_id = ? AND a.note IS NULL AND a.field IN ('date', 'confirmed')
+		WHERE a.document_id = ? AND a.note IS NULL
 			AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = 'date' AND o.id > h.id AND o.undone_at IS NULL)
 			AND `+vis+` GROUP BY h.batch ORDER BY MAX(a.id) DESC LIMIT 1`, append([]any{readDayFirst, id}, args...)...).
 		Scan(&out.Batch, &out.DayFirst, &out.Others)

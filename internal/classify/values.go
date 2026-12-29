@@ -364,18 +364,18 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
-	aboutDate := undated && speaksOfDate(r.Reason, date)
-	if date != nil || aboutDate {
+	overDate := undated && aboutDate(r.Reason, date)
+	if date != nil || overDate {
 		r.NoDate = &DateQuestion{Doubt: date}
-		if aboutDate {
+		if overDate {
 			r.NoDate.Reason = r.Reason
 		}
 	}
 	switch {
-	case len(kept) > 0 && r.NoDate != nil:
+	case len(kept) > 0 && undated:
 		// The questions left speak for themselves.
 		r.Reason = ""
-	case len(kept) == 0 && (aboutDate || r.lowOverNothing(undated, byPerson)):
+	case len(kept) == 0 && (overDate || r.lowOverNothing(undated, byPerson)):
 		r.Low, r.Reason = false, ""
 	}
 	// A low reading waits even where nothing of it is asked about, unless a
@@ -385,32 +385,34 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	return r.NeedsLook
 }
 
+// DateMissing is why a document without a date waits where nothing else was said.
+const DateMissing = "The date is missing"
+
 var dateWord = regexp.MustCompile(`(?i)\b(dates?|dated|undated)\b`)
 
-// upToDate speaks of how current something is, not of a date.
-var upToDate = regexp.MustCompile(`(?i)\bup[ -]to[ -]date\b`)
+// notADate speaks of how current something is, not of a date.
+var notADate = regexp.MustCompile(`(?i)\b(up[ -]to|out[ -]of|(year|month)[ -]to)[ -]date\b`)
 
-// speaksOfDate reports whether reason, why a document without a date was to
-// wait, is about that date. date is the doubt about it, or nil.
-func speaksOfDate(reason string, date *Doubt) bool {
-	return date != nil && (reason == "" || reason == date.Why) || dateWord.MatchString(upToDate.ReplaceAllString(reason, ""))
+// aboutDate reports whether reason, why a document without a date was to wait,
+// is about that date. date is the doubt about it: without one, a reason that
+// mentions a date may be about anything.
+func aboutDate(reason string, date *Doubt) bool {
+	if date == nil {
+		return reason == DateMissing
+	}
+	return reason == "" || reason == DateMissing || reason == date.Why || dateWord.MatchString(notADate.ReplaceAllString(reason, ""))
 }
 
 // lowOverNothing reports whether all that made the reading low is what the
 // document does not print, so that there is nothing to look at.
 func (r *Result) lowOverNothing(undated bool, byPerson func(key string) bool) bool {
+	isSilent := func(is func(Doubt) bool) bool { return slices.ContainsFunc(r.silent, is) }
 	if len(r.silent) == 0 || slices.ContainsFunc(r.named, func(key string) bool {
-		return !byPerson(key) && (!undated || key != "date") && !slices.ContainsFunc(r.silent, func(d Doubt) bool { return d.Field == key })
+		return !byPerson(key) && (!undated || key != "date") && !isSilent(func(d Doubt) bool { return d.Field == key })
 	}) {
 		return false
 	}
-	return r.Reason == "" || slices.ContainsFunc(r.silent, func(d Doubt) bool {
-		a, _ := r.asked.ByKey(d.Field)
-		if a.Kind == attributes.Date {
-			return speaksOfDate(r.Reason, &d)
-		}
-		return r.Reason == d.Why || a.Kind == attributes.Amount && regexp.MustCompile(`(?i)\b`+regexp.QuoteMeta(a.Name)+`\b`).MatchString(r.Reason)
-	})
+	return r.Reason == "" || isSilent(func(d Doubt) bool { return r.Reason == d.Why })
 }
 
 // Stored is the reading that a filed document without a date waits on, for Settle

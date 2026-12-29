@@ -30,7 +30,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 When Archive is not sure or can hardly read a scan, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
 
-A paper with no date of its own is filed without one, under **No date** and with no question. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. Where it saw dates and took none for the paper's own, the paper's **History** names them, and **Undo** there asks you.
+A paper with no date of its own is filed without one, under **No date** and with no question. If the AI was unsure of its reading as a whole, the paper still needs a look, but not for its date. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. Where it saw dates and took none for the paper's own, the paper's **History** names them, and **Undo** there asks you.
 
 Typed notes, stamps, highlights and filled-in form fields on a PDF are shown as part of the page. A page with a typed note, a stamp, a struck-out line, a filled field or a ticked box is read from its picture, as a scan is; highlights, underlining and comment icons alone do not change how a page is read. A note that carries no appearance of its own in the file (nothing saying how it is drawn) may not show in Archive; typed text of that kind does not. Where one filed before Archive could do this carries any, open it and press **More actions**, **Read the text again**.
 

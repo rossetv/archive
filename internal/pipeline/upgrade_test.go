@@ -127,7 +127,7 @@ func TestOnlyAPaperThatWaitsForADateItDoesNotHaveIsReleased(t *testing.T) {
 
 func TestAReleasedPaperWaitsOnlyForWhatANewReadingWouldAsk(t *testing.T) {
 	const (
-		blank   = "The date line is blank, so the document date is unknown."
+		blank   = "Most of the page is unreadable, including the date"
 		pages   = "No issue date is shown, and pages 4 and 5 are not in the text."
 		scan    = "Half of the page is illegible"
 		date    = `{"field":"date","why":"No issue day appears on the pages provided.","others":[{"value":"2026-02-03","printed":"3 February"},{"value":"2026-03-04"}]}`
@@ -142,7 +142,7 @@ func TestAReleasedPaperWaitsOnlyForWhatANewReadingWouldAsk(t *testing.T) {
 		want, says             string
 		back                   string // the reason after Undo, where not the one before
 	}{
-		"no doubt named":         {blank, "", "", "ready|||0|", "Marked as having no date. The date line is blank, so the document date is unknown", ""},
+		"no doubt named":         {blank, "", "", "needs_look|retry|" + blank + "|1|", "Marked as having no date", "The date is missing"},
 		"a doubt in other words": {pages, "[" + bare + "]", "", "ready|||0|", seen, ""},
 		"a person to name": {"The date is unclear.", "[" + date + "," + person + "]", "",
 			"needs_look|retry|Two people are named.|1|[" + person + "]", seen + ". Seen on the paper: 3 Feb 2026 and 4 Mar 2026", ""},

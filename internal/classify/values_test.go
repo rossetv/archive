@@ -62,15 +62,17 @@ func TestAnUndatedPaperIsFiledUnlessSomethingBesideItsDateIsUnclear(t *testing.T
 		want   string // the reason it waits with
 		asks   string
 	}{
-		"no doubt named":              {"The date line is blank, so the document date is unknown.", nil, false, "", ""},
+		"the fixed sentence":          {"The date is missing", nil, false, "", ""},
+		"unreadable, with the date":   {"Most of the page is unreadable, including the date", nil, true, "Most of the page is unreadable, including the date", ""},
 		"a reason in other words":     {"No issue date is shown, and pages 4 and 5 are not in the text.", []any{date}, false, "", ""},
-		"in capitals":                 {"Neither signed nor DATED", nil, false, "", ""},
+		"in capitals":                 {"Neither signed nor DATED", []any{date}, false, "", ""},
 		"the doubt's own words":       {"No issue day appears on the pages provided", []any{date}, false, "", ""},
 		"no reason but the doubt":     {"", []any{date}, false, "", ""},
 		"nothing said at all":         {"", nil, true, "", ""},
 		"about something else":        {illegible, []any{date}, true, illegible, ""},
 		"something not up to date":    {"The meter reading is not up to date", []any{date}, true, "The meter reading is not up to date", ""},
-		"no word of its own":          {"The mandate is torn", nil, true, "The mandate is torn", ""},
+		"something out of date":       {"The certificate is out-of-date and torn", []any{date}, true, "The certificate is out-of-date and torn", ""},
+		"totals of the year to date":  {"The year-to-date totals are smudged", []any{date}, true, "The year-to-date totals are smudged", ""},
 		"a person doubted too":        {"The date is unclear", []any{date, person}, true, "", "person"},
 		"a sender doubted, no date":   {"The date is unclear", []any{sender}, true, "", "sender"},
 		"a type that is not asked of": {illegible, []any{date, doubt("type", "It may be a bill")}, true, illegible, ""},
@@ -106,12 +108,12 @@ func TestALowReadingOverADetailThatIsNotPrintedIsFiled(t *testing.T) {
 		doubts []any
 		waits  bool
 	}{
-		"an amount":                {"The amount is nowhere on it", []any{total}, false},
-		"when it runs out":         {"No expiry date is shown", []any{end}, false},
-		"no reason given":          {"", []any{total, end}, false},
-		"about something else":     {illegible, []any{total, end}, true},
-		"a word for a date of two": {"No expiry date is shown", []any{total}, true},
-		"tags left empty too":      {"", []any{total, doubt("tag", "Two tags fit")}, true},
+		"the doubt's own words": {"No total is printed", []any{total, end}, false},
+		"its name in passing":   {"Unreadable, including the amount", []any{total}, true},
+		"a date in passing":     {"Unreadable, including the date it expires", []any{end}, true},
+		"no reason given":       {"", []any{total, end}, false},
+		"about something else":  {illegible, []any{total, end}, true},
+		"tags left empty too":   {"", []any{total, doubt("tag", "Two tags fit")}, true},
 	} {
 		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": c.reason, "doubts": c.doubts})
 		if got := r.Settle(everywhere, nobody); got != c.waits || len(r.Doubts) != 0 || got && r.Reason != c.reason {

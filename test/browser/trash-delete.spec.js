@@ -160,3 +160,21 @@ test('a lost answer after a changed Trash does not also say nothing was deleted'
   await expect(sheet(page).getByRole('alert')).toContainText('may or may not have been deleted');
   await expect(sheet(page)).not.toContainText('nothing was deleted');
 });
+
+test('a lost answer is remembered when the Trash changes twice after it', async ({ page, expectError }) => {
+  await open(page, 'changed');
+  await page.route('**/api/trash/empty', (route) => route.fulfill({ status: 504 }), { times: 1 });
+  expectError(504, '/api/trash/empty');
+  expectError(409, '/api/trash/empty');
+  expectError(409, '/api/trash/empty');
+  await empty(page);
+  await confirm(page);
+  await expect(sheet(page).getByRole('alert')).toContainText('may or may not have been deleted');
+  await confirm(page);
+  const said = sheet(page).locator('.td-going p');
+  await expect(said).toContainText('nothing more was deleted');
+  await expect(said).not.toContainText('nothing was deleted');
+  await confirm(page);
+  await expect(said).toContainText('nothing more was deleted');
+  await expect(said).not.toContainText('nothing was deleted');
+});

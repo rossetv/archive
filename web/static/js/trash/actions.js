@@ -330,8 +330,8 @@ export async function remove(id) {
   else if (st) await load();
 }
 
-// since says why the question is being asked a second time.
-export async function empty(since) {
+// since says why the question is being asked a second time; lost, that a try before it was never answered.
+export async function empty(since, lost = false) {
   const mine = st;
   const { ctx } = mine;
   if (deleting) return ctx.toast(DELETING);
@@ -341,7 +341,6 @@ export async function empty(since) {
   let deleted = n;
   let changed = false;
   let dismissed = false;
-  let lost = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: words.deleteAllTitle(n),
@@ -368,7 +367,7 @@ export async function empty(since) {
     const listed = st && await load();
     // A try whose answer was lost may have deleted what was there then.
     const told = lost ? words.NOTHING_MORE : words.NOTHING_DELETED;
-    if (listed && !dismissed && st === mine && mine.total && !busy.size) await empty(told);
+    if (listed && !dismissed && st === mine && mine.total && !busy.size) await empty(told, lost);
     else ctx.toast(told, { kind: 'bad' });
   } else if (done) {
     filed.forget();

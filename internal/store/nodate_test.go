@@ -86,6 +86,77 @@ func TestAnsweringAnUndoneNoDateLeavesTheOtherQuestions(t *testing.T) {
 	}
 }
 
+func TestUndoingTheAnswerToAnUndoneNoDatePutsItsQuestionAgain(t *testing.T) {
+	ctx := context.Background()
+	noDate := func(s *Store) (api.DocumentResponse, error) { return s.NoDate(ctx, boss, 1) }
+	aDate := func(s *Store) (api.DocumentResponse, error) {
+		return s.Edit(ctx, boss, 1, api.PatchRequest{Date: str("2026-02-03")})
+	}
+	const asked = `needs_look/date/The date is unclear/0[{"field":"date","why":"No day is printed"}`
+	const beside = `,{"field":"sender","why":"It is a guess"}`
+	for name, c := range map[string]struct {
+		answer    func(*Store) (api.DocumentResponse, error)
+		alone     bool // no other question is open
+		want, end string
+	}{
+		"no date":        {noDate, false, asked + beside + "]", doubtedState},
+		"a date":         {aDate, false, asked + beside + "]", doubtedState},
+		"no date, alone": {noDate, true, asked + "]", settledState},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := undated(t)
+			if c.alone {
+				exec(t, s, "UPDATE documents SET status = 'ready', step = '', reason = '', doubts = '' WHERE id = 1")
+			}
+			all := func() string {
+				return state(t, s) + one[string](t, s, "SELECT doubts FROM documents WHERE id = 1")
+			}
+			if _, err := s.Undo(ctx, boss, 900); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				doc, err := c.answer(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got := state(t, s); got != c.end {
+					t.Fatalf("answered: %s, want %s", got, c.end)
+				}
+				if _, err := s.Undo(ctx, boss, doc.Wrote[0]); err != nil {
+					t.Fatal(err)
+				}
+				if got := all(); got != c.want {
+					t.Fatalf("undone: %s, want %s", got, c.want)
+				}
+			}
+		})
+	}
+}
+
+func TestPuttingBackAnAnswerAboutTheDateLeavesTheOtherQuestions(t *testing.T) {
+	ctx := context.Background()
+	s := undated(t)
+	if _, err := s.Undo(ctx, boss, 900); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.NoDate(ctx, boss, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude := boss
+	claude.ViaClaude = true
+	_, batch, err := s.UndoAsOne(ctx, claude, doc.Wrote[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UndoBatch(ctx, boss, batch); err != nil {
+		t.Fatal(err)
+	}
+	if got := state(t, s); got != doubtedState {
+		t.Errorf("put back: %s, want %s", got, doubtedState)
+	}
+}
+
 func TestNoDateIsNotUndoneWhilePagesAreUnread(t *testing.T) {
 	ctx := context.Background()
 	s := undated(t)

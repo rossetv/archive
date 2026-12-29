@@ -165,7 +165,7 @@ function choose(change) {
 }
 
 function radio(name, value, f, ...children) {
-  return h('button', { type: 'button', role: 'radio', 'data-f': f, onclick: () => choose({ [name]: value }) }, ...children);
+  return h('button', { type: 'button', role: 'radio', 'data-f': f, onclick: guarded(() => choose({ [name]: value })) }, ...children);
 }
 
 // is: which of the values, in the order of the children, is chosen; said() asks it again each time.

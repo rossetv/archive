@@ -590,10 +590,31 @@ test('the next email starts at the first person, whoever the one before was file
     return route.fulfill({ json: { documents_filed: 1 } });
   });
   await page.goto('/#/activity/9000');
-  await radio(panel(page), 'Sam').click();
+  await press(page, radio(panel(page), 'Sam'));
   await press(page, button(panel(page), 'File once'));
   await expect(panel(page).getByRole('heading', { name: 'Two' })).toBeVisible();
   expect(as).toBe(2);
+  await expect(radio(panel(page), 'Alex')).toBeChecked();
+});
+
+test('a press on a face just as the next email takes the place does not choose as whom that one is filed', async ({ page }) => {
+  let gone = false;
+  await holds(page, () => [{ id: 9000, subject: 'Taken' }, { id: 9001, subject: 'Still here' }].slice(gone ? 1 : 0));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users: ['Alex', 'Sam'].map((name, i) => ({ id: i + 1, name, may_upload: true })) } }));
+  await page.goto('/#/activity/9000');
+  await expect(radio(panel(page), 'Sam')).toBeVisible();
+  gone = true;
+  // Presses as soon as the next email is drawn, before it can have been seen.
+  await page.evaluate(() => new Promise((resolve) => {
+    const look = new MutationObserver(() => {
+      if (document.querySelector('.dk-letter h3')?.textContent !== 'Still here') return;
+      look.disconnect();
+      document.querySelector('.dk-who [data-f="as-2"]').click();
+      resolve();
+    });
+    look.observe(document.body, { subtree: true, childList: true });
+    dispatchEvent(new Event('focus'));
+  }));
   await expect(radio(panel(page), 'Alex')).toBeChecked();
 });
 

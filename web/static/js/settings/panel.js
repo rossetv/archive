@@ -36,7 +36,7 @@ import { replace } from '../router.js';
 import { cover, uncovered } from '../steps.js';
 import { closed, initialFocus, join, onEnter } from '../sheet.js';
 import { addCleanup, destroy as cleanUp, holdHere, say, sentence } from './ui.js';
-import { fit } from './grow.js';
+import { fit, phone } from './grow.js';
 import { drawnAnew, leaveQuestion, words as keepWords } from './save.js';
 
 const SLOW_MS = 333; // a save quicker than this is not told of
@@ -606,6 +606,8 @@ export function makePanel(host) {
 
   const resized = () => fit(view);
   addEventListener('resize', resized);
+  // WebKit tells of the resize before the query has changed.
+  phone.addEventListener('change', resized);
 
   const view = {
     p, area: host.area, scrim, shell, face, title,
@@ -629,6 +631,7 @@ export function makePanel(host) {
       removeEventListener('keydown', onKey, true);
       removeEventListener('focusin', onStray);
       removeEventListener('resize', resized);
+      phone.removeEventListener('change', resized);
       guards.forEach((type) => removeEventListener(type, warn));
       inputs.forEach((type) => removeEventListener(type, unpress, true));
       clearTimeout(slow);

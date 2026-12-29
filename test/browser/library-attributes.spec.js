@@ -17,6 +17,10 @@ async function choose(page, query = '?sort=newest') {
   const counted = page.waitForResponse((r) => r.url().includes('/api/facets'));
   await page.goto(`/#/library${query}`);
   await counted;
+  return openPanel(page);
+}
+
+async function openPanel(page) {
   await page.evaluate(async () => (await window.appModule('library/more.js')).openMore(document.getElementById('q')));
   const panel = page.getByRole('dialog', { name: 'Choose papers' });
   await expect(panel.getByRole('heading', { name: 'Date on the paper' })).toBeVisible();
@@ -40,8 +44,10 @@ test('a picked sender opens the accounts on its own, and a picked account stays 
   await account.getByRole('button', { name: /1234 5678/ }).click();
   await show(panel).click();
   await expect(page).toHaveURL(/account=\d+/);
+  const counted = page.waitForResponse((r) => r.url().includes('/api/facets'));
   await page.reload();
-  panel = await choose(page, page.url().slice(page.url().indexOf('?')));
+  await counted;
+  panel = await openPanel(page);
   await expect(own(panel, 'account').getByRole('button', { name: /1234 5678/ })).toHaveAttribute('aria-pressed', 'true');
 });
 

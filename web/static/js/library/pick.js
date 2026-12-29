@@ -560,17 +560,16 @@ function openAt(anchorEl, items, head) {
 }
 
 // A field and the values under it, in the place the menu stood. Values are read from the server, the commonest first.
-// rows: values already known, instead. field: false shows the list alone. top: how many while nothing is typed.
+// rows: values already known, instead. top: how many while nothing is typed.
 // create: offers the typed name as a new value. none: offers leaving the field empty.
 // An account is picked and made by an ID, which choose gets in place of the value's own id, and after it
 // whether the account was only picked: the ID not typed.
-function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, counts = true, add: more, create, none, choose, picture }) {
-  const input = field && h('input', { class: 'field compact', type: 'search', autocomplete: 'off', placeholder: hint, 'aria-label': hint });
+function finder(anchorEl, { a, heading, hint, rows, top = 7, counts = true, create, none, choose, picture }) {
+  const input = h('input', { class: 'field compact', type: 'search', autocomplete: 'off', placeholder: hint, 'aria-label': hint });
   const out = h('div', { class: 'l-pick-results' }, h('p', { class: 'm-title' }, 'Loading…'));
   const head = h('div', { class: 'l-pick-finder' }, heading && h('div', { class: 'm-title' }, heading),
-    input && h('div', { class: 'm-new' }, input), out,
-    none && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); none.fn(); } }, icon('close', 's'), h('span', null, none.label))],
-    more && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); more.fn(); } }, icon('plus', 's'), h('span', null, more.label))]);
+    h('div', { class: 'm-new' }, input), out,
+    none && [h('div', { class: 'm-sep' }), h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); none.fn(); } }, icon('close', 's'), h('span', null, none.label))]);
   let timer;
   let latest = 0;
   let drawn = null; // the text the rows stand for
@@ -583,7 +582,7 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
   const bare = (id) => id.replace(/[\s.\p{Pd}]/gu, '').toUpperCase();
   const fill = async () => {
     const mine = ++latest;
-    const typed = input ? input.value.trim() : '';
+    const typed = input.value.trim();
     let values = rows;
     try {
       values ||= (await M.ctx.api.get(`/api/values/${a.key}?q=${encodeURIComponent(typed)}`)).values || [];
@@ -629,25 +628,23 @@ function finder(anchorEl, { a, heading, hint, field = true, rows, top = 7, count
     if (sure) first?.click();
     else first?.focus();
   };
-  if (input) {
-    input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
-    input.addEventListener('keydown', (e) => {
-      // Tab stays in the menu, and so do the arrows in the field until the values have come.
-      if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        // A key held down is one press.
-        if (!e.repeat) takeFirst();
-      }
-    });
-  }
+  input.addEventListener('input', () => { enter++; clearTimeout(timer); timer = setTimeout(fill, 150); });
+  input.addEventListener('keydown', (e) => {
+    // Tab stays in the menu, and so do the arrows in the field until the values have come.
+    if (e.key === 'Tab' || (e.key.startsWith('Arrow') && !head.parentElement.querySelector('.m-item'))) e.stopPropagation();
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      // A key held down is one press.
+      if (!e.repeat) takeFirst();
+    }
+  });
   // Typing on from a row goes into the field, where a space would else press the row.
   out.addEventListener('keydown', (e) => {
-    if (input && !e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace')) input.focus();
+    if (!e.ctrlKey && !e.metaKey && (e.key.length === 1 || e.key === 'Backspace')) input.focus();
   });
   openAt(anchorEl, [], head);
   // A touch screen keeps the keyboard down until the field is pressed.
-  if (input && !matchMedia('(pointer: coarse)').matches) input.focus();
+  if (!matchMedia('(pointer: coarse)').matches) input.focus();
   fill();
 }
 
@@ -717,12 +714,10 @@ function moveMenu(at) {
 
 function forMenu(at) {
   const a = attr('person');
-  const n = sendable().length;
-  const { add: give } = several(a);
+  const { add: give, create } = several(a);
   finder(at, {
-    a, field: false, top: 0, counts: false, choose: give,
+    a, hint: `Find or add ${some(oneOf(a))}`, top: 0, counts: false, choose: give, create,
     picture: (v) => face(v, 's', { fly: false }),
-    add: { label: 'Add someone…', fn: () => addSeveral(at, a, n) },
   });
 }
 

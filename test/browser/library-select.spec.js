@@ -276,6 +276,24 @@ test('a new tag is typed and given', async ({ page }) => {
   await expect(page.locator('.toast .msg')).toHaveText('Tagged 2 papers “Keep”');
 });
 
+// The people there are, found by the letters typed as the server finds them.
+const people = (page) => page.route('**/api/values/person**', (route) => {
+  const q = new URL(route.request().url()).searchParams.get('q').toLowerCase();
+  return route.fulfill({ json: { values: [{ id: 1, name: 'Sam Example', count: 3 }, { id: 2, name: 'Alex Example', count: 5 }].filter((v) => v.name.toLowerCase().includes(q)) } });
+});
+
+test('For finds a person by the letters typed', async ({ page }) => {
+  await people(page);
+  await open(page);
+  await pickCards(page, 0);
+  await button(page, 'For').click();
+  await expect(item(page, 'Alex Example')).toBeVisible();
+  await menu(page).getByRole('searchbox', { name: 'Find or add a person' }).fill('sam');
+  await expect(item(page, 'Alex Example')).toHaveCount(0);
+  await item(page, 'Sam Example').click();
+  await expect.poll(() => sent).toMatchObject([{ op: 'add_people', value: { id: 1 } }]);
+});
+
 test('Move takes a folder, and is not offered with only one', async ({ page }) => {
   await open(page);
   await pickCards(page, 0);
@@ -473,7 +491,6 @@ test.describe('against the server itself', () => {
     for (const d of two) await page.locator(`.l-open .l-card[data-id="${d.id}"]`).click();
 
     await button(page, 'For').click();
-    await item(page, 'Add someone…').click();
     await page.getByRole('searchbox', { name: 'Find or add a person' }).fill('Sam Example');
     await item(page, 'Add “Sam Example”').click();
     await expect.poll(names).toEqual(['Alex Example, Sam Example', 'Sam Example']);

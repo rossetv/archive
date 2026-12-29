@@ -7,6 +7,7 @@ import * as reads from './reads.js';
 import { held, saveNow, serverForm } from './save.js';
 import { confirmDialog, date, plural, say } from './ui.js';
 import { button, dot, item, part, textButton, tileHead, trouble } from './parts.js';
+import { UNPAID, unpaid } from './advice.js';
 
 const PROVIDERS = { anthropic: 'Anthropic', openai: 'OpenAI' };
 const JOBS = [
@@ -55,7 +56,7 @@ export const tile = {
     const bad = state.problem?.state === 'bad' && state.problem.summary;
     tall = Boolean(bad) || noKeys(s);
     let [tone, word, line] = ['ok', 'Working', s.embed.provider ? 'Reads, files and searches' : 'Reads and files; searches by words'];
-    if (bad) [tone, word, line] = ['bad', 'Stopped', /model/.test(bad) ? here(bad) : KEY_REFUSED.test(bad) ? 'A key was refused' : /out of credit/.test(bad) ? 'Out of credit' : here(bad)];
+    if (bad) [tone, word, line] = ['bad', 'Stopped', /model/.test(bad) ? here(bad) : KEY_REFUSED.test(bad) ? 'A key was refused' : UNPAID.test(bad) ? unpaid(bad).short : here(bad)];
     else if (noKeys(s)) [tone, word, line] = ['warn', 'No key yet', 'Nothing is read without one'];
     else if (!s.read.provider || !s.classify.provider) [tone, word, line] = ['warn', 'Not set up', 'Choose a model'];
     return [tileHead('AI', h('p', { class: ['state', tone === 'bad' && 'bad'] }, dot(tone), word)), h('p', { class: 'sb-quiet', title: line }, line)];
@@ -423,7 +424,7 @@ export const panel = {
           : /^Add/.test(text) ? ['Documents wait until there is one.', 'Add the key']
             : /model/.test(text) ? ['Documents wait, and start again once another model is saved.']
               : KEY_REFUSED.test(text) ? ['Documents wait to be read and filed. They go on by themselves once a new key is saved.', 'Replace the key']
-                : /out of credit/.test(text) ? ['Documents wait, and start again once there is credit and you press Test.', 'Test']
+                : UNPAID.test(text) ? [`${unpaid(text).fix}, then press Test. Documents wait until you do.`, 'Test']
                   : ['Nothing is lost; documents waiting for the AI are tried again.'];
         return trouble(text, next, act && provider && button(act, () => keys[provider][act === 'Test' ? 'test' : 'open'](), 'small'));
       }

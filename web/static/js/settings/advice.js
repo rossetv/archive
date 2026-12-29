@@ -18,13 +18,21 @@ const FROM_REVIEW = 'From your answers';
 const TONE = { broken: 'bad', improve: 'warn' };
 const UNCHECKED = 'Not checked yet';
 const PROVIDERS = 'Settings, AI';
+// A provider refuses to be paid for one of two reasons. Its answer to a request names neither, so the words come
+// from what Health last heard of the AI.
+export const UNPAID = /out of credit|reached a spend limit/;
+const NO_CREDIT = { short: 'Out of credit', is: 'is out of credit', fix: 'Add credit at your provider' };
+const CAPPED = { short: 'Spend limit reached', is: 'has reached a spend limit', fix: 'Raise the limit at your provider or wait until it starts anew' };
+let heard = '';
+export const unpaid = (summary = heard) => (/spend limit/.test(summary) ? CAPPED : NO_CREDIT);
+export const readUnpaid = () => api.get('/api/health').then((r) => { heard = r.parts.find((x) => x.key === 'ai')?.summary; }, () => {});
 // Why a rule was not checked: the words, or those on either side of the link to where it is put right.
 const NO_AI = ['Saved, but not checked: no AI is set up. Set one up in ', '.'];
 const UNANSWERED = ['Saved, but not checked: the AI didn’t answer.'];
 const FAILURES = {
   busy: ['Saved, but not checked: Archive is busy.'],
   key: ['Saved, but not checked: the AI key can’t be used. Replace it in ', '.'],
-  billing: ['Saved, but not checked: the AI account is out of credit. Add credit, then press Test in ', '.'],
+  get billing() { return [`Saved, but not checked: the AI account ${unpaid().is}. ${unpaid().fix}, then press Test in `, '.']; },
 };
 // Failures the next check would meet too.
 const FAULTS = ['key', 'billing', 'unreachable'];
@@ -322,6 +330,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
     paintAll();
     if (e.wanted && !quiet(text)) say(`Checking ${numberOf(text) ? `${noun} ${numberOf(text)}` : `your ${noun}`}…`);
     const { a, status } = await ask(keyOf(text), source, text);
+    if (a?.fault === 'billing') await readUnpaid();
     // What is said of a rule moves all that is under it.
     await released();
     e.checking = false;
@@ -451,6 +460,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
       // Without advice the rules work as they did: a refusal or a failure says nothing, and whoever must say it
       // is told false.
       try { body = await source.load(); } catch { return false; }
+      if (body.fault === 'billing') await readUnpaid();
       if (stopped) return;
       ready = body.ready;
       down = body.not_working;

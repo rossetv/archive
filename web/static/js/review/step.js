@@ -128,7 +128,8 @@ export function onScreen(doc) {
 }
 
 // What a step asks and shows: the same for two readings that look no different.
-export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc), doc.waiting, doc.fix, doc.pages, review, doubts]);
+// Clearer words for a rule are no part of what is asked: they come when they are ready.
+export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc), doc.waiting, doc.fix, doc.pages, review, doubts], (key, value) => (key === 'clearer' ? undefined : value));
 
 export function shown(field, value) {
   if (field === 'date' || kindOf(field) === 'date') return value ? longDate(value) : field === 'date' ? 'No date' : `No ${wordFor(field)}`;

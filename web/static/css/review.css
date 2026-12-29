@@ -242,6 +242,8 @@
   .dk-grown:not(.told) .rv-facts { display: none; }
   /* Under the card; what follows on the desk moves down for it. Grown there is no such place, and no offer. */
   .rv-clearer { left: 0; bottom: auto; top: calc(100% + 12px); width: 100%; max-height: none; padding: 16px 16px 18px; scroll-margin-bottom: 12px; }
+  /* Closing it comes back to the card, clear of what lies over the top of the page. */
+  .dk .rv-bar { scroll-margin-top: calc(var(--safe-top) + var(--space-96) - var(--space-12)); }
   .dk .dk-main:has(.rv-clearer:not([hidden])) { margin-bottom: calc(var(--rv-clearer-height, 0px) + 12px); }
   .rv-clearer .adv { margin-inline: 0; padding: 0; }
   .dk-grown :is(.rv-clearer, .rv-clearer-open) { display: none; }

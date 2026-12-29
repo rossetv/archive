@@ -376,7 +376,12 @@ async function check(step, stillHere) {
     if (data === null && (unsent() || theirs(step))) return hold(step);
     return passOver(step, data === false, unsent() || theirs(step));
   }
-  if (asAsked(data) === asAsked(before)) return;
+  if (asAsked(data) === asAsked(before)) {
+    // Clearer words made since are taken on without drawing the question anew, which would shut what is open.
+    before.doubts.forEach((q, i) => { q.clearer = data.doubts[i].clearer; });
+    R.view.clearer?.();
+    return;
+  }
   const touched = unsent() || Object.keys(step.picks).length > 0;
   const typedNow = Object.fromEntries(fields().filter(unsentIn).map((input) => [fieldOf(input), input.value]));
   // After a lost answer the change may be the person's own.

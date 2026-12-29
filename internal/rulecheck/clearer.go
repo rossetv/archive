@@ -90,7 +90,7 @@ func clearerSubject(field string) string {
 
 // FindClearer is the offer that waits for one of rules, made for questions about
 // field. known reports that there is nothing more to ask the AI: an offer waits,
-// or it was asked about these very rules.
+// it was asked about these very rules, or one of them was kept or taken.
 func FindClearer(ctx context.Context, d *db.DB, field string, rules []string) (o Clearer, known bool, err error) {
 	rows, err := d.R.QueryContext(ctx, `SELECT id, field, was, words, reason, papers FROM rule_offers
 		WHERE field = ? AND state = ? ORDER BY id DESC`, field, clearerWaiting)
@@ -109,8 +109,23 @@ func FindClearer(ctx context.Context, d *db.DB, field string, rules []string) (o
 	if err := rows.Err(); err != nil {
 		return Clearer{}, false, err
 	}
-	err = d.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rule_offers WHERE field = ? AND asked = ?)`, field, listHash(rules)).Scan(&known)
+	// A rule kept or taken stays so wherever it comes to stand on the sheet, and whatever is written beside it.
+	stand, err := trimmedJSON(rules)
+	if err != nil {
+		return Clearer{}, false, err
+	}
+	err = d.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM rule_offers WHERE field = ? AND (asked = ?
+		OR state = ? AND was IN (SELECT value FROM json_each(?))))`, field, listHash(rules), clearerKept, stand).Scan(&known)
 	return Clearer{}, known, err
+}
+
+func trimmedJSON(rules []string) (string, error) {
+	trimmed := make([]string, len(rules))
+	for i, text := range rules {
+		trimmed[i] = strings.TrimSpace(text)
+	}
+	b, err := json.Marshal(trimmed)
+	return string(b), err
 }
 
 // ClearerByID is the offer with the id while it waits, else sql.ErrNoRows.

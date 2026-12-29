@@ -389,6 +389,21 @@ func TestAKeptRuleIsOfferedOtherWordsOnlyOnceItReadsOtherwise(t *testing.T) {
 	}
 }
 
+func TestARuleKeptOrTakenIsNotPaidForAgainWhenTheSheetMoves(t *testing.T) {
+	for _, press := range []string{"keep", "use"} {
+		t.Run(press, func(t *testing.T) {
+			e := newOfferEnv(t)
+			e.papers(t, 5, "date")
+			e.press(t, 204, e.offer(t, "date"), press)
+			lines := e.rules(t).Rules
+			e.putRules(t, 200, lines[1], lines[0])
+			if o := e.offer(t, "date"); o != nil || e.calls() != 1 {
+				t.Errorf("%+v, %d calls", o, e.calls())
+			}
+		})
+	}
+}
+
 func TestAFilingInstructionIsChosenByItsNumberAndTheOthersStay(t *testing.T) {
 	e := newOfferEnv(t)
 	e.papers(t, 5, "date")

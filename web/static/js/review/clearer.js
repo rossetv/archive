@@ -9,6 +9,7 @@ import { announce } from '../toast.js';
 import { diff } from '../settings/diff.js';
 
 const LABEL = 'A clearer rule';
+const glide = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth');
 const nameOf = ({ name, line }) => name || `line ${line}`;
 const settings = ({ kind, key, id }) => (kind === 'attribute' ? `#/settings/attributes/${key}` : `#/settings/rules/${id}`);
 export const raised = (n) => `Asked about or corrected on ${n} papers`;
@@ -16,6 +17,8 @@ export const raised = (n) => `Asked about or corrected on ${n} papers`;
 // ctx is the page's. leave() puts the keyboard back on the question; changed() has the pile draw the offer again.
 export function clearer(ctx, { leave, changed }) {
   let offer = null;
+  // Which question it is offered with.
+  let asked = null;
   // Taken or turned down at this visit, whatever a paper read before that still says.
   const gone = new Set();
 
@@ -34,13 +37,18 @@ export function clearer(ctx, { leave, changed }) {
     panel.hidden = false;
     opener.setAttribute('aria-expanded', 'true');
     panel.focus({ preventScroll: true });
-    panel.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    panel.scrollIntoView({ block: 'nearest', behavior: glide() });
   }
 
   function shut(back) {
     const had = panel.contains(document.activeElement);
+    // In one column opening scrolled down to it, so closing goes back up to the question. Somebody who has scrolled
+    // on until it was out of sight stays where they are.
+    const r = panel.getBoundingClientRect();
+    const followed = back && !panel.hidden && matchMedia('(width < 900px)').matches && r.bottom > 0 && r.top < innerHeight;
     panel.hidden = true;
     opener.setAttribute('aria-expanded', 'false');
+    if (followed) panel.parentElement.querySelector(':scope > .rv-bar').scrollIntoView({ block: 'nearest', behavior: glide() });
     if (!back && !had) return;
     if (opener.hidden) leave();
     else opener.focus({ preventScroll: true });
@@ -96,7 +104,9 @@ export function clearer(ctx, { leave, changed }) {
         h('button', { type: 'button', class: 'icon-btn small', 'aria-label': 'Close', onclick: () => shut(true) }, icon('close', 's'))),
       h('div', { class: 'adv' },
         h('p', null, o.reason),
-        h('div', { class: 'adv-k' }, 'Now'), h('p', { class: 'rv-clearer-was' }, o.was),
+        h('div', { class: 'adv-k' }, 'Now'),
+        // What the new words leave out is struck.
+        h('p', { class: 'rv-clearer-was' }, diff(o.was, o.words).filter((r) => r.tag !== 'ins').flatMap((r) => (r.tag ? [h('del', null, r.text.trimEnd()), ' '] : [r.text]))),
         h('div', { class: 'adv-k' }, 'Clearer'),
         // Only what is new in it is marked, so that five lines need not be compared by eye.
         h('div', { class: 'adv-fix' }, diff(o.was, o.words).filter((r) => r.tag !== 'del').flatMap((r) => (r.tag ? [h('mark', null, r.text.trimEnd()), ' '] : [r.text])))),
@@ -108,12 +118,14 @@ export function clearer(ctx, { leave, changed }) {
   return {
     opener, panel,
     get there() { return !opener.hidden; },
-    // With each question drawn: what comes with it, or nothing.
-    show(next) {
+    // With each question drawn: what comes with it, or nothing. Open, it stays for the question it was opened on only,
+    // though the next may offer the same words.
+    show(next, question) {
       const now = next && !gone.has(next.id) ? next : null;
       if (now) loadStyles('settings/advice');
-      const same = now && offer?.id === now.id;
+      const same = now && offer?.id === now.id && asked === question;
       offer = now;
+      asked = question;
       if (!same && !panel.hidden) shut(false);
       opener.hidden = !now;
       if (now) opener.setAttribute('aria-label', `${LABEL} for ${nameOf(now.subject)}`);

@@ -79,7 +79,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, putting: false, opener: '', ready: false, due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', ready: false, due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -146,7 +146,7 @@ function begin(list) {
   // What was settled or taken back changes what the rest of the desk says.
   const { refreshMe } = V.ctx;
   const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); }, keyBox };
-  sitting.open(ctx, { draw, question, progress, mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong, needs },
+  sitting.open(ctx, { draw, question, progress, clearer: () => V && S?.step && !S.ended && offerWords(), mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong, needs },
     { ...list, wanted: name === 'review' && Number(params.id), groups: true });
   S = sitting.now();
 }
@@ -291,6 +291,8 @@ function open() {
 
 // Whether a step is about one paper, which then has an address.
 const alone = (step) => !step.group && !step.key && !step.others;
+// Which question of which paper is asked.
+const questionOf = (step) => step && `${step.docs[0].id} ${step.at}`;
 
 // Only the grown pile has an address, and only while the person is still on it.
 function address() {
@@ -438,6 +440,8 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   const { step } = S;
   // Still typing the same answer, though what is asked was read anew.
   const typing = field && at?.id === 'rv-input' && V.asks === step && at.getAttribute('aria-label') === field.getAttribute('aria-label');
+  const asking = V.onQuestion === questionOf(step);
+  V.onQuestion = questionOf(step);
   V.asks = step;
   bar.hidden = false;
   bar.classList.toggle('editing', Boolean(field));
@@ -459,7 +463,9 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   clear(V.wrong);
   put(V.facts, step?.data && !bad ? facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
   V.told.hidden = !V.facts.firstChild;
-  V.clearer.show(step?.data && !step.done && !bad && !key ? S.doubt().clearer : null);
+  // An offer that comes while a box of this question is open waits for it to close: the foot it brings would move the box.
+  const boxed = !V.grown && asking && Boolean(field || at?.matches?.('.rv-find'));
+  V.clearer.show(step?.data && !step.done && !bad && !key && !(boxed && !V.clearer.there) ? S.doubt().clearer : null, questionOf(step));
   layout();
   clearOfCard();
   // The control that has the keyboard keeps it while it stands. Where it has gone, the keyboard goes on to the answer
@@ -478,7 +484,8 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
 
 // Clearer words for the rule behind the question, as they were taken, turned down or brought back by an Undo.
 function offerWords() {
-  V.clearer.show(S.step.data && !S.step.done ? S.doubt().clearer : null);
+  const boxed = !V.grown && Boolean(V.field.firstChild || V.chips.querySelector('.rv-find:focus'));
+  V.clearer.show(S.step.data && !S.step.done && !(boxed && !V.clearer.there) ? S.doubt().clearer : null, questionOf(S.step));
   layout();
 }
 

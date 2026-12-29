@@ -14,14 +14,13 @@ const opener = (page) => button(bar(page), NAME);
 const panel = (page) => page.getByRole('dialog', { name: NAME });
 const toast = (page) => page.locator('.toasts');
 
-// Every question carries the offer, or none while offered() says so.
+// Every paper asks its date, with the offer, or without while offered() gives none.
 async function card(page, offered = () => account, change) {
   await rows(page, change);
   await page.route(/\/api\/documents\/\d+\/review$/, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    if (json.doubts?.length && offered()) json.doubts[0].clearer = offered();
-    await route.fulfill({ response, json });
+    const clearer = await offered();
+    const doubt = { field: 'date', why: 'Two dates appear on it', guess: null, others: [{ value: '2025-06-03' }], ...(clearer && { clearer }) };
+    await route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'Not sure', doubts: [doubt] } });
   });
   await page.goto('/#/activity');
   await ready(page);
@@ -63,7 +62,61 @@ test('the offer never opens by itself and leaves every answer where it stands', 
   await opener(page).click();
   await expect(panel(page)).toContainText(account.was);
   await expect(panel(page).locator('mark')).toContainText('every letter');
+  await expect(panel(page).locator('del')).toHaveText('paper.');
   expect(await places(page)).toEqual(without);
+});
+
+test('an offer that comes while a box is open waits for it to close, and the box stays put', async ({ page }) => {
+  let offer = null;
+  await card(page, () => offer);
+  await button(bar(page), 'Skip').click();
+  await ready(page);
+  // Read again on the way back, and answered once the box is open.
+  let come;
+  offer = new Promise((resolve) => { come = resolve; });
+  await button(bar(page), 'Back').click();
+  await ready(page);
+  await button(bar(page), 'Another date…').click();
+  const box = bar(page).getByLabel('Date', { exact: true });
+  const top = () => box.evaluate((el) => el.getBoundingClientRect().top);
+  const was = await top();
+  const read = page.waitForResponse(/\/review$/);
+  come(account);
+  await (await read).finished();
+  await page.evaluate(() => new Promise((drawn) => { requestAnimationFrame(() => requestAnimationFrame(drawn)); }));
+  expect(Math.abs(await top() - was)).toBeLessThan(1);
+  await button(bar(page), 'Cancel').click();
+  await expect(opener(page)).toBeVisible();
+});
+
+test('closing it on a phone comes back to the question, unless the person has scrolled away', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'two columns have room beside the card');
+  // Long words, so that opening them scrolls the question out of sight.
+  const long = 'Give the number that comes back on every letter, not the number of this one paper. '.repeat(5);
+  await card(page, () => ({ ...account, was: long, words: long + 'Then any other that is printed.' }));
+  const heading = bar(page).locator('.rv-q h2');
+  // A desk with much below the card, or the page would fall back by itself as it gets shorter.
+  await page.evaluate(() => {
+    const below = document.createElement('div');
+    below.style.height = '2000px';
+    document.getElementById('page').append(below);
+  });
+  await opener(page).click();
+  await expect(panel(page)).toBeInViewport({ ratio: 0.6 });
+  await expect(heading).not.toBeInViewport();
+  // By the keyboard: a click may itself scroll to what it presses.
+  await page.keyboard.press('Escape');
+  // Below what lies over the top of the page.
+  await expect.poll(async () => (await heading.boundingBox()).y).toBeGreaterThan(60);
+
+  await opener(page).click();
+  await expect(panel(page)).toBeInViewport({ ratio: 0.6 });
+  await expect(heading).not.toBeInViewport();
+  await page.evaluate(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+  await expect(panel(page)).not.toBeInViewport();
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await expect(heading).not.toBeInViewport();
 });
 
 test('Escape closes only the offer and gives its button the keyboard, and the next question closes it', async ({ page }) => {
@@ -75,7 +128,12 @@ test('Escape closes only the offer and gives its button the keyboard, and the ne
   await expect(opener(page)).toBeFocused();
 
   await opener(page).click();
+  const paper = bar(page).locator('.rv-name');
+  const first = await paper.textContent();
   await button(bar(page), 'Skip').click();
+  // The next paper asks the same, with the same words offered.
+  await expect(paper).not.toHaveText(first);
+  await expect(opener(page)).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
 });
 

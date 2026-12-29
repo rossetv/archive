@@ -17,6 +17,7 @@ export function mount(b) {
 export const feed = (data, asked) => window.fed.push(asked);
 export const move = (params) => { (window.moved ??= []).push(params.id); };
 export const grow = () => {}, shrink = () => {}, unmount = () => {}, keepClear = () => {}, goBack = () => {};
+export const putOn = (el) => el.focus({ preventScroll: true });
 export const canGoBack = () => false;
 export const mayLeave = () => window.mayLeave?.() ?? true;
 export const lies = () => (!A.st.data.needs_look_total ? '' : A.st.ctx.can('edit') ? 'mine' : 'others');
@@ -162,11 +163,11 @@ test('the address of a held email that is gone leaves the open one as it was, an
   await expect(open(page)).toHaveCount(0);
 });
 
-test('"Show 4" on a group of notes opens the list out of that group and back into it', async ({ page }) => {
-  const changed = { id: 'c4', at: '2026-01-05T12:04:00Z', what: 'Renamed tag', documents: 0, who: 'Alex', maker: 1, claude: false };
-  const server = await desk(page, { changed: [{ changes: [changed], total: 4, undone: 0, first: { id: 'c1', at: '2026-01-05T12:01:00Z' } }] });
+test('“All changes” opens the list out of the notes and back into them', async ({ page }) => {
+  const changed = { id: 'c4', first: 'c4', at: '2026-01-05T12:04:00Z', from: '2026-01-05T12:04:00Z', what: 'Renamed tag', tally: '', documents: 0, who: 'Alex', maker: 1, claude: false, changes: 1, undo: '' };
+  const server = await desk(page, { changed: [changed] });
   await page.goto('/#/activity');
-  const show = page.getByRole('button', { name: /^Show 4/ });
+  const show = page.getByRole('button', { name: 'All changes' });
   await expect(show).toBeVisible();
   // What the list is opened out of and closed back into.
   await page.evaluate(async () => {
@@ -175,7 +176,7 @@ test('"Show 4" on a group of notes opens the list out of that group and back int
     window.froms = [];
     part.from = (...args) => {
       const el = from(...args);
-      window.froms.push(el?.matches('.dk-came') ? 'came' : el?.dataset.k);
+      window.froms.push(el?.matches('.dk-came') ? 'came' : el?.dataset.key);
       return el;
     };
   });
@@ -188,7 +189,7 @@ test('"Show 4" on a group of notes opens the list out of that group and back int
   await show.click();
   await expect(open(page)).toBeVisible();
   await shut();
-  expect(await froms()).toEqual(['n-g-c1']);
+  expect(await froms()).toEqual(['notes']);
 
   // Back and Forward keep what it was opened out of.
   await show.click();
@@ -199,7 +200,7 @@ test('"Show 4" on a group of notes opens the list out of that group and back int
   await page.goForward();
   await expect(open(page)).toBeVisible();
   await shut();
-  expect(await froms()).toEqual(['n-g-c1']);
+  expect(await froms()).toEqual(['notes']);
 
   await lately(page).click();
   await expect(open(page)).toBeVisible();
@@ -208,7 +209,7 @@ test('"Show 4" on a group of notes opens the list out of that group and back int
 
   await show.click();
   await expect(open(page)).toBeVisible();
-  server.now = { ...server.now, changed: [] };
+  server.now = { ...server.now, changed: [], lately: { ...server.now.lately, changes: false } };
   await comeBack(page);
   await expect(show).toHaveCount(0);
   await froms();

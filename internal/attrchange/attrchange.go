@@ -4,6 +4,7 @@
 package attrchange
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -36,18 +37,24 @@ type Service struct {
 
 // Refusal is a change that cannot be made as things stand. It wraps
 // store.ErrInvalid.
-type Refusal struct{ Message string }
+type Refusal struct {
+	Message string
+	why     string // "" for the general answer
+}
 
 func (r *Refusal) Error() string { return r.Message }
 
 // Text is what a person is told.
 func (r *Refusal) Text() string { return r.Message }
 
+// Why is what Undoable says of a change whose undo is refused so.
+func (r *Refusal) Why() string { return cmp.Or(r.why, whyNever) }
+
 // Unwrap makes a Refusal a store.ErrInvalid.
 func (r *Refusal) Unwrap() error { return store.ErrInvalid }
 
 func refuse(format string, args ...any) error {
-	return &Refusal{fmt.Sprintf(format, args...)}
+	return &Refusal{Message: fmt.Sprintf(format, args...)}
 }
 
 // ImpactError is returned, with nothing changed, by a delete that was not
@@ -113,6 +120,10 @@ func (s *Service) now() time.Time {
 	}
 	return time.Now()
 }
+
+// Committed tells what listens that a change to what is on, a name or a rule
+// is committed. Only a caller of UndoIn or UndoEditsIn needs it.
+func (s *Service) Committed() { s.changed() }
 
 func (s *Service) changed() {
 	if s.Changed != nil {
@@ -568,18 +579,34 @@ func (s *Service) write(ctx context.Context, p authz.Principal, do func(*sql.Tx,
 		return err
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		recheck, err := Watch(ctx, tx)
+		if err != nil {
+			return err
+		}
 		set, err := attributes.Load(ctx, tx)
 		if err != nil {
 			return err
 		}
-		on := onKeys(set) // do may change set
 		if err := do(tx, set); err != nil {
 			return err
 		}
+		return recheck()
+	})
+}
+
+// Watch notes which attributes are on. What it returns, called in the same
+// transaction after the changes, makes due again the rules that depend on that.
+func Watch(ctx context.Context, tx *sql.Tx) (func() error, error) {
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	on := onKeys(set)
+	return func() error {
 		after, err := attributes.Load(ctx, tx)
 		if err != nil || slices.Equal(on, onKeys(after)) {
 			return err
 		}
 		return rulecheck.Recheck(ctx, tx)
-	})
+	}, nil
 }

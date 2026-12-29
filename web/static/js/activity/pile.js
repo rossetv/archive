@@ -280,8 +280,9 @@ function layout() {
   V.look.hidden = grown || !V.looks;
 }
 
-// Nor has one with a key's box in it, whose buttons a foot that comes would move.
-const footless = () => !V.grown && !V.clearer.there && Boolean(V.keyed || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
+// Nor has one with a box open in it, or one being typed in: the card grows upwards, so a foot that comes would move the box.
+// The offer of a clearer rule stands in the foot, which is then always there.
+const footless = () => !V.grown && !V.clearer.there && Boolean(V.keyed || V.field.firstChild || V.chips.querySelector('.rv-find:focus') || V.back.disabled && (V.fwd.hidden || V.fwd.disabled));
 
 function open() {
   const { step } = S;
@@ -740,8 +741,13 @@ function toPage(at, moving) {
   const el = sheet();
   const to = el?.querySelectorAll('.rv-page')[at];
   if (!to) return;
-  // Not where the pages are drawn, which is elsewhere while a zoom is moving.
-  el.scrollTo({ top: to.offsetParent.offsetTop + to.offsetTop - 16, behavior: calm() || !moving ? 'auto' : 'smooth' });
+  // Not where the pages are drawn, which is elsewhere while a zoom is moving. A short last page stops below the top.
+  const top = Math.min(to.offsetParent.offsetTop + to.offsetTop - 16, el.scrollHeight - el.clientHeight);
+  const behavior = calm() || !moving ? 'auto' : 'smooth';
+  // Stopped on their way there, Chromium takes the pages to be going still and drops the call, unless one for another
+  // place comes between.
+  if (behavior === 'smooth') el.scrollTo({ top: (el.scrollTop + top) / 2, behavior });
+  el.scrollTo({ top, behavior });
 }
 
 // On the desk the card lies over the foot of the paper: the wheel slides the paper up from under it, and past either

@@ -37,7 +37,7 @@ func TestActivityAndHistorySayClaudeTookBackAnAnswerAboutPeople(t *testing.T) {
 		t.Errorf("history: %q", got)
 	}
 	rows := e.claudeRows(t, e.Alex)
-	if len(rows) != 1 || rows[0].What != "Took back the answer about people on ‘"+alexTitle+"’" {
+	if len(rows) != 1 || rows[0].What != "Claude took back the answer about people on ‘"+alexTitle+"’" {
 		t.Errorf("activity: %s", whats(rows))
 	}
 	// Undone for someone else, the taking back reads as the answer again.

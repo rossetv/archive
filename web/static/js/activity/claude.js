@@ -8,6 +8,7 @@ import { lossLines } from '../settings/attribute-delete.js';
 import { restPress, takeUp } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
 import { grow, shrink } from './grow.js';
+import { seeLine } from './line.js';
 import { sheet } from './things.js';
 import { A, guarded } from './ui.js';
 
@@ -34,7 +35,7 @@ const button = (label, more, ...inside) => h('button', { type: 'button', onkeydo
 const stays = (r, words, cls) => h('div', { class: ['dk-gone', cls], 'data-act': 'undo', 'data-f': `n-${r.id}`, tabindex: '-1' }, words);
 // A known price is a guess, as Settings says it; with none, rest counts tokens.
 const price = (label, run) => (run.known ? restPress(label, run) : run.rest ? `${label} · ${run.rest}` : label);
-const noteEl = (r) => document.querySelector(`${A.st?.grown.length ? '.dk-open:not(.leaving) ' : ''}[data-change="${CSS.escape(r.id)}"]`);
+export const noteEl = (r) => document.querySelector(`${A.st?.grown.length ? '.dk-open:not(.leaving) ' : ''}[data-change="${CSS.escape(r.id)}"]`);
 
 // What stands at the foot of a change's note: els, and what they were drawn from besides the change.
 export function acts(r) {
@@ -46,30 +47,31 @@ export function acts(r) {
     const label = price(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a);
     els.push(button(label, { class: 'strong', 'data-act': `${a.do}-${a.id}`, 'data-f': `go-${r.id}-${a.do}-${a.id}`, 'aria-label': `${label}: ${r.what}`, onclick: guarded((e) => busy(e.currentTarget, () => carry(r, a))) }));
   }
-  if (r.run && (r.documents || !again.length)) {
-    els.push(button('See changes', { 'data-act': 'see', 'data-f': `s-${r.id}`, 'aria-label': `See what changed: ${r.what}`, onclick: (e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => see(r, from)); } }));
+  if (r.see || (r.run && (r.documents || !again.length))) {
+    els.push(button('See changes', { 'data-act': 'see', 'data-f': `s-${r.first}`, 'aria-label': `See what changed: ${r.what}`, onclick: (e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => (r.run ? see(r, from) : seeLine(r, from))); } }));
   }
   if (r.undone) els.push(stays(r, 'Undone'));
   else if (refused && !refused.lost) els.push(stays(r, refused.words, 'dk-stays'));
   else if (unreachable) els.push(stays(r, 'Some papers are not yours to change', 'dk-stays'));
-  else if (r.undo) {
+  // Several are taken back where what each did can be read first.
+  else if (r.undo && !(r.changes > 1)) {
     // With no answer it may still be there to undo, so the button stays under what was said.
     if (refused) els.push(h('div', { class: 'dk-gone dk-stays', role: 'status' }, refused.words));
     els.push(button('Undo', { 'data-act': 'undo', 'data-f': `n-${r.id}`, 'aria-label': `Undo: ${r.what}`, onclick: guarded((e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => undo(r, from)); }) }, icon('undo', 's')));
-  } else if (r.replaced) els.push(stays(r, 'Changed since', 'dk-stays'));
+  } else if (r.replaced && !r.undo) els.push(stays(r, 'Changed since', 'dk-stays'));
   return { els, state: [refused?.words, refused?.lost, unreachable] };
 }
 
 // The message said last, which the next one takes the place of.
-let told;
+let last;
 
 // It stays until dismissed: the note it was pressed on may be gone, and this says where the run is followed.
 function goesOn(ctx, words) {
-  told?.close();
+  last?.close();
   const may = ctx.can('manage_settings');
   const lead = may ? `${words}. Follow it in ` : `${words}.`;
   const mine = ctx.toast(may ? `${lead}Filing` : lead, { kind: 'ok', sticky: true, dismiss: () => {} });
-  told = mine;
+  last = mine;
   if (!may) return;
   // A message takes only words, so the link is put into the newest box.
   const msg = [...document.querySelectorAll('.toasts > .toast.running:not(.tray, .leaving)')].at(-1)?.querySelector('.msg');
@@ -129,11 +131,11 @@ async function undone(ctx, r, out) {
     A.st.refused?.clear();
     if (out?.out_of_reach) outOfReach().add(r.id);
   }
-  ctx.toast(said(r, out), { kind: 'ok' });
+  ctx.toast(told(r, out), { kind: 'ok' });
   await readAgain(ctx);
 }
 
-async function readAgain(ctx) {
+export async function readAgain(ctx) {
   // Names, filters and menus come from the attributes, which may have changed; a failure here says nothing of the undo.
   await ctx.refreshMe().catch(() => {});
   // That redraws the frame, so its count has to be said again.
@@ -141,23 +143,35 @@ async function readAgain(ctx) {
 }
 
 // Grows a sheet from the note it was asked from, and takes it back there as it closes.
-function fromNote(handle, find) {
+export function fromNote(handle, find) {
   const panel = handle.panel;
   const view = { box: panel, dim: panel.previousElementSibling, layer: panel.parentElement };
   grow(view, find());
   return () => shrink(view, find());
 }
 
-function ask(r, impact, from) {
+// then runs in place of what follows an undo from a note, given the server's answer; others is how many more
+// changes the same press takes back; body goes with the confirmation; failed takes what was refused because
+// something changed.
+export function ask(r, impact, from, { then, others = 0, body, failed } = {}) {
   const { ctx } = A.st;
   const find = () => (from?.isConnected ? from : noteEl(r));
   const lines = lossLines(ctx, impact, { word: (one) => (one ? 'value in it' : 'values in it'), noun: 'value' });
   let back;
   let cancel;
   const handle = dialog(ctx, { title: 'Undo and delete?', desc: h('bdi', null, r.what), onClose: () => back?.() }, (close) => {
-    const { note, btn } = submitter('Delete', async () => {
-      const out = await ctx.api.post(r.undo, { confirm: true });
+    const { note, btn } = submitter(others ? 'Delete, and undo the rest' : 'Delete', async () => {
+      let out;
+      try {
+        out = await ctx.api.post(r.undo, { ...body, confirm: true });
+      } catch (e) {
+        if (!failed || e.status !== 409 || e.impact) throw e;
+        close();
+        await failed(e);
+        return true;
+      }
       close();
+      if (then) { await then(out); return true; }
       await undone(ctx, r, out);
       await load();
       return true;
@@ -165,7 +179,7 @@ function ask(r, impact, from) {
     cancel = h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
     return {
       body: [h('p', null, 'Undoing that deletes it, and clears it from its documents, which keep everything else.'),
-        h('div', { class: 'impact' }, lines), h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.'), note],
+        h('div', { class: 'impact' }, lines), others > 0 && h('p', null, others === 1 ? 'The other change is taken back too.' : `The other ${others} changes are taken back too.`), h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.'), note],
       foot: [cancel, btn],
     };
   });
@@ -176,7 +190,7 @@ function ask(r, impact, from) {
 }
 
 // A list change says for itself what came back; an edit to documents answers with counts.
-function said(r, out) {
+export function told(r, out) {
   if (out?.message) return out.message;
   // One entry of one document's history answers with that document.
   const count = out?.count ?? 1;
@@ -195,7 +209,7 @@ function said(r, out) {
 /* ---------- what a run changed ---------- */
 
 const side = (text, was) => (!text ? h('span', null, 'Nothing') : was ? h('s', null, text) : h('b', null, text));
-const listed = (doc, close) => h('li', null,
+export const listed = (doc, close) => h('li', null,
   h('span', { class: 'dk-mini' }, sheet({ id: doc.id }, { width: 34 })),
   h('a', { href: `#/doc/${doc.id}`, onclick: close }, h('bdi', null, doc.title || 'Untitled')),
   h('span', { class: 'dk-ba' }, doc.changes.map((c) => h('span', null,

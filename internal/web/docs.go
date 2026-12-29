@@ -137,6 +137,7 @@ func docsDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 // fail answers for err, adding the errors of ingest, taxonomy and mail to the
 // store errors Fail knows.
 func docsFail(w http.ResponseWriter, err error) {
+	var worded interface{ Text() string }
 	switch {
 	case errors.Is(err, ingest.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden):
 		Error(w, http.StatusForbidden, "forbidden")
@@ -156,6 +157,8 @@ func docsFail(w http.ResponseWriter, err error) {
 		Error(w, http.StatusBadRequest, "this sender cannot be allowed; the mail can be filed once")
 	case errors.Is(err, mail.ErrNoUser):
 		Error(w, http.StatusBadRequest, "choose a user who can sign in")
+	case errors.Is(err, store.ErrInvalid) && errors.As(err, &worded):
+		Error(w, http.StatusBadRequest, worded.Text())
 	case errors.Is(err, store.ErrInvalid) && written(err) != "":
 		Error(w, http.StatusBadRequest, written(err))
 	default:

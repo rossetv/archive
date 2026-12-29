@@ -67,3 +67,20 @@ for (const [name, expected] of [['a refused picture is expected once, though the
     }, '/api/documents/99000/thumb');
   });
 }
+
+const LATE = '/api/documents/99001/thumb';
+
+test.extend({
+  // Made before the page and so put away after it: the refusal is there before the findings are counted.
+  refusedLate: async ({ context }, use) => {
+    const refused = context.waitForEvent('console', (m) => m.location().url.endsWith(LATE));
+    await use();
+    await refused;
+  },
+})('a picture refused only once the test is over is no failure', async ({ refusedLate, page }) => {
+  let asked = 0;
+  await page.route(`**${LATE}`, () => { asked++; });
+  await page.goto('/#/settings');
+  await page.evaluate((src) => { new Image().src = src; }, LATE);
+  await expect.poll(() => asked).toBe(1);
+});

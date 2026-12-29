@@ -4,7 +4,7 @@ const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
 const { noSidewaysScroll, openQuestion, ready, SOON } = require('./support/helpers');
 const { bar, rows, leaving: question, leave, small } = require('./support/pile');
-const { account, answerFirstPages, signIn, ask } = require('./support/session');
+const { account, answerFirstPages, signIn, ask, dropSession } = require('./support/session');
 
 // Every test settles documents, so each has an Archive of its own.
 test.use({ ownStandin: true });
@@ -647,7 +647,7 @@ async function typedAsSessionEnds(page, standin, expectError) {
   await doubts(page, id, ONE_FIELD);
   await page.goto(`/#/review/${id}`);
   await typeTitle(page, 'Typed, not filed');
-  await page.context().clearCookies();
+  await dropSession(page);
   expectError(401, '/api/trash');
   await ask(page, '/api/trash');
   return page.locator('dialog.reauth');

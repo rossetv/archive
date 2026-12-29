@@ -36,7 +36,7 @@ export function keepPlace(box = null) {
   const rows = y < 1 ? [] : [mine.pressed, ...[...root.querySelectorAll(ROWS)].map(nameOf)].filter(Boolean)
     .map(inView).filter(Boolean).slice(0, 5);
   Object.assign(mine.kept, box
-    ? { lately: { y, rows }, show: mine.shown.show, count: mine.shown.count, from: mine.data.lately.entries.at(-1)?.at, open: [...mine.open] }
+    ? { lately: { y, rows }, show: mine.shown.show, count: mine.shown.count, from: mine.data.lately.entries.at(-1)?.at }
     : { desk: { y, rows } });
   setActivity({ ...mine.kept, settled: mine.settled });
 }

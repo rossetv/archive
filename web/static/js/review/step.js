@@ -340,3 +340,37 @@ export async function takeBack(entries, after = 0) {
     entries.splice(entries.indexOf(id), 1);
   }
 }
+
+const undoneIn = (doc) => new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+
+// An answer about a date is taken back in one with the papers it filed along and what was learnt of it: neither may be
+// left behind. answer holds its order, as filedAlong() has it, and its entries on the document id in undo; along then
+// says what became of the others, for othersBack(). Where that document was changed since, its entries stay in undo.
+export async function takeOrder(answer, id) {
+  const { order, undo: entries } = answer;
+  const open = async () => {
+    const undone = undoneIn(await api.get(url(id)));
+    return entries.filter((entry) => !undone.has(entry));
+  };
+  await takeBack(entries, order.last);
+  order.open = null;
+  const before = await open();
+  order.open = before;
+  const { count, skipped = [] } = await api.post(`/api/bulk/${order.batch}/undo`);
+  Object.assign(answer, { order: null, along: { unsure: true } });
+  const after = await open();
+  const stay = new Set(skipped.map((s) => s.id));
+  stay.delete(id);
+  answer.along = { others: count - (after.length < before.length ? 1 : 0), stay: stay.size };
+  entries.splice(0, entries.length, ...after);
+}
+
+// Whether an answer about a date whose taking back got no reply has been taken back after all: all of it is or nothing.
+export function orderGone(answer, doc) {
+  const { order } = answer;
+  if (!order?.open) return false;
+  const undone = undoneIn(doc);
+  if (doc.date_order?.batch === order.batch && !order.open.some((id) => undone.has(id))) return false;
+  Object.assign(answer, { order: null, along: { unsure: true } });
+  return true;
+}

@@ -24,7 +24,7 @@ import { composed, joinable, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
-import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, onScreen, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, undoable } from './step.js';
+import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -1063,46 +1063,13 @@ function toastFiled(step, ctx, words, kind = 'ok') {
   ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
 }
 
-// An answer about a date is taken back in one with the papers it filed along and what was learnt of it: neither may be
-// left behind. Its own paper, where that was changed since, is left to takeAll, which hears why.
-async function takeOrder(step, ctx) {
-  const { order, undo: entries } = step;
-  const { id } = step.docs[0];
-  const open = async () => {
-    const doc = await ctx.api.get(`/api/documents/${id}`);
-    const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
-    return entries.filter((entry) => !undone.has(entry));
-  };
-  await takeBack(entries, order.last);
-  order.open = null;
-  const before = await open();
-  order.open = before;
-  const { count, skipped = [] } = await ctx.api.post(`/api/bulk/${order.batch}/undo`);
-  Object.assign(step, { order: null, along: { unsure: true } });
-  const after = await open();
-  const stay = new Set(skipped.map((s) => s.id));
-  stay.delete(id);
-  step.along = { others: count - (after.length < before.length ? 1 : 0), stay: stay.size };
-  entries.splice(0, entries.length, ...after);
-}
-
-// Whether an answer about a date whose taking back got no reply has been taken back after all: all of it is or nothing.
-function orderGone(step, doc) {
-  const { order } = step;
-  if (!order?.open) return false;
-  const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
-  if (doc.date_order?.batch === order.batch && !order.open.some((id) => undone.has(id))) return false;
-  Object.assign(step, { order: null, along: { unsure: true } });
-  return true;
-}
-
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
 // words that say so and the document as it now is.
 async function takeAll(step, ctx) {
   const had = step.undo.length;
   for (;;) {
     try {
-      if (step.order) await takeOrder(step, ctx);
+      if (step.order) await takeOrder(step, step.docs[0].id);
       await takeBack(step.undo);
       return {};
     } catch (e) {

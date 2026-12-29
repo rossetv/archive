@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { ready } = require('./support/helpers');
+const { openQuestion, pastMoment, ready } = require('./support/helpers');
 const { bar, rows, leave } = require('./support/pile');
 
 // Every test settles documents, so each has an Archive of its own.
@@ -188,4 +188,21 @@ test('answered anew, it tells nothing of what an earlier answer filed', async ({
   await expect(toast(page)).toContainText(`Filed under ${ANSWER}`);
   await expect(toast(page)).not.toContainText('other paper');
   expect(await stand(page, [card, garden])).toEqual([FILED_SO, FILED_SO]);
+});
+
+test('answered on its own page, the date says which others it filed, and Undo takes back all but one changed since', async ({ page, standin }) => {
+  const { permit, card, garden } = await waiting(page, standin, ['permit', 'card', 'garden']);
+  await page.goto(`/#/doc/${permit}`);
+  await openQuestion(page);
+  const answer = page.locator('.callout').getByRole('button', { name: ANSWER, exact: true });
+  await expect(answer).toBeVisible();
+  await pastMoment(page);
+  await answer.click();
+  await expect(toast(page)).toContainText(FILED);
+  expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
+  const changed = await page.request.patch(`/api/documents/${card}`, { headers: headers(standin), data: { date: '2022-04-13' } });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  await button(toast(page), 'Undo').click();
+  await expect(toast(page)).toContainText('Undone. 1 other paper waits again too. 1 was changed since, so it stays as it is.');
+  expect(await stand(page, [permit, card, garden])).toEqual([WAITS, 'ready 2022-04-13', WAITS]);
 });

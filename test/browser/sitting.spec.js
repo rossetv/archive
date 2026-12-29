@@ -955,3 +955,33 @@ test('a paper waiting by an Undo whose answer was lost keeps the second change t
   });
   expect(undone).toEqual(['2002', '2002', '7']);
 });
+
+test('once an Undo is refused, the later look for the one that was lost says nothing', async ({ page }) => {
+  const said = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    w.s.asIs(w.s.on, w.late());
+    await w.until(() => w.show() === '1');
+    // The line goes down with the answer, so that nobody can tell.
+    w.answer = () => {
+      const line = window.fetch;
+      window.fetch = () => { window.fetch = line; return Promise.reject(new TypeError('down')); };
+      throw new TypeError('lost');
+    };
+    await w.toasts[0].undo();
+    w.answer = () => {
+      w.docs.get(2).title = 'Renamed elsewhere';
+      return new Response('{"error":"Changed"}', { status: 409 });
+    };
+    await w.toasts.findLast((t) => t.undo).undo();
+    await w.rest();
+    // The first one reaches the server after all.
+    const doc = w.docs.get(2);
+    doc.history = doc.history.map((e) => ({ ...e, undone: true }));
+    const from = w.toasts.length;
+    dispatchEvent(new Event('online'));
+    await w.rest();
+    return w.toasts.slice(from).map((t) => t.text);
+  });
+  expect(said).toEqual([]);
+});

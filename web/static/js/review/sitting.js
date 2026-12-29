@@ -1009,6 +1009,8 @@ async function undo(step, ctx) {
 
 // It stays filed, as somebody else left it, with nothing to take back.
 function showLatest(step, ctx, doc, text) {
+  // Nothing of an earlier try is looked for any more.
+  step.waiting?.();
   ctx.toast(text, { kind: 'bad' });
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {

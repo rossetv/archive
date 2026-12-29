@@ -44,6 +44,23 @@ async function open(page, id) {
   await page.waitForTimeout(400);
 }
 
+// Does act, then presses the answer holding text the moment it is in the page, on a machine so busy that nothing is
+// painted for a while.
+const pressUnseen = (page, text, act) => page.evaluate(([text, act]) => new Promise((done) => {
+  const answer = () => [...document.querySelectorAll('.callout.questions .answers button')].find((b) => b.textContent.includes(text));
+  new MutationObserver((_, seen) => {
+    const button = answer();
+    if (!button) return;
+    seen.disconnect();
+    for (const until = performance.now() + 400; performance.now() < until;);
+    button.click();
+    done();
+  }).observe(document.body, { childList: true, subtree: true });
+  if (act.hash) location.hash = act.hash;
+  else if (act.line) document.querySelector('.nav button.ask-line').click();
+  else [...document.querySelectorAll('.callout.questions .answers button')].find((b) => b.textContent.includes(act.answer)).click();
+}), [text, act]);
+
 // How far the frame is from where the server's box says, in px of the page as drawn.
 async function astray(page, n, name, box) {
   const paper = await leaf(page, n).boundingBox();
@@ -201,6 +218,32 @@ test.describe('answering', () => {
     await expect(card(page)).toHaveCount(0);
     expect(sent).toHaveLength(1);
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
+  });
+
+  test('a press on the next question before it is painted answers nothing', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, samples.certificate);
+    const sent = patches(page);
+    await pressUnseen(page, '11 March 2026', { answer: SECOND });
+    await expect(card(page)).toContainText('Question 2 of 2');
+    await expect(button(page, '11 March 2026')).toHaveAttribute('aria-pressed', 'false');
+    expect(sent).toHaveLength(0);
+  });
+
+  test('a press on the question of a sheet before it is painted answers nothing', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/#/doc/${samples.certificate}`);
+    await expect(line(page)).toBeVisible();
+    await pressUnseen(page, SECOND, { line: true });
+    await expect(button(page, SECOND)).toHaveAttribute('aria-pressed', 'false');
+    await expect(card(page)).toContainText('Question 1 of 2');
+  });
+
+  test('a press on a question that arrives, before it is painted, answers nothing', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/#/library');
+    await pressUnseen(page, SECOND, { hash: `#/doc/${samples.certificate}` });
+    await expect(button(page, SECOND)).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('a save that fails keeps the answers, says why, and can be sent again', async ({ page, samples, expectError }) => {

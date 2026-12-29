@@ -5,7 +5,7 @@ import { sheet as overlaySheet } from '../sheet.js';
 import { say } from './ui.js';
 import * as reads from './reads.js';
 import { held, read, saveNow } from './save.js';
-import { advice, noteSaved, tellCount } from './advice.js';
+import { advice, noteSaved, offerFor, tellCount } from './advice.js';
 import { changedNote, pairAdvice } from './clash.js';
 import { firstLook } from './ask.js';
 import { called, detailsIn } from './subject.js';
@@ -223,6 +223,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     if (made.some((t) => judged.has(t))) advised.forget();
     for (const t of [...before, ...now]) judged.add(t);
     advised.load();
+    readOffers();
     return made;
   };
   // And offered for the documents already filed; a move or a delete is neither.
@@ -405,6 +406,21 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     if (rule && pairs.show(null, rule)) lone = null;
   }, 'line', { silent: true });
   p.onClose(() => advised.stop());
+
+  // Clearer words for a line, where answers in Activity kept asking about the title or the date.
+  const readOffers = () => Promise.all(['title', 'date'].map(offerFor)).then((found) => { if (p.open) advised.offer(found, followOffer); });
+  const followOffer = async (offered, how) => {
+    if (how === 'keep') return;
+    const before = stored();
+    const rule = list.find((x) => x.text.trim() === offered.was);
+    if (how === 'use' && rule) taken.set(rule, { was: rule.text, now: offered.words });
+    await catchUp();
+    if (how === 'use') {
+      p.saved();
+      p.changed('filing');
+      written(before);
+    } else readOffers();
+  };
 
   /* ---------- the lines ---------- */
 
@@ -795,6 +811,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     } else p.ctx.toast(clash ? 'That clash is settled already.' : 'That line is gone.');
   };
   advised.load().then(openNamed);
+  readOffers();
   const wanted = arg && !arg.includes('-') && list.find((x) => String(x.id) === arg);
   if (wanted) openLine(wanted, false).then(() => queueMicrotask(() => { sized(); openNode?.scrollIntoView({ block: 'center' }); }));
 

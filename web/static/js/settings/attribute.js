@@ -6,7 +6,7 @@ import { api, busy } from '../api.js';
 import { button, choice, folderPicker, labelled, menu, nameField, part, quiet, textButton, toggle } from './parts.js';
 import { held, read, saveNow } from './save.js';
 import { ask, dismiss, offer, strips } from './reprocess.js';
-import { advice, attributeRule, noteSaved } from './advice.js';
+import { advice, attributeRule, noteSaved, offerFor } from './advice.js';
 import { deleteAttribute, seesTrash, senderWord, unnamed } from './attribute-delete.js';
 import { values } from './values.js';
 import { lineAbout, unheaded } from './subject.js';
@@ -21,7 +21,8 @@ const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
 export async function detailPage(side, p, key, { changed, openLine }) {
   const resource = `attribute/${key}`;
-  const [all, cols] = await Promise.all([read('attributes'), read('collections')
+  // The offer comes with the page, so that nothing under the rule moves when it arrives.
+  const [all, waiting, cols] = await Promise.all([read('attributes'), offerFor(key), read('collections')
     // As on the board: the usual one first, then those with most documents.
     .then((r) => [...r.collections].sort((a, b) => (b.id === r.default_id) - (a.id === r.default_id) || b.documents - a.documents)).catch(() => [])]);
   let a = all.attributes.find((x) => x.key === key);
@@ -116,10 +117,44 @@ export async function detailPage(side, p, key, { changed, openLine }) {
   let advisor = null;
   let line;
   p.onClose(() => advisor?.stop());
+  // Clearer words for this rule, where answers in Activity kept asking about the detail.
+  let clearer = waiting;
+  const readOffer = () => offerFor(key).then((found) => {
+    clearer = found;
+    if (here()) advisor?.offer([clearer], followOffer);
+  });
+  const followOffer = async (offered, how) => {
+    if (how === 'keep') { clearer = null; await changed(); return; }
+    const got = await read('attributes').catch(() => null);
+    const now = got?.attributes.find((x) => x.key === key);
+    if (how === 'use') {
+      p.saved();
+      p.changed('filing');
+    }
+    if (!now || !here()) { await changed(); return; }
+    follow(now, changedName(), changedRule());
+    if (how === 'use') {
+      taken = { was: offered.was, now: offered.words };
+      noteSaved(attributeRule(a), [], [a.rule]);
+    }
+    paintTyped();
+    draw();
+    ctx.refreshMe().then(changed, () => {});
+    if (how === 'use') {
+      if (running) dismiss(key);
+      else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
+    }
+    readOffer();
+  };
   const draw = () => {
     advisor?.stop();
     advised.replaceChildren();
     advisor = advice(attributeRule(a), undefined, 'rule', { flat: true });
+    // Both before the line is attached: the page is not in the document yet when it is first drawn, and a line that
+    // is not is dropped from those painted again.
+    advisor.offer([clearer], followOffer);
+    const held = a.advice;
+    if (held?.verdict === 'works' && !held.due && !held.failed) advisor.accept(a.rule.trim());
     line = advisor.attach(advised, rule.value, (rewrite) => {
       taken = { was: seen, now: oneLine(rewrite) };
       rule.value = rewrite;
@@ -127,8 +162,6 @@ export async function detailPage(side, p, key, { changed, openLine }) {
       // The suggestion is for the rule: a name being typed waits for Save.
       keepTyped({ ruleOnly: true });
     });
-    const held = a.advice;
-    if (held?.verdict === 'works' && !held.due && !held.failed) advisor.accept(a.rule.trim());
     advisor.load();
   };
 
@@ -285,7 +318,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
         paintTyped();
         if (n) { list?.renamed(); paintAbove(); }
         // Its name is part of what the AI checks, so either is checked again, once.
-        if (!a.by_archive) { noteSaved(attributeRule(a), [], [a.rule]); draw(); }
+        if (!a.by_archive) { noteSaved(attributeRule(a), [], [a.rule]); draw(); readOffer(); }
         ctx.refreshMe().then(changed, () => {});
         if (answer.rule === was) return;
         // A run over this attribute stops with the save, and its row makes the offer.

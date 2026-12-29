@@ -8,6 +8,7 @@ import { loadStyles } from '../shell.js';
 import { say } from './ui.js';
 import { released } from './save.js';
 import { diff } from './diff.js';
+import { raised } from '../review/clearer.js';
 import * as motion from './motion.js';
 
 const LABEL = { broken: 'Can’t work', improve: 'Could be better' };
@@ -61,6 +62,9 @@ let ids = 0;
 
 // Told where what waits for a person may have changed, so that Activity's count follows.
 export const tellCount = () => dispatchEvent(new Event('archive:rules'));
+
+// The clearer words that wait for the rules about one detail ('title', 'date' or an attribute's key), or nothing.
+export const offerFor = (field) => api.get(`/api/rule-offers?field=${encodeURIComponent(field)}`).then((r) => r.offer, () => null);
 
 const listSource = (list) => ({
   key: list,
@@ -173,11 +177,17 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
   // What it was heard to refuse with, for a rule whose own check did not say.
   let fault;
   let open = null;
+  // Clearer words for a rule that keeps causing questions, by the words they would replace, and what follows one.
+  let offers = new Map();
+  let followed;
   let halted = false;
   let stopped = false;
 
   const view = (text) => {
     const e = entries.get(text);
+    // A rule that can't work is said so first; the offer comes before an ordinary "could be better".
+    const offered = offers.get(text);
+    if (offered && !(e?.a.verdict === 'broken' && !e.a.kept)) return { kind: 'offer', offered };
     if (!e) return { kind: '' };
     const { a } = e;
     if (TONE[a.verdict]) {
@@ -207,6 +217,33 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
     if (open) [...slots].find((s) => s.text === text && s.el.isConnected)?.el.scrollIntoView({ block: 'nearest' });
   };
 
+  // The button pressed has gone: the keyboard goes to the rule it stood under, unless it is elsewhere by now.
+  const toRule = (slot) => {
+    if (document.activeElement !== document.body && !slot.el.contains(document.activeElement)) return;
+    const rule = slot.row.closest('.sb-line, li') || slot.row.parentElement;
+    (rule.querySelector('textarea') || rule.querySelector('button.ink, button.route, input'))?.focus({ preventScroll: true });
+  };
+
+  const settleOffer = async (o, how, slot) => {
+    try {
+      await api.post(`/api/rule-offers/${o.id}/${how}`);
+    } catch (e) {
+      if (e.status !== 409) { toast(e.message, { kind: 'bad' }); return; }
+      offers.delete(o.was);
+      toast('Not saved: the rule has changed since.', { kind: 'bad' });
+      await followed(o, 'stale');
+      paintAll();
+      return;
+    }
+    offers.delete(o.was);
+    if (how === 'keep') {
+      say(keptWords);
+      motion.close(slot.el, paintAll);
+    } else paintAll();
+    toRule(slot);
+    await followed(o, how);
+  };
+
   const keep = async (text, slot) => {
     try {
       const a = await source.keep(text);
@@ -214,11 +251,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
       open = null;
       say(keptWords);
       motion.close(slot.el, paintAll);
-      // The button pressed has gone: the keyboard goes to the rule it stood under, unless it is elsewhere by now.
-      if (document.activeElement === document.body || slot.el.contains(document.activeElement)) {
-        const rule = slot.row.closest('.sb-line, li') || slot.row.parentElement;
-        (rule.querySelector('textarea') || rule.querySelector('button.ink, button.route, input'))?.focus({ preventScroll: true });
-      }
+      toRule(slot);
       tellCount();
       source.kept?.();
       return;
@@ -239,8 +272,17 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
 
   const failure = (a) => FAILURES[a.fault || fault] || UNANSWERED;
 
-  const nodes = (slot, { kind, a, open: isOpen, retry: again, none }) => {
+  const nodes = (slot, { kind, a, open: isOpen, retry: again, none, offered }) => {
     const { id, text } = slot;
+    // It stands open, with today's words right above it.
+    if (kind === 'offer') {
+      const press = (words, how, cls) => h('button', { type: 'button', class: cls, 'data-k': how, onclick: (ev) => busy(ev.currentTarget, () => settleOffer(offered, how, slot)) }, words);
+      return [h('div', { class: ['adv', silent && 'warn'], id },
+        h('p', null, h('b', null, heading(noun, { verdict: 'improve' })), ' ', offered.reason),
+        h('div', { class: 'adv-fix' }, `“${offered.words}”`),
+        h('p', { class: 'adv-more' }, raised(offered.papers)),
+        h('div', { class: 'adv-acts' }, press('Use this', 'use', flat ? 'btn primary small' : 'btn small'), press('Keep mine', 'keep', 'btn small')))];
+    }
     if (kind === 'checking') return [h('div', { class: 'adv-line' }, h('span', { class: 'spinner' }), checkingWords)];
     if (kind === 'good') return silent ? [] : [h('div', { class: 'adv-line good' }, icon('check', 's'), goodWords)];
     if (kind === 'unchecked') return [h('div', { class: 'adv-line' }, icon('info', 's'), h('span', null, UNCHECKED))];
@@ -280,7 +322,7 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
     const at = slot.el.contains(document.activeElement) && document.activeElement;
     const fill = () => slot.el.replaceChildren(...nodes(slot, v));
     // What the AI says comes late, under what may since have been pressed.
-    if (slot.was === 'checking' && v.kind === 'verdict') motion.open(slot.el, fill);
+    if ((slot.was === 'checking' && v.kind === 'verdict') || (slot.was !== undefined && slot.was !== 'offer' && v.kind === 'offer')) motion.open(slot.el, fill);
     else fill();
     slot.was = v.kind;
     // The control pressed has been drawn anew, or has gone.
@@ -402,6 +444,12 @@ export function advice(of, found = () => {}, noun = 'rule', { flat = false, sile
 
   return {
     forget,
+    // The offers there are, shown under the rules they reword. follow(offer, 'use' | 'keep' | 'stale') follows a press.
+    offer(found, follow) {
+      offers = new Map(found.filter(Boolean).map((o) => [o.was, o]));
+      followed = follow;
+      paintAll();
+    },
     // Opens what is said of a rule that can't work, and says whether it did.
     show(text) {
       const a = entries.get(text)?.a;

@@ -20,7 +20,9 @@ const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
 export async function detailPage(side, p, key, { changed }) {
   const resource = `attribute/${key}`;
-  const [all, cols] = await Promise.all([read('attributes'), read('collections').then((r) => r.collections).catch(() => [])]);
+  const [all, cols] = await Promise.all([read('attributes'), read('collections')
+    // As on the board: the usual one first, then those with most documents.
+    .then((r) => [...r.collections].sort((a, b) => (b.id === r.default_id) - (a.id === r.default_id) || b.documents - a.documents)).catch(() => [])]);
   let a = all.attributes.find((x) => x.key === key);
   if (!a || !side.isConnected) {
     if (side.isConnected) side.append(h('p', { class: 'hint' }, 'There is no such detail. It may have been deleted.'));
@@ -66,6 +68,8 @@ export async function detailPage(side, p, key, { changed }) {
       done: async (got) => {
         answered();
         if (here()) await done(got);
+        // Left before the answer came: the list behind still shows what was.
+        else await changed();
       },
     });
     if (waiting) answered();

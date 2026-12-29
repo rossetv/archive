@@ -275,6 +275,29 @@ test.describe('two lines to be made one', () => {
   });
 });
 
+test.describe('a merge whose answer was lost', () => {
+  test.use({ kind: 'merge' });
+
+  test('tried again it finds the lines merged already and says nothing is wrong', async ({ page, expectError }) => {
+    expectError(0, '/api/rules');
+    await open(page);
+    const before = await texts(page);
+    let lost = false;
+    await page.route('**/api/rules', async (route) => {
+      if (route.request().method() !== 'PUT' || lost) return route.fallback();
+      lost = true;
+      await route.fetch();
+      return route.abort();
+    });
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Merge into one');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(async () => (await texts(page)).length).toBe(before.length - 1);
+    await expect(dialog(page).locator('.saved-mark')).toContainText('Saved');
+    await expect(dialog(page)).not.toContainText('One of these lines is gone');
+  });
+});
+
 test.describe('two lines that say the same', () => {
   test.use({ kind: 'same' });
 

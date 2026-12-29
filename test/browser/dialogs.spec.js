@@ -18,7 +18,8 @@ const open = (page, kind) => page.evaluate(async (kind) => {
     h('div', { class: 'panel-head' }, h('h2', null, kind)),
     h('div', { class: 'panel-body' }, (kind === 'form' || kind === 'edit') && h('input', { class: 'field', 'aria-label': 'Name' }),
       kind === 'long' && Array.from({ length: 12 }, () => h('input', { class: 'field' }))),
-    foot), { label: kind });
+    foot, kind === 'folded' &&
+      h('details', null, h('summary', null, 'More'), h('button', { type: 'button' }, 'Folded away'))), { label: kind });
 }, kind);
 
 // Activity first, so that Back from the page under test has somewhere to go.
@@ -30,8 +31,9 @@ async function visit(page, name) {
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(name, 'i') })).toBeVisible();
 }
 const back = (page) => page.evaluate(() => history.back());
-// The desk's pictures load when near: still on their way as a session ends, they would be refused.
-async function picturesLoaded(page) {
+// The desk's question and pictures: still on their way as a session ends, they would be refused.
+async function deskLoaded(page) {
+  await expect(page.locator('.l-note-q')).toBeVisible();
   await expect(page.locator('#page img').first()).toBeAttached();
   await page.waitForFunction(() => [...document.querySelectorAll('#page img')].every((img) => {
     const { top, bottom } = img.getBoundingClientRect();
@@ -223,7 +225,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   await page.route('**/api/login/passkey/finish', (route) => { finished++; return route.fulfill({ status: 204 }); });
   await visit(page, 'library');
   await slowPasskey(page);
-  await picturesLoaded(page);
+  await deskLoaded(page);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
@@ -238,7 +240,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
 
 test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError, isMobile }) => {
   await visit(page, 'library');
-  await picturesLoaded(page);
+  await deskLoaded(page);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
@@ -258,6 +260,14 @@ test('Enter in a field presses the main button, not a destructive one beside it'
   await open(page, 'edit');
   await dialog(page).getByLabel('Name').press('Enter');
   expect(await page.evaluate(() => [window.ran, window.removed])).toEqual([1, 0]);
+});
+
+test('Tab stays in a dialog that ends in a closed fold', async ({ page }) => {
+  await visit(page, 'library');
+  await open(page, 'folded');
+  await dialog(page).locator('summary').focus();
+  await page.keyboard.press('Tab');
+  await expect(dialog(page).getByRole('button', { name: 'Cancel' })).toBeFocused();
 });
 
 test('a dialog waiting behind a menu is there after the menu has led elsewhere', async ({ page }) => {

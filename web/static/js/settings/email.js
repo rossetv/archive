@@ -191,7 +191,11 @@ export const tile = {
           parts.button(now.credential ? 'Enter it again' : 'Change it', () => open(now.credential ? 'password' : 'mailbox'), 'primary'));
       }
       if (state.problem && state.problem.state === 'bad') {
-        return fault('', sentence(state.problem.summary), 'What you send in is filed all the same.', parts.button('See why', () => open('confirmations'), 'primary'));
+        // Only the confirmation emails fail without the post being touched.
+        const { key, summary } = state.problem;
+        const secret = key !== 'confirmations' && /^Enter the .* again/.test(summary);
+        return fault('', sentence(summary), key === 'confirmations' ? 'What you send in is filed all the same.' : '',
+          parts.button(secret ? 'Enter it again' : 'See why', () => open(secret ? 'password' : key === 'confirmations' ? 'confirmations' : 'mailbox'), 'primary'));
       }
       if (!m.senders.length) return fault('todo', 'No one is allowed yet, so all mail is held.', '', parts.button('Say who', () => open(), 'primary'));
       const address = addresses(m);
@@ -234,6 +238,7 @@ export const panel = {
       changed: () => {
         troubled();
         standing.draw();
+        drawLeftOut();
         // On a phone what is wrong stands above the button that found it.
         trouble?.scrollIntoView({ block: 'nearest' });
       },
@@ -252,13 +257,24 @@ export const panel = {
         now.set && h('div', { class: 'acts centre' }, text && parts.copyButton(ctx, text, 'Copy address'), button),
       ].filter(Boolean));
     };
-    const skipped = (seesAll && mail.recent_skipped) || [];
-    const many = skipped.length + (mail.recent_skipped_more || 0);
-    const leftOut = skipped.length > 0 && parts.fold(`${plural(many, 'email', 'emails')} left out this week`,
-      h('ul', null, skipped.map((x) => h('li', null, h('b', null, x.subject || '(no subject)'), h('span', null, `${x.from} · ${x.outcome} · ${when(x.at)}`))),
-        mail.recent_skipped_more ? h('li', null, h('span', null, `and ${mail.recent_skipped_more} more`)) : null));
-    if (leftOut) leftOut.classList.add('skipped');
-    left.append(box, came, address, ...(leftOut ? [leftOut] : []));
+    // Drawn anew after a check, which may have left something out.
+    let leftOut;
+    const drawLeftOut = () => {
+      const m = data.mail;
+      const skipped = (seesAll && m.recent_skipped) || [];
+      const open = Boolean(leftOut?.open);
+      leftOut?.remove();
+      leftOut = null;
+      if (!skipped.length) return;
+      leftOut = parts.fold(`${plural(skipped.length + (m.recent_skipped_more || 0), 'email', 'emails')} left out this week`,
+        h('ul', null, skipped.map((x) => h('li', null, h('b', null, x.subject || '(no subject)'), h('span', null, `${x.from} · ${x.outcome} · ${when(x.at)}`))),
+          m.recent_skipped_more ? h('li', null, h('span', null, `and ${m.recent_skipped_more} more`)) : null));
+      leftOut.classList.add('skipped');
+      leftOut.open = open;
+      left.append(leftOut);
+    };
+    left.append(box, came, address);
+    drawLeftOut();
 
     let trouble;
     const troubled = () => {
@@ -384,7 +400,9 @@ function sendersSection(p, data, people) {
         }
         list.draw();
         say(`Let in ${address}`);
-        field.focus({ preventScroll: true });
+        // Not from under somebody typing elsewhere by the time a slow save lands.
+        const at = document.activeElement;
+        if (!at || at === document.body || form.contains(at)) field.focus({ preventScroll: true });
       };
       return saveNow(p, 'mail', (copy) => { copy.senders.push({ address, user: { id: Number(as) } }); }, { at: add, done });
     },
@@ -402,6 +420,8 @@ function mailboxPage(p, data, saved) {
   const m = data.mail;
   let kind = m.kind;
   let provider = m.server ? providerOf(m.server) : 'iCloud';
+  // The name of one's own server, kept over a look at another provider.
+  let own = provider === 'Another' ? m.server : '';
   const field = (name, value, hint, attrs) => {
     const input = h('input', { class: 'field', value: value ?? '', 'aria-label': name, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', ...attrs });
     const el = parts.labelled(name, input, hint);
@@ -442,9 +462,9 @@ function mailboxPage(p, data, saved) {
   region.input.addEventListener('input', secretKey.check);
 
   const providers = parts.choice('Who runs it?', Object.keys(SERVERS).map((k) => [k, k]), provider, (v) => {
+    if (provider === 'Another') own = server.input.value;
     provider = v;
-    if (SERVERS[v]) server.input.value = SERVERS[v];
-    else if (providerOf(server.input.value) !== 'Another') server.input.value = '';
+    server.input.value = SERVERS[v] || (providerOf(server.input.value) === 'Another' ? server.input.value : own);
     password.check();
     draw();
   }, { form: true });

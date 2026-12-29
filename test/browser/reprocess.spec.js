@@ -393,7 +393,7 @@ test('somebody who sees only some collections gets no count of the others, and t
     const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: 'Only Amount is filled in.' });
     document.querySelector('.spage').append(d.h('div', { class: 'card pad', id: 'demo' }, w.el));
   });
-  const old = page.getByRole('radio', { name: 'Also those already filed' });
+  const old = page.getByRole('radio', { name: 'Also those filed' });
   await expect(old).toHaveAccessibleDescription(/The 120 you can see, and any in collections you can’t see\. About \$0\.40 in all, including any in collections you can’t see\./);
 });
 
@@ -417,12 +417,12 @@ test('an instruction’s cost is worked out only once the filed ones are wanted'
     paint();
   }, BRITISH);
   await expect(page.locator('.toasts .toast').getByRole('button', { name: /filed ones? too$/ })).toBeVisible();
-  await expect(page.getByRole('radio', { name: 'New ones from now on' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'New ones' })).toBeChecked();
   const stays = 'No document moves to another collection; only a collection’s own rule decides that.';
   await expect(page.locator('.toasts .toast')).not.toContainText('another collection', SOON);
-  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/nothing changes collection/);
+  await expect(page.getByRole('radio', { name: /^Also .* filed$/ })).toHaveAccessibleDescription(/nothing changes collection/);
   expect(asked).toHaveLength(0);
-  await page.getByRole('radio', { name: /^Also the \d+ already filed$/ }).check();
+  await page.getByRole('radio', { name: /^Also the \d+ filed$/ }).check();
   await expect(page.getByRole('button', { name: /^Add and start · / })).toBeEnabled();
   expect(asked).toHaveLength(1);
   expect(sent).toHaveLength(0);
@@ -471,6 +471,24 @@ test('a run of a deleted instruction offers no other one to check, and one that 
   await expect(job(page, 'Stopped: Use the date').getByRole('button', { name: /filed ones? too$/ })).toHaveCount(0);
 });
 
+test('a stopped row asks about the words its instruction has now, not those it was drawn with', async ({ page }) => {
+  const stopped = made({ way: 'redo', key: '', name: BRITISH, rules: ['Money: keep the currency symbol.'], state: 'stopped', why: 'rule_changed' });
+  await page.route('**/api/reprocess', (r) => r.fulfill({ json: { runs: [stopped] } }));
+  await home(page);
+  const sent = estimates(page);
+  await page.evaluate(async () => {
+    const [m, t] = await Promise.all(['settings/reprocess.js', 'toast.js'].map(window.appModule));
+    const ctx = { me: () => ({ all_collections: true, user: { id: 1 } }), can: () => true, toast: t.toast, sheet: (await window.appModule('sheet.js')).sheet };
+    window.words = ['Money: first words.'];
+    document.querySelector('.spage').replaceChildren(m.strips(ctx, { onEdit: () => ({ rules: window.words }) }));
+  });
+  const check = page.locator('.job').getByRole('button', { name: /filed ones? too$/ });
+  await expect(check).toBeVisible();
+  await page.evaluate(() => { window.words = ['Money: newer words.']; });
+  await check.click();
+  await expect.poll(() => sent.at(-1)?.subjects).toEqual([{ rules: ['Money: newer words.'] }]);
+});
+
 test('a start refused because an attribute went says nothing about instructions', async ({ page, expectError }) => {
   await page.route('**/api/reprocess', (r) => (r.request().method() === 'POST' ? r.fulfill({ status: 409, json: { error: 'not_stored' } }) : r.continue()));
   expectError(409, '/api/reprocess');
@@ -494,7 +512,13 @@ test('an estimate that gets no answer in time lets the next one go', async ({ pa
     const { m } = window.rp;
     // An estimate's minute is made a moment, only now: what the page reads as it loads is given a minute too.
     const real = AbortSignal.timeout.bind(AbortSignal);
-    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
+    // The first estimate only: the next one is answered in the page's own time.
+    let cut = false;
+    AbortSignal.timeout = (ms) => {
+      if (ms !== 60_000 || cut) return real(ms);
+      cut = true;
+      return real(300);
+    };
     m.estimate([{ key: 'amount', way: 'fill' }]).catch(() => {});
     return (await m.estimate([{ key: 'due', way: 'fill' }])).documents;
   });
@@ -566,11 +590,11 @@ test('an instruction’s estimate is waited for as long as the server may take, 
     const w = m.which(ctx, { subjects: { rules: [text] }, touched: '' });
     document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el));
   }, BRITISH);
-  await page.getByRole('radio', { name: /already filed/ }).check();
+  await page.getByRole('radio', { name: /^Also .* filed$/ }).check();
   await expect.poll(() => asked.length).toBe(1);
   await page.clock.fastForward('04:59');
   answer();
-  await expect(page.getByRole('radio', { name: /already filed/ })).toHaveAccessibleDescription(/About \$0\.40/);
+  await expect(page.getByRole('radio', { name: /^Also .* filed$/ })).toHaveAccessibleDescription(/About \$0\.40/);
   expect(asked).toHaveLength(1);
 });
 
@@ -599,7 +623,7 @@ test('a manager of every collection who may not view documents is not told that 
     const w = m.which(ctx, { subjects: { key: 'amount', way: 'fill' }, touched: '', filed: 0 });
     document.querySelector('.spage').prepend(d.h('div', { class: 'card pad' }, w.el));
   });
-  const old = page.getByRole('radio', { name: 'Also those already filed' });
+  const old = page.getByRole('radio', { name: 'Also those filed' });
   await old.check();
   await expect(old).toHaveAccessibleDescription(/Any in collections you can’t see\. About \$0\.40/);
   await page.evaluate(() => { window.rp.m.ask(window.rp.ctx, { key: 'amount', way: 'fill' }, { name: 'Amount' }); });
@@ -754,6 +778,18 @@ test('“Check filed ones too” on an open line of the sheet asks with the cost
   await expect.poll(async () => (await runs(page)).length).toBe(1);
   await expect(job(page, /Checking filed documents|Checked filed documents/)).toBeVisible({ timeout: LONG });
   expect(sent).toHaveLength(1);
+});
+
+test('a question about a line far down the sheet leaves that line in sight', async ({ page }) => {
+  await home(page);
+  const { version, rules } = await api(page, 'get', '/api/rules');
+  await api(page, 'put', '/api/rules', { version, rules: [...rules, ...Array.from({ length: 12 }, (_, i) => ({ text: `Line ${i}: file the made-up leaflet number ${i} as it comes.` }))] });
+  await page.reload();
+  await panel(page).getByRole('button', { name: /^Change line \d+: Line 11/ }).click();
+  const line = panel(page).locator('li.open');
+  await panel(page).getByRole('button', { name: 'Check filed ones too' }).click();
+  await expect(question(page, /^Check the \d+ documents already filed\?$/)).toBeInViewport();
+  await expect(line).toBeInViewport();
 });
 
 // The first line of the sheet, written anew.

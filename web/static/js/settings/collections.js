@@ -2,6 +2,7 @@
 // collections, their rules and who sees them under one version, so both lists are read again after each save.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
+import { api } from '../api.js';
 import { face, folder, heap } from '../art.js';
 import { askLeave, confirmDialog } from './ui.js';
 import { tileHead, part, button, iconButton, textButton, menu, labelled, nameField } from './parts.js';
@@ -135,7 +136,8 @@ export const panel = {
       const held = document.activeElement;
       const follows = next && (held === document.body || held.id === 'panel-title' || next.from?.contains(held));
       if (!find(at)) at = shelved()[0]?.id;
-      if (!find(add.to)) add.to = addTo();
+      // Its folder deleted under a rule half typed, it is asked again: another is not picked for the person.
+      if (!find(Number(add.to))) add.to = add.value.trim() || add.user ? '' : addTo();
       draw();
       fresh = -1;
       if (follows) next.to()?.focus();
@@ -144,7 +146,7 @@ export const panel = {
     // then(place) runs as soon as it is saved, before any other save is made; place(r) is where a rule of the copy is
     // now. land() is again()'s. Both run also when the save only lands by "Try again". from: the opened rule whose own
     // fields are being saved.
-    const saveRules = (change, { at: beside, then, land, from } = {}) => {
+    const saveRules = (change, { at: beside, then, land, from, send } = {}) => {
       const before = aiTexts(rules);
       let version;
       let was;
@@ -160,6 +162,7 @@ export const panel = {
         return changes;
       }, {
         at: beside,
+        send,
         done: async (answer) => {
           noteSaved('collection', before, aiTexts(answer.rules));
           tellCount();
@@ -215,6 +218,8 @@ export const panel = {
       if (!field?.value.trim()) return true;
       if (!await mayDrop(slot, () => field.focus())) return false;
       p.clean(one);
+      // Or the refused words still count as typed, and are not drawn over.
+      field.removeAttribute('aria-invalid');
       return true;
     };
     const choose = async (id) => {
@@ -276,6 +281,16 @@ export const panel = {
             shelf.querySelector('[aria-label="New collection"]')?.focus();
           }, 'ghost')));
       let busy = false;
+      // Saved although no answer came, "Try again" is refused its own name: the one found is the one made.
+      let unheard = false;
+      const put = (text) => (body) => api.put('/api/collections', body).catch(async (e) => {
+        if (e.unanswered) unheard = true;
+        else if (unheard) {
+          const now = await reads.collections();
+          if (now.collections.some((f) => f.name.toLowerCase() === text.toLowerCase())) return now;
+        }
+        throw e;
+      });
       form.addEventListener('submit', async (e) => {
         e.preventDefault();
         if (busy) return;
@@ -285,6 +300,7 @@ export const panel = {
         busy = true;
         await saveNow(p, 'collections', (copy) => { copy.collections.push({ name: text }); }, {
           at: name,
+          send: put(text),
           done: async (answer) => {
             cols = answer;
             await again(() => {
@@ -537,7 +553,13 @@ export const panel = {
     };
 
     // "Use this" under a rule. it: the opened one, or { rule, at } of one that is not.
-    const use = (it) => (rewrite) => alone('open', `Use ${said(draftOf(it.rule))}`, () => {
+    // Told apart by the rule as it stood when its button was drawn: saved, the rule has new words.
+    const use = (it) => {
+      const what = `Use ${said(draftOf(it.rule))}`;
+      return (rewrite) => alone('open', what, () => suggest(it, rewrite, what));
+    };
+    // what: held while this is sent, also when "Try again" sends it.
+    const suggest = (it, rewrite, what) => {
       const was = it.rule;
       let mine;
       let rule;
@@ -546,6 +568,11 @@ export const panel = {
         mine = copy.rules[placeOf(copy.rules, it.at, it.rule)];
         mine.value = rewrite;
       }, {
+        send: (body) => {
+          const before = sending.open;
+          sending.open = what;
+          return api.put('/api/collection-rules', body).finally(() => { sending.open = before; });
+        },
         then: (place) => {
           spot = place(mine);
           rule = rules[spot];
@@ -557,7 +584,7 @@ export const panel = {
           return { from: lineOf(was), to: () => (goes.contains(document.activeElement) ? null : rowAt(whereIs(rules, spot, rule))?.querySelector('.value > *, .route')) };
         },
       });
-    });
+    };
 
     // The open rule's three fields. gone: it is no longer in the list, and what was typed can only be added.
     const openRow = (i, gone) => {

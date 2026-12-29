@@ -372,6 +372,36 @@ test.describe('the board and its panels', () => {
   });
 });
 
+test.describe('a press while the board is still being drawn', () => {
+  test('a tile pressed as one above it grows still opens', async ({ page }) => {
+    let come;
+    const held = new Promise((resolve) => { come = resolve; });
+    await page.route(/\/js\/settings\/collections\.js$/, async (route) => {
+      await held;
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: `${IMPORTS}${plain('collections').replace("parts.quiet('Drawn')", "h('div', { style: 'height: 400px' }, 'Drawn late')")}`,
+      });
+    });
+    // The module held back would hold back the page's load event too.
+    await page.goto('/#/settings', { waitUntil: 'domcontentloaded' });
+    for (const area of ['filing', 'log']) await expect(page.locator(`.tile.t-${area}:not(.waiting)`)).toBeVisible();
+    const log = tile(page, 'Log');
+    await log.scrollIntoViewIfNeeded();
+    const box = await log.boundingBox();
+    await page.mouse.move(box.x + 14, box.y + 4);
+    await page.mouse.down();
+    const answered = page.waitForResponse(/\/collections\.js$/);
+    come();
+    await (await answered).finished();
+    // Long enough for the tile to be drawn, were it not waiting for the press.
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+    await expect(panel(page, 'Log')).toBeVisible();
+    await expect(page.locator('.tile.t-collections')).toContainText('Drawn late');
+  });
+});
+
 test.describe('a dialog over the panel', () => {
   // One that nobody asked for waits for what is open, here the account's menu, and comes up as that closes.
   const come = (page) => page.evaluate(async () => {
@@ -494,6 +524,25 @@ test.describe('leaving with something typed', () => {
     await press(page, 'Close');
     await press(question(page), 'Leave');
     await onBoard(page);
+  });
+
+  test('asked again while the question stands, "Keep editing" goes back to what was pressed last', async ({ page }) => {
+    await page.route(/\/js\/settings\/log\.js$/, (route) => route.fulfill({
+      contentType: 'text/javascript',
+      body: `${IMPORTS}${plain('log').replace(/export const panel[\s\S]*/, '')}
+        export const panel = { title: 'Log', fill: async (p) => {
+          const ask = () => {
+            const box = p.ctx.sheet(h('div', { class: 'panel-foot' }, parts.button('Keep editing', () => box.close())), { label: 'Leave without saving?', foot: true });
+          };
+          p.body.append(h('div', { class: 'sb-one' }, parts.button('Groups', ask), parts.button('Invite', ask)));
+        } };`,
+    }));
+    await board(page);
+    await openTile(page, 'Log');
+    await press(page, 'Groups');
+    await press(page, 'Invite');
+    await press(question(page), 'Keep editing');
+    await expect(page.getByRole('button', { name: 'Invite', exact: true })).toBeFocused();
   });
 
   test('Back asks and leaves the address the panel’s; Back again keeps editing on a phone; Leave reaches the board', async ({ page }) => {
@@ -824,6 +873,18 @@ test.describe('saving', () => {
     await press(page, 'Test and save');
     await expect(page.getByRole('button', { name: 'Change' })).toBeVisible();
     expect(sent.at(-1).read_folder).toBe('Mine');
+  });
+
+  test('a reply cut off half way is told as a server that can’t be reached', async ({ page }) => {
+    await board(page);
+    const told = await page.evaluate(async () => {
+      const { api } = await window.appModule('api.js');
+      const real = window.fetch;
+      window.fetch = async () => new Response(new ReadableStream({ start: (c) => c.error(new DOMException('Fetch is aborted', 'AbortError')) }),
+        { headers: { 'Content-Type': 'application/json' } });
+      try { await api.put('/api/settings/mail', {}); return ''; } catch (e) { return `${e.message} ${e.unanswered}`; } finally { window.fetch = real; }
+    });
+    expect(told).toBe('Can’t reach the archive. Check your connection and try again. true');
   });
 
   test('a request that gets no answer does not hold up the saves after it for ever', async ({ page, expectError }) => {

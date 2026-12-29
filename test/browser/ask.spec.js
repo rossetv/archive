@@ -21,7 +21,7 @@ const main = (page) => card(page).locator('.acts .btn.primary');
 const filed = (page) => card(page).getByRole('radio', { name: /^Also/ });
 // The radios stand unseen: their words are what a person presses.
 const chooseFiled = (page) => card(page).getByText(/^Also (the|those)/).click();
-const chooseNew = (page) => card(page).getByText('New ones from now on', { exact: true }).click();
+const chooseNew = (page) => card(page).getByText('New ones', { exact: true }).click();
 const toast = (page, text) => page.locator('.toasts .toast').filter({ hasText: text });
 // An offer to go through the filed documents stands under the line.
 const offered = (page, text) => page.locator('.rp-offer').filter({ hasText: text });
@@ -313,6 +313,15 @@ test('a question or a suggestion that waits is asked about on leaving', async ({
   await expect(page.locator('.ask-q')).toBeVisible();
   await press(page, 'Close');
   await expect(page.getByText('Leave without saving?')).toBeVisible();
+});
+
+test('closing asks nothing about a suggestion for an idea that was only pressed', async ({ page }) => {
+  await home(page);
+  await page.getByRole('button', { name: 'Country of issue', exact: true }).click();
+  await expect(card(page)).toBeVisible();
+  await press(page, 'Close');
+  await expect(card(page)).toHaveCount(0);
+  await expect(page.getByText('Leave without saving?')).toHaveCount(0);
 });
 
 test('the way to add the words as they are is there while anything waits', async ({ page, standin }) => {

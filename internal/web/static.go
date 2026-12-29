@@ -92,6 +92,10 @@ func newShellFiles(tree fs.FS) *shellFiles {
 	for _, name := range names {
 		f := shellFile{plain: rewrite(t.files[name].plain, t.version)}
 		f.contentType = mime.TypeByExtension(path.Ext(name))
+		// Not every system knows YAML, and Safari adds .txt to a download sniffed as text.
+		if path.Ext(name) == ".yaml" {
+			f.contentType = "application/yaml"
+		}
 		if f.contentType == "" {
 			f.contentType = http.DetectContentType(f.plain)
 		}

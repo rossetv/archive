@@ -323,6 +323,7 @@ test('a paper reached by Next in a grown paper opened by its address is brought 
 for (const [width, height, days] of [
   [844, 390, [30, 25, 10, 25, 8, 10, 27, 26, 26]],
   [1000, 700, [23, 28, 23, 29, 25, 30, 30]],
+  [1100, 750, [28, 11, 3, 28, 11, 11, 11, 12, 12, 11, 3, 3, 28, 12, 9, 2, 9, 28, 28]],
   [1280, 800, [9, 3, 1, 9, 13, 11, 5, 3, 15, 3, 9, 12, 11, 12, 21, 12]],
 ]) {
   test(`days clumped into piles keep their tabs inside the tray at ${width} wide`, async ({ page }) => {

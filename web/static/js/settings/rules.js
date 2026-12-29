@@ -222,7 +222,10 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       return true;
     });
     say(`Line ${at + 1} deleted`);
-    [...foot.querySelectorAll('.put-it-back')].pop()?.focus({ preventScroll: true });
+    const undo = [...foot.querySelectorAll('.put-it-back')].pop();
+    undo?.focus({ preventScroll: true });
+    // Under the last line, which a long sheet has off screen.
+    undo?.scrollIntoView({ block: 'nearest' });
   };
 
   // lines are [{ line, text }], put back where the first of them says it stood, or at the end.

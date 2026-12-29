@@ -366,6 +366,16 @@ test('a line whose heading is followed by two spaces can be closed', async ({ pa
   await expect(line(page, 1)).toBeVisible();
 });
 
+test('a line deleted near the top of a long sheet brings "Put it back" into view', async ({ page, standin }) => {
+  await open(page);
+  await theirs(page, standin, (rules) => [...rules, ...Array.from({ length: 15 }, (_, i) => ({ text: `Rule of thumb ${i}` }))]);
+  await page.reload();
+  await line(page, 2).click();
+  await press(page, 'Delete').click();
+  await expect(press(page, 'Put it back')).toBeFocused();
+  await expect(press(page, 'Put it back')).toBeInViewport();
+});
+
 test('an address naming a line opens it for writing', async ({ page }) => {
   const second = (await held(page)).rules[1];
   await open(page, `rules/${second.id}`);

@@ -32,7 +32,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 When Archive is not sure or can hardly read a scan, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
 
-A paper with no date of its own is filed without one, under **No date**, with no question; one the AI is unsure of for another reason still needs a look. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. If it saw dates and took none as the paper's own, the paper's **History** names them, and **Undo** there asks you.
+A paper with no date of its own is filed without one, under **No date**, with no question; one the AI is unsure of for another reason still needs a look. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. If it was unsure whether a date on the paper is its own, and took none, the paper's **History** names those it weighed, and **Undo** there asks you.
 
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 

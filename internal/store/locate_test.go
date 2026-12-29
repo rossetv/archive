@@ -37,9 +37,10 @@ func TestReviewPlacesAnAnswerOnlyWhereItsWholeFormIsPrinted(t *testing.T) {
 		"a number that looks like money": {field: "number", value: "12345", page: "Invoice 12345", want: "12345"},
 		"a date worded with of":          {field: "date", value: "2022-04-12", page: "on the 12th of April 2022", want: "12th of April 2022"},
 		"a quote too short to search":    {field: "type", value: "Curriculum vitae", printed: "CV", page: "CV attached"},
-		"a type by chance":               {field: "type", value: "Invoice", page: "An invoice follows", place: "not_printed"},
+		"a type by chance":               {field: "type", value: "Invoice", page: "An INVOICE follows"},
+		"a type that no page names":      {field: "type", value: "Invoice", page: "Please pay by Friday", place: "not_printed"},
 		"a type the model quoted":        {field: "type", value: "Invoice", printed: "Tax bill", page: "TAX BILL", want: "TAX BILL"},
-		"a type quoted but not there":    {field: "type", value: "Invoice", printed: "Tax bill", page: "An invoice", place: "not_printed"},
+		"a type quoted but not there":    {field: "type", value: "Invoice", printed: "Tax bill", page: "Tax and water bill"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			doubt := classify.Doubt{Field: tc.field, Why: "w", Others: []classify.Alternative{{Value: tc.value, Printed: tc.printed}}}
@@ -78,6 +79,15 @@ func TestReviewSaysAScannedPageGivesNoPlace(t *testing.T) {
 	exec(t, s, `UPDATE documents SET doubt = 1, doubts = '[{"field":"sender","why":"w","others":[{"value":"Acme Energy"}]}]' WHERE id = 9`)
 	exec(t, s, `INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'From Acme Energy', 'ai')`)
 	if got := located(t, s, "sender"); got.Page != 1 || got.Place != "scan" {
+		t.Errorf("page %d, place %q", got.Page, got.Place)
+	}
+}
+
+func TestReviewDoesNotSayOfAPaperNotReadWholeWhatItDoesNotPrint(t *testing.T) {
+	s := newStore(t)
+	exec(t, s, `UPDATE documents SET doubt = 1, missed_pages = '[2]', doubts = '[{"field":"type","why":"w","others":[{"value":"Invoice"}]}]' WHERE id = 9`)
+	exec(t, s, `INSERT INTO pages (document_id, page, text, source) VALUES (9, 1, 'Please pay by Friday', 'layer')`)
+	if got := located(t, s, "type"); got.Page != 0 || got.Place != "" {
 		t.Errorf("page %d, place %q", got.Page, got.Place)
 	}
 }

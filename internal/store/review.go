@@ -203,7 +203,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 	if out.Cause == "unread_pages" && len(pages) > 0 {
 		out.Doubts = append(out.Doubts, api.Doubt{Field: "read", Why: r.Reason, Page: pages[0], Others: []api.Candidate{}})
 	}
-	if err := s.locate(ctx, id, set, &out); err != nil {
+	if err := s.locate(ctx, id, set, len(pages) == 0, &out); err != nil {
 		return out, err
 	}
 	return out, s.apart(ctx, p, set, &out)
@@ -429,7 +429,8 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 }
 
 // locate sets the page each candidate is printed on, where one holds it whole.
-func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, out *api.ReviewResponse) error {
+// whole is whether all its pages were read.
+func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, whole bool, out *api.ReviewResponse) error {
 	var seeks []*seek
 	for i := range out.Doubts {
 		field := out.Doubts[i].Field
@@ -439,7 +440,8 @@ func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, out *a
 			kind = attributes.Date
 		}
 		// A title, type, tag, note or list value need not stand on the paper, so
-		// only the words the model quoted are evidence of it.
+		// only the words the model quoted are evidence of it. Its own name found by
+		// chance is none, and only keeps it from being called not printed.
 		need := field == "date" || field == "sender" || field == "person" ||
 			a.Kind == attributes.ID || a.Kind == attributes.Date || a.Kind == attributes.Amount ||
 			a.Kind == attributes.Text && a.Builtin != "note"
@@ -470,7 +472,7 @@ func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, out *a
 		return err
 	}
 	for _, k := range seeks {
-		k.settle()
+		k.settle(whole)
 	}
 	return nil
 }
@@ -479,10 +481,10 @@ func (s *Store) locate(ctx context.Context, id int64, set attributes.Set, out *a
 // for a value that need stand on the paper, any form it is written in.
 type seek struct {
 	c                *api.Candidate
-	need             bool
-	short            bool     // its quoted words are too short to look for
 	ids              []string // looked for in any spacing
 	quoted, written  *wholeword.Wants
+	name             *wholeword.Wants // the value itself, where it need not be printed and no words were quoted
+	named            bool             // name is on a page
 	byQuote, byValue sighting
 }
 
@@ -500,14 +502,12 @@ func longEnough(forms ...string) []string {
 }
 
 func newSeek(c *api.Candidate, need bool, kind attributes.Kind, isID bool) *seek {
-	k := &seek{c: c, need: need}
+	k := &seek{c: c}
 	quoted := c.Printed
 	if quoted != "" {
 		if forms := longEnough(quoted); len(forms) > 0 {
 			w := wholeword.Prepare(forms)
 			k.quoted = &w
-		} else {
-			k.short = true
 		}
 	}
 	if need {
@@ -517,18 +517,27 @@ func newSeek(c *api.Candidate, need bool, kind attributes.Kind, isID bool) *seek
 		if isID || c.ID != "" {
 			k.ids = []string{quoted, id}
 		}
+	} else if quoted == "" {
+		if forms := longEnough(c.Value); len(forms) > 0 {
+			w := wholeword.Prepare(forms)
+			k.name = &w
+		}
 	}
 	return k
 }
 
 // wants reports whether a later page could still change what is found.
 func (k *seek) wants() bool {
-	return k.byQuote.page == 0 && (k.quoted != nil || k.written != nil && k.byValue.page == 0)
+	return k.name != nil && !k.named || k.byQuote.page == 0 && (k.quoted != nil || k.written != nil && k.byValue.page == 0)
 }
 
 // look searches one page.
 func (k *seek) look(number int, text string, folded wholeword.Text, scanned bool) {
 	if !k.wants() {
+		return
+	}
+	if k.name != nil {
+		_, _, k.named = folded.FindAny(*k.name)
 		return
 	}
 	at := func(from, to int) sighting {
@@ -560,14 +569,15 @@ func (k *seek) look(number int, text string, folded wholeword.Text, scanned bool
 	}
 }
 
-// settle puts what was found on the candidate.
-func (k *seek) settle() {
+// settle puts what was found on the candidate. whole is whether every page was
+// read, without which nobody knows what is not printed.
+func (k *seek) settle(whole bool) {
 	found := k.byQuote
 	if found.page == 0 {
 		found = k.byValue
 	}
 	if found.page == 0 {
-		if !k.need && !k.short {
+		if k.name != nil && !k.named && whole {
 			k.c.Place = api.NotPrinted
 		}
 		return

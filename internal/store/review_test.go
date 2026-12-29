@@ -30,7 +30,7 @@ func TestReviewAsksForTheMissingFieldFirstAndPlacesEachValueOnItsPage(t *testing
 	got, _ := json.Marshal(r)
 	want := `{"cause":"no_date","can_retry":false,"reason":"why","doubts":[` +
 		`{"field":"date","why":"two dates","guess":{"value":"2026-01-10"},"others":[{"value":"2026-02-02","page":2}]},` +
-		`{"field":"title","why":"cut off","guess":{"value":"alpha","page":2},"others":[{"value":"gamma","place":"not_printed"}]}]}`
+		`{"field":"title","why":"cut off","guess":{"value":"alpha","page":2},"others":[{"value":"gamma"}]}]}`
 	if string(got) != want {
 		t.Errorf("review = %s\nwant     %s", got, want)
 	}

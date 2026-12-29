@@ -519,3 +519,57 @@ test('the page of a paper in the queue says that it waits, also to a screen read
   await expect(note.getByLabel(/^Step 1 of 4/)).toBeAttached();
   await expect(page.getByText(/Waiting its turn/)).toHaveCount(0);
 });
+
+// The list holds none of them, as it holds none of those past its limit, so each is asked for by itself.
+for (const [which, statuses, filed] of [
+  ['the last added', ['processing', 'processing', 'processing', 'processing', 'processing', 'ready'], 'paper-6.pdf'],
+  ['one still being read, behind five that need a look', ['ready', 'needs', 'needs', 'needs', 'needs', 'needs'], 'paper-1.pdf'],
+]) {
+  test(`past the newest the server lists, ${which} is still asked about`, async ({ page }) => {
+    const docs = statuses.map((status, i) => ({ id: 901 + i, title: `Letter ${i + 1}`, status, step: 1 }));
+    let posts = 0;
+    await page.route((url) => /^\/api\/documents(\/9\d\d)?$/.test(url.pathname), (route) => {
+      const request = route.request();
+      if (request.method() === 'POST') return route.fulfill({ json: { results: [{ document_id: docs[posts++].id }] } });
+      const one = docs.find((d) => request.url().endsWith(`/${d.id}`));
+      return route.fulfill({ json: one || { documents: [] } });
+    });
+    await page.goto('/#/trash');
+    await expect(account(page)).toBeVisible();
+    await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles(Array.from({ length: 6 }, (_, i) => new File(['x'], `paper-${i + 1}.pdf`))));
+    await expect(tray(page).getByRole('listitem', { includeHidden: true }).filter({ hasText: filed })).toContainText('Filed', { timeout: 15_000 });
+  });
+}
+
+test('a paper that only begins to be read has no list read again, and one that is filed has', async ({ page }) => {
+  const server = await onTheWay(page, { queued: true }, { queued: true });
+  await page.evaluate(() => { window.filings = 0; addEventListener('archive:filed', () => { window.filings++; }); });
+  await nextAsk(page, server, 2100);
+  server.docs[0].queued = false;
+  await nextAsk(page, server, 4100);
+  await expect(tray(page)).toContainText('Reading 1 file, 1 waiting its turn');
+  expect(await page.evaluate(() => window.filings)).toBe(0);
+  server.docs[0].status = 'ready';
+  await nextAsk(page, server, 4100);
+  await expect.poll(() => page.evaluate(() => window.filings)).toBe(1);
+});
+
+test('papers are followed from the first one being read, though a duplicate went before it', async ({ page }) => {
+  let posts = 0;
+  let asked = false;
+  await page.route((url) => /^\/api\/documents(\/9\d\d)?$/.test(url.pathname), (route) => {
+    if (route.request().method() !== 'POST') {
+      // The page under the upload asks for lists of its own.
+      asked ||= route.request().url().endsWith('/902');
+      return route.fulfill({ json: { id: 902, status: 'processing', step: 1 } });
+    }
+    posts++;
+    // The third is never answered, so the sending does not end.
+    if (posts === 3) return undefined;
+    return route.fulfill({ json: { results: [posts === 1 ? { document_id: 901, duplicate: true } : { document_id: 902 }] } });
+  });
+  await page.goto('/#/trash');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([1, 2, 3].map((i) => new File(['x'], `paper-${i}.pdf`))));
+  await expect.poll(() => asked).toBe(true);
+});

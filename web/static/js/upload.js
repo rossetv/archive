@@ -254,7 +254,9 @@ async function ask(answered) {
   const mine = era;
   try {
     let docs = open.length === 1 ? [] : (await api.get(`/api/documents?sort=added&limit=${NEWEST}`)).documents;
-    const far = open.filter((r) => !docs.some((d) => d.id === r.id)).slice(0, ALONE);
+    // The newest is read first, so of those too far down the last added are asked about, and those still being read
+    // before those already answered.
+    const far = open.filter((r) => !docs.some((d) => d.id === r.id)).sort((a, b) => (a.state === 'read') - (b.state === 'read')).slice(-ALONE);
     docs = docs.concat(await Promise.all(far.map((r) => one(r.id))));
     if (mine !== era) return;
     const found = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([, d]) => d);
@@ -268,12 +270,15 @@ async function ask(answered) {
       if (slow.length && !news.length) changed();
     }
     if (!news.length) return;
-    // The Library shows them first, so that the tray and the new rows come together.
-    const shown = [];
-    dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
-    // A list that is slow to answer holds the tray only so long.
-    await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
-    if (mine !== era) return;
+    // A paper that only begins to be read, or goes back to the queue, is not worth reading the Library again for.
+    if (news.some(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state)) {
+      // The Library shows them first, so that the tray and the new rows come together.
+      const shown = [];
+      dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
+      // A list that is slow to answer holds the tray only so long.
+      await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
+      if (mine !== era) return;
+    }
     for (const [r, d] of news) {
       if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
@@ -364,12 +369,16 @@ async function send() {
   sending = true;
   const mine = era;
   const sent = [];
+  let followed = false;
   for (let row; (row = rows.find((r) => r.state === 'wait'));) {
     await sendOne(row);
     if (mine !== era) return;
     if (row.id) sent.push(row);
-    // Followed from the first one sent: many files take a while to send.
-    if (row.id && sent.length === 1) follow();
+    // Followed from the first one being read: many files take a while to send.
+    if (row.state === 'read' && !followed) {
+      followed = true;
+      follow();
+    }
     changed();
   }
   sending = false;

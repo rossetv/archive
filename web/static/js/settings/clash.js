@@ -167,9 +167,12 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
     open = null;
     tellCount();
     if (!onPage()) return;
+    // The keyboard goes to the line's mark only from what is under that line, or from the page.
+    const from = document.activeElement;
+    const back = from === document.body || slots.get(key)?.el.contains(from);
     paint();
     say('You kept both lines');
-    focus(key, p.id);
+    if (back) focus(key, p.id);
   };
 
   // Shows how an answer ended, unless the page was left: then the next one drawn takes it from here.

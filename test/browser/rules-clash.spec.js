@@ -118,6 +118,20 @@ test.describe('a clash with a suggestion', () => {
     expect(await texts(page)).toEqual(before);
   });
 
+  test('keeping both, answered after the keyboard has gone elsewhere, leaves it there', async ({ page }) => {
+    let free;
+    const answered = new Promise((resolve) => { free = resolve; });
+    await page.route('**/api/rule-advice/keep-both', async (route) => { await answered; await route.continue(); });
+    await open(page);
+    await clash(page, 3, 5).click();
+    await press(row(page, 3), 'Keep both as they are');
+    const box = page.getByRole('textbox', { name: 'Tell Archive how to file, in your own words' });
+    await box.focus();
+    free();
+    await expect(row(page, 3)).toContainText('You kept this and line 5 as they are.');
+    await expect(box).toBeFocused();
+  });
+
   test('a deleted line takes its clash along', async ({ page }) => {
     await open(page);
     await expect(clash(page, 5, 3)).toBeVisible();

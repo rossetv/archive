@@ -131,13 +131,13 @@ func (l *library) throwAway(ctx context.Context, o options, ids map[string]int64
 		p.Perms, p.AllCollections, p.ViaClaude = p.Perms|authz.Trash, true, b.claude
 		must(l.a.Store.MoveToTrash(ctx, p, docs[i]))
 
-		// A second apart, so that they list in the order of the plan.
-		back := now.Sub(now.AddDate(0, 0, b.left-trashDays)) + time.Duration(i)*time.Second
+		// Counted from one moment and a second apart, so that they list in the order of the plan however long this takes.
+		at := now.AddDate(0, 0, b.left-trashDays).Add(-time.Duration(i) * time.Second).Unix()
 		must(l.a.DB.Write(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `UPDATE documents SET trashed_at = trashed_at - ? WHERE id = ?`, int64(back.Seconds()), docs[i]); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET trashed_at = ? WHERE id = ?`, at, docs[i]); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `UPDATE history SET at = at - ? WHERE document_id = ? AND field = 'trash'`, int64(back.Seconds()), docs[i])
+			_, err := tx.ExecContext(ctx, `UPDATE history SET at = ? WHERE document_id = ? AND field = 'trash'`, at, docs[i])
 			return err
 		}))
 	}

@@ -11,13 +11,15 @@ import { A } from './ui.js';
 
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 
-// When it was: "18:27", "17:20 to 18:27", with the day before it unless that is today.
+// When it was: "18:27", "17:20 to 18:27", with the day before it unless that is today, and
+// "Yesterday, 23:55 to today, 00:10" past midnight.
 function span(from, at) {
   const day = (iso) => new Date(iso).toDateString();
   const today = day(at) === new Date().toDateString();
   const first = clock(from);
   const last = clock(at);
-  if (day(from) !== day(at)) return `${shortWhen(from)} to ${shortWhen(at)}, ${last}`;
+  const named = (iso) => (day(iso) === new Date().toDateString() ? 'today' : shortWhen(iso).replace('Yesterday', 'yesterday'));
+  if (day(from) !== day(at)) return `${shortWhen(from)}, ${first} to ${named(at)}, ${last}`;
   return [!today && shortWhen(at), first === last ? last : `${first} to ${last}`].filter(Boolean).join(', ');
 }
 
@@ -215,7 +217,8 @@ export async function seeLine(r, from) {
     }
     const inside = c.documents ? papers(c) : c.rule ? compared(c) : (c.was || c.now) ? pair(c) : null;
     const head = !alone && h('div', { class: 'dk-linehead' }, h('div', null, h('h3', null, h('bdi', null, c.what)), c.tally && h('small', null, c.tally)), actOf(c, alone));
-    const said = alone && (c.undone || c.why) ? actOf(c, true) : null;
+    // Why a change alone can't be undone is said at the foot.
+    const said = alone && c.undone ? actOf(c, true) : null;
     return h('li', { class: c.undone && 'undone' }, head, inside, saves(c), said);
   }
 

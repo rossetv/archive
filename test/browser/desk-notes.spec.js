@@ -288,6 +288,26 @@ test('a note of several changes is a pile that says what came of them, with no U
   await noSidewaysScroll(page);
 });
 
+test('the sheet names the day at both ends of a line past midnight, and says once why it stays', async ({ page }) => {
+  await page.goto('/');
+  const [from, to] = await page.evaluate(() => [[-1, 23, 55], [0, 0, 10]].map(([days, hours, minutes]) => {
+    const at = new Date();
+    at.setDate(at.getDate() + days);
+    at.setHours(hours, minutes, 0, 0);
+    return at.toISOString();
+  }));
+  const late = line('n2', 0, { first: 'n1', from, at: to, what: 'Renamed tag ‘a’ to ‘c’', undo: '', see: true });
+  await page.route('**/api/changes/n2/n1', (route) => route.fulfill({ json: { ...late, stays: 'Changed again later',
+    changes: [{ id: 'n2', what: late.what, undo: '', undone: false, why: 'Changed again later' }] } }));
+  await desk(page, [late]);
+  await ready(page);
+  await note(page, late.what).getByRole('button', { name: 'See what changed' }).click();
+  const sheet = page.locator('.dk-linesheet');
+  await expect(sheet.locator('.dk-why')).toContainText('Yesterday, 23:55 to today, 00:10');
+  await expect(sheet.getByText('Changed again later')).toHaveCount(1);
+  await expect(sheet.locator('.dk-does')).toHaveText('Changed again later');
+});
+
 test('“All changes” beside the notes opens the list with Changes chosen', async ({ page }) => {
   await desk(page, [line('c1', 0)], [entry(line('c1', 0))]);
   await ready(page);

@@ -450,6 +450,22 @@ test('a page that comes late or not at all leaves the newer one, and the one sho
   await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}`);
 });
 
+test('Back from a paper’s page shows the large paper on the page that was opened', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  await expect(cards(page).first()).toBeVisible();
+  const id = Number(await cards(page).nth(1).getAttribute('data-id'));
+  await threePages(page, id);
+  await cards(page).nth(1).click();
+  const next = view(page).getByRole('button', { name: 'Next page' });
+  await next.click();
+  await next.click();
+  await expect(openLink(page)).toHaveAttribute('href', `#/doc/${id}?page=3`);
+  await openLink(page).click();
+  await expect(page.locator('.along a.back')).toBeVisible();
+  await page.goBack();
+  await expect(pageSaid(page)).toHaveText('Page 3 of 3');
+});
+
 test.describe('for who may only look', () => {
   test.use({ user: 'robin' });
 

@@ -115,7 +115,9 @@ function keepClear() {
     const had = parseFloat(stack.style.marginBottom) || 0;
     const bottom = box.bottom + had;
     let lift = 0;
-    if (document.querySelector('.td-page') && !document.querySelector('.overlay')) {
+    // The files being added stay for long, and keep their place.
+    const speaks = stack.querySelector('.toast:not(.tray)');
+    if (speaks && document.querySelector('.td-page') && !document.querySelector('.overlay')) {
       const answers = [...document.querySelectorAll('.td-opts')].map((el) => el.getBoundingClientRect());
       // The lowest first: clear of it, a message may still lie over one higher up.
       for (const a of answers.sort((x, y) => y.top - x.top)) {
@@ -124,7 +126,7 @@ function keepClear() {
     }
     const value = box.height && lift ? `${lift}px` : '';
     if (stack.style.marginBottom !== value) stack.style.marginBottom = value;
-    if (stack.childElementCount) return void requestAnimationFrame(step);
+    if (speaks) return void requestAnimationFrame(step);
     keeping = false;
   };
   step();

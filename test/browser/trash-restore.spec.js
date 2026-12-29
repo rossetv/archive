@@ -638,3 +638,22 @@ test('on a phone the message of a put back keeps clear of Claude’s answers', a
   await page.evaluate(() => scrollBy(0, 120));
   await expect.poll(under).toBe(false);
 });
+
+test('files being added go back to their place on a phone once the message of a put back has gone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trashAs(page);
+  await page.goto('/#/trash');
+  await expect(putBack(page, 'Car service receipt Jan 2023')).toBeVisible();
+  const files = page.locator('.toasts > .tray');
+  await page.evaluate(() => {
+    const el = Object.assign(document.createElement('section'), { className: 'toast glass solid tray', textContent: 'Adding 1 file' });
+    document.querySelector('.toasts').append(el);
+  });
+  const place = (await files.boundingBox()).y;
+  await putBack(page, 'Car service receipt Jan 2023').click();
+  const message = page.locator('.toast:not(.tray)');
+  await expect(message).toContainText('is back');
+  // One with a button closes by itself after 7 seconds.
+  await expect(message).toHaveCount(0, { timeout: 20_000 });
+  await expect.poll(async () => Math.abs((await files.boundingBox()).y - place)).toBeLessThan(1);
+});

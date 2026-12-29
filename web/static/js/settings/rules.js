@@ -62,7 +62,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
   // with what is typed in it and the deletion.
   const deleting = new Map();
   // Refused or unanswered, a deletion leaves typed words that may be out of sight.
-  p.dirty(() => [...deleting.values()].some(({ node, change }) => node.dirty() && !waiting.some((x) => x.change === change && x.sending)));
+  p.dirty(() => [...deleting.values()].some(({ node, change }) => node.dirty() && !waiting.some((x) => x.change === change && x.sending)), el);
   // What the open line holds typed and not saved, as it would be stored.
   let typedIn = () => '';
 
@@ -450,7 +450,7 @@ export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, de
     if (open && !(await leaveOpen(away))) return;
     const gone = away();
     // Brought back as the other closed, it waits for this one in turn.
-    if (open && open !== closing) deleting.set(open, { node: openNode });
+    if (open && open !== closing && openNode?.dirty()) deleting.set(open, { node: openNode });
     if (deleting.has(rule)) reopen(rule);
     else [open, openNode] = [rule, null];
     p.at(rule.id ? `#/settings/rules/${rule.id}` : '#/settings/rules');

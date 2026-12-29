@@ -348,7 +348,7 @@ export function dismiss(key) {
 
 // The offer in the page, under at. An attribute's cost is counted at once. An instruction's asks the AI a paid
 // question, so it is worked out only on the press.
-function offerAt(ctx, subjects, { at, text, n, name }) {
+function offerAt(ctx, subjects, { key, at, text, n, name }) {
   const full = seesAll(ctx);
   const fill = subjects.every((s) => s.way === 'fill') && name;
   const asks = byInstruction(subjects);
@@ -381,7 +381,15 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   }, asks ? check : fill ? 'Fill in' : 'Check them');
   const no = h('button', { type: 'button', class: 'btn small ghost', onclick: () => leave(true) }, 'No need');
   box.append(h('div', { class: 'acts' }, go, no));
-  const opened = motion.open(box, () => at.after(box));
+  const put = () => { dismiss(key); at.after(box); };
+  let opened;
+  if (offers.get(key)?.stands?.()) {
+    // In the place of one that stands there is nothing to open, and what was pressed stays where it is.
+    const hold = motion.holder();
+    put();
+    hold();
+    opened = Promise.resolve();
+  } else opened = motion.open(box, put);
 
   const look = async () => {
     cost.replaceChildren(working({ full, fill, total: 100 }));
@@ -403,7 +411,7 @@ function offerAt(ctx, subjects, { at, text, n, name }) {
   };
   if (!asks) look();
   opened.then(() => box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }));
-  return { close: leave };
+  return { close: leave, stands: () => box.getClientRects().length > 0 };
 }
 
 // A word in passing after a save, which costs one press to take up and none to leave. With at, it stands
@@ -417,8 +425,8 @@ export async function offer(ctx, { subject, documents, text = 'Saved for new doc
   if (full && n === 0) { if (!at) ctx.toast(text, { kind: 'ok' }); return; }
   const key = subjects[0].key || 'rules';
   if (at) await released();
+  if (at) { offers.set(key, offerAt(ctx, subjects, { key, at, text, n, name })); return; }
   dismiss(key);
-  if (at) { offers.set(key, offerAt(ctx, subjects, { at, text, n, name })); return; }
   const check = !full || n === undefined ? 'Check filed ones too' : `Check the ${count(n)} filed ${n === 1 ? 'one' : 'ones'} too`;
   offers.set(key, ctx.toast(text, { kind: 'ok', sticky: true, dismiss: () => {}, action: { label: label || check, fn: () => { ask(ctx, subjects, { name }); } } }));
   // Its button's words are long, so a phone puts it under the message; the message box is the newest there is.

@@ -660,6 +660,21 @@ for (const refused of [false, true]) {
   });
 }
 
+test('of two lines pressed during a save the last opens, and closing it opens no other', async ({ page }) => {
+  await open(page);
+  const next = await holdSaves(page);
+  await line(page, 1).click();
+  await words(page).fill('Changed words.');
+  await press(page, 'Save').click();
+  await line(page, 2).click();
+  await line(page, 3).click();
+  await next();
+  await expect(lines(page).nth(2)).toHaveClass(/open/);
+  await lines(page).getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(line(page, 3)).toBeVisible();
+  await expect(words(page)).toHaveCount(0);
+});
+
 test('a save asked for by the question and refused leaves the keyboard where it went', async ({ page, expectError }) => {
   expectError(422, '/api/rules');
   await open(page);
@@ -699,6 +714,27 @@ test('the offer for the filed documents is in sight after a change far down, and
   await press(page, 'Save').click();
   await expect(page.getByRole('group', { name: /saved for new documents$/ })).toBeInViewport({ ratio: 0.99 });
   await expect(line(page, 12)).toBeInViewport({ ratio: 0.99 });
+});
+
+test('a line saved while the offer of the one before it still stands stays where it is', async ({ page, standin }) => {
+  await theirs(page, standin, () => Array.from({ length: 15 }, (_, i) => ({ text: `Line ${i + 1}: File the papers of kind ${i + 1} by the year they were sent, and name them after who sent them.` })));
+  await open(page);
+  const saved = async (n, text) => {
+    await line(page, n).click();
+    await words(page).fill(text);
+    const row = lines(page).nth(n - 1);
+    await row.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+    const top = () => row.evaluate((el) => el.getBoundingClientRect().top);
+    const was = await top();
+    await press(page, 'Save').click();
+    const offer = page.getByRole('group', { name: /saved for new documents$/ }).filter({ hasText: `Line ${n}` });
+    await expect(offer).toBeVisible();
+    await offer.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)));
+    return async () => Math.abs(await top() - was);
+  };
+  await saved(12, 'First words.');
+  const moved = await saved(10, 'Second words.');
+  await expect.poll(moved).toBeLessThan(2);
 });
 
 test.describe("the AI's advice", () => {

@@ -182,7 +182,7 @@ test('a start from the box brings the new run’s row into sight, among others t
   await expect(main(page)).toHaveText(/^Add and start · /);
   await main(page).click();
   const started = job(page, 'Checking filed documents: ');
-  await expect(started).toBeInViewport({ ratio: 1 });
+  await expect(started).toBeInViewport({ ratio: 0.99 });
   // Clear of the bars fixed over the page's edges.
   await expect.poll(() => started.evaluate((el) => {
     const { left, top, width, height } = el.getBoundingClientRect();

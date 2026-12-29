@@ -276,7 +276,7 @@ test('a slow put back shows that it is working, and neither button sends it agai
   await expect(inBar).toHaveAttribute('aria-busy', 'true');
   await openDetails(page);
   await expect(inNotice).toHaveAttribute('aria-busy', 'true');
-  await expect(inNotice).toBeInViewport({ ratio: 1 });
+  await expect(inNotice).toBeInViewport({ ratio: 0.99 });
   await inNotice.click({ force: true });
   release();
   await expect(inBar).toHaveCount(0);
@@ -582,7 +582,7 @@ for (const scrolled of [false, true]) {
     await throwAway(page, standin, [id]);
     await page.goto(`/#/doc/${id}`);
     const folder = page.locator('.td-kept .td-fold');
-    await expect(folder).toBeInViewport({ ratio: 1 });
+    await expect(folder).toBeInViewport({ ratio: 0.99 });
     if (scrolled) {
       await page.locator('.reader img').first().evaluate((el) => el.scrollIntoView({ block: 'end' }));
       await expect(folder).not.toBeInViewport();

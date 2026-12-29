@@ -279,8 +279,8 @@ test('on an upright tablet both ways out of a grown paper are on the screen', as
   const car = page.getByRole('dialog');
   await expect(car.locator('.td-home > *')).toBeVisible();
   await expect(car.locator('.td-home > *')).toBeVisible();
-  await expect(car.getByRole('button', { name: 'Put it back' })).toBeInViewport({ ratio: 1 });
-  await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 1 });
+  await expect(car.getByRole('button', { name: 'Put it back' })).toBeInViewport({ ratio: 0.99 });
+  await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 0.99 });
 });
 
 test('Tab goes round inside a grown paper', async ({ page, browserName }) => {

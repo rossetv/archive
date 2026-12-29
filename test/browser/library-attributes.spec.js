@@ -44,9 +44,9 @@ test('a picked sender opens the accounts on its own, and a picked account stays 
   await account.getByRole('button', { name: /1234 5678/ }).click();
   await show(panel).click();
   await expect(page).toHaveURL(/account=\d+/);
-  const counted = page.waitForResponse((r) => r.url().includes('/api/facets'));
   await page.reload();
-  await counted;
+  // The panel opens only once the Library is there, and a count could still be the page's before the reload.
+  await expect(page.getByRole('button', { name: /^Take off .*1234 5678/ })).toBeVisible();
   panel = await openPanel(page);
   await expect(own(panel, 'account').getByRole('button', { name: /1234 5678/ })).toHaveAttribute('aria-pressed', 'true');
 });

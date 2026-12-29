@@ -52,3 +52,18 @@ test('a resize told of a frame later is no failure', async ({ page }) => {
   }));
   expect(said).toContain('ResizeObserver loop');
 });
+
+for (const [name, expected] of [['a refused picture is expected once, though the page asks again whether there is one', true], ['a refused picture that nobody expects is a failure', false]]) {
+  test(name, async ({ page, expectError }) => {
+    test.fail(!expected);
+    if (expected) expectError(404, '/api/documents/99000/thumb');
+    await page.goto('/#/settings');
+    await page.evaluate(async (src) => {
+      const picture = new Image();
+      picture.src = src;
+      await picture.decode().catch(() => {});
+      // As the page does where the browser does not say what became of it.
+      await fetch(src, { method: 'HEAD' });
+    }, '/api/documents/99000/thumb');
+  });
+}

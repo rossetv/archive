@@ -368,8 +368,12 @@ test.describe('a document the tray says needs a look', () => {
       // A press on a question only just shown is ignored.
       await ready(page);
       await page.getByRole('button', { name: 'Looks right' }).click();
+      const undo = page.locator('.toast:not(.tray)').getByRole('button', { name: 'Undo' });
+      // Held, one as by the keyboard and one as by a mouse: by themselves both go after 7 seconds, however slow the machine.
+      await undo.focus();
+      await tray(page).dispatchEvent('pointerenter', { pointerType: 'mouse' });
       await expect(tray(page)).toContainText(`Filed: ${title}`);
-      await page.locator('.toast:not(.tray)').getByRole('button', { name: 'Undo' }).click();
+      await undo.click();
       await expect(tray(page)).toContainText(`${title} needs a look`);
     });
   }

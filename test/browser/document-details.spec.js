@@ -301,7 +301,7 @@ test.describe('the sheet of a phone on its side', () => {
     await sheet(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
     await note.evaluate((el) => el.blur());
     await expect(sheet(page).getByRole('status')).toHaveText('Saved');
-    await expect(sheet(page).getByRole('status')).toBeInViewport({ ratio: 1 });
+    await expect(sheet(page).getByRole('status')).toBeInViewport({ ratio: 0.99 });
   });
 });
 

@@ -1,14 +1,14 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
-const { throwAway, addTrashed, paper, grow, sheet, startPicking } = require('./support/trash');
+const { throwAway, addTrashed, paper, grow, sheet, startPicking, pressPutBack } = require('./support/trash');
 
 test('a document thrown away is put back from the Trash', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin);
   await page.goto('/#/trash');
   await expect(paper(page, id)).toBeVisible();
   await noSidewaysScroll(page);
-  await page.getByRole('button', { name: `Put back ${title}` }).click();
+  await pressPutBack(page.getByRole('button', { name: `Put back ${title}` }));
   await expect(paper(page, id)).toHaveCount(0);
   expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
 });

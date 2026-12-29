@@ -141,7 +141,11 @@ const test = base.test.extend({
     // With no graphics chip, WebKit holds the page for up to ten seconds to draw the cross-fade of a new theme. The theme
     // then changes at once, as in a browser that has no cross-fades. Chromium's tests keep the fade.
     if (process.env.CI && browserName === 'webkit') await context.addInitScript(() => { delete Document.prototype.startViewTransition; });
-    context.on('weberror', (e) => problems.push({ text: `page error: ${e.error().stack || e.error().message}` }));
+    context.on('weberror', (e) => {
+      // No script has failed: WebKit says so whenever a change of size is told of a frame later, as a slow machine has it.
+      if (e.error().message === 'ResizeObserver loop completed with undelivered notifications.') return;
+      problems.push({ text: `page error: ${e.error().stack || e.error().message}` });
+    });
     context.on('console', (m) => {
       if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url, page: m.page(), at: Date.now() });
     });

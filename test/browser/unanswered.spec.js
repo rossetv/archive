@@ -305,6 +305,8 @@ test.describe('in Review', () => {
     await leave(page);
     await expect(leaving(page)).toContainText(MAYBE);
     await button(leaving(page), 'Keep editing').click();
+    // Until the address is back, the answer found would move the pile on, and the address bring it back here.
+    await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
     await line.back();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
     await expect(toast(page)).toContainText('Filed as “Filed all the same”');

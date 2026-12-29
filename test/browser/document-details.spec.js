@@ -356,14 +356,13 @@ test('tabbing down a tall panel keeps the focused row clear of its faded foot', 
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await open(page, samples.bill, { width: 1280, height: 520 });
   await side(page).getByRole('textbox', { name: 'Title' }).focus();
-  const under = [];
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press(tab);
     await expect(side(page).locator(':focus')).toHaveCount(1);
-    const by = await faded(page);
-    if (by > 0) under.push([await page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent), by]);
+    // Where the panel comes to rest.
+    const name = await page.evaluate(() => document.activeElement.ariaLabel || document.activeElement.textContent);
+    await expect.poll(() => faded(page), name).toBeLessThanOrEqual(0);
   }
-  expect(under).toEqual([]);
 });
 
 test('someone who asked for less motion sees the history open without a turning arrow', async ({ page, samples }) => {

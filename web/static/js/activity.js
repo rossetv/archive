@@ -51,8 +51,8 @@ export async function render(root, params, ctx) {
   if (parse().name === 'review') cameFrom();
   A.st = { ctx, root: h('div', { class: 'dk' }), desk: null, own: null, pile: null, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0,
     warned: warned(ctx.me()?.warnings), waiting: null,
-    // What "Everything lately" shows and how many entries are asked for, those of what is shown, and what a person has opened or closed.
-    show: 'all', count: PAGE, from: null, shown: { show: 'all', count: PAGE }, open: new Map(),
+    // What "Everything lately" shows and how many entries are asked for, and those of what is shown.
+    show: 'all', count: PAGE, from: null, shown: { show: 'all', count: PAGE },
     // The pile, and what holds it with its scrim; what has grown open, the topmost last; what stands in the pile's place, and since when.
     grown: [], stands: null, since: 0,
     // The held email on top.
@@ -187,8 +187,8 @@ function open({ kind, params }, { over, fresh, quiet }) {
     else home();
     return;
   }
-  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it, also after Back and a reload.
-  if (kind === 'lately') params = { group: fresh ? mine.wish?.group : mine.kept.group };
+  // "Everything lately" asked for from the notes grows out of them, and goes back to them, also after Back and a reload.
+  if (kind === 'lately') params = { changes: (fresh ? mine.wish?.show : mine.kept.show) === 'changes' };
   // Safari gives a clicked button no focus, so a click just made says what was pressed.
   const { clicked } = mine;
   const at = clicked?.el && performance.now() - clicked.at < 1000 ? clicked.el : document.activeElement;
@@ -334,23 +334,21 @@ export function turnTo(hash) {
   show(target());
 }
 
-// Opens "Everything lately", with what it shows and the group spread out in it.
-// from: the list holds everything since then, so that a group of old changes is in it. also: more of its changes.
-export function openLately({ show: what = 'all', group, also = [], from = null } = {}) {
+// Opens "Everything lately", with what it shows.
+export function openLately({ show: what = 'all' } = {}) {
   if (!A.st) return;
-  A.st.wish = { show: what, from, group, open: group ? [group, ...also].map((id) => [id, true]) : [] };
+  A.st.wish = { show: what };
   A.st.ctx.navigate('#/activity/lately');
 }
 
 function listAnew() {
-  const { show: what = 'all', from = null, open: groups, group } = A.st.wish ?? {};
-  A.st.kept.group = group;
-  Object.assign(A.st, { wish: null, show: what, count: PAGE, from, open: new Map(groups), spot: null });
+  const { show: what = 'all' } = A.st.wish ?? {};
+  Object.assign(A.st, { wish: null, show: what, count: PAGE, from: null, spot: null });
 }
 // As it was left, for Back, Forward and a reload.
 function listAsKept() {
-  const { show: what = 'all', count = PAGE, from = null, open: groups, lately = null } = A.st.kept;
-  Object.assign(A.st, { show: what, count, from, open: new Map(groups), spot: lately });
+  const { show: what = 'all', count = PAGE, from = null, lately = null } = A.st.kept;
+  Object.assign(A.st, { show: what, count, from, spot: lately });
 }
 function backInList() {
   const { spot } = A.st;
@@ -410,8 +408,8 @@ export async function load() {
     if (outdated()) return;
     mine.loading = false;
     mine.stale = true;
-    // Back to what is shown, but not where this was the first read for a list asked for from a group: "Try again"
-    // is to bring that one.
+    // Back to what is shown, but not where this was the first read of a list being come back to: "Try again" is to
+    // bring that one.
     if (!(mine.from && viewOf('lately'))) Object.assign(mine, mine.shown);
     if (mine.data) draw(at);
     else unreadable(e);
@@ -501,7 +499,7 @@ function draw(asked) {
   }
   const fresh = drawDesk(mine.own);
   // Another thing in the pile's place, another envelope on top, or a new note pushing the others along.
-  const top = `${mine.stands} ${lettersOf(mine)[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
+  const top = `${mine.stands} ${lettersOf(mine)[0]?.id ?? ''} ${data.changed?.[0]?.first ?? ''}`;
   // What arrives at the head of the open list pushes its notes along too.
   const lately = `${data.processing.map((d) => d.id)} ${data.lately.entries[0]?.at ?? ''}`;
   if (top !== mine.top || (viewOf('lately') && lately !== mine.lately)) newlyThere();

@@ -3,10 +3,6 @@
 .dk-spread { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 20px; padding-top: 4px; }
 .dk-spread.of-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .dk-none-yet { padding-top: 6px; font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
-/* The group spread out in a list is laid out by the list. */
-.dk-unstacked { display: contents; }
-.dk-more, .dk-hide { align-self: center; }
-.dk-hide { border-radius: var(--radius-row); }
 /* A price or a name may take the button's words to a second line, which it grows for. */
 .dk-note .dk-nb { height: auto; min-height: 30px; padding: 4px 6px; line-height: 1.2; text-align: center; }
 
@@ -18,10 +14,6 @@
 
 /* "and N more" turns the note, so it is underlined, softly enough to stay the note's last line. */
 .dk-note small.rv-rest button { text-decoration: underline 1px rgb(43 36 23 / 45%); text-underline-offset: 3px; }
-
-/* A note listed on its own keeps its full size in any window. */
-.dk-note.chg-row { min-height: 224px; padding: 16px 14px 10px; }
-.dk-nb.chg-line { padding-block: 0; border-radius: 15px; }
 
 /* ---- what a run changed, and the question before an undo that deletes ---- */
 .sheet-layer:has(> .dk-runsheet) { place-items: start center; padding-top: 92px; }
@@ -50,6 +42,53 @@
 .dk-moreb { margin: 12px 0 0 50px; }
 .dk-runfoot { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 14px 36px 20px; border-top: 1px solid var(--colour-line); }
 .dk-runfoot > span:not([class]) { flex: 1; }
+
+/* ---- what a line of changes did: before and now, one after another ---- */
+.dk-changes > li { display: block; min-height: 0; padding: 18px 0; }
+.dk-changes > li:first-child { padding-top: 6px; }
+.dk-changes > li:has(> .dk-linehead:only-child) { padding: 6px 0; }
+.dk-changes > .dk-onepaper { padding: 0; }
+.dk-onepaper li:first-child:last-child { grid-template-columns: 34px minmax(0, 1fr) minmax(0, .8fr) auto; }
+.dk-onepaper .btn { margin-right: -14px; }
+.dk-linehead { display: flex; align-items: center; gap: 4px 12px; min-height: 36px; margin-bottom: 8px; }
+.dk-linehead > div { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }
+.dk-linehead h3 { display: inline; font-size: var(--font-size-body); font-weight: 600; }
+.dk-linehead small { margin-left: 10px; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+.dk-linehead > :not(div) { flex: none; }
+.dk-linehead .btn { margin-right: -14px; }
+.dk-linehead:last-child { margin-bottom: 0; }
+.dk-said { font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+.dk-changes > .undone :is(.dk-two, .dk-pair, .changes) { opacity: .55; }
+.dk-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dk-side-of { padding: 12px 16px 14px; border-radius: var(--radius-card); background: var(--colour-fill-card); }
+.dk-side-of + .dk-side-of { background: var(--colour-fill); }
+.dk-side-of small { display: block; margin-bottom: 4px; font-size: var(--font-size-caption); color: var(--colour-text-secondary); }
+.dk-side-of p { font-size: var(--font-size-body); line-height: 1.5; overflow-wrap: anywhere; white-space: pre-line; }
+.dk-side-of p.none { color: var(--colour-text-secondary); }
+.dk-linesheet :is(.dk-side-of, .dk-saves) s { color: var(--colour-text-secondary); text-decoration-color: var(--colour-bad); }
+.dk-linesheet ins { border-radius: 3px; background: var(--colour-accent-wash-strong); color: var(--colour-text-strong); text-decoration: none; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.dk-whole-rule { margin: 6px 0 0 -14px; }
+.dk-pair { overflow-wrap: anywhere; }
+.dk-pair s { color: var(--colour-text-secondary); }
+.dk-pair b { font-weight: 600; }
+.dk-fold { margin-top: 10px; }
+.dk-fold summary { display: flex; align-items: center; gap: 4px; width: max-content; min-height: 36px; margin-left: -4px; padding-right: 8px; border-radius: var(--radius-small); font-size: var(--font-size-callout); color: var(--colour-text-secondary); cursor: pointer; list-style: none; }
+.dk-fold summary::-webkit-details-marker { display: none; }
+.dk-fold summary .i { transition: rotate var(--duration-quick); }
+.dk-fold[open] summary .i { rotate: 90deg; }
+@media (hover: hover) { .dk-fold summary:hover { color: var(--colour-text-primary); } }
+/* What is pressed to see less or more stands close to it. */
+.dk-linebody { padding-bottom: 20px; }
+.dk-saves { list-style: none; }
+.dk-saves li { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto; align-items: baseline; gap: 4px 12px; min-height: 0; padding: 9px 0; border-top: 1px solid var(--colour-line); font-size: var(--font-size-callout); line-height: 1.45; }
+.dk-saves li:first-child { border-top: 1px solid var(--colour-line); }
+.dk-saves li > span { overflow-wrap: anywhere; }
+.dk-saves time { color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+.dk-saves .btn { margin-block: -8px; }
+.dk-saves .undone > span:first-of-type { text-decoration: line-through; color: var(--colour-text-secondary); }
+.dk-linefoot { align-items: center; gap: 8px 16px; }
+.dk-linefoot[hidden] { display: none; }
+.dk-does { flex: 1 1 0; min-width: 0; font-size: var(--font-size-callout); line-height: 1.4; color: var(--colour-text-secondary); }
 
 .sheet-layer > .panel.dk-noted { max-width: 440px; max-height: calc(100dvh - 166px); padding: 30px 30px 24px; border-radius: 2px 2px 26px; background: var(--n0); box-shadow: 0 30px 80px rgb(0 0 0 / 55%); color: #2b2417; font-size: var(--font-size-body); line-height: 1.45; }
 .dk-noted .panel-head h2 { font-size: var(--font-size-title-2); line-height: 1.2; letter-spacing: var(--letter-spacing-title-2); color: #2b2417; }
@@ -90,6 +129,14 @@
   .dk-runfoot { padding: 12px 16px calc(var(--safe-bottom) + 12px); }
   .dk-runfoot > span:not([class]) { display: none; }
   .dk-runfoot .btn { flex: 1; height: 44px; }
+  .dk-changes > li { padding: 16px 0; }
+  .dk-changes .dk-saves li { grid-template-columns: 44px minmax(0, 1fr); }
+  .dk-changes .dk-saves li > :nth-child(3) { grid-column: 2; justify-self: start; margin: 0 0 0 -14px; }
+  .dk-changes .dk-saves li > .dk-said { margin-left: 0; }
+  .dk-two { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .dk-onepaper li:first-child:last-child { grid-template-columns: 34px minmax(0, 1fr) auto; }
+  .dk-onepaper li > :last-child { grid-area: 1 / 3; }
+  .dk-linefoot .dk-does { flex: 1 0 100%; order: -1; }
 }
 @media (width < 700px) {
   .sheet-layer:has(> .dk-noted) { place-items: start center; padding: 96px 16px 16px; }
@@ -99,7 +146,7 @@
   .dk-note .dk-nb { min-height: 44px; }
   .dk-noted .panel-foot .btn { height: 44px; border-radius: 22px; }
   .dk-runbody a { display: flex; align-items: center; min-height: 44px; }
-  .dk-more, .dk-hide, .dk-moreb { min-height: 44px; }
+  .dk-moreb, .dk-linesheet .btn.small { min-height: 44px; }
   /* "and N more" keeps its look, and is as high to press as a button. */
   .dk-note small.rv-rest button::after { inset: -4px 0 -23px; }
 }

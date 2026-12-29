@@ -337,7 +337,7 @@ test('the pile is told of an address it was opened with, once it has gone on to 
   await go(page, '#/review/1');
   await expect(open(page)).toBeVisible();
   // The pile rewrites the address as its papers go by.
-  await page.evaluate(() => { history.replaceState(history.state, '', '#/review/2'); window.moved = []; });
+  await page.evaluate(async () => { (await window.appModule('router.js')).replace('#/review/2'); window.moved = []; });
   await go(page, '#/review/1');
   await expect.poll(() => page.evaluate(() => window.moved)).toContain(1);
 });

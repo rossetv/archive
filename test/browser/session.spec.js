@@ -4,6 +4,7 @@ const { account, answerFirstPages, signIn, endsSession, signOutFromMenu, ask, be
 const { totp } = require('./support/totp');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
+const { bar } = require('./support/pile');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -16,6 +17,8 @@ test.beforeEach(({ page }) => answerFirstPages(page));
 async function halfTyped(page) {
   await page.goto('/#/activity');
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  // The paper asked about is read after the page: a read still on its way as the session ends is refused, and logged.
+  await expect(bar(page).getByRole('heading')).toBeVisible();
   await page.evaluate(() => document.getElementById('page').append(Object.assign(document.createElement('input'), { id: 'probe' })));
   await page.locator('#probe').fill('half a note');
 }

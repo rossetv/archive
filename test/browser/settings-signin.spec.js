@@ -1,5 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
+const { boardRead } = require('./support/session');
 
 // Flags no other file asks for give this one a stand-in of its own, which it may change.
 test.use({ standinFlags: ['-docs', '2'] });
@@ -270,6 +271,7 @@ test.describe('a change someone else made since the panel was opened', () => {
     expectError(409, '/api/settings/signin');
     expectError(409, '/api/settings/signin/test');
     await open(page);
+    await boardRead(page);
     await expect(passkey(page)).toBeVisible();
     await theirs(page, standin, '/api/settings/signin', (s) => ({ ...s, session_days: 1 }));
     await press(page, 'A week');
@@ -285,6 +287,7 @@ test.describe('a change someone else made since the panel was opened', () => {
   test('to the trusted proxies is not undone', async ({ page, standin, expectError }) => {
     expectError(409, '/api/settings/proxies');
     await open(page, '/proxies');
+    await boardRead(page);
     await panel(page).getByRole('textbox', { name: 'Their addresses' }).fill('192.0.2.12');
     await panel(page).getByRole('combobox', { name: 'The header with the visitor’s address' }).selectOption('X-Forwarded-For');
     await theirs(page, standin, '/api/settings/proxies', (p) => ({ ...p, cidrs: ['192.0.2.11'], header: 'X-Real-IP' }));

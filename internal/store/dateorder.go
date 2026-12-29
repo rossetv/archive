@@ -143,7 +143,8 @@ type dateQuestion struct {
 	asked bool   // a person was asked it
 }
 
-// spelled reports whether a page has the date in words or in ISO form.
+// spelled reports whether a page has the date in words, or what may be it in
+// another language, or in ISO form.
 func spelled(pages []string, date string) bool {
 	d, err := time.Parse(time.DateOnly, date)
 	if err != nil {
@@ -154,8 +155,56 @@ func spelled(pages []string, date string) bool {
 	}), date))
 	return slices.ContainsFunc(pages, func(page string) bool {
 		_, _, ok := wholeword.New(page).FindAny(want)
-		return ok
+		return ok || maySpell(page, d)
 	})
+}
+
+// A day, words and a year, as a date is written in most languages, and a word, a day and a year. A gap holds one line
+// break at most.
+var (
+	dayWordsYear = regexp.MustCompile(`(?:^|[^\p{L}\p{N}])` + dayNumber + `((?:` + wordGap + `[\p{L}\p{M}]+){1,3})` + wordGap + `(\d{4})(?:\D|$)`)
+	wordDayYear  = regexp.MustCompile(`([\p{L}\p{M}]{3,})\.?[\p{Zs}\t]+` + dayNumber + `,?[\p{Zs}\t]+(\d{4})(?:\D|$)`)
+)
+
+const (
+	dayNumber = `(\d{1,2})(?:\.?[ºª°]|\p{L}{1,2})?`
+	wordGap   = `(?:[\p{Zs}\t\r.,/'’–-]+\n?|\n)[\p{Zs}\t\r.,/'’–-]*`
+)
+
+// maySpell reports whether page has the day of d and its year with words between
+// or before them that may be its month in any language: all but another month in
+// English. It holds more than dates, so it may stop a filing and never settle one.
+func maySpell(page string, d time.Time) bool {
+	is := func(day, year, words string) bool {
+		n, _ := strconv.Atoi(day)
+		return n == d.Day() && year == strconv.Itoa(d.Year()) && !slices.ContainsFunc(strings.FieldsFunc(words, func(r rune) bool {
+			return !unicode.IsLetter(r) && !unicode.IsMark(r)
+		}), func(word string) bool {
+			m, ok := englishMonth(word)
+			return ok && m != d.Month()
+		})
+	}
+	for at := 0; ; {
+		m := dayWordsYear.FindStringSubmatchIndex(page[at:])
+		if m == nil {
+			break
+		}
+		if is(page[at+m[2]:at+m[3]], page[at+m[6]:at+m[7]], page[at+m[4]:at+m[5]]) {
+			return true
+		}
+		at += m[6] // what ends one may begin the next
+	}
+	return slices.ContainsFunc(wordDayYear.FindAllStringSubmatch(page, -1), func(m []string) bool { return is(m[2], m[3], m[1]) })
+}
+
+// englishMonth is the month that word names in English, whole or shortened.
+func englishMonth(word string) (time.Month, bool) {
+	for m := time.January; m <= time.December; m++ {
+		if strings.EqualFold(word, m.String()) || strings.EqualFold(word, m.String()[:3]) || m == time.September && strings.EqualFold(word, "sept") {
+			return m, true
+		}
+	}
+	return 0, false
 }
 
 // swapped is the date with its day and month exchanged, where that is another date.

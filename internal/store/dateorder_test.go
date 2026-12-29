@@ -300,6 +300,23 @@ func TestAPaperWhoseWordsSayTheOppositeIsLeftWaiting(t *testing.T) {
 		"agreeing words stop nothing":    {february, "Meeting of 4 February 2022", isFebruary},
 		"another date in words does not": {february, "Meeting of 3 April 2022", isFebruary},
 		"nor part of a longer number":    {february, "Ref 2022-04-021", isFebruary},
+		"in Portuguese":                  {february, "Lisboa, 2 de abril de 2022", waitsApril},
+		"in French":                      {february, "Fait le 2 avril 2022", waitsApril},
+		"in German":                      {february, "Berlin, den 02. April 2022", waitsApril},
+		"in German, shortened":           {february, "2.Apr.2022", waitsApril},
+		"in Polish":                      {february, "Kraków, 2 kwietnia 2022 r.", waitsApril},
+		"over two lines":                 {february, "Lisboa, 2 de abril\nde 2022", waitsApril},
+		"with an ordinal sign":           {february, "Lisboa, 2.º de abril de 2022", waitsApril},
+		"with spaces that do not break":  {february, "Fait le 2\u00a0avril\u00a02022", waitsApril},
+		"month first in Spanish":         {february, "Abril 2, 2022", waitsApril},
+		"the other order in Portuguese":  {april, "Lisboa, 4 de fevereiro de 2022", waitsApril},
+		"after another date in words":    {february, "2 March 2022 2 avril 2022", waitsApril},
+		"the answered day in French":     {february, "Fait le 4 février 2022", isFebruary},
+		"another day in French":          {february, "Fait le 12 avril 2022", isFebruary},
+		"another year in French":         {february, "Fait le 2 avril 2021", isFebruary},
+		"another month in English":       {february, "Meeting of 2 March 2022, not March 2, 2022", isFebruary},
+		"an ordinary paper": {february, "Page 1 of 2\n\nExample Council 2022\nFlat 2, 12 Example Street\nPlease send 2 copies of this letter by 30 June 2022.\n" +
+			"Your permit A2 was renewed in 2022 for 2 years.", isFebruary},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := dated(t)

@@ -372,6 +372,36 @@ test.describe('the board and its panels', () => {
   });
 });
 
+test.describe('a press while the board is still being drawn', () => {
+  test('a tile pressed as one above it grows still opens', async ({ page }) => {
+    let come;
+    const held = new Promise((resolve) => { come = resolve; });
+    await page.route(/\/js\/settings\/collections\.js$/, async (route) => {
+      await held;
+      await route.fulfill({
+        contentType: 'text/javascript',
+        body: `${IMPORTS}${plain('collections').replace("parts.quiet('Drawn')", "h('div', { style: 'height: 400px' }, 'Drawn late')")}`,
+      });
+    });
+    // The module held back would hold back the page's load event too.
+    await page.goto('/#/settings', { waitUntil: 'domcontentloaded' });
+    for (const area of ['filing', 'log']) await expect(page.locator(`.tile.t-${area}:not(.waiting)`)).toBeVisible();
+    const log = tile(page, 'Log');
+    await log.scrollIntoViewIfNeeded();
+    const box = await log.boundingBox();
+    await page.mouse.move(box.x + 14, box.y + 4);
+    await page.mouse.down();
+    const answered = page.waitForResponse(/\/collections\.js$/);
+    come();
+    await (await answered).finished();
+    // Long enough for the tile to be drawn, were it not waiting for the press.
+    await page.waitForTimeout(200);
+    await page.mouse.up();
+    await expect(panel(page, 'Log')).toBeVisible();
+    await expect(page.locator('.tile.t-collections')).toContainText('Drawn late');
+  });
+});
+
 test.describe('a dialog over the panel', () => {
   // One that nobody asked for waits for what is open, here the account's menu, and comes up as that closes.
   const come = (page) => page.evaluate(async () => {

@@ -389,6 +389,38 @@ func TestAnIBANGoesWithTheLastPaperThatUsedIt(t *testing.T) {
 	}
 }
 
+func TestUndoKeepsAnIBANThatAPersonGaveOnAnotherPaper(t *testing.T) {
+	t.Parallel()
+	for name, undone := range map[string]bool{"their answer stands": false, "their answer is undone too": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.account(t, "12345678")
+			e.fake.set("account", idAnswer(testIBAN))
+			e.undoAccount(t, e.file(t, "Account "+testIBAN))
+
+			e.fake.set("account", idAnswer(""))
+			theirs := e.file(t, "A letter")
+			if _, err := store.New(e.db).Edit(context.Background(), e.alex, theirs, api.PatchRequest{
+				Attributes: map[string]api.AttributeChange{"account": {IDs: []string{"12345678", testIBAN}}}}); err != nil {
+				t.Fatal(err)
+			}
+			e.fake.set("account", idAnswer(testIBAN))
+			again := e.file(t, "Again "+testIBAN)
+			want := "12345678," + testIBAN
+			if undone {
+				e.undoAccount(t, theirs)
+				want = "12345678"
+			}
+			e.undoAccount(t, again)
+			if got := e.ids(t); got != want {
+				t.Errorf("IDs = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
 func TestPuttingBackAPaperThatTaughtAnIBANReturnsItToTheAccount(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

@@ -323,7 +323,7 @@ export function makePanel(host) {
     const el = h('div', { class: [...side.classList].filter((c) => c !== 'turned').join(' ') }, way);
     el.classList.add('turned');
     // Turned to by its own address, the way back leads to the area's.
-    pages.push({ el, side, opener, hash: filling ? host.plain() : location.hash });
+    pages.push({ el, side, opener, hash: filling ? host.plain() : location.hash, scroll: [body.scrollTop, side.scrollTop] });
     side.hidden = true;
     side.after(el);
     body.classList.add('turned-away');
@@ -361,6 +361,8 @@ export function makePanel(host) {
     if (!pages.length) body.classList.remove('turned-away');
     void page.side.offsetWidth;
     page.side.classList.add('turned');
+    // Back where one was, on a phone far down the list.
+    [body.scrollTop, page.side.scrollTop] = page.scroll;
     p.at(page.hash);
     giveFocus(page.opener?.isConnected && page.opener.getClientRects().length ? page.opener : title);
     return true;

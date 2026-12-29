@@ -226,9 +226,11 @@ async function fill(p, arg) {
   // What was typed in a form is asked about before it goes.
   async function mayDrop() {
     if (!form?.typed()) return true;
+    // An invitation on its way may be made while this is asked, and the form is then gone.
+    const { el } = form;
     const { answer } = askLeave(p.ctx, 'What you typed here is not saved.', undefined, { foot: true });
     const yes = await answer;
-    if (yes) p.clean(form.el);
+    if (yes) p.clean(el);
     return yes;
   }
   const dropForm = () => { if (form) p.clean(form.el); form = null; making = false; };

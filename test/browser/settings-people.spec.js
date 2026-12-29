@@ -1064,3 +1064,24 @@ test('a press in doubt is kept until the lists are read, and closing asks first'
   await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
   await expect(panel(page).locator('.asked')).toContainText('Leave without saving?');
 });
+
+test('a link that comes while leaving its form is asked about does not stop the leaving', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/invites', async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    return route.fulfill({ json: { url: 'https://archive.example.com/#/x' } });
+  });
+  await page.goto('/#/settings/users/invite');
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Slow Link');
+  await panel(page).getByRole('textbox', { name: 'Their email' }).fill('slow.link@example.com');
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await faceOf(page, 'Alex[^,]*').click();
+  const asked = panel(page).locator('.asked');
+  await expect(asked).toContainText('Leave without saving?');
+  release();
+  await expect(panel(page).locator('.link-once')).toBeVisible();
+  await asked.getByRole('button', { name: 'Leave' }).click();
+  await expect(faceOf(page, 'Alex[^,]*')).toHaveAttribute(...pressed(true));
+});

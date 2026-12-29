@@ -197,7 +197,7 @@ function words(d, lead, said, lines, needs) {
   // A long value of the household's is cut before the sender and the date are.
   const second = said ?? (d.status === 'processing'
     ? stepLabel(d)
-    : [lead && d.sender?.name, d.date ? shortDate(d.date) : 'No date', shown.text && h('span', { class: 'l-card-extra', title: shown.text }, shown.text)]
+    : [lead && d.sender?.name, d.date ? h('span', { class: 'l-card-date' }, shortDate(d.date)) : 'No date', shown.text && h('span', { class: 'l-card-extra', title: shown.text }, shown.text)]
       .filter(Boolean).flatMap((x, i) => (i ? [' · ', x] : [x])));
   const plain = !S.q || d.near || d.match?.quote;
   const name = h('span', { class: ['l-card-title', !d.title && 'l-card-untitled'] }, plain ? title(d) : marked(title(d)));

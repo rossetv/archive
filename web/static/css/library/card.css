@@ -24,6 +24,7 @@
 .l-card-title { font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); line-height: 19px; color: var(--colour-text-primary); }
 .l-card-untitled { color: var(--colour-text-secondary); font-family: var(--font-mono); }
 .l-card-said { display: block; margin-top: 2px; font-size: var(--font-size-footnote); line-height: 18px; color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.l-card-date { white-space: nowrap; }
 .l-card-step { color: var(--colour-accent); }
 .l-card-extra { display: inline-block; overflow: hidden; max-width: 100%; vertical-align: bottom; text-overflow: ellipsis; white-space: nowrap; }
 .l-card-found { font-size: var(--font-size-footnote); line-height: 18px; color: var(--colour-text-secondary); }

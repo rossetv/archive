@@ -221,6 +221,23 @@ test('what a click opened gives the keyboard back to what was clicked', async ({
   }
 });
 
+test('a view opened by Forward does not take what was clicked before for what opened it', async ({ page, standin }) => {
+  await asked(page, standin, 1, { ask: false });
+  await page.goto('/#/activity');
+  await expect(bar(page)).toBeVisible();
+  const lately = page.getByRole('button', { name: 'Everything lately' });
+  await lately.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const other = page.getByRole('button', { name: /^See .* larger$/ });
+  await other.focus();
+  await page.goForward();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(other).toBeFocused();
+});
+
 test('the pile opened by a link, closed by Escape, leaves the keyboard on no answer', async ({ page, standin }) => {
   await asked(page, standin, 1, { ask: false });
   await page.goto('/#/review');

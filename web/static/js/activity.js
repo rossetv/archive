@@ -192,6 +192,8 @@ function open({ kind, params }, { over, fresh, quiet }) {
   // Safari gives a clicked button no focus, so a click just made says what was pressed.
   const { clicked } = mine;
   const at = clicked?.el && performance.now() - clicked.at < 1000 ? clicked.el : document.activeElement;
+  // A click opens one thing: what Back or Forward opens next is not its doing.
+  mine.clicked = null;
   const view = { kind, params, part, over, opener: mine.root.contains(at) ? at : null, name: at?.dataset.f };
   newlyThere();
   if (kind === 'pile') {

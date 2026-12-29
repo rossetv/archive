@@ -627,3 +627,41 @@ test('an instruction added on the tile can be asked of the filed documents, with
   await expect(question).toBeInViewport();
   expect((await json(page, standin, '/api/reprocess')).runs).toEqual([]);
 });
+
+test('in a very large window the board grows, and a panel still starts on its tile and fills its own place', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no such window');
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await board(page);
+  const width = async () => (await page.locator('.board').boundingBox()).width;
+  expect(await width()).toBeGreaterThan(1600);
+
+  // Where the panel stands as it begins to grow, read off the screen at the animation's first moment.
+  await page.evaluate(() => {
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function held(...args) {
+      const running = animate.apply(this, args);
+      if (this.matches('.spanel') && !window.began) {
+        running.pause();
+        window.began = this.getBoundingClientRect().toJSON();
+        running.play();
+      }
+      return running;
+    };
+  });
+  // By the keyboard, so that no pointer has the tile lifted or pressed.
+  const from = await tile(page, 'email').boundingBox();
+  await door(page, 'email').press('Enter');
+  await filled(page);
+  const began = await page.evaluate(() => window.began);
+  for (const side of ['x', 'y', 'width', 'height']) expect(Math.abs(began[side] - from[side]), side).toBeLessThan(2);
+
+  const panel = await dialog(page).boundingBox();
+  const inside = await dialog(page).locator(':scope > .content').boundingBox();
+  expect(panel.width).toBeGreaterThan(1400);
+  for (const side of ['x', 'y', 'width', 'height']) expect(Math.abs(inside[side] - panel[side]), side).toBeLessThan(2);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await width()).toBe(1240);
+});

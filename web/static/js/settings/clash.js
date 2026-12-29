@@ -6,6 +6,7 @@ import { loadStyles } from '../shell.js';
 import { toast } from '../toast.js';
 import { say } from './ui.js';
 import { tellCount } from './advice.js';
+import { zoomOf } from '../library/fly.js';
 
 // Longer than the server gives the AI.
 const ANSWER_LIMIT = 90_000;
@@ -105,7 +106,8 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
     const pressed = () => slots.get(key).el.querySelector(`[data-k="${p.id}"]`);
     const was = pressed().getBoundingClientRect().top;
     paint();
-    scroller(pressed()).scrollBy({ top: pressed().getBoundingClientRect().top - was, behavior: 'instant' });
+    // Measured on screen, scrolled in the panel's own units.
+    scroller(pressed()).scrollBy({ top: (pressed().getBoundingClientRect().top - was) / zoomOf(pressed()), behavior: 'instant' });
     if (!open) return;
     inView(slots.get(key).el.querySelector('.clash-acts'));
     inView(pressed());

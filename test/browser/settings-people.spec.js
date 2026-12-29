@@ -1301,3 +1301,9 @@ test('“People” pressed again while leaving a half-typed invite is asked abou
   await expect(panel(page).locator('.asked')).toHaveCount(0);
   await expect(panel(page).getByRole('textbox', { name: 'Their name' })).toHaveValue('Half Typed');
 });
+
+test('a face drawn from a name alone has the initials the server gives the same person', async ({ page }) => {
+  await page.goto('/#/settings');
+  const drawn = await page.evaluate(async () => (await import('/js/art.js')).face({ id: 1, name: 'Ana Maria Costa' }, 's').textContent);
+  expect(drawn).toBe('AM');
+});

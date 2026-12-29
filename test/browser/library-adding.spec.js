@@ -20,6 +20,13 @@ const OPEN = '#/library?sort=newest';
 const answer = (page, result) => page.route('**/api/documents', (route) => (route.request().method() === 'POST'
   ? route.fulfill({ json: { results: [result] } }) : route.fallback()));
 
+// In the page, as soon as it is there: a message goes after a few seconds, and a slow machine's click can take longer.
+const pressShow = (page, on) => page.waitForFunction((box) => {
+  const show = [...document.querySelectorAll(`${box}:not([inert]) button`)].find((b) => b.textContent === 'Show');
+  show?.click();
+  return Boolean(show);
+}, on, { timeout: 30_000 });
+
 test.describe('with something open', () => {
   test.use({ ownStandin: true });
 
@@ -57,7 +64,7 @@ for (const where of ['the desk', 'a folder', 'a large paper']) {
       await expect.poll(() => hashOf(page)).toContain('paper=');
     }
     await add(page, newPDF(standin), newPDF(standin));
-    await message(page).getByRole('button', { name: 'Show', exact: true }).click({ timeout: 30_000 });
+    await pressShow(page, '.toast:not(.tray)');
     await expect.poll(() => hashOf(page)).toBe('#/library?sort=added');
     await page.goBack();
     await expect.poll(() => hashOf(page)).toBe('#/library');
@@ -67,12 +74,7 @@ for (const where of ['the desk', 'a folder', 'a large paper']) {
 test('Show on the message elsewhere goes to the latest by an address of its own', async ({ page, standin }) => {
   await at(page, '#/activity');
   await add(page, newPDF(standin), newPDF(standin));
-  // Pressed in the page as soon as it is there: the tray goes after a few seconds, and a slow machine's click can take longer.
-  await page.waitForFunction(() => {
-    const show = [...document.querySelectorAll('.tray:not([inert]) button')].find((b) => b.textContent === 'Show');
-    show?.click();
-    return Boolean(show);
-  }, null, { timeout: 30_000 });
+  await pressShow(page, '.tray');
   await expect.poll(() => hashOf(page)).toBe('#/library?sort=added');
 });
 

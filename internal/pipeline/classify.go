@@ -391,7 +391,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
 			// A doubt whose other answers are the same account written another way is none.
 			if q.Value != "" && len(q.Others) > 0 && slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field }) &&
-				len(oneEach(text.parted(offeredIDs(q)))) == 1 {
+				len(oneEach(offeredIDs(q))) == 1 {
 				return true
 			}
 			unsure[q.Field] = true

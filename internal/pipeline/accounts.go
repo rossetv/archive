@@ -27,7 +27,6 @@ const (
 	whyNear    = "It is one character off one you have."
 	whyFits    = "Its number fits more than one account."
 	whyMisread = store.ReasonMisread // whyNear without telling of the known account
-	whySort    = store.ReasonOtherSortCode
 	whyDigits  = "Its check digits do not add up."
 	whySender  = store.ReasonOtherSender
 	whyCheck   = store.ReasonCheckAccount // whySender without telling of the known account
@@ -40,7 +39,7 @@ func StoredReason(why string) string {
 	switch why {
 	case whyNear:
 		return whyMisread
-	case whySender, whyFits, whySort:
+	case whySender, whyFits:
 		return whyCheck
 	}
 	return why
@@ -176,7 +175,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	if len(v.IDs) > 0 {
 		main = v.IDs[0]
 	}
-	ids := oneEach(text.parted(v.IDs))
+	ids := oneEach(v.IDs)
 	// An ID that is not known is the one known account it is another writing of.
 	of := func(id string) choice {
 		value, known := c.book.owner[idmatch.Norm(id)]
@@ -204,30 +203,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		}
 	}
 
-	given := v.IDs
-	if len(c.known) == 1 && of(main).value != c.known[0].value {
-		given = []string{c.known[0].id}
-	}
-	full, has, err := a.otherSortCode(c, text, given)
-	if err != nil {
-		return choice{}, "", nil, err
-	}
 	switch {
-	case full != "" && of(full).value != 0:
-		pick = choice{of(full).value, given[0]}
-	case full != "":
-		add(append(has, choice{0, full})...)
-		if doubted != nil {
-			for _, o := range doubted.Others {
-				if idmatch.Norm(o.Value) != idmatch.Norm(given[0]) {
-					add(of(o.Value))
-				}
-			}
-		}
-		if has[0].value == 0 {
-			return choice{}, whyTwo, offers, nil
-		}
-		return choice{}, whySort, offers, nil
 	case len(c.known) == 1:
 		pick = c.known[0]
 	case len(c.known) > 1:
@@ -324,47 +300,6 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		}
 	}
 	return choice{}, why, offers, nil
-}
-
-// otherSortCode is the first of ids with its sort code, where that is not the
-// one of the accounts the number alone would lead to, which are has. It is ""
-// also where a person put another paper with that sort code on that account.
-func (a *applier) otherSortCode(c accountCase, text docText, ids []string) (full string, has []choice, err error) {
-	if len(ids) == 0 {
-		return "", nil, nil
-	}
-	main := ids[0]
-	if value, exact := c.book.owner[idmatch.Norm(main)]; exact {
-		has = []choice{{value, main}}
-	} else {
-		has = c.book.fits(main)
-	}
-	var ibans []string
-	if len(has) == 0 {
-		for _, id := range ids[1:] {
-			if endsIn(bare(id), bare(main)) {
-				has, ibans = []choice{{0, id}}, []string{id}
-			}
-		}
-	}
-	for _, id := range c.book.ids {
-		if slices.ContainsFunc(has, func(h choice) bool { return h.value == c.book.owner[idmatch.Norm(id)] }) {
-			ibans = append(ibans, id)
-		}
-	}
-	if full = text.withSortCode(main, ibans); full == "" || len(has) != 1 || has[0].value == 0 {
-		return full, has, nil
-	}
-	var told bool
-	err = a.tx.QueryRowContext(a.ctx, `SELECT EXISTS (SELECT 1 FROM document_values v
-		JOIN document_by_hand h ON h.document_id = v.document_id AND h.attribute_id = v.attribute_id
-		JOIN pages p ON p.document_id = v.document_id
-		WHERE v.attribute_id = ? AND v.value_id = ? AND v.document_id <> ? AND instr(p.text, ?) > 0)`,
-		c.x.ID, has[0].value, a.id, strings.TrimSuffix(full, " "+main)).Scan(&told)
-	if err != nil || told {
-		return "", nil, err
-	}
-	return full, has, nil
 }
 
 // near reports whether a new ID is one character off a known one, on a page

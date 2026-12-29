@@ -59,85 +59,16 @@ func sameAccount(a, b string) bool {
 	if isIBAN(y) {
 		x, y = y, x
 	}
-	return endsIn(x, y) || y != "" && sortCode(x) == y
-}
-
-// sortCode is the sort code in an IBAN, "" where it holds none.
-func sortCode(iban string) string {
-	if isIBAN(iban) && len(iban) == 22 && (iban[:2] == "GB" || iban[:2] == "IE") {
-		return iban[8:14]
+	if isIBAN(x) && len(x) == 22 && (x[:2] == "GB" || x[:2] == "IE") && x[8:14] == y {
+		return true
 	}
-	return ""
+	return endsIn(x, y)
 }
 
 // endsIn reports whether number is the account number at the end of iban.
 func endsIn(iban, number string) bool {
 	// The zeros count in the match: an IBAN holds a short number padded with them.
 	return isIBAN(iban) && len(strings.TrimLeft(number, "0")) >= 6 && strings.Trim(number, "0123456789") == "" && strings.HasSuffix(iban, number)
-}
-
-const (
-	sortLabel = `(?i)\bsort(?:ing)?[\s\p{Pd}]*codes?\b[^0-9]{0,60}`
-	sixDigits = `([0-9]{2}[ \p{Pd}]?[0-9]{2}[ \p{Pd}]?[0-9]{2})(?:[^0-9]|$)`
-)
-
-// ofAnother finds, right after a sort code, the account number that goes with it.
-var ofAnother = regexp.MustCompile(`(?i)^[^0-9]{0,40}\b(?:account|acc|a/c)(?:\s*(?:number|no))?[^\pL0-9]{0,10}[0-9][0-9 \p{Pd}]{5}`)
-
-// sortCodeOf is the sort code the text prints for an account number given apart
-// from it, "" for none.
-func (d docText) sortCodeOf(digits string) string {
-	number := strings.Join(strings.Split(digits, ""), `[ \p{Pd}]?`)
-	if m := regexp.MustCompile(sortLabel + sixDigits + `[^0-9]{0,60}` + number + `(?:[^0-9]|$)`).FindStringSubmatch(d.all); m != nil {
-		return m[1]
-	}
-	// The number before it, under its own heading in a table or on its own line.
-	for _, before := range []string{sortLabel + number + `[^0-9]{1,60}`, `(?:^|[^0-9])` + number + `[^0-9]{0,60}?` + sortLabel} {
-		if m := regexp.MustCompile(before + sixDigits).FindStringSubmatchIndex(d.all); m != nil && !ofAnother.MatchString(d.all[m[3]:]) {
-			return d.all[m[2]:m[3]]
-		}
-	}
-	return ""
-}
-
-// withSortCode is an account number with the sort code the document prints for
-// it, where that is another than the one in each of the IBANs that end in the
-// number, so that it may be another account; else "".
-func (d docText) withSortCode(number string, ibans []string) string {
-	digits := bare(number)
-	if len(digits) > 8 {
-		return ""
-	}
-	ends := false
-	for _, id := range ibans {
-		iban := bare(id)
-		if !endsIn(iban, digits) {
-			continue
-		}
-		if code := sortCode(iban); code == "" || idmatch.Printed(d.all, code) {
-			return ""
-		}
-		ends = true
-	}
-	if !ends {
-		return ""
-	}
-	if code := d.sortCodeOf(digits); code != "" {
-		return code + " " + number
-	}
-	return ""
-}
-
-// parted is ids with its sort code put before each number that is not, by it,
-// the account of an IBAN among them.
-func (d docText) parted(ids []string) []string {
-	out := slices.Clone(ids)
-	for i, id := range ids {
-		if full := d.withSortCode(id, ids); full != "" {
-			out[i] = full
-		}
-	}
-	return out
 }
 
 // fits lists the known accounts that id is another writing of, an IBAN for the

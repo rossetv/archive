@@ -30,10 +30,6 @@ import (
 // document's reason.
 const ReasonOtherSender = "This account usually comes from someone else."
 
-// ReasonOtherSortCode asks the same where the sort code beside its number is not
-// the account's. It too is told only to a reader who sees the account elsewhere.
-const ReasonOtherSortCode = "It prints another sort code than this account has."
-
 // The lines a document keeps in place of an account question's own, which may
 // tell of an account.
 const (
@@ -335,7 +331,7 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 			if now.offered, now.withheld, err = s.offeredAccounts(ctx, p, set, a, d.Accounts, printed); err != nil {
 				return nil, err
 			}
-			if d.Why == ReasonOtherSender || d.Why == ReasonOtherSortCode {
+			if d.Why == ReasonOtherSender {
 				seen, err := s.seenElsewhere(ctx, p, a, d.Accounts, r.ID)
 				if err != nil {
 					return nil, err

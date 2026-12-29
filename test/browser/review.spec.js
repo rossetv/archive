@@ -1382,6 +1382,8 @@ for (const [how, settle] of Object.entries({
 const fileElsewhere = (page, standin, id) => page.request.post(`/api/documents/${id}/confirm`, { headers: headers(standin) });
 // From here on the page's own looks at what waits get no answer, so that it is the person's own answer that finds out.
 async function unheard(page) {
+  // The card stands before its question has been read, and that read would find out too.
+  await read_it(page);
   const looks = /\/api\/activity(\?|$)/;
   const cut = new Set();
   await page.route(looks, (route) => { cut.add(route.request()); });
@@ -1408,7 +1410,6 @@ for (const [how, { when = 'before', asked = ONE_FIELD, answer, again = answer }]
       await beforeSave(page, first, () => fileElsewhere(page, standin, first));
     }
     await page.goto(`/#/review/${first}`);
-    await expect(bar(page)).toBeVisible();
     if (when === 'before') {
       await unheard(page);
       await fileElsewhere(page, standin, first);
@@ -1429,7 +1430,6 @@ test('someone who leaves before a settled document is found out is still told', 
   const [first] = await waiting(page, standin, 2);
   await doubts(page, first, [doubt('title', 'Two titles fit it', null, 'Mine')]);
   await page.goto(`/#/review/${first}`);
-  await expect(bar(page)).toBeVisible();
   await unheard(page);
   await fileElsewhere(page, standin, first);
   const release = await hold(page, `**/api/documents/${first}`, 'GET');

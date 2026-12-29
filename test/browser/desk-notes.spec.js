@@ -149,7 +149,7 @@ test('a run offers carrying on at its price, what it changed, and its undo', asy
   await desk(page, [run()]);
   const on = note(page, 'Money');
   await expect(on).toContainText('Stopped');
-  await expect(on.getByRole('button')).toHaveText(['Carry on · $0.20', 'See changes', 'Undo']);
+  await expect(on.getByRole('button')).toHaveText(['Carry on · about $0.20', 'See changes', 'Undo']);
 
   await ready(page);
   const carryOn = on.getByRole('button', { name: /^Carry on/ });

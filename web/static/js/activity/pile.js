@@ -809,8 +809,11 @@ function point(chip) {
     if (V !== mine || !S?.step?.data || S.ended || S.saving) return;
     if (chip) see(chip.dataset.value);
     // The keyboard may still be on one.
-    else if (document.activeElement?.matches('.rv-chips [data-value]:focus-visible')) focused(document.activeElement);
-    else unsee();
+    else if (document.activeElement?.matches('.rv-chips [data-value]:focus-visible')) {
+      focused(document.activeElement);
+      // Also where both were on the same one.
+      V.focused = true;
+    } else unsee();
   };
   V.wait = setTimeout(then, chip ? (V.seeing === undefined ? REST : 0) : LINGER);
 }

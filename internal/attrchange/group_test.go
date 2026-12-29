@@ -161,6 +161,21 @@ func TestOnlyTheOldestNameOfSeveralSavesHasToBeFree(t *testing.T) {
 	w.want(`SELECT name FROM attributes WHERE key = '`+key+`'`, "Hue")
 }
 
+func TestSavesWhoseOldestNameIsTakenAreRefused(t *testing.T) {
+	w := newWorld(t)
+	key := w.add("Hue", attributes.Text)
+	saves := []string{
+		w.save(key, attrchange.Patch{Name: ptr("Tone")}),
+		w.save(key, attrchange.Patch{Name: ptr("Tint")}),
+	}
+	w.add("Hue", attributes.Text)
+	_, err := w.undoSaves(saves...)
+	if said := refused(t, err); said != "Another attribute is called “Hue” now. Rename it first." {
+		t.Errorf("said %q", said)
+	}
+	w.want(`SELECT name FROM attributes WHERE key = '`+key+`'`, "Tint")
+}
+
 func TestWhereAnAttributeWasUsedIsKeptWhenItIsUsedEverywhere(t *testing.T) {
 	w := newWorld(t)
 	key := w.add("Hue", attributes.Text)

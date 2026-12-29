@@ -59,9 +59,9 @@ func TestARuleSavedManyTimesIsPutBackAtOnce(t *testing.T) {
 		line := e.lines(t, e.Alex)[0]
 		address := "/api/changes/" + line.ID + "/" + line.First + "/undo"
 		got := e.detail(t, e.Alex, line)
-		if line.Undo != address || got.Undo == nil || got.Undo.At != address || got.Undo.Can != 1 ||
+		if got.Undo == nil || got.Undo.At != address || got.Undo.Can != 1 ||
 			got.Things[0].Undo != "/api/changes/"+line.ID+"/undo?all" {
-			t.Fatalf("offered: %q %+v %q", line.Undo, got.Undo, got.Things[0].Undo)
+			t.Fatalf("offered: %+v %q", got.Undo, got.Things[0].Undo)
 		}
 		body := `{"can":1}`
 		if !whole {
@@ -77,7 +77,7 @@ func TestARuleSavedManyTimesIsPutBackAtOnce(t *testing.T) {
 		if changes, records := e.undone(t); changes != 28 || records != 1 {
 			t.Errorf("whole %t: %d saves undone by %d records", whole, changes, records)
 		}
-		if after := e.lines(t, e.Alex)[0]; !after.Undone || after.Undo != "" {
+		if after := e.lines(t, e.Alex)[0]; !after.Undone {
 			t.Errorf("whole %t: after: %+v", whole, after)
 		}
 	}

@@ -39,25 +39,6 @@ func TestUndoableSaysWhyWithoutUndoingAnything(t *testing.T) {
 	}
 }
 
-func TestSavesThatAreUndoneTogetherDoNotWaitForEachOther(t *testing.T) {
-	w := newWorld(t)
-	key := w.add("Hue", attributes.Text)
-	added := w.last()
-	w.patch(key, attrchange.Patch{Rule: ptr("A colour.")})
-	first := w.last()
-	w.patch(key, attrchange.Patch{Rule: ptr("A shade.")})
-	second := w.last()
-
-	got, err := w.s.UndoableTogether(ctx, w.d.R, []string{added, first, second})
-	if want := (map[string]string{added: "", first: "", second: ""}); err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("all three: %v %v", got, err)
-	}
-	got, err = w.s.UndoableTogether(ctx, w.d.R, []string{added, first})
-	if want := (map[string]string{added: "Changed again later", first: "Changed again later"}); err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("without the newest: %v %v", got, err)
-	}
-}
-
 func TestARuleIsUndoneAfterAnotherSettingChangedButNotAfterTheRuleChangedAgain(t *testing.T) {
 	w := newWorld(t)
 	key := w.add("Hue", attributes.Text)

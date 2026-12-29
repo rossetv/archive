@@ -4,6 +4,7 @@
 package attrchange
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -38,13 +39,16 @@ type Service struct {
 // store.ErrInvalid.
 type Refusal struct {
 	Message string
-	why     string // what Undoable says; "" for the general answer
+	why     string // "" for the general answer
 }
 
 func (r *Refusal) Error() string { return r.Message }
 
 // Text is what a person is told.
 func (r *Refusal) Text() string { return r.Message }
+
+// Why is what Undoable says of a change whose undo is refused so.
+func (r *Refusal) Why() string { return cmp.Or(r.why, whyNever) }
 
 // Unwrap makes a Refusal a store.ErrInvalid.
 func (r *Refusal) Unwrap() error { return store.ErrInvalid }

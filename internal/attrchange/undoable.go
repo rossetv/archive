@@ -16,6 +16,7 @@ import (
 const (
 	whyLater = "Changed again later"
 	whyNever = "Can't be undone"
+	whyOther = "Not yours to change"
 )
 
 var (
@@ -26,16 +27,6 @@ var (
 // Undoable gives each batch the reason its change cannot be undone now, "" where
 // it can. Who is asking is not looked at: Undo still refuses what they may not do.
 func (s *Service) Undoable(ctx context.Context, q querier, batches []string) (map[string]string, error) {
-	return s.undoable(ctx, q, batches, false)
-}
-
-// UndoableTogether is Undoable for changes to be undone in one go, newest first:
-// each is judged as those of them before it that can be undone will leave things.
-func (s *Service) UndoableTogether(ctx context.Context, q querier, batches []string) (map[string]string, error) {
-	return s.undoable(ctx, q, batches, true)
-}
-
-func (s *Service) undoable(ctx context.Context, q querier, batches []string, together bool) (map[string]string, error) {
 	out := make(map[string]string, len(batches))
 	for _, b := range batches {
 		out[b] = whyNever
@@ -48,39 +39,18 @@ func (s *Service) undoable(ctx context.Context, q querier, batches []string, tog
 	if err != nil {
 		return nil, err
 	}
-	gone := map[int64]bool{}
 	for _, c := range entries {
 		var no *Refusal
-		switch err := f.stops(c, gone, false); {
+		switch err := f.stops(c, nil, false); {
 		case err == nil:
 			out[c.Batch] = ""
-			if together {
-				gone[c.id] = true
-				f.undoes(c)
-			}
 		case !errors.As(err, &no):
 			return nil, err
-		case no.why != "":
-			out[c.Batch] = no.why
+		default:
+			out[c.Batch] = no.Why()
 		}
 	}
 	return out, nil
-}
-
-// undoes leaves the set as the undo of c will, as far as stops reads it: the
-// names and what is deleted.
-func (f facts) undoes(c entry) {
-	a := &f.set[slices.IndexFunc(f.set, func(a attributes.Attribute) bool { return a.ID == c.attribute })]
-	switch c.Action {
-	case actionAdd, actionPutBack:
-		a.DeletedAt = c.At.Unix()
-	case actionEdit:
-		if c.Old.Name != nil {
-			a.Name = *c.Old.Name
-		}
-	case actionDelete, actionMerge:
-		a.DeletedAt = 0
-	}
 }
 
 // entries are the changes recorded under the batches, newest first.

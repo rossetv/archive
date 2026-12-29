@@ -9,15 +9,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
 	"github.com/rossetv/archive/internal/attributes"
-	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/store"
+	"github.com/rossetv/archive/internal/taxonomy"
 )
 
 const movedWords = "Something changed meanwhile. Look again before you undo."
@@ -25,14 +27,32 @@ const movedWords = "Something changed meanwhile. Look again before you undo."
 // errMoved refuses the undo of a line that is not as its reader was shown it.
 var errMoved = errors.New("web: the line has changed")
 
-// picked is what one press is to take back: the things that go, the changes of
-// them that stand, and how many things stay.
+// Why something can't be undone, as the reader is told.
+const (
+	whyLater = "Changed again later"
+	whyNever = "Can't be undone"
+	whyOther = "Not yours to change"
+)
+
+// replacedSince is how the store says of a paper that its change was made again.
+const replacedSince = "a later change replaced this one"
+
+// staying refuses the undo of a change to papers that would put none back.
+type staying string
+
+func (s staying) Error() string { return "web: no paper of the change can be put back: " + string(s) }
+
+// Text is what a person is told.
+func (s staying) Text() string { return string(s) + "." }
+
+// Unwrap makes it a store.ErrInvalid.
+func (s staying) Unwrap() error { return store.ErrInvalid }
+
+// picked is what one press is to take back: things of a line.
 type picked struct {
-	f       *lineFacts
-	things  []standing
-	units   []unit
-	changes []claudeEntry
-	stays   int
+	f      *lineFacts
+	line   []claudeEntry
+	things []lineThing
 }
 
 // undoLine answers POST /api/changes/{id}/{first}/undo (perm view; each thing
@@ -43,9 +63,13 @@ func (d *Docs) undoLine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, id, first := docsPrincipal(r), r.PathValue("id"), r.PathValue("first")
-	d.takeBack(w, r, req.Confirm, func(ctx context.Context, set attributes.Set) (picked, error) {
+	d.takeBack(w, r, req, true, func(ctx context.Context, set attributes.Set) (picked, error) {
 		where, args := claudeScope(p, set)
 		line, err := d.lineAt(ctx, p, where, args, id, first)
+		if err == nil && line.newest().run != nil {
+			// A reprocessing is taken back at an address of its own.
+			err = store.ErrNotFound
+		}
 		if err != nil {
 			return picked{}, err
 		}
@@ -53,40 +77,15 @@ func (d *Docs) undoLine(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return picked{}, err
 		}
-		things := f.lineThings(line)
-		whys, err := d.together(ctx, f, line.changes, things)
-		if err != nil {
-			return picked{}, err
-		}
-		out := picked{f: f}
-		in := map[string]bool{}
-		for i, t := range things {
-			switch changes := f.standing(t.changes); {
-			case len(changes) == 0:
-			case whys[i] != "":
-				out.stays++
-			default:
-				if err := d.pick(ctx, &out, t); err != nil {
-					return picked{}, err
-				}
-				for _, c := range changes {
-					in[c.row()] = true
-				}
-			}
-		}
-		if len(out.things) == 0 || len(out.things) != req.Can {
-			return picked{}, errMoved
-		}
-		out.changes = slices.DeleteFunc(f.standing(line.changes), func(c claudeEntry) bool { return !in[c.row()] })
-		return out, nil
+		return picked{f, line.changes, f.lineThings(line)}, nil
 	})
 }
 
 // undoThing takes back every save of the thing whose newest change is id. What
-// stands in the way is refused by the undo itself.
+// stands in the way is refused in the words of the undo itself.
 func (d *Docs) undoThing(w http.ResponseWriter, r *http.Request, id string, confirm bool) {
 	p := docsPrincipal(r)
-	d.takeBack(w, r, confirm, func(ctx context.Context, set attributes.Set) (picked, error) {
+	d.takeBack(w, r, api.UndoRequest{Confirm: confirm}, false, func(ctx context.Context, set attributes.Set) (picked, error) {
 		where, args := claudeScope(p, set)
 		line, err := d.findLine(ctx, p, where, args, func(changes []claudeEntry, exhausted bool) *changeLine {
 			for _, l := range groupLines(changes, p.UserID, exhausted) {
@@ -106,52 +105,89 @@ func (d *Docs) undoThing(w http.ResponseWriter, r *http.Request, id string, conf
 		things := f.lineThings(line)
 		i := slices.IndexFunc(things, func(t lineThing) bool { return t.changes[0].row() == id })
 		if i < 0 {
-			return picked{}, store.ErrNotFound
+			// It was changed again: its newest save is another.
+			return picked{}, errMoved
 		}
-		out := picked{f: f, changes: f.standing(things[i].changes)}
-		if len(out.changes) > 0 {
-			err = d.pick(ctx, &out, things[i])
-		}
-		return out, err
+		return picked{f, line.changes, things[i : i+1]}, nil
 	})
 }
 
-// pick adds a thing to what goes.
-func (d *Docs) pick(ctx context.Context, to *picked, t lineThing) error {
-	thing, err := d.thing(ctx, to.f, t)
-	if err != nil {
-		return err
-	}
-	to.things = append(to.things, to.f.standingThing(t, thing, ""))
-	to.units = append(to.units, to.f.units(t.changes)[0])
-	return nil
+// refused is why a thing stays, as its undo answered and as the reader is told.
+type refused struct {
+	err error
+	why string
 }
 
-// takenBack is what an undo of several changes did and left.
+// takenBack is what an undo of things did and left.
 type takenBack struct {
-	// left are the papers that stay as they are, by id.
-	left                map[int64]bool
-	skipped, outOfReach int
-	attrs, papers       bool
-	audits              []map[string]any
+	// stays are the things that could not go, and asks those that delete what
+	// documents hold, by their place among the things. lost is all of that.
+	stays map[int]refused
+	asks  map[int]bool
+	lost  *attrchange.ImpactError
+	// put are the papers something was put back on, and left those something
+	// stays on, by id.
+	put, left     map[int64]bool
+	outOfReach    int
+	attrs, papers bool
+	audits        []map[string]any
+	// off says of attributes that came back that they had no room among those on.
+	off string
 }
 
-// takeBack picks what goes and undoes it in one transaction, and answers.
-func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, confirm bool, pick func(context.Context, attributes.Set) (picked, error)) {
-	ctx, p := r.Context(), docsPrincipal(r)
+// told is what a press took back, for the words that say so.
+type told struct {
+	f      *lineFacts
+	things []standing
+	units  []unit
+	stays  int
+}
+
+// takeBack undoes what pick names in one transaction, and answers. Of a whole
+// line it undoes what can go, if that is as much as the reader was shown.
+func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, req api.UndoRequest, whole bool, pick func(context.Context, attributes.Set) (picked, error)) {
+	ctx := r.Context()
 	var got takenBack
-	var goes picked
+	var went told
 	var set attributes.Set
 	// Picked inside the transaction, so that nothing moves between.
 	err := d.DB.Write(ctx, func(tx *sql.Tx) (err error) {
 		if set, err = attributes.Load(ctx, tx); err != nil {
 			return err
 		}
-		if goes, err = pick(ctx, set); err != nil || len(goes.changes) == 0 {
+		goes, err := pick(ctx, set)
+		if err != nil {
 			return err
 		}
-		got, err = d.undoChanges(ctx, tx, p, set, goes.changes, confirm)
-		return err
+		if got, err = d.undoThings(ctx, tx, goes.f, goes.line, goes.things); err != nil {
+			return err
+		}
+		went = told{f: goes.f, stays: len(got.stays)}
+		var back []claudeEntry
+		for i, t := range goes.things {
+			if _, stays := got.stays[i]; stays || len(goes.f.standing(t.changes)) == 0 {
+				continue
+			}
+			thing, err := d.thing(ctx, goes.f, t)
+			if err != nil {
+				return err
+			}
+			went.things = append(went.things, goes.f.standingThing(t, thing, ""))
+			went.units = append(went.units, goes.f.units(t.changes)[0])
+			back = append(back, goes.f.standing(t.changes)...)
+		}
+		if got.off, err = turnedOff(ctx, tx, back); err != nil {
+			return err
+		}
+		switch {
+		case whole && (len(went.things) == 0 || len(went.things) != req.Can):
+			return errMoved
+		case !whole && len(got.stays) > 0:
+			return got.stays[0].err
+		case got.lost != nil && !req.Confirm:
+			return got.lost
+		}
+		return nil
 	})
 	var impact *attrchange.ImpactError
 	var refusal *attrchange.Refusal
@@ -160,7 +196,7 @@ func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, confirm bool, pi
 	case errors.Is(err, errMoved):
 		Error(w, http.StatusConflict, movedWords)
 	case errors.As(err, &impact):
-		impactRefusal(w, p, impact)
+		impactRefusal(w, docsPrincipal(r), impact)
 	case errors.As(err, &refusal):
 		Error(w, http.StatusConflict, refusal.Text())
 	case status != 0:
@@ -177,115 +213,338 @@ func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, confirm bool, pi
 		for _, detail := range got.audits {
 			d.audit(r, seclog.SettingChanged, detail)
 		}
-		JSON(w, http.StatusOK, undoneChange{Message: takenBackWords(goes, got), OutOfReach: got.outOfReach})
+		JSON(w, http.StatusOK, undoneChange{Message: takenBackWords(went, got), OutOfReach: got.outOfReach})
 	}
 }
 
-// undoStep is one call of a package's undo: one change, or saves of one
-// attribute's settings that go as one.
-type undoStep struct {
-	c     claudeEntry
-	saves []string
+// tried is what became of a thing as the undo of its line was tried: why it
+// stayed, "" where it went, whether that will be asked about first, and why its
+// saves can't be undone without the rest of the line.
+type tried struct {
+	why, alone string
+	asks       bool
 }
 
-// undoSteps orders the changes into the calls to make: strictly newest first, as
-// what can go with them is judged. Only saves of one attribute with nothing
-// between them go in one call, which records one undo for them.
-//
-// Times are kept in seconds. Within one, the changes to attributes keep the order
-// they were made in and go after those to lists and papers, but the values of an
-// attribute that comes back wait for it, and an attribute's adding goes last:
-// everything else of that second may rest on it.
-func undoSteps(changes []claudeEntry) []*undoStep {
-	back := map[string]bool{}
-	for _, c := range changes {
-		if a := c.attr; a != nil && (a.Action == "delete" || a.Action == "merge") {
-			back[a.Key] = true
-		}
+var errGivenUp = errors.New("web: only tried")
+
+// tryLine learns what undoing the line, and each thing of it that has several
+// saves, would do, by doing it in a transaction that is given up: what is offered
+// is what went through. shown are the things as they are worded. It holds the
+// writer for as long as the undo itself would, so one change is not tried, unless
+// it deletes something: its own undo was asked.
+func (d *Docs) tryLine(ctx context.Context, f *lineFacts, l *changeLine, things []lineThing, shown []changedThing) ([]tried, error) {
+	out := make([]tried, len(things))
+	if len(f.standing(l.changes)) == 0 {
+		return out, nil
 	}
-	rank := func(c claudeEntry) int {
-		switch {
-		case c.attr != nil && (c.attr.Action == "add" || c.attr.Action == "put_back"):
-			return 3
-		case c.list != nil && back[c.list.Kind]:
-			return 2
-		case c.attr != nil:
-			return 1
+	if len(l.changes) == 1 && (shown[0].Undo == "" || !adds(l.changes)) {
+		if shown[0].Undo == "" {
+			out[0].why = cmp.Or(shown[0].Why, whyNever)
 		}
-		return 0
+		return out, nil
 	}
-	ordered := slices.Clone(changes)
-	slices.SortStableFunc(ordered, func(a, b claudeEntry) int { return cmp.Or(cmp.Compare(b.at, a.at), cmp.Compare(rank(a), rank(b))) })
-	var out []*undoStep
-	for _, c := range ordered {
-		s := &undoStep{c: c}
-		if a := c.attr; a != nil && a.Action == "edit" {
-			if n := len(out); n > 0 && out[n-1].saves != nil && out[n-1].c.attr.Key == a.Key {
-				out[n-1].saves = append(out[n-1].saves, c.batch)
-				continue
+	err := d.DB.Write(ctx, func(tx *sql.Tx) error {
+		attempt := func(of []lineThing) (got takenBack, err error) {
+			err = within(ctx, tx, func() error {
+				if got, err = d.undoThings(ctx, tx, f, l.changes, of); err != nil {
+					return err
+				}
+				return errGivenUp
+			})
+			if errors.Is(err, errGivenUp) {
+				err = nil
 			}
-			s.saves = []string{c.batch}
+			return got, err
 		}
-		out = append(out, s)
+		all, err := attempt(things)
+		if err != nil {
+			return err
+		}
+		for i, t := range things {
+			out[i] = tried{why: all.stays[i].why, alone: all.stays[i].why, asks: all.asks[i]}
+			if len(things) > 1 && len(t.changes) > 1 && len(f.standing(t.changes)) > 0 {
+				one, err := attempt(things[i : i+1])
+				if err != nil {
+					return err
+				}
+				out[i].alone = one.stays[0].why
+			}
+		}
+		return errGivenUp
+	})
+	if errors.Is(err, errGivenUp) {
+		err = nil
+	}
+	return out, err
+}
+
+// within runs fn, and takes out of tx what it wrote where it fails.
+func within(ctx context.Context, tx *sql.Tx, fn func() error) error {
+	if _, err := tx.ExecContext(ctx, `SAVEPOINT within`); err != nil {
+		return err
+	}
+	failed := fn()
+	if failed != nil {
+		if _, err := tx.ExecContext(ctx, `ROLLBACK TO within`); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `RELEASE within`); err != nil {
+		return err
+	}
+	return failed
+}
+
+// undoOrder is the order in which changes, newest first, are undone. Times are
+// kept in seconds: within one, those to lists come before those to attributes,
+// but the values of an attribute that comes back have to wait for it.
+func undoOrder(changes []claudeEntry) []claudeEntry {
+	type moment struct {
+		key string
+		at  int64
+	}
+	removal := func(c claudeEntry) bool {
+		return c.attr != nil && (c.attr.Action == "delete" || c.attr.Action == "merge")
+	}
+	back := map[moment]bool{}
+	for _, c := range changes {
+		if removal(c) {
+			back[moment{c.attr.Key, c.at}] = true
+		}
+	}
+	waiting := map[moment][]claudeEntry{}
+	var out []claudeEntry
+	for _, c := range changes {
+		if c.list != nil && back[moment{c.list.Kind, c.at}] {
+			m := moment{c.list.Kind, c.at}
+			waiting[m] = append(waiting[m], c)
+			continue
+		}
+		out = append(out, c)
+		if removal(c) {
+			m := moment{c.attr.Key, c.at}
+			out = append(out, waiting[m]...)
+			delete(waiting, m)
+		}
 	}
 	return out
 }
 
-// undoChanges undoes the changes in tx. Where some of them delete what was not
-// confirmed, it goes on to learn what all of them would take and returns that as
-// one *attrchange.ImpactError, for the transaction to be given up.
-func (d *Docs) undoChanges(ctx context.Context, tx *sql.Tx, p authz.Principal, set attributes.Set, changes []claudeEntry, confirm bool) (takenBack, error) {
-	got := takenBack{left: map[int64]bool{}}
+var errAgain = errors.New("web: begin again without what stays")
+
+// undoThings undoes in tx what stands of the things of line, newest first, asking
+// each change's own undo. A thing goes whole or stays whole. What would be
+// deleted is deleted: the caller gives the transaction up where that was not
+// confirmed.
+func (d *Docs) undoThings(ctx context.Context, tx *sql.Tx, f *lineFacts, line []claudeEntry, things []lineThing) (got takenBack, err error) {
 	recheck, err := attrchange.Watch(ctx, tx)
 	if err != nil {
 		return got, err
 	}
-	var lost *attrchange.ImpactError
-	attribute := func(c claudeEntry) {
-		got.attrs = true
-		got.audits = append(got.audits, map[string]any{"setting": "attribute", "action": "undo", "name": c.attr.Name, "key": c.attr.Key})
-	}
-	for _, s := range undoSteps(changes) {
-		c := s.c
-		switch {
-		case s.saves != nil:
-			_, err = d.Attributes.UndoEditsIn(ctx, tx, p, s.saves)
-			attribute(c)
-		case c.attr != nil:
-			_, err = d.Attributes.UndoIn(ctx, tx, p, c.batch, confirm)
-			var one *attrchange.ImpactError
-			if errors.As(err, &one) {
-				lost = addImpact(lost, one)
-				_, err = d.Attributes.UndoIn(ctx, tx, p, c.batch, true)
-			}
-			attribute(c)
-		case c.list != nil:
-			u, undoErr := d.Taxonomy.UndoIn(ctx, tx, p, c.batch)
-			err = undoErr
-			got.skipped += u.Skipped
-			got.outOfReach += u.OutOfReach
-			got.audits = append(got.audits, map[string]any{"setting": "taxonomy", "kind": kindWord(set, c.list.Kind), "action": "undo", "name": c.list.OldName})
-		case c.batch != "":
-			_, left, undoErr := d.Store.UndoBatchIn(ctx, tx, p, c.batch)
-			err = undoErr
-			for _, l := range left {
-				if l.Why != "already restored" {
-					got.left[l.ID] = true
-				}
-			}
-			got.papers = true
-		default:
-			_, err = d.Store.UndoIn(ctx, tx, p, c.id)
-			got.papers = true
-		}
-		if err != nil {
-			return got, err
+	of := map[string]int{}
+	for i, t := range things {
+		for _, c := range f.standing(t.changes) {
+			of[c.row()] = i
 		}
 	}
-	if lost != nil {
-		return got, lost
+	order := undoOrder(slices.DeleteFunc(slices.Clone(line), func(c claudeEntry) bool { _, in := of[c.row()]; return !in }))
+	stays := map[int]refused{}
+	for {
+		err = within(ctx, tx, func() (err error) {
+			got, err = d.undoPass(ctx, tx, f, order, of, stays)
+			return err
+		})
+		if !errors.Is(err, errAgain) {
+			break
+		}
+	}
+	if err != nil {
+		return got, err
 	}
 	return got, recheck()
+}
+
+// undoPass goes through order once, leaving out the things that stay. Where one
+// of several changes is refused after others of its thing went, it adds the thing
+// to stays and answers errAgain: what followed rested on them.
+func (d *Docs) undoPass(ctx context.Context, tx *sql.Tx, f *lineFacts, order []claudeEntry, of map[string]int, stays map[int]refused) (takenBack, error) {
+	got := takenBack{stays: maps.Clone(stays), asks: map[int]bool{}, put: map[int64]bool{}, left: map[int64]bool{}}
+	order = slices.DeleteFunc(slices.Clone(order), func(c claudeEntry) bool { _, stay := stays[of[c.row()]]; return stay })
+	older := map[int]int{}
+	for _, c := range order {
+		older[of[c.row()]]++
+	}
+	went := map[int]bool{}
+	saves := map[int][]string{}
+	again := false
+	for n, c := range order {
+		i := of[c.row()]
+		older[i]--
+		if _, stay := got.stays[i]; stay {
+			continue
+		}
+		edit := c.attr != nil && c.attr.Action == "edit"
+		if edit {
+			saves[i] = append(saves[i], c.batch)
+			// Saves with nothing between them are one undo.
+			if n+1 < len(order) && of[order[n+1].row()] == i {
+				continue
+			}
+		}
+		err := within(ctx, tx, func() error { return d.undoOne(ctx, tx, f, &got, i, c, saves[i]) })
+		if err == nil {
+			went[i] = true
+			delete(saves, i)
+			continue
+		}
+		why := f.whyStays(c, err)
+		switch {
+		case why == "":
+			return got, err
+		case edit && older[i] > 0 && why == whyNever:
+			// The name it brings back is taken: it goes with an older save, whose name may not be.
+		default:
+			got.stays[i] = refused{err, why}
+			if went[i] {
+				stays[i], again = got.stays[i], true
+			}
+		}
+	}
+	if again {
+		return got, errAgain
+	}
+	return got, nil
+}
+
+// undoOne undoes one change, or the saves of one attribute's settings, of the
+// thing i, and adds to got what that did.
+func (d *Docs) undoOne(ctx context.Context, tx *sql.Tx, f *lineFacts, got *takenBack, i int, c claudeEntry, saves []string) error {
+	switch {
+	case c.attr != nil:
+		var err error
+		var lost *attrchange.ImpactError
+		if len(saves) > 0 {
+			_, err = d.Attributes.UndoEditsIn(ctx, tx, f.p, saves)
+		} else if _, err = d.Attributes.UndoIn(ctx, tx, f.p, c.batch, false); errors.As(err, &lost) {
+			_, err = d.Attributes.UndoIn(ctx, tx, f.p, c.batch, true)
+		}
+		if err != nil {
+			return err
+		}
+		if lost != nil {
+			got.lost, got.asks[i] = addImpact(got.lost, lost), true
+		}
+		got.attrs = true
+		got.audits = append(got.audits, map[string]any{"setting": "attribute", "action": "undo", "name": c.attr.Name, "key": c.attr.Key})
+	case c.list != nil:
+		u, err := d.Taxonomy.UndoIn(ctx, tx, f.p, c.batch)
+		if err != nil {
+			return err
+		}
+		mark(got.put, u.Put)
+		mark(got.left, u.Left)
+		got.outOfReach += u.OutOfReach
+		got.audits = append(got.audits, map[string]any{"setting": "taxonomy", "kind": kindWord(f.set, c.list.Kind), "action": "undo", "name": c.list.OldName})
+	case c.batch != "":
+		put, left, err := d.Store.UndoBatchIn(ctx, tx, f.p, c.batch)
+		if err != nil {
+			return err
+		}
+		if put.Count == 0 {
+			return staying(whyPapersStay(left))
+		}
+		for _, l := range left {
+			if l.Why != "already restored" {
+				got.left[l.ID] = true
+			}
+		}
+		for _, e := range f.papers[c.row()] {
+			if e.undone || !got.left[e.doc] {
+				continue
+			}
+			var done bool
+			if err := tx.QueryRowContext(ctx, `SELECT undone_at IS NOT NULL FROM history WHERE id = ?`, e.id).Scan(&done); err != nil {
+				return err
+			}
+			if done {
+				got.put[e.doc] = true
+			}
+		}
+		got.papers = true
+	default:
+		doc, err := d.Store.UndoIn(ctx, tx, f.p, c.id)
+		if err != nil {
+			return err
+		}
+		got.put[doc], got.papers = true, true
+	}
+	return nil
+}
+
+func mark(in map[int64]bool, ids []int64) {
+	for _, id := range ids {
+		in[id] = true
+	}
+}
+
+// turnedOff says which of the attributes these things brought back are off, as
+// the undo of one alone does.
+func turnedOff(ctx context.Context, tx *sql.Tx, changes []claudeEntry) (words string, err error) {
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return "", err
+	}
+	said := map[string]bool{}
+	for _, c := range changes {
+		if c.attr == nil || c.attr.Action != "delete" && c.attr.Action != "merge" || said[c.attr.Key] {
+			continue
+		}
+		// What the line had added goes again.
+		if a, ok := set.ByKey(c.attr.Key); ok && a.DeletedAt == 0 {
+			words += leftOff(set, *c.attr)
+			said[c.attr.Key] = true
+		}
+	}
+	return words, nil
+}
+
+// whyStays is what the reader is told of a refusal of the undo of c, "" where err
+// is no refusal but a failure.
+func (f *lineFacts) whyStays(c claudeEntry, err error) string {
+	var refusal *attrchange.Refusal
+	var later *taxonomy.LaterChangeError
+	var papers staying
+	status, _ := listRefusal(f.set, err)
+	switch {
+	case errors.As(err, &refusal):
+		return refusal.Why()
+	case errors.As(err, &papers):
+		return string(papers)
+	case errors.As(err, &later), errors.Is(err, store.ErrInvalid) && strings.HasSuffix(err.Error(), replacedSince):
+		return whyLater
+	case errors.Is(err, store.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden),
+		errors.Is(err, store.ErrNotFound) && c.list == nil:
+		return whyOther
+	case status != 0, errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrInvalid):
+		return whyNever
+	}
+	return ""
+}
+
+// whyPapersStay is why a change to papers put none back, given what it says of
+// those the reader may hear of.
+func whyPapersStay(left []store.Skipped) string {
+	why := whyOther
+	for _, l := range left {
+		switch l.Why {
+		case replacedSince:
+			return whyLater
+		case "in the Trash", "no longer in the Trash", "not found":
+		default:
+			why = whyNever
+		}
+	}
+	return why
 }
 
 // addImpact is what two deletes take together, with three of their papers.
@@ -307,7 +566,7 @@ func addImpact(sum, one *attrchange.ImpactError) *attrchange.ImpactError {
 }
 
 // takenBackWords says what the press did, and what it left.
-func takenBackWords(goes picked, got takenBack) string {
+func takenBackWords(goes told, got takenBack) string {
 	n := len(goes.things)
 	if n == 0 {
 		return "Already undone"
@@ -342,11 +601,19 @@ func takenBackWords(goes picked, got takenBack) string {
 		out = fmt.Sprintf("Took back all %d changes", n)
 	}
 	var more []string
-	if left := len(got.left) + got.skipped; left > 0 {
+	left, part := 0, 0
+	for id := range got.left {
+		left += btoi(!got.put[id])
+		part += btoi(got.put[id])
+	}
+	if part > 0 {
+		more = append(more, count(part, "paper was changed since and came back only in part", "papers were changed since and came back only in part"))
+	}
+	if left > 0 {
 		more = append(more, count(left, "paper was changed since and stays as it is", "papers were changed since and stay as they are"))
 	}
 	if got.outOfReach > 0 {
 		more = append(more, count(got.outOfReach, "paper is not yours to change", "papers are not yours to change"))
 	}
-	return strings.Join(append([]string{out}, more...), ". ")
+	return strings.Join(append([]string{out}, more...), ". ") + got.off
 }

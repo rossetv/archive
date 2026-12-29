@@ -122,7 +122,7 @@ func TestWhoSeesSomeFoldersIsOfferedNoUndoOfAnAddedAttribute(t *testing.T) {
 	}
 }
 
-func TestALineOffersNoUndoWhereItsSheetOffersNone(t *testing.T) {
+func TestALineTooOldInPartOfItsSavesOffersNoUndo(t *testing.T) {
 	e := newAttrEnv(t)
 	key := e.add(t, "Colour", "text")
 	e.reword(t, key, "Its main colour.")
@@ -133,8 +133,8 @@ func TestALineOffersNoUndoWhereItsSheetOffersNone(t *testing.T) {
 	e.exec(t, `UPDATE attribute_changes SET at = at - 7200 WHERE id = (SELECT MIN(id) FROM attribute_changes WHERE action = 'edit')`)
 	line := e.lines(t, e.Alex)[0]
 	got := e.detail(t, e.Alex, line)
-	if line.Changes != 2 || got.Undo != nil || line.Undo != "" {
-		t.Errorf("line %q of %d, sheet %+v", line.Undo, line.Changes, got.Undo)
+	if line.Changes != 2 || got.Undo != nil || got.Stays != "Older than 30 days" {
+		t.Errorf("line of %d, sheet %+v, stays %q", line.Changes, got.Undo, got.Stays)
 	}
 }
 

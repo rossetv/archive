@@ -165,7 +165,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 	switch c.Action {
 	case actionAdd, actionPutBack:
 		if !seesEverything(p) {
-			return refuse(onlyWhoSeesAll)
+			return &Refusal{Message: onlyWhoSeesAll, why: whyOther}
 		}
 		if !confirm {
 			var held bool
@@ -195,7 +195,7 @@ func (s *Service) undo(ctx context.Context, tx *sql.Tx, p authz.Principal, set a
 		}
 	case actionMerge:
 		if !seesEverything(p) {
-			return refuse(onlyWhoSeesAll)
+			return &Refusal{Message: onlyWhoSeesAll, why: whyOther}
 		}
 		if err := s.unmergeAll(ctx, tx, set, a, c); err != nil {
 			return err

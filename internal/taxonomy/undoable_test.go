@@ -19,10 +19,6 @@ func TestUndoableSaysWhyWithoutUndoingAnything(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, %v", got, err)
 	}
-	got, err = s.UndoableTogether(ctx, d.R, []string{first, second})
-	if want = (map[string]string{first: "", second: ""}); err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("together: %v, %v", got, err)
-	}
 	if after := docs(t, d); after != before {
 		t.Errorf("something was written: %s", after)
 	}

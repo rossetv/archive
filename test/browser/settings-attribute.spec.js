@@ -379,6 +379,37 @@ test.describe('a detail\'s page', () => {
     await expect(rule(page)).toHaveValue('Typed and not saved.');
   });
 
+  test('closing while Save still reads what stands says that the words are being saved', async ({ page }) => {
+    await open(page, 'Team');
+    await rule(page).fill('The sports team the document is about.');
+    const release = await held(page, /\/api\/attributes$/);
+    const asked = page.waitForRequest(/\/api\/attributes$/);
+    await rule(page).press('Enter');
+    await asked;
+    await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+    await expect(question(page, 'Leave without saving?')).toContainText('still being saved');
+    release();
+    await expect(panel(page)).toHaveCount(0);
+    expect((await byName(page, 'Team')).rule).toBe('The sports team the document is about.');
+  });
+
+  test('the wording before a suggestion is not offered beside what somebody else has saved since', async ({ page }) => {
+    await page.route('**/api/attributes/check', (route) => route.fulfill({ json: { text: 'The team.', verdict: 'improve', reason: 'It is short.', rewrite: 'The sports team named in it.' } }));
+    const key = await open(page, 'Team');
+    await rule(page).fill('The team.');
+    await rule(page).press('Enter');
+    await page.locator('.sb-advised').getByRole('button', { name: 'Use this' }).click();
+    const back = panel(page).getByRole('button', { name: 'Put the wording back' });
+    await expect(back).toBeVisible();
+    await nameField(page).fill('Squad');
+    await expect(back).toBeVisible();
+    await api(page, 'patch', `/api/attributes/${key}`, { name: 'Side', rule: 'Theirs.' });
+    await nameField(page).press('Enter');
+    await expect(panel(page).getByRole('alert')).toContainText('The name is now “Side”');
+    await expect(back).toBeHidden();
+    expect((await byName(page, 'Side')).rule).toBe('Theirs.');
+  });
+
   test('All details goes back to where one was in the list, on that detail', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 700 });
     await page.goto('/#/settings/rules');

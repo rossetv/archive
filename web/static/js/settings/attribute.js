@@ -194,7 +194,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     keepIt.disabled = Boolean(empty);
     pending.textContent = typedBar.hidden ? '' : empty || `Not saved yet: the old ${n && r ? 'name and rule hold' : n ? 'name holds' : 'rule holds'} until you press Save.`;
     pending.hidden = told !== undefined && !empty;
-    took.hidden = !taken || oneLine(seen) !== taken.now || r;
+    took.hidden = !taken || oneLine(seen) !== taken.now || r || told !== undefined;
     paintFoot();
   };
   // A deleted detail is added again as typed and as it was set, one that came with Archive by putting it back.
@@ -221,9 +221,9 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     await p.back();
     await changed();
   };
-  // Sends what stood in the fields at the press, whatever is typed while it is on its way.
+  // Sends what stood in the fields at the press, whatever is typed while it is on its way. Resolves to whether it is saved.
+  let lost = false;
   const save = async ({ tries = 0, ruleOnly = false, typed = [name.value, rule.value] } = {}) => {
-    if (told === null) { await addAgain(); return; }
     // Pressed under their words, it is those this replaces.
     if (told) {
       seenName = told.name;
@@ -234,7 +234,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     const n = !ruleOnly && newName !== seenName;
     const r = !a.by_archive && newRule !== oneLine(seen);
     // Without a name or a rule nothing is sent, and the bar says why.
-    if ((!n && !r) || (n && !newName) || (r && !newRule)) return;
+    if ((!n && !r) || (n && !newName) || (r && !newRule)) return false;
     // What others have saved since is read first, so that nothing is written over unseen.
     const got = await read('attributes').catch(() => null);
     const now = got && got.attributes.find((x) => x.key === key);
@@ -244,17 +244,17 @@ export async function detailPage(side, p, key, { changed, openLine }) {
         tellTheirs(now || null);
         paintTyped();
         note.scrollIntoView({ block: 'nearest' });
-        return;
+        return false;
       }
       follow(now, n || changedName(), r || changedRule());
     }
     const was = seen;
     let asked = false;
     let again = false;
-    let lost = false;
+    lost = false;
     // What was said of an earlier try is not said of this one.
     p.refuse('', typedBar);
-    const sending = saveNow(p, resource, (copy) => {
+    const answer = await saveNow(p, resource, (copy) => {
       if ((n && copy.name !== seenName && copy.name !== newName) || (r && copy.rule !== seen && copy.rule !== newRule)) {
         throw Object.assign(new Error('The detail changed.'), { stale: true });
       }
@@ -293,16 +293,23 @@ export async function detailPage(side, p, key, { changed, openLine }) {
         else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
       },
     });
-    // Told of, closing meanwhile does not call the words unsaved and then save them.
-    p.sending(typedBar, sending.then((saved) => { if (!saved) throw Object.assign(new Error('Not saved.'), { unanswered: lost }); }));
-    await sending;
     asked = true;
-    if (again) await save({ tries: tries + 1, ruleOnly, typed });
-    else if (here()) paintTyped();
+    if (again) return save({ tries: tries + 1, ruleOnly, typed });
+    if (here()) paintTyped();
+    return Boolean(answer);
   };
   const keepTyped = (options) => busy(keepIt, async () => {
     dropIt.setAttribute('aria-disabled', 'true');
-    try { await save(options); } finally { dropIt.removeAttribute('aria-disabled'); }
+    try {
+      if (told === null) { await addAgain(); return; }
+      lost = false;
+      const sending = save(options);
+      // Told of, closing meanwhile does not call the words unsaved and then save them.
+      p.sending(typedBar, sending.then((saved) => { if (!saved) throw Object.assign(new Error('Not saved.'), { unanswered: lost }); }));
+      await sending;
+    } finally {
+      dropIt.removeAttribute('aria-disabled');
+    }
   });
   for (const f of [name, rule]) {
     f.addEventListener('input', paintTyped);

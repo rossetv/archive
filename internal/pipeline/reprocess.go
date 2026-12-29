@@ -23,7 +23,6 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
-	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/money"
 	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/store"
@@ -231,9 +230,8 @@ func (p *Pipeline) Size(ctx context.Context, pr authz.Principal, s reprocess.Sub
 	}
 	var text int64
 	err = p.DB.R.QueryRowContext(ctx, `SELECT COALESCE(sum(min(?, COALESCE((SELECT sum(length(CAST(g.text AS BLOB))) FROM pages g
-		WHERE g.document_id = d.id AND (g.page IN (SELECT page FROM pages WHERE document_id = d.id ORDER BY page LIMIT ?)
-		OR g.page IN (SELECT page FROM pages WHERE document_id = d.id ORDER BY page DESC LIMIT ?))), 0))), 0) FROM documents d`+where, //nolint:gosec // conditions are fixed text and numbers
-		append([]any{classify.MaxTextChars, limits.ClassifyHeadPages, limits.ClassifyTailPages}, args...)...).Scan(&text)
+		WHERE g.document_id = d.id), 0))), 0) FROM documents d`+where, //nolint:gosec // conditions are fixed text and numbers
+		append([]any{classify.MaxTextChars}, args...)...).Scan(&text)
 	out.Bytes = int64(out.Documents)*int64(ask.Bytes()) + text
 	return out, err
 }

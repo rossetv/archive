@@ -394,3 +394,56 @@ func TestAHyphenLostAtALineEndIsPutBack(t *testing.T) {
 		t.Errorf("sent %q", got.Pages[0].Text)
 	}
 }
+
+func pagesSent(t *testing.T, pages []Page) (numbers []int, sizes []int) {
+	t.Helper()
+	for _, p := range decode(t, DocumentPrompt(Input{Pages: pages})).Pages {
+		numbers, sizes = append(numbers, p.Page), append(sizes, utf8.RuneCountInString(p.Text))
+	}
+	return numbers, sizes
+}
+
+func TestPagesThatFitTogetherAreAllSentWholeAndBlankOnesAreNot(t *testing.T) {
+	var pages []Page
+	for i := 1; i <= 10; i++ {
+		pages = append(pages, Page{i, strings.Repeat("a", MaxTextChars/10)})
+	}
+	pages[1].Text, pages[5].Text = " \n\f", ""
+	numbers, sizes := pagesSent(t, pages)
+	if !slices.Equal(numbers, []int{1, 3, 4, 5, 7, 8, 9, 10}) || slices.Min(sizes) != MaxTextChars/10 {
+		t.Errorf("pages %v of sizes %v", numbers, sizes)
+	}
+}
+
+func TestInAPaperTooLongShortPagesLeaveTheirRoomToTheOthersAndTheNextPagesFollow(t *testing.T) {
+	long := strings.Repeat("a", MaxTextChars)
+	// The first and last pages are long but two, which leave their share over.
+	numbers, sizes := pagesSent(t, []Page{{1, "short"}, {2, long}, {3, "short"}, {4, long}, {5, long}, {6, long}, {7, long}, {8, long}})
+	share := (MaxTextChars - 10) / 3
+	if !slices.Equal(numbers, []int{1, 2, 3, 7, 8}) || sizes[1] < share || sizes[3] < share || sizes[4] < share {
+		t.Errorf("pages %v of sizes %v", numbers, sizes)
+	}
+
+	// Where the first and last all fit, the next pages follow while there is room.
+	var pages []Page
+	for i := 1; i <= 12; i++ {
+		pages = append(pages, Page{i, strings.Repeat("a", 3000)})
+	}
+	numbers, sizes = pagesSent(t, pages)
+	total := 0
+	for _, n := range sizes {
+		total += n
+	}
+	if !slices.Equal(numbers, []int{1, 2, 3, 4, 5, 6, 11, 12}) || total != MaxTextChars {
+		t.Errorf("pages %v, %d characters", numbers, total)
+	}
+}
+
+func TestTheModelIsToldThatPagesLeftOutExist(t *testing.T) {
+	system, _ := StaticPrompt(nil)
+	for name, s := range map[string]string{"filing": system, "redo": redoInstructions} {
+		if !strings.Contains(s, "page number is skipped") {
+			t.Errorf("%s is not told", name)
+		}
+	}
+}

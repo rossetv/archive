@@ -142,11 +142,15 @@ func blank(pages []classify.Page) bool {
 // must be resolved against: a rule saved while the model worked has no id in it.
 func (p *Pipeline) classifyInput(ctx context.Context, d document, only string) (in classify.Input, set collections.Set, err error) {
 	in = classify.Input{Filename: d.filename, SetByPerson: d.bits, Now: p.Now(), Only: only}
-	// Only the pages the prompt shows.
-	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, text FROM pages WHERE document_id = ?1
-		AND (page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page LIMIT ?2)
-		OR page IN (SELECT page FROM pages WHERE document_id = ?1 ORDER BY page DESC LIMIT ?3)) ORDER BY page`,
-		d.id, limits.ClassifyHeadPages, limits.ClassifyTailPages)
+	// Only what the prompt may show, which for a paper of hundreds of pages is not
+	// all of it: the first and last pages with text, and those from the front
+	// until there is surely enough.
+	rows, err := p.DB.R.QueryContext(ctx, `SELECT page, substr(text, 1, ?2) FROM (
+		SELECT page, text, row_number() OVER (ORDER BY page) AS n, row_number() OVER (ORDER BY page DESC) AS back,
+			sum(min(length(text), ?2)) OVER (ORDER BY page) - min(length(text), ?2) AS before
+		FROM pages WHERE document_id = ?1 AND trim(text, ' ' || char(9, 10, 11, 12, 13)) <> '')
+		WHERE n <= ?3 OR back <= ?4 OR before < 2 * ?2 ORDER BY page`,
+		d.id, classify.MaxTextChars, limits.ClassifyHeadPages, limits.ClassifyTailPages)
 	if err != nil {
 		return in, set, err
 	}

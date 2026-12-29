@@ -114,7 +114,7 @@ func newReading(in Input, list attributes.Set) reading {
 	r := reading{offered: map[string][]offer{}}
 	var pages []string
 	for _, p := range pickPages(in.Pages) {
-		pages = append(pages, pageText(p.Text))
+		pages = append(pages, p.Text)
 	}
 	r.text = strings.Join(pages, "\n")
 	if in.Attributes == nil {

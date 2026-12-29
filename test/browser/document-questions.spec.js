@@ -415,6 +415,48 @@ test.describe('answering', () => {
     await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe('Globex Water');
   });
 
+  test('the name chosen from the list for the last question is what is filed, not the part that was typed', async ({ page, samples }) => {
+    await open(page, samples.certificate);
+    if (phone(page)) await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await pastMoment(page);
+    await typeAnswer(page, 0, 'Globex');
+    await page.getByRole('option', { name: 'Globex Water', exact: true }).click();
+    await expect(card(page)).toHaveCount(0);
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: 'Globex Water' }, date: '2026-03-11' });
+  });
+
+  test('part of a name typed for a question no longer on show is asked about before all is kept as it is', async ({ page, samples }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page).getByRole('alert')).toContainText('“Globex” is part of “Globex Water”');
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+  });
+
+  for (const [said, name] of [['Globex Water', 'Globex Water'], ['Add “Globex”', 'Globex']]) {
+    test(`part of a name typed as an answer stays there, asked about, when the title files the document: ${said}`, async ({ page, samples }) => {
+      await open(page, samples.certificate);
+      await typeAnswer(page, 0, 'Globex');
+      await closeSheet(page);
+      const title = page.getByRole('textbox', { name: 'Title' });
+      await title.fill('Boiler papers');
+      await title.press('Enter');
+      await expect.poll(async () => (await read(page, samples.certificate)).title).toBe('Boiler papers');
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'ready', sender: { name: FIRST } });
+      await openSheet(page);
+      await expect(card(page).getByRole('alert')).toHaveText(/^Not saved: “Globex” is part of “Globex Water”\. Which is it\?/);
+      await expect(card(page).locator('[data-q="0"] input')).toHaveValue('Globex');
+      await card(page).getByRole('alert').getByRole('button', { name: said, exact: true }).click();
+      await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe(name);
+      await expect(card(page)).toHaveCount(0);
+    });
+  }
+
   for (const when of ['before', 'after']) {
     test(`an answer pressed out of the title’s box is saved where the title files the document ${when} the press ends`, async ({ page, samples }) => {
       // Low enough that the details beside the paper scroll.

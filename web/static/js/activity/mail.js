@@ -188,7 +188,9 @@ function whom() {
   }
   if (!users.length) return h('p', { class: 'dk-hint' }, 'Nobody you can choose may add documents.');
   if (users.length > FACES) {
-    const select = h('select', { class: 'field', 'aria-label': 'File as', 'data-f': 'as', onchange: (e) => { if (e.target.isConnected) choose({ as: Number(e.target.value) }); } },
+    // The list is drawn anew when letters come and go: one left open still counts for its own email.
+    const { id } = view;
+    const select = h('select', { class: 'field', 'aria-label': 'File as', 'data-f': 'as', onchange: (e) => { if (view?.id === id) choose({ as: Number(e.target.value) }); } },
       users.map((u) => h('option', { value: u.id }, u.name)));
     view.shown.push(() => { select.value = String(choice().who.id); });
     return select;

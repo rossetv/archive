@@ -638,6 +638,24 @@ test('a choice from the list of an email that has left does not choose for the n
   await expect(list).toHaveValue('1');
 });
 
+test('a choice from the list still counts when another letter has drawn it anew', async ({ page }) => {
+  let held = [{ id: 9000, subject: 'Open one' }];
+  await holds(page, () => held);
+  const users = ['Alex', 'Sam', 'Kim', 'Lee', 'Pat'].map((name, i) => ({ id: i + 1, name, may_upload: true }));
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users } }));
+  await page.goto('/#/activity/9000');
+  const list = panel(page).getByRole('combobox', { name: 'File as' });
+  const old = await list.elementHandle();
+  held = [{ id: 9001, subject: 'Another' }, ...held];
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect.poll(() => old.evaluate((el) => el.isConnected)).toBe(false);
+  await old.evaluate((el) => {
+    el.value = '2';
+    el.dispatchEvent(new Event('change'));
+  });
+  await expect(list).toHaveValue('2');
+});
+
 test('a long subject with no spaces is not cut off on the desk or opened', async ({ page }) => {
   const subject = `Re:${'abcdefghij'.repeat(12)}`;
   await holds(page, () => [{ subject, from: `${'a'.repeat(100)}@example.net` }], { files: [{ name: `${'n'.repeat(120)}.pdf`, size: 1 }] });

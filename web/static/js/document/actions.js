@@ -119,7 +119,9 @@ async function flyHome(mine, d) {
   const folder = d.collection;
   if (!folder) return;
   let home = [...document.querySelectorAll('.td-kept .td-fold')].find(inView);
-  const found = !home && await Promise.race([folderCounts.folderOf(mine.ctx, folder).catch(() => null), pause(LATE)]);
+  // One not read in time rises by its name alone.
+  const bare = () => ({ ...folder, count: null, papers: [] });
+  const found = !home && await Promise.race([folderCounts.folderOf(mine.ctx, folder).catch(bare), pause(LATE).then(bare)]);
   let rise;
   if (found) {
     home = folderCard(found, { size: 'mid' });

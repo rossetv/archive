@@ -1,11 +1,12 @@
 // How things on the desk move: where each was, and where it is now. With reduced motion they stand there at once.
+import { zoomOf } from '../dom.js';
+
 export const still = matchMedia('(prefers-reduced-motion: reduce)');
 
 export const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
 export const rect = (el) => el.getBoundingClientRect();
 
-// What el is drawn at. What a script measures on screen is that much more than what it sets inside.
-export const zoomOf = (el) => el?.currentCSSZoom || 1;
+export { zoomOf };
 
 // Lets el come from the rectangle it had, or that another thing has, to where it stands.
 export function slide(el, from, ms = 420) {

@@ -512,7 +512,13 @@ test('an estimate that gets no answer in time lets the next one go', async ({ pa
     const { m } = window.rp;
     // An estimate's minute is made a moment, only now: what the page reads as it loads is given a minute too.
     const real = AbortSignal.timeout.bind(AbortSignal);
-    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
+    // The first estimate only: the next one is answered in the page's own time.
+    let cut = false;
+    AbortSignal.timeout = (ms) => {
+      if (ms !== 60_000 || cut) return real(ms);
+      cut = true;
+      return real(300);
+    };
     m.estimate([{ key: 'amount', way: 'fill' }]).catch(() => {});
     return (await m.estimate([{ key: 'due', way: 'fill' }])).documents;
   });

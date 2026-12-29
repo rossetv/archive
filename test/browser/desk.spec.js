@@ -17,6 +17,7 @@ export function mount(b) {
 export const feed = (data, asked) => window.fed.push(asked);
 export const move = (params) => { (window.moved ??= []).push(params.id); };
 export const grow = () => {}, shrink = () => {}, unmount = () => {}, keepClear = () => {}, goBack = () => {};
+export const putOn = (el) => el.focus({ preventScroll: true });
 export const canGoBack = () => false;
 export const mayLeave = () => window.mayLeave?.() ?? true;
 export const lies = () => (!A.st.data.needs_look_total ? '' : A.st.ctx.can('edit') ? 'mine' : 'others');

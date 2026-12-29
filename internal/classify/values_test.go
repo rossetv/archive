@@ -69,6 +69,7 @@ func TestAnUndatedPaperIsFiledUnlessSomethingBesideItsDateIsUnclear(t *testing.T
 		"no reason but the doubt":     {"", []any{date}, false, "", ""},
 		"nothing said at all":         {"", nil, true, "", ""},
 		"about something else":        {illegible, []any{date}, true, illegible, ""},
+		"something not up to date":    {"The meter reading is not up to date", []any{date}, true, "The meter reading is not up to date", ""},
 		"no word of its own":          {"The mandate is torn", nil, true, "The mandate is torn", ""},
 		"a person doubted too":        {"The date is unclear", []any{date, person}, true, "", "person"},
 		"a sender doubted, no date":   {"The date is unclear", []any{sender}, true, "", "sender"},

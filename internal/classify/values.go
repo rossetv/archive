@@ -387,10 +387,13 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 
 var dateWord = regexp.MustCompile(`(?i)\b(dates?|dated|undated)\b`)
 
+// upToDate speaks of how current something is, not of a date.
+var upToDate = regexp.MustCompile(`(?i)\bup[ -]to[ -]date\b`)
+
 // speaksOfDate reports whether reason, why a document without a date was to
 // wait, is about that date. date is the doubt about it, or nil.
 func speaksOfDate(reason string, date *Doubt) bool {
-	return date != nil && (reason == "" || reason == date.Why) || dateWord.MatchString(reason)
+	return date != nil && (reason == "" || reason == date.Why) || dateWord.MatchString(upToDate.ReplaceAllString(reason, ""))
 }
 
 // lowOverNothing reports whether all that made the reading low is what the

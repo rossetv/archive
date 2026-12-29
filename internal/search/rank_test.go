@@ -115,6 +115,62 @@ func TestSmallWordsLiftNothing(t *testing.T) {
 	}
 }
 
+func TestEverydayWordsOfEachLanguageLiftNothing(t *testing.T) {
+	d := open(t)
+	filler := strings.Repeat("Nothing else was said. ", 300)
+	cases := []struct{ q, title string }{
+		{"about the salary", "A letter about a parking permit"},
+		{"salary what", "What you need not do"},
+		{"salary not", "What you need not do"},
+		{"salary you need", "What you need not do"},
+		{"Gehalt welches", "Welches Fahrrad passt"},
+		{"salaire quand", "Quand planter les tomates"},
+		{"nómina cuándo", "Cuándo plantar tomates"},
+		{"stipendio quale", "Quale bicicletta scegliere"},
+		{"hipoteca que", "O que se passa na horta"},
+		{"loon wanneer", "Wanneer tomaten planten"},
+		{"salary x", "Annex X"},
+		{"зарплата я", "Огород и я"},
+	}
+	write(t, d, func(tx *sql.Tx) {
+		for i, c := range cases {
+			id := int64(i)*2 + 1
+			addDoc(t, tx, id, 1, 1, false, "Statement", strings.Repeat(c.q+". ", 30))
+			addDoc(t, tx, id+1, 1, 1, false, c.title, filler+c.q+". "+filler)
+		}
+	})
+	for i, c := range cases {
+		id := int64(i)*2 + 1
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: c.q})
+		about, other := slices.Index(got, id), slices.Index(got, id+1)
+		if err != nil || about < 0 || other < about {
+			t.Errorf("%q ranked %v, %v; want %d above %d, %q", c.q, got, err, id, id+1, c.title)
+		}
+	}
+}
+
+func TestADigitOrACharacterThatIsAWordStillLifts(t *testing.T) {
+	d := open(t)
+	filler := strings.Repeat("Nothing else was said. ", 300)
+	qs := []string{"7", "x", "report 7", "report 水", "report 집"}
+	write(t, d, func(tx *sql.Tx) {
+		for i, q := range qs {
+			id := int64(i)*2 + 1
+			// The last word alone names the paper.
+			last := q[strings.LastIndex(q, " ")+1:]
+			addDoc(t, tx, id, 1, 1, false, "Annex "+last, filler+"report. "+filler)
+			addDoc(t, tx, id+1, 1, 1, false, "Diary", strings.Repeat(q+". ", 30))
+		}
+	})
+	for i, q := range qs {
+		id := int64(i)*2 + 1
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: q})
+		if named, diary := slices.Index(got, id), slices.Index(got, id+1); err != nil || named < 0 || diary < named {
+			t.Errorf("%q ranked %v, %v; want %d above %d", q, got, err, id, id+1)
+		}
+	}
+}
+
 func TestAShortWordThatMeansSomethingStillLifts(t *testing.T) {
 	d := open(t)
 	write(t, d, func(tx *sql.Tx) {

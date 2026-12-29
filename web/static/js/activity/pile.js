@@ -1126,7 +1126,7 @@ function beforeUnload(e) {
 // The button: one answer back, asked again.
 function back(e) {
   if (S.saving) return;
-  readied(() => { if (S.back(e)) V.changed = performance.now(); });
+  if (S.back(e)) V.changed = performance.now();
 }
 
 // Pressed, forward turns to another paper, where what is typed waits; swiped or by the keys, first through the pages.

@@ -146,7 +146,7 @@ test('Escape puts away as the button does: the papers shrink back and the folder
   await page.keyboard.press('Escape');
   await expect(folder).toBeFocused();
   expect(await shown(folder)).toBe(true);
-  expect(await page.evaluate(() => window.stowed)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => window.stowed)).toBeGreaterThan(0);
 });
 
 test('a moving key goes back to the paper last on, however far out of sight it was', async ({ page }) => {
@@ -159,6 +159,7 @@ test('a moving key goes back to the paper last on, however far out of sight it w
   // Its cards are not counted: a block this far below a short window is soon emptied.
   await expect(page.locator('.l-open .l-card-block')).toHaveCount(2);
   await page.keyboard.press('j');
+  await expect(page.locator('.l-open .l-card:focus')).toHaveCount(1);
   const id = await page.evaluate(() => document.activeElement.dataset.id);
   const first = page.locator(`.l-open .l-card[data-id="${id}"]`);
   await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, document.body.scrollHeight); });
@@ -199,15 +200,14 @@ test('j goes down all papers to the last row before the desk at the foot, and k 
     [...document.querySelectorAll('.l-band-dock [data-nav]')].sort((a, b) => Math.abs(x(b) - from) - Math.abs(x(a) - from))[0].focus();
   });
   await page.keyboard.press('k');
-  const back = await page.evaluate(() => {
+  await expect.poll(() => page.evaluate(() => {
     const el = document.activeElement;
     const from = el.getBoundingClientRect().top;
     return {
       key: el.dataset.id || el.dataset.key,
       below: [...document.querySelectorAll('.l-open [data-nav]')].filter((other) => other.getBoundingClientRect().top > from + el.offsetHeight).length,
     };
-  });
-  expect(back).toEqual({ key: last, below: 0 });
+  })).toEqual({ key: last, below: 0 });
   const { ids } = await get(page, '/api/documents/ids?sort=newest');
   expect(ids.slice(-14).map(String)).toContain(last);
 });

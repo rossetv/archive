@@ -323,15 +323,14 @@ test('while the desk is asked again, folders and faces stand in the order it las
   await page.reload();
   await expect(page.locator('.l-desk-ghost-1')).toBeAttached();
   await expect(page.locator('.l-desk-face')).toHaveCount(faces.length);
-  const waiting = await keys('.l-desk-folder');
-  expect(waiting.slice(0, known.length)).toEqual(known);
-  expect(waiting).toHaveLength(known.length + 1);
+  await expect(page.locator('.l-desk-folder')).toHaveCount(known.length + 1);
+  expect((await keys('.l-desk-folder')).slice(0, known.length)).toEqual(known);
   expect(await keys('.l-desk-face')).toEqual(faces);
   // The band of something open, where the desk has not been asked, stands the same way.
   await page.goto(`/#/library?collection=${answered[0]}`);
   await page.reload();
   await expect.poll(() => keys('.l-band [data-key^="face-"]')).toEqual(faces);
-  expect((await keys('.l-band [data-key^="folder-"]')).slice(0, known.length)).toEqual(known);
+  await expect.poll(async () => (await keys('.l-band [data-key^="folder-"]')).slice(0, known.length)).toEqual(known);
   release();
   await page.evaluate(() => dispatchEvent(new Event('archive:signout')));
   expect(await page.evaluate(() => sessionStorage.getItem('archive-order'))).toBeNull();

@@ -97,7 +97,7 @@ func newServer(d Deps, g *guard, p authz.Principal, cache *sdk.SchemaCache) *sdk
 		Instructions: instructions,
 	})
 	t := &tools{Deps: d, p: p, g: g}
-	add(t, s, "search_documents", "Search documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, date or the values of its attributes. Plurals and reference numbers typed with other spacing are found. Filters narrow the search; a document may name several people, and person_ids finds those that name any of the people asked for. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
+	add(t, s, "search_documents", "Search documents", "Search documents by keywords (mode keyword, with snippets) or by meaning (mode meaning, for a description of what you want). In keyword mode every word has to appear somewhere in the document (there is no OR): in any page, or in its title, date or the values of its attributes. Plurals and reference numbers typed with other spacing are found. Words in double quotes are found only side by side, exactly as typed. Filters narrow the search; a document may name several people, and person_ids finds those that name any of the people asked for. For the latest or first match, sort newest or oldest. Page with cursor.", readOnly, t.search)
 	add(t, s, "list_documents", "List documents", "List documents with filters, newest first by default. A document may name several people, and person_ids finds those that name any of the people asked for. With trash true, list what is in the Trash instead, latest first, without filters or sort. Page with cursor.", readOnly, t.list)
 	add(t, s, "list_filter_values", "List filter values", "List the senders, types, tags, people, collections, years and statuses that exist, and under attributes the values of the other list and account attributes, with document counts and the first and last date, for the documents matching the filters. Without filters, empty collections (and, for administrators who can view every collection, unused values) are listed too, with count 0. Use the ids it returns in filters and edits.", readOnly, t.facets)
 	add(t, s, "get_documents", "Read documents", "Read documents' details and text. A document that needs a look (status needs) says why in reason and fix. Text is returned in pages of characters, within a total budget for the call: pass the returned next_offset as offset to continue any document whose text was cut. History is left out unless include_history is true.", readOnly, t.get)
@@ -1203,6 +1203,7 @@ type skipped struct {
 const (
 	whyNotFound = "not found"
 	whyTrashed  = "in the Trash"
+	whySame     = "already like that, so nothing changed"
 )
 
 type bulkOut struct {
@@ -1276,7 +1277,7 @@ func (t *tools) bulk(ctx context.Context, in bulkIn) (any, error) {
 	}
 	// Why the store left one says more than that it did not change.
 	for _, s := range r.Skipped {
-		if i := slices.IndexFunc(left, func(l skipped) bool { return l.ID == s.ID }); i >= 0 {
+		if i := slices.IndexFunc(left, func(l skipped) bool { return l.ID == s.ID && l.Why == whySame }); i >= 0 {
 			left[i].Why = s.Why
 		}
 	}
@@ -1343,7 +1344,7 @@ func (t *tools) unchanged(ctx context.Context, batch string, ids []int64) ([]ski
 			continue
 		}
 		done[id] = true
-		why := "already like that, so nothing changed"
+		why := whySame
 		switch d, err := t.Store.Get(ctx, t.p, id); {
 		case errors.Is(err, store.ErrNotFound):
 			why = whyNotFound

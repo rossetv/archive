@@ -316,7 +316,13 @@ export function openMore(anchor) {
       findBox = h('input', {
         class: 'field compact l-more-find', type: 'search', placeholder: find, 'aria-label': find, value: S.finds[key] || '',
         oninput: () => { S.finds[key] = findBox.value; paint(); },
-        onkeydown: (e) => { if (e.key === 'Enter') e.preventDefault(); },
+        onkeydown: (e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          // The one choice left is taken, and never taken off.
+          const left = box.querySelectorAll('.chip');
+          if (findBox.value.trim() && left.length === 1 && left[0].getAttribute('aria-pressed') === 'false') left[0].click();
+        },
       });
     }
     painters.push(() => {

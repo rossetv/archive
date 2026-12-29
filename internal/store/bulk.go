@@ -207,13 +207,17 @@ func (e *editor) filling(req api.BulkRequest, patch api.PatchRequest) (a attribu
 	return a
 }
 
+// whyGone is said alike of a document that is missing, out of scope or in the
+// Trash, so that it tells nobody which. The page puts "N are" before it.
+const whyGone = "no longer here"
+
 // Bulk applies one operation to many documents in a single transaction and
 // returns the batch id to undo it with. At most limit ids are accepted
 // (limits.WebBulkCap when limit is not above zero). Ids that are missing, out of
-// scope, or not live are skipped and not counted, as are documents the
-// operation would not change; a bad value fails the whole call and changes
-// nothing. A document whose collection the attribute does not cover is listed as
-// skipped.
+// scope, or not live are listed as skipped, all in the same words; documents the
+// operation would not change are not counted; a bad value fails the whole call
+// and changes nothing. A document whose collection the attribute does not cover
+// is listed as skipped too.
 func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest, limit int) (api.BulkResponse, error) {
 	return s.bulk(ctx, p, req, limit, nil)
 }
@@ -328,19 +332,23 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 				return err
 			}
 		}
+		skip := func(id int64, why string) {
+			out.Skipped = append(out.Skipped, api.SkippedDocument{ID: id, Why: why})
+		}
 		for _, id := range ids {
 			var changed bool
 			var err error
 			if filled.ID != 0 {
 				left, err := e.uncovered(id, filled)
 				if errors.Is(err, ErrNotFound) {
+					skip(id, whyGone)
 					continue
 				}
 				if err != nil {
 					return err
 				}
 				if left {
-					out.Skipped = append(out.Skipped, api.SkippedDocument{ID: id, Why: "in a collection “" + filled.Name + "” does not cover"})
+					skip(id, "in a collection “"+filled.Name+"” does not cover")
 					continue
 				}
 			}
@@ -360,6 +368,7 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 				changed, err = e.edit(id, patch)
 			}
 			if errors.Is(err, ErrNotFound) {
+				skip(id, whyGone)
 				continue
 			}
 			if err != nil {

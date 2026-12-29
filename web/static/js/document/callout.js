@@ -6,6 +6,7 @@ import { attributes } from '../attributes.js';
 import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
 import { takeDate, unsaved, keepPlace } from './side.js';
+import { lookUp, offers } from './names.js';
 import { answer, chooseCollection, rerun, restore, noDate, looksRight } from './actions.js';
 import { answerButtons, askOf, composed, joinable, pressed, settles, valueOf } from '../review/answers.js';
 import { needsKey, openReview } from '../review/pile.js';
@@ -197,6 +198,25 @@ export function land({ ask, doc, drafts, writes }) {
   ask.sent = null;
 }
 
+// Whether an answer is one of the names there are, which the box for it lists.
+const isListed = (field) => ['sender', 'type', 'person', 'tag'].includes(field) || (isAdded(field) && !['date', 'text', 'amount'].includes(attributeOf(field)?.kind));
+const look = (mine, field, typed) => lookUp(mine.ctx.api, field, typed, { ids: isAdded(field) && attributeOf(field)?.kind === 'id' });
+
+// Looks up each name typed as an answer, before a save that takes the answers along: that of key in the details, or
+// all kept as it is. ask.looked has what was found, with near where it is only part of a name.
+export async function lookAnswers(mine, key, typed) {
+  const { ask, doc } = mine;
+  if (!ask?.data || (key && !files(doc, key, typed))) return;
+  await Promise.all([...ask.open].filter(isListed).map(async (field) => {
+    const text = ask.typed[field]?.trim();
+    if (!text) return;
+    const { found, sure } = await look(mine, field, text).catch(() => ({ found: [], sure: false }));
+    (ask.looked ??= {})[field] = { text, sure, near: !sure && found[0] };
+    // A phone shows one question: turned to the one that asks.
+    if (!sure) ask.at = Math.max(0, ask.data.doubts.findIndex((q) => q.field === field));
+  }));
+}
+
 // Whether the server files a document that needs a look for this value alone.
 function files(d, key, typed) {
   if (d.status !== 'needs' || d.in_trash || !typed) return false;
@@ -229,6 +249,8 @@ export function withPicks(mine, body, key, typed, unseen) {
   const { [set]: own, ...rest } = answers(ask);
   // Still being typed: its box stays open for the rest of it.
   delete rest[all(mine, '.callout .answers input:focus')[0]?.dataset.field.replace('answer-', '')];
+  // Nor does a name go that may be only part of one: its box asks which is meant.
+  for (const field of [...ask.open].filter(isListed)) if (!ask.looked?.[field]?.sure || ask.looked[field].text !== ask.typed[field]?.trim()) delete rest[field];
   const fields = files(doc, key, typed) ? Object.keys(rest) : [];
   if (files(doc, key, typed) && half(mine)) throw new Error('The date typed as an answer is not a real date');
   ask.sent = { key, after: mine.writes + 1, was: { [set]: own, ...(fields.length && rest) }, open: new Set(ask.open) };
@@ -360,34 +382,37 @@ async function send(ask, keep) {
   mine.ctx.refreshMe().then(() => { if (st === mine) draw(); });
 }
 
+// What is typed in an open box goes before what is picked, so the box's words become those given.
+const giveName = (field, value) => after(() => {
+  st.ask.typed[field] = value;
+  return take(field, withTyped(st.ask, field, value), true);
+});
+
 function typedAnswer(field) {
   const mine = st;
   const { ask } = mine;
-  const list = h('datalist', { id: `answers-${field}` });
   const kind = isAdded(field) ? attributeOf(field).kind : null;
   const date = field === 'date' || kind === 'date';
-  const listed = !date && !['title', 'note'].includes(field) && !['text', 'amount'].includes(kind);
   const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? (ask.how[field]?.adds ? 'Add a name' : 'Name');
   const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
-    ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', list: listed && list.id, placeholder, inputmode: kind === 'amount' && 'decimal' }) });
-  // Not for nothing: a value has WebKit build the box before its list is there. It then builds it again under the
-  // keyboard, and a letter typed at that moment is lost.
+    ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', placeholder, inputmode: kind === 'amount' && 'decimal' }) });
   if (ask.typed[field]) input.value = ask.typed[field];
   // On its way: a redraw need not keep the box for the typing in it.
   if (mine.confirming) input.dataset.done = 'true';
-  const suggest = () => {
-    if (!listed) return;
-    mine.ctx.api.get(`/api/values/${field}?q=${encodeURIComponent(input.value.trim())}`)
-      // An account is answered by one of its IDs, not by its name.
-      .then(({ values }) => document.getElementById(list.id)?.replaceChildren(...values.flatMap((v) => (kind === 'id' ? v.ids?.[0] ?? [] : [v.name])).map((value) => h('option', { value }))), () => {});
+  const given = (value) => {
+    input.dataset.done = 'true';
+    giveName(field, value);
   };
+  // An account is answered by one of its IDs, not by its name.
+  const names = isListed(field) ? offers(input, `answers-${field}`, { look: (typed) => look(mine, field, typed), take: given }) : null;
+  Object.assign(input, { enter: names?.enter, settle: names?.settle, lit: names?.lit });
   const file = (e) => {
     if (early(e)) return;
     const box = e.target.closest('.answers').querySelector('input');
     const value = box.value.trim();
-    if (!value || !box.validity.valid) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
-    box.dataset.done = 'true';
-    after(() => take(field, withTyped(st.ask, field, value), true));
+    if (!box.lit?.() && (!value || !box.validity.valid)) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
+    if (box.enter) box.enter();
+    else given(value);
   };
   const cancel = () => after(() => {
     input.dataset.done = 'true';
@@ -403,15 +428,24 @@ function typedAnswer(field) {
     if (!Object.keys(answers(st.ask)).length) st.ask.failed = false;
     draw();
   });
-  // Looked up anew: the box outlives a redraw.
-  input.addEventListener('input', () => { st.ask.typed[field] = input.value; suggest(); });
+  // Looked up anew: the box outlives a redraw, and the button beside it may be of a later one.
+  input.addEventListener('input', () => { st.ask.typed[field] = input.value; });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); if (!e.repeat) file(e); }
     if (e.key === 'Escape') { e.preventDefault(); cancel(); }
   });
-  suggest();
-  return [input, list, h('button', { type: 'button', class: 'btn primary small', onclick: file }, 'File it'),
+  return [input, names && names.list, h('button', { type: 'button', class: 'btn primary small', onclick: file }, 'File it'),
     h('button', { type: 'button', class: 'btn ghost small', onclick: cancel }, 'Cancel')];
+}
+
+// What was typed is only part of a name: which is meant is asked under its box.
+function whichIsIt(field) {
+  const { text, near } = st.ask.looked?.[field] ?? {};
+  if (!near || st.confirming || st.ask.typed[field]?.trim() !== text) return null;
+  const choice = (name, label) => h('button', { type: 'button', class: 'btn ghost small', onmousedown: (e) => e.preventDefault(),
+    onclick: (e) => { if (!early(e)) giveName(field, name); } }, label);
+  return h('p', { class: 'unsaved', role: 'alert' }, h('span', null, `Not saved: “${text}” is part of “${near.name}”. Which is it?`),
+    choice(near.name, near.name), choice(text, `Add “${text}”`));
 }
 
 // Where an answer is printed, as far as is known.
@@ -509,7 +543,8 @@ function question(q, i, number) {
       q.why && h('p', { class: 'ask-why' }, q.why.replace(/[.!?…]?$/, (end) => end || '.'))),
     h('div', { class: 'answers', 'data-key': `ask-${field}-${open}`, 'aria-busy': st.confirming && 'true',
       // A key held down would answer the next question too.
-      onkeydown: (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); } }, open ? typedAnswer(field) : rows()));
+      onkeydown: (e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); } }, open ? typedAnswer(field) : rows()),
+    open && whichIsIt(field));
 }
 
 // Turns to the question before or after the one shown.
@@ -530,9 +565,19 @@ function whole() {
 }
 
 // Accepts what is on screen, and with it the answers given, those still in their boxes too.
-function keepIt() {
-  const { ask } = st;
+async function keepIt() {
+  const mine = st;
+  const { ask } = mine;
   if (!whole()) return;
+  // Part of a name there is waits to be told which is meant.
+  for (const box of all(mine, '.callout .answers input')) {
+    if (box.settle && box.value.trim() && !(await box.settle())) return;
+    if (st !== mine || mine.ask !== ask || mine.confirming) return;
+  }
+  // So does that in a question a phone does not show.
+  await lookAnswers(mine);
+  if (st !== mine || mine.ask !== ask || mine.confirming) return;
+  if ([...ask.open].some((field) => isListed(field) && ask.typed[field]?.trim() && !ask.looked?.[field]?.sure)) { draw(); return; }
   for (const [field, text] of Object.entries(typedIn(ask))) {
     ask.picks[field] = text;
     ask.hand.add(field);

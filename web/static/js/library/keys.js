@@ -129,3 +129,10 @@ export function moveTo(el) {
   if (band) el.style.scrollMarginBlock = `96px ${Math.max(0, innerHeight - band.getBoundingClientRect().top) + 16}px`;
   el.scrollIntoView({ block: 'nearest' });
 }
+
+// To the first of what was found, with what is said of the search in sight above it.
+export function moveToFirst(el) {
+  T.current = Number(el.dataset.id) || null;
+  el.focus({ preventScroll: true });
+  scrollTo(0, 0);
+}

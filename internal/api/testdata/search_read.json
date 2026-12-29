@@ -6,6 +6,7 @@
   "documents": [],
   "mended": [{"from": "insurence", "to": "insurance"}],
   "whole": false,
+  "missing": ["salary"],
   "ask": "how much is salary",
   "meaning": true
 }

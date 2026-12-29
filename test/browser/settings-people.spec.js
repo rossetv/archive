@@ -101,18 +101,92 @@ test('on a narrow screen the button for an invite comes after what they may see'
   expect(await make.evaluate((el) => Boolean([...document.querySelectorAll('.about .chip')].at(-1).compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 });
 
+// The invitation's chip of a group whose people may open something.
+const openingChip = async (page) => {
+  const { groups } = await read(page.request, '/api/groups');
+  const opens = groups.find((g) => g.perms.includes('view') && g.collections.length > 0);
+  return panel(page).locator('.about .chips').getByRole('button', { name: opens.name, exact: true });
+};
+
+test('an invite into a group that opens nothing says so and asks', async ({ page, playwright, standin }) => {
+  const g = await as(playwright, standin, 'alex', (api) => group(api, 'Nothing yet'));
+  await page.goto('/#/settings/users/invite');
+  const sent = writes(page);
+  const chips = panel(page).locator('.about .chips');
+  await chips.getByRole('button', { name: g.name, exact: true }).click();
+  await expect(panel(page).getByText('They can’t open anything yet.')).toBeVisible();
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Empty');
+  await panel(page).getByRole('textbox', { name: 'Their email' }).fill('empty@example.com');
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await expect(panel(page).getByRole('group', { name: 'Invite Empty with nothing to open?' })).toBeVisible();
+  expect(sent).toEqual([]);
+  await (await openingChip(page)).click();
+  await expect(panel(page).getByText('They can’t open anything yet.')).toBeHidden();
+  await expect(panel(page).getByRole('group', { name: /^Invite Empty/ })).toHaveCount(0);
+});
+
 test('an invite says that it opens nothing for as long as nothing is chosen', async ({ page }) => {
   await page.goto('/#/settings/users/invite');
   const make = panel(page).getByRole('button', { name: 'Make their link' });
   const nothing = panel(page).getByText('They can’t open anything yet.');
   await expect(nothing).toBeVisible();
   await expect(make).toBeEnabled();
-  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  await (await openingChip(page)).click();
   await expect(nothing).toBeHidden();
   await panel(page).getByRole('button', { name: 'Only some collections' }).click();
   await expect(nothing).toBeVisible();
   await panel(page).locator('.folder-picker .pick-folder').first().click();
   await expect(nothing).toBeHidden();
+});
+
+test('an invite that opens nothing goes out only once that is agreed to', async ({ page }) => {
+  await page.goto('/#/settings/users/invite');
+  const sent = writes(page);
+  const email = panel(page).getByRole('textbox', { name: 'Their email' });
+  const asked = panel(page).getByRole('group', { name: 'Invite Bare with nothing to open?' });
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Bare');
+  await email.fill('bare@example.com');
+  await email.press('Enter');
+  await expect(asked).toBeVisible();
+  // A second Enter, by habit, leads to the choice.
+  await page.keyboard.press('Enter');
+  await expect(asked).toHaveCount(0);
+  await expect(panel(page).locator('.about .chips .chip:enabled').first()).toBeFocused();
+
+  // Chosen while it is asked, there is nothing left to ask.
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await expect(asked).toBeVisible();
+  await (await openingChip(page)).click();
+  await expect(asked).toHaveCount(0);
+  await (await openingChip(page)).click();
+  expect(sent).toEqual([]);
+
+  await email.press('Enter');
+  await asked.getByRole('button', { name: 'Invite anyway' }).click();
+  await expect(panel(page).locator('.link-once')).toBeVisible();
+  const { invites } = await read(page.request, '/api/invites');
+  expect(invites.find((i) => i.email === 'bare@example.com').groups).toEqual([]);
+});
+
+test('the whole of a link shown once is in sight on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings/users');
+  await inviteSome(page, 'Wanda', 'wanda@example.com');
+  const code = panel(page).locator('.link-once code');
+  await expect(code).toContainText('invite/');
+  expect(await code.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await noSidewaysScroll(page);
+});
+
+test('what an invite gives cannot be pressed, and says why and what to do', async ({ page, standin, playwright }) => {
+  await as(playwright, standin, 'alex', async (api) => {
+    const g = await group(api, 'Waiting room');
+    await made(await api.post('/api/invites', { data: { name: 'Wendy', email: 'wendy@example.com', group_ids: [g.id] } }));
+  });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Wendy').click();
+  await expect(chip(page, 'Waiting room')).toBeDisabled();
+  await expect(panel(page).locator('.about')).toContainText(/cancel it and invite them again/i);
 });
 
 test.describe('leaving a half-typed invite', () => {
@@ -364,6 +438,10 @@ test.describe('for someone who may manage people and nothing else', () => {
     await expect(panel(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
     await expect(panel(page).getByRole('textbox', { name: 'Name' })).toHaveCount(0);
 
+    await faceOf(page, 'Robin[^,]*').click();
+    await expect(chip(page, admins.name)).toBeDisabled();
+    await expect(panel(page).locator('.about')).toContainText('give more than you have');
+
     await faceOf(page, 'Dana').click();
     await expect(panel(page).locator('.about')).toContainText('only someone who has as much can renew or cancel it');
     await expect(panel(page).getByRole('button', { name: /New invite link|Cancel invite/ })).toHaveCount(0);
@@ -482,6 +560,7 @@ test('an invite whose answer was lost says its link may be waiting, and lists it
   await page.goto('/#/settings/users/invite');
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Robin Lost');
   await panel(page).getByRole('textbox', { name: 'Their email' }).fill('lost@example.com');
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
   await panel(page).getByRole('button', { name: 'Make their link' }).click();
   await expect(panel(page).locator('form [role="alert"]')).toContainText('may or may not have been saved');
   await expect(panel(page).locator('form [role="alert"]')).toContainText('New invite link');
@@ -603,6 +682,7 @@ for (const { what, link, start } of [
       await panel(page).getByRole('button', { name: 'Invite someone' }).click();
       await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Gone Meanwhile');
       await panel(page).getByRole('textbox', { name: 'Their email' }).fill('gone.meanwhile@example.com');
+      await panel(page).locator('.about .chips .chip:enabled').first().click();
       await panel(page).getByRole('button', { name: 'Make their link' }).click();
     },
   },
@@ -1079,6 +1159,7 @@ test('a link that comes while leaving its form is asked about does not stop the 
   await page.goto('/#/settings/users/invite');
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Slow Link');
   await panel(page).getByRole('textbox', { name: 'Their email' }).fill('slow.link@example.com');
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
   await panel(page).getByRole('button', { name: 'Make their link' }).click();
   await faceOf(page, 'Alex[^,]*').click();
   const asked = panel(page).locator('.asked');

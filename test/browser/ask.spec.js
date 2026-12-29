@@ -362,6 +362,8 @@ test('with no working AI the sheet is first shown where it stays, under what the
   await standin.control('/ai', { mode: 'badkey' });
   await api(page, 'post', '/api/settings/ai/test', { provider: 'openai' });
   await page.goto('/#/library');
+  // Asked for again before the page has left it, Filing would stay as it is and read nothing.
+  await expect(page.locator('.l-desk [data-key="all"]')).toBeVisible();
   const free = await hold(page, '**/api/rule-advice?list=filing');
   const read = page.waitForResponse('**/api/rules');
   await page.goto('/#/settings/rules');

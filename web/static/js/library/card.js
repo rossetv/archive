@@ -95,12 +95,24 @@ function sheet(d, lead, lines) {
 
 const WORD = /[\p{L}\p{N}]/u;
 
-const searched = () => fold(S.q).split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+// Words in quotes, which the server looks for side by side, by the same rule.
+const PHRASE = /(?<![\p{L}\p{N}])["“„«]([^"“”„«»]*[\p{L}\p{N}][^"“”„«»]*)["“”»](?![\p{L}\p{N}])/gu;
+
+// What was typed in quotes of the page's own: the typist's, where there are any. One still open at the start goes.
+export const inQuotes = (q) => (q.search(PHRASE) < 0 ? `“${q.replace(/^["“„«](?=[^"“”„«»]+$)/u, '')}”` : q.replace(PHRASE, '“$1”'));
+
+const wordsOf = (text) => text.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+
+// The words searched for, a phrase as one.
+const searched = () => [
+  ...[...S.q.matchAll(PHRASE)].map((m) => wordsOf(fold(m[1])).join(' ')),
+  ...wordsOf(fold(S.q.replace(PHRASE, ' '))),
+];
 
 // Whether the title says every word searched for, so that no line of the page need show them.
 const says = (text) => {
-  const has = fold(text).split(/[^\p{L}\p{N}']+/u);
-  return searched().every((word) => has.some((w) => w.startsWith(word)));
+  const has = ` ${wordsOf(fold(text)).join(' ')} `;
+  return searched().every((word) => has.includes(word.includes(' ') ? ` ${word} ` : ` ${word}`));
 };
 
 // The title with the words searched for marked, where a word of it starts with one.

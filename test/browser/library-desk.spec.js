@@ -97,6 +97,23 @@ test('a fourth date is reached from All, in place', async ({ page }) => {
   await expect(list).not.toHaveClass(/l-desk-more-below/);
 });
 
+test('on a phone the dates fade at the side until the last is reached, and three do not', async ({ page }) => {
+  test.skip(!narrow(page), 'a wider window has All');
+  await page.clock.install({ time: new Date('2026-03-10T12:00:00') });
+  await deskAs(page, (d) => ({ ...d, coming_total: 7, coming: Array.from({ length: 7 }, (_, i) => ({ ...d.coming[0], key: `k${i}`, date: i < 4 ? '2026-03-10' : '2026-03-12' })) }));
+  await page.goto('/#/library');
+  const list = page.locator('.l-desk-soon-list');
+  await expect(list).toHaveClass(/l-desk-more-aside/);
+  await list.evaluate((el) => el.scrollTo(el.scrollWidth, 0));
+  await expect(list).not.toHaveClass(/l-desk-more-aside/);
+  await list.evaluate((el) => el.scrollTo(0, 0));
+  await expect(list).toHaveClass(/l-desk-more-aside/);
+  await page.clock.setSystemTime(new Date('2026-03-11T12:00:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.l-desk-coming')).toHaveCount(3);
+  await expect(list).not.toHaveClass(/l-desk-more-aside/);
+});
+
 test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {
   await page.clock.install({ time: new Date('2026-03-10T12:00:00') });
   await deskAs(page, (d) => ({ ...d, coming_total: 2, coming: ['2026-03-10', '2026-03-12'].map((date, i) => ({ ...d.coming[0], key: `k${i}`, date })) }));
@@ -532,9 +549,11 @@ const doubts = async (page, ...asked) => {
     const review = await response.json();
     await route.fulfill({ response, json: { ...review, doubts: asked.map((doubt) => ({ why: '', ...doubt })) } });
   });
-  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+  // A paper has two pages wherever it is told of, in the lists too.
+  await page.route(/\/api\/(documents(\/\d+)?|arrivals|desk)(\?|$)/, async (route) => {
     const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), pages: 2 } });
+    const told = JSON.parse(await response.text(), (key, value) => (value?.pages === 1 ? { ...value, pages: 2 } : value));
+    await route.fulfill({ response, json: told });
   });
   await page.route(/\/pages\/2\?/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="8"/>' }));
 };
@@ -551,6 +570,8 @@ test('pressing the card opens the large paper on the page asked about, with no o
   await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
   await page.goto('/#/library');
   const picture = page.locator('.l-desk-asked img');
+  // The first page stands there until the question has been read.
+  await expect(picture).toHaveAttribute('src', /\/pages\/2\?/);
   await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
   // Held, so that what stands on the paper meanwhile can be read.
   let letGo;

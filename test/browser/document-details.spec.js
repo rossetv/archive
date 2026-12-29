@@ -101,15 +101,15 @@ test.describe('changing', () => {
       await box.getByRole('combobox', { name: label }).press('Enter');
     }
     await box.getByRole('button', { name: 'Add person' }).click();
-    await box.getByRole('combobox', { name: 'New person' }).fill('Robin');
-    await box.getByRole('combobox', { name: 'New person' }).press('Enter');
+    await box.getByRole('combobox', { name: 'Find or add a person' }).fill('Robin');
+    await box.getByRole('combobox', { name: 'Find or add a person' }).press('Enter');
     await box.getByRole('button', { name: /^Collection/ }).click();
     const collection = box.getByRole('combobox', { name: 'Collection' });
     const to = await collection.locator('option:not([selected]):not([disabled])').first().textContent();
     await collection.selectOption({ label: to });
     await box.getByRole('button', { name: 'Add tag' }).click();
-    await box.getByRole('combobox', { name: 'New tag' }).fill('quarterly');
-    await box.getByRole('combobox', { name: 'New tag' }).press('Enter');
+    await box.getByRole('combobox', { name: 'Find or add a tag' }).fill('quarterly');
+    await box.getByRole('combobox', { name: 'Find or add a tag' }).press('Enter');
     await box.getByRole('textbox', { name: 'Note' }).fill('Paid by direct debit');
     await box.getByRole('button', { name: 'Close' }).click();
 
@@ -407,7 +407,7 @@ test('discarding a name with a quote in it keeps the keyboard', async ({ page, s
   expectError(0, path);
   const add = side(page).getByRole('button', { name: 'Add person' });
   await add.click();
-  const box = side(page).getByRole('combobox', { name: 'New person' });
+  const box = side(page).getByRole('combobox', { name: 'Find or add a person' });
   await box.fill('Sam "Sammy" Example');
   await box.press('Enter');
   await side(page).getByRole('button', { name: 'Discard' }).press('Enter');

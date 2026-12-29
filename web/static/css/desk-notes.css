@@ -48,7 +48,8 @@
 .dk-changes > li:first-child { padding-top: 6px; }
 .dk-changes > li:has(> .dk-linehead:only-child) { padding: 6px 0; }
 .dk-changes > .dk-onepaper { padding: 0; }
-.dk-onepaper li:first-child:last-child { grid-template-columns: 34px minmax(0, 1fr) minmax(0, .8fr) auto; }
+/* What was and is starts where it does on the rows with no Undo of their own. */
+.dk-onepaper li:first-child:last-child { grid-template-columns: 34px calc((100% - 66px) / 2.1) minmax(0, 1fr) auto; }
 .dk-onepaper .btn { margin-right: -14px; }
 .dk-linehead { display: flex; align-items: center; gap: 4px 12px; min-height: 36px; margin-bottom: 8px; }
 .dk-linehead > div { flex: 1; min-width: 0; line-height: 1.35; overflow-wrap: anywhere; }

@@ -53,9 +53,11 @@ const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
 const inputs = () => [...(box?.querySelectorAll('input') ?? [])];
 const paperOf = (step) => step.docs[0];
 
-// The paper in front, its place ("1 of 3") and those behind it, or null.
+// The paper in front, its place ("1 of 3") and those behind it, or null. Until what waits has been read, the one the
+// desk was left with, so that nothing moves.
 export function asking() {
   const step = sit?.step;
+  if (!step && awaited()) return T.deskHeld?.front ?? null;
   if (!step || sit.ended || !step.docs.length || !can('edit')) return null;
   const after = sit.steps.indexOf(step);
   const rest = [...sit.steps.slice(after + 1), ...sit.steps.slice(0, after)].filter((s) => !s.done && !s.others && s.docs.length);
@@ -93,11 +95,12 @@ function turnTo(d) {
   return sit.visit(d.id);
 }
 
-// What needs a look has changed. first: the paper to begin with, if it still waits.
+// What needs a look has changed. first: the paper to begin with, if it still waits. A list kept from before is not
+// asked about: its papers may have been answered elsewhere since.
 export function feed(first) {
   const list = T.deskArrivals;
-  if (!list || !can('edit')) return;
-  const read = { rows: list.needs_look, total: list.needs_look_total, asked: T.deskAsked ?? performance.now() };
+  if (!list || T.deskAsked == null || !can('edit')) return;
+  const read = { rows: list.needs_look, total: list.needs_look_total, asked: T.deskAsked };
   if (sit) sit.feed(read);
   else if (read.total) start(read, read.rows.some((d) => d.id === first) ? first : undefined);
 }

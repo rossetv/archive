@@ -66,17 +66,16 @@ async function answer(page, title) {
   await field.press('Enter');
 }
 
-test('the Library’s card opens the pile, which Back and the last answer lead out of to the Library', async ({ page, standin }) => {
+test('the Library’s question opens the pile, which Back and the last answer lead out of to the Library', async ({ page, standin }) => {
   await asked(page, standin, 2);
   await page.goto('/#/library');
-  const review = page.getByRole('button', { name: /^Review \d+$/ });
-  await review.click();
+  await openFromNote(page);
   await expect(grown(page)).toBeVisible();
   await page.goBack();
   await expect(grown(page)).toHaveCount(0);
   await at(page, '#/library');
 
-  await review.click();
+  await openFromNote(page);
   await answer(page, 'First');
   await expect(bar(page)).toContainText('1 left');
   await answer(page, 'Second');

@@ -177,8 +177,9 @@ func (f facts) stops(c entry, gone map[int64]bool) error {
 	return nil
 }
 
-// waits refuses c while a later change to the same attribute still stands. A
-// merge moved values alone, so it waits only for a later merge or delete of
+// waits refuses c while a later change to the same attribute still stands. An
+// edit waits only for later edits of the same settings, and for a delete or merge.
+// A merge moved values alone, so it waits only for a later merge or delete of
 // either of the two, and leaves an edit as it is.
 func (f facts) waits(c entry, gone map[int64]bool) error {
 	other := c.into
@@ -193,7 +194,9 @@ func (f facts) waits(c entry, gone map[int64]bool) error {
 		if l.id <= c.id || gone[l.id] || !touches(l.attribute) && !touches(l.into) {
 			continue
 		}
-		if c.Action == actionMerge && l.Action != actionMerge && l.Action != actionDelete {
+		removal := l.Action == actionMerge || l.Action == actionDelete
+		sameSetting := l.Action == actionEdit && l.attribute == c.attribute && settings(l.Old)&settings(c.Old) != 0
+		if !removal && (c.Action == actionMerge || c.Action == actionEdit && !sameSetting) {
 			continue
 		}
 		return refusal(l.attribute)
@@ -204,4 +207,16 @@ func (f facts) waits(c entry, gone map[int64]bool) error {
 		return refusal(c.into)
 	}
 	return nil
+}
+
+// settings has a bit for each setting an edit changed, going by what was there before.
+func settings(old Patch) int {
+	var out int
+	for i, changed := range []bool{old.Name != nil, old.Rule != nil, old.On != nil, old.Ask != nil,
+		old.Everywhere != nil || old.Collections != nil, old.OnRows != nil} {
+		if changed {
+			out |= 1 << i
+		}
+	}
+	return out
 }

@@ -57,3 +57,44 @@ func TestSavesThatAreUndoneTogetherDoNotWaitForEachOther(t *testing.T) {
 		t.Errorf("without the newest: %v %v", got, err)
 	}
 }
+
+func TestARuleIsUndoneAfterAnotherSettingChangedButNotAfterTheRuleChangedAgain(t *testing.T) {
+	w := newWorld(t)
+	key := w.add("Hue", attributes.Text)
+	w.patch(key, attrchange.Patch{Rule: ptr("A colour.")})
+	first := w.last()
+	w.patch(key, attrchange.Patch{Name: ptr("Tone"), Ask: ptr(true)})
+	renamed := w.last()
+	if got := w.undoable(first)[first]; got != "" {
+		t.Fatalf("after a rename: %q", got)
+	}
+	w.patch(key, attrchange.Patch{Rule: ptr("A shade.")})
+	second := w.last()
+	if got := w.undoable(first)[first]; got != "Changed again later" {
+		t.Errorf("after a second rule: %q", got)
+	}
+	_, err := w.s.Undo(ctx, admin, first, false)
+	refused(t, err)
+	w.undo(second)
+	w.undo(first)
+	w.want(`SELECT name, rule FROM attributes WHERE key = '`+key+`'`, "Tone|The hue.")
+	w.undo(renamed)
+	w.want(`SELECT name, rule, ask FROM attributes WHERE key = '`+key+`'`, "Hue|The hue.|0")
+}
+
+func TestARuleWaitsForALaterDeleteOrMergeOfItsAttribute(t *testing.T) {
+	w := newWorld(t)
+	hue, tone := w.add("Hue", attributes.Text), w.add("Tone", attributes.Text)
+	w.patch(hue, attrchange.Patch{Rule: ptr("A colour.")})
+	first := w.last()
+	w.merge(tone, hue)
+	merged := w.last()
+	if got := w.undoable(first)[first]; got != "Changed again later" {
+		t.Errorf("after a merge into it: %q", got)
+	}
+	w.undo(merged)
+	w.delete(hue)
+	if got := w.undoable(first)[first]; got != "Changed again later" {
+		t.Errorf("after a delete: %q", got)
+	}
+}

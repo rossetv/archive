@@ -1,0 +1,259 @@
+package jobs
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+)
+
+var errRefused = errors.New("429")
+
+// A synctest bubble steps the clock only when every goroutine is blocked, so
+// the waits take no time and their lengths are exact.
+
+func TestARefusedCallIsMadeAgainAfterRetryAfter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		start := time.Now()
+		var at []time.Duration
+		err := l.Do(context.Background(), "a", func() error {
+			at = append(at, time.Since(start))
+			if len(at) == 1 {
+				return RateLimited(errRefused, 20*time.Second)
+			}
+			return nil
+		})
+		if err != nil || len(at) != 2 || at[1] != 20*time.Second {
+			t.Fatalf("err %v, calls at %v", err, at)
+		}
+	})
+}
+
+func TestWithoutRetryAfterThePauseGrowsUpToACapAndASuccessResetsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		l.FirstPause, l.MaxPause = time.Second, 4*time.Second
+		gaps := func(refusals int) (got []time.Duration) {
+			var last time.Time
+			calls := 0
+			err := l.Do(context.Background(), "a", func() error {
+				if calls > 0 {
+					got = append(got, time.Since(last))
+				}
+				calls++
+				last = time.Now()
+				if calls <= refusals {
+					return RateLimited(errRefused, 0)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		s := time.Second
+		want := []time.Duration{s, 2 * s, 4 * s, 4 * s}
+		for range 2 { // the second time starts small again
+			if got := gaps(4); !slices.Equal(got, want) {
+				t.Fatalf("pauses %v, want %v", got, want)
+			}
+		}
+	})
+}
+
+func TestCallsRefusedTogetherSetOnePause(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(2)
+		l.FirstPause = time.Second
+		start := time.Now()
+		var both sync.WaitGroup
+		both.Add(2)
+		var calls atomic.Int32
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() {
+				refused := false
+				_ = l.Do(context.Background(), "a", func() error {
+					if calls.Add(1) <= 2 {
+						both.Done()
+						both.Wait() // both are in flight when the first is refused
+						refused = true
+						return RateLimited(errRefused, 0)
+					}
+					if refused && time.Since(start) != time.Second {
+						t.Errorf("called again after %v, want one pause of 1s", time.Since(start))
+					}
+					return nil
+				})
+			})
+		}
+		wg.Wait()
+		if calls.Load() != 4 {
+			t.Errorf("%d calls, want both made again", calls.Load())
+		}
+	})
+}
+
+// A call that was under way before the refusal says nothing of what came after.
+func TestASuccessThatBeganBeforeAPauseDoesNotResetIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(2)
+		l.FirstPause = time.Second
+		underWay, finish := make(chan struct{}), make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			_ = l.Do(context.Background(), "a", func() error { close(underWay); <-finish; return nil })
+			close(done)
+		}()
+		<-underWay
+		var at []time.Duration
+		start := time.Now()
+		_ = l.Do(context.Background(), "a", func() error {
+			at = append(at, time.Since(start))
+			switch len(at) {
+			case 1:
+				return RateLimited(errRefused, 0)
+			case 2:
+				close(finish) // it succeeds after the first refusal
+				<-done
+				return RateLimited(errRefused, 0)
+			}
+			return nil
+		})
+		if len(at) != 3 || at[2]-at[1] != 2*time.Second {
+			t.Fatalf("calls at %v, want the second pause to be 2s", at)
+		}
+	})
+}
+
+func TestEveryCallerWaitsOutAPauseWithoutASlotAndNeverExceedsThem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(2)
+		start := time.Now()
+		l.Pause("a", start.Add(time.Minute))
+		var running, most atomic.Int32
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Go(func() {
+				_ = l.Do(context.Background(), "a", func() error {
+					if time.Since(start) < time.Minute {
+						t.Error("called during the pause")
+					}
+					n := running.Add(1)
+					for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
+					}
+					time.Sleep(time.Second)
+					running.Add(-1)
+					return nil
+				})
+			})
+		}
+		synctest.Wait()
+		// Another provider is not held up, and finds both slots free.
+		for range 2 {
+			if err := l.Do(context.Background(), "b", func() error { return nil }); err != nil || time.Since(start) != 0 {
+				t.Fatalf("other provider waited %v (%v)", time.Since(start), err)
+			}
+		}
+		wg.Wait()
+		if most.Load() != 2 {
+			t.Fatalf("%d calls at once, want 2", most.Load())
+		}
+	})
+}
+
+func TestACallQueuedForASlotWaitsOutAPauseSetMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		if err := l.Acquire(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		start := time.Now()
+		var waited time.Duration
+		done := make(chan struct{})
+		go func() {
+			_ = l.Do(context.Background(), "a", func() error { waited = time.Since(start); return nil })
+			close(done)
+		}()
+		synctest.Wait()
+		l.Pause("a", start.Add(time.Minute))
+		l.Release()
+		<-done
+		if waited != time.Minute {
+			t.Fatalf("called after %v, want 1m", waited)
+		}
+	})
+}
+
+func TestTheEndOfItsContextEndsAWait(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		start := time.Now()
+		l.Pause("a", start.Add(time.Hour))
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		err := l.Do(ctx, "a", func() error { t.Error("called during the pause"); return nil })
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) != time.Second {
+			t.Fatalf("err %v after %v", err, time.Since(start))
+		}
+		if err := l.Wait(ctx, "a"); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Wait returned %v", err)
+		}
+	})
+}
+
+func TestRefusalsInARowForTooLongGiveTheErrorBack(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		start := time.Now()
+		calls := 0
+		refuse := func() error { calls++; return RateLimited(errRefused, 0) }
+		err := l.Do(context.Background(), "a", refuse)
+		if !errors.Is(err, errRefused) || time.Since(start) < 9*time.Minute || time.Since(start) > 10*time.Minute {
+			t.Fatalf("err %v after %v and %d calls", err, time.Since(start), calls)
+		}
+		// Another caller is given it too, without a call of its own.
+		before, at := calls, time.Now()
+		if err := l.Do(context.Background(), "a", refuse); !errors.Is(err, errRefused) || calls != before || time.Since(at) != 0 {
+			t.Fatalf("err %v after %v and %d more calls", err, time.Since(at), calls-before)
+		}
+		// Left alone for longer than that, the provider is waited for afresh.
+		time.Sleep(time.Hour)
+		calls = 0
+		err = l.Do(context.Background(), "a", func() error {
+			if calls++; calls == 1 {
+				return RateLimited(errRefused, 0)
+			}
+			return nil
+		})
+		if err != nil || calls != 2 {
+			t.Fatalf("after a quiet hour: err %v, %d calls", err, calls)
+		}
+	})
+}
+
+func TestAPauseTooLongToWaitOutGivesTheErrorBackAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		l.GiveUp = time.Minute
+		start := time.Now()
+		err := l.Do(context.Background(), "a", func() error { return RateLimited(errRefused, time.Hour) })
+		if !errors.Is(err, errRefused) || time.Since(start) != 0 {
+			t.Fatalf("err %v after %v", err, time.Since(start))
+		}
+	})
+}
+
+func TestAnyOtherErrorComesBackFromTheOneCall(t *testing.T) {
+	l := NewLimiter(1)
+	calls, boom := 0, errors.New("boom")
+	if err := l.Do(context.Background(), "a", func() error { calls++; return boom }); err != boom || calls != 1 {
+		t.Fatalf("err %v after %d calls", err, calls)
+	}
+}

@@ -114,11 +114,11 @@ function sheet(doc, file, page) {
 }
 
 // What a press on a paper does, keeping the browser's own ways of opening it in a new tab.
-function press(id, among, from) {
+function press(id, among, from, page) {
   return (e) => {
     if (e.button || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
-    openPaper(id, { among, from: from?.(e.currentTarget) ?? e.currentTarget });
+    openPaper(id, { among, page, from: from?.(e.currentTarget) ?? e.currentTarget });
   };
 }
 
@@ -335,7 +335,7 @@ function askGroup(front) {
     behind.slice(0, 2).map((d, i) => h('span', { class: `l-desk-back l-desk-back-${i + 1}` }, sheet(d, 240))),
     h('a', { class: 'l-card l-desk-asked', href: `#/doc/${doc.id}`, 'data-id': doc.id, 'data-key': `ask-${doc.id}`, 'data-nav': true, 'aria-label': `Look at ${title(doc)}` },
       sheet(doc, file, front.page))));
-  hold.lastChild.onclick = press(doc.id, among, (a) => a.firstChild);
+  hold.lastChild.onclick = press(doc.id, among, (a) => a.firstChild, front.page);
   const cap = kept(`ask-cap-${doc.id}`, [title(doc), said], () => h('span', { class: 'l-desk-cap l-desk-ask-cap' }, h('b', null, title(doc)), h('i', null, said)));
   return [hold, cap];
 }

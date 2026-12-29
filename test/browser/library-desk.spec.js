@@ -532,6 +532,24 @@ test('the card shows the page its question is about', async ({ page }) => {
   await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
 });
 
+test('pressing the card opens the large paper on the page asked about, with no other page on the way', async ({ page }) => {
+  await doubts(page, { field: 'type', page: 2, others: [{ value: 'Bill' }, { value: 'Letter' }] });
+  await page.goto('/#/library');
+  const picture = page.locator('.l-desk-asked img');
+  await expect.poll(() => picture.evaluate((el) => el.naturalWidth)).toBeGreaterThan(0);
+  // Held, so that what stands on the paper meanwhile can be read.
+  let letGo;
+  const held = new Promise((resolve) => { letGo = resolve; });
+  await page.route(/\/pages\/2\?/, async (route) => { await held; await route.fallback(); });
+  await page.locator('.l-desk-asked').click();
+  const shown = page.locator('.l-view-paper img');
+  await expect(shown.first()).toBeAttached();
+  const sources = () => shown.evaluateAll((all) => all.map((el) => el.getAttribute('src')));
+  for (const src of await sources()) expect(src).toContain('/pages/2?');
+  letGo();
+  await expect(page.locator('.l-view-paper img:not(.page-soft)')).toHaveAttribute('src', /\/pages\/2\?/);
+});
+
 test('a question that names no page shows the first', async ({ page }) => {
   await doubts(page, { field: 'type', others: [{ value: 'Bill' }, { value: 'Letter' }] });
   await page.goto('/#/library');

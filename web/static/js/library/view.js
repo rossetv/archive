@@ -25,7 +25,8 @@ addEventListener('hashchange', (e) => {
   if (location.hash.startsWith('#/doc/') && /^#\/library\?(.*&)?paper=/.test(was)) history.replaceState({ ...history.state, large: was }, '');
 });
 
-export function openPaper(id, { among = [], from } = {}) {
+// page: where it opens, when not on the page a search matched.
+export function openPaper(id, { among = [], from, page } = {}) {
   // A message about a paper can outlast the Library.
   if (!T.lib) {
     location.hash = `#/library?paper=${Number(id)}`;
@@ -33,6 +34,8 @@ export function openPaper(id, { among = [], from } = {}) {
   }
   T.among = among.map((d) => d.id);
   T.from = rectOf(from?.querySelector?.('.l-card-page') ?? from);
+  // The picture pressed stands in until that page has come.
+  T.at = page > 1 ? { id: Number(id), page, soft: from?.querySelector?.('img')?.src } : null;
   S.paper = Number(id);
   return M.commit();
 }
@@ -320,7 +323,8 @@ function passOver(v, id, way) {
 const pageOfMatch = (row) => row?.match?.page || 1;
 
 function picture(v, d) {
-  const page = pageOfMatch(v.row);
+  const at = T.at?.id === v.id ? T.at : null;
+  const page = at?.page || pageOfMatch(v.row);
   const shown = d && d.status !== 'processing' && d.cause !== 'locked' && d.pages > 0;
   const key = `${v.id} ${d?.pages || 0} ${shown ? page : d?.cause || d?.status || ''}`;
   if (v.paged === key) return;
@@ -331,10 +335,8 @@ function picture(v, d) {
     pages > 1 && h('span', { class: 'l-view-under', 'aria-hidden': 'true' }), sheet].filter(Boolean));
   if (d?.cause === 'locked') sheet.append(padlock());
   if (!shown) return;
-  if (page === 1) {
-    const soft = standIn(v.id);
-    if (soft) sheet.append(soft);
-  }
+  const soft = page === 1 ? standIn(v.id) : at?.soft && h('img', { class: 'page-soft', alt: '', src: at.soft });
+  if (soft) sheet.append(soft);
   load1(sheet, pageSrc(v.id, page, pageWidth(sheet.clientWidth || v.paper.clientWidth || 548)));
 }
 

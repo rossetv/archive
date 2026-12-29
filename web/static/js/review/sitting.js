@@ -1190,7 +1190,8 @@ function edit(replace) {
 
 function addTheKey() {
   const step = cur();
-  addKey(R.ctx, step.docs, () => keyed(step));
+  const mine = R;
+  addKey(R.ctx, step.docs, () => keyed(step), () => R === mine && !mine.ended && cur() === step);
 }
 
 function save() {

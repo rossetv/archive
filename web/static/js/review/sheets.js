@@ -7,14 +7,16 @@ import { folder } from '../activity/things.js';
 import { DOUBT } from './pile.js';
 
 // Asked here, so that nobody has to leave to put it right. ctx.keyBox(box) stands it in the question's place,
-// ctx.keyBox(null) takes it away.
-export async function addKey(ctx, docs, onWorks) {
+// ctx.keyBox(null) takes it away. shown() says whether the person is still on the step it is for, which on a screen
+// that keeps one address for all of them the address does not.
+export async function addKey(ctx, docs, onWorks, shown) {
   const asked = location.hash;
+  const left = () => location.hash !== asked || !shown();
   let s;
   try {
     s = await ctx.api.get('/api/settings/ai');
   } catch (e) { ctx.toast(e.message, { kind: 'bad' }); return; }
-  if (location.hash !== asked) return;
+  if (left()) return;
   // With no model chosen a key alone would read nothing.
   if (!s.read.model || !s.classify.model) { ctx.navigate('#/settings/ai'); return; }
   // Reading a scan and filing it may use different providers: the key to ask for is the one that stopped these.
@@ -28,7 +30,7 @@ export async function addKey(ctx, docs, onWorks) {
     stage = docs[0].reason?.includes(labelOf(s.read.provider)) ? 'read' : 'classify';
   } else if (missing('read') && missing('classify') && s.read.provider !== s.classify.provider) {
     stage = await hasText() ? 'classify' : 'read';
-    if (location.hash !== asked) return;
+    if (left()) return;
   } else stage = missing('read') ? 'read' : 'classify';
   const provider = s[stage].provider;
   const label = labelOf(provider);

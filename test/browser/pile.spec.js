@@ -977,6 +977,26 @@ test('others that join a paper with a marked page leave no mark under their one 
   await expect(page.locator('.rv-mark.shown')).toHaveCount(0);
 });
 
+test('"Skip" pressed before the settings are read does not lead from the next paper to Settings', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  await rows(page, (docs) => docs.filter((d) => ids.includes(d.id)).map((d) => (d.id === ids[0] ? { ...d, cause: 'no_key' } : d)));
+  let go;
+  const gate = new Promise((resolve) => { go = resolve; });
+  await page.route('**/api/settings/ai', async (route) => { await gate; return route.fulfill({ json: { read: { model: '' }, classify: { model: '' } } }); });
+  await page.goto('/#/activity');
+  await readIt(page);
+  const asked = page.waitForRequest('**/api/settings/ai');
+  await button(bar(page), 'Add the key').click();
+  await asked;
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('What should it be called?');
+  const read = page.waitForResponse('**/api/settings/ai');
+  go();
+  await read;
+  await expect(page).not.toHaveURL(/settings/, { timeout: 2000 });
+  await expect(bar(page)).toContainText('What should it be called?');
+});
+
 for (const [size, address] of [['on the desk', '/#/activity'], ['in the grown pile', '/#/review']]) {
   for (const [how, leaves] of [['Escape', (page) => page.keyboard.press('Escape')], ['"Cancel"', (page) => button(bar(page), 'Cancel').press('Enter')]]) {
     test(`${how} gives the keyboard back to the button that opened the box, ${size}`, async ({ page, standin }) => {

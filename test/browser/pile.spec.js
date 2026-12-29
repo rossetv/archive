@@ -518,7 +518,7 @@ async function trying(page, ids, answer) {
   await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: { cause: 'no_key', can_retry: false, reason: 'No key', doubts: [] } }));
   let go;
   const gate = new Promise((resolve) => { go = resolve; });
-  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.continue()));
+  await page.route('**/api/settings/ai', (route) => (route.request().method() === 'PUT' ? route.fulfill({ json: {} }) : route.fallback()));
   await page.route('**/api/settings/ai/test', async (route) => { await gate; return route.fulfill({ json: answer }); });
   await page.goto('/#/review');
   await readIt(page);
@@ -1022,6 +1022,29 @@ test('"Skip" pressed before the settings are read does not lead from the next pa
   await read;
   await expect(page).not.toHaveURL(/settings/, { timeout: 2000 });
   await expect(bar(page)).toContainText('What should it be called?');
+});
+
+test('an older key box whose key works leaves a newer one, and what is typed in it', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  // A scan: no text yet, so the reading key is asked for first and the other is still needed after it.
+  await page.route(`**/api/documents/${ids[0]}/text*`, (route) => route.fulfill({ json: { text: '' } }));
+  // Reading and filing use different providers, and neither has a key: one alone moves nothing on.
+  await page.route('**/api/settings/ai', async (route) => {
+    if (route.request().method() === 'PUT') return route.fulfill({ json: {} });
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), openai_key: { set: false }, anthropic_key: { set: false }, read: { provider: 'openai', model: 'm' }, classify: { provider: 'anthropic', model: 'm' } } });
+  });
+  const go = await trying(page, ids, { ok: true });
+  await button(grown(page), 'Skip').click();
+  await small(page).nth(0).click();
+  await expect(bar(page)).toContainText('There is no AI key');
+  await readIt(page);
+  await button(bar(page), 'Add the key').click();
+  const key = bar(page).getByLabel('Key', { exact: true });
+  await key.fill('another-made-up-key');
+  go();
+  await expect(toast(page)).toContainText('still needs');
+  await expect(key).toHaveValue('another-made-up-key');
 });
 
 const unasked = {

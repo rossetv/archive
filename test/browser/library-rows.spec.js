@@ -132,9 +132,11 @@ test('the tick is out of the way until pointed at, and a touch screen waits for 
 
 test('a line keeps its names after a visit to Settings', async ({ page }) => {
   // Settings' styles stay loaded once its panels have been seen.
-  for (const panel of ['rules', 'collections', 'email']) {
-    await page.goto(`/#/settings/${panel}`);
-    await expect(page.locator('.spanel')).toBeVisible();
+  for (const [address, panel] of [['rules', 'filing'], ['collections', 'collections'], ['email', 'email']]) {
+    await page.goto(`/#/settings/${address}`);
+    await expect(page.locator(`.spanel.p-${panel}:not(.unseen)`)).toBeVisible();
+    // One panel takes another's place in history by a step back, which would undo an address set before it lands.
+    await expect.poll(() => page.evaluate(() => history.state?.n)).toBe(1);
   }
   await show(page, [{ type: undefined, people: [], collection: { id: 9, name: 'Car' } }], '/#/library?sort=newest&view=lines');
   await expect(card(page, 1000).locator('.l-card-who')).toBeVisible();

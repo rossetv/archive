@@ -142,6 +142,8 @@ export function grow(params) {
 export function move({ id }) {
   if (!S) return;
   found();
+  // The pile stays on its paper until the answer is in; the address goes back to it.
+  if (!S.ended && S.saving && id && Number(id) !== S.step.docs[0].id) S.ctx.toast('Your answer is still being saved');
   if (S.ended || (id && !S.visit(id) && !S.saving)) find(id);
   else address();
 }

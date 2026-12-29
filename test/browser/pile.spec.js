@@ -596,6 +596,20 @@ const settleElsewhere = async (page, standin, id) => {
   await page.evaluate(() => dispatchEvent(new Event('focus')));
 };
 
+test('a link to another paper followed while an answer is on its way is answered, not dropped', async ({ page, standin }) => {
+  const [first, second] = await papers(page, standin, 2);
+  const { sent, go } = await held(page, first);
+  await page.goto('/#/review');
+  await type(page, 'Gas bill');
+  await field(page).press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+  await page.evaluate((id) => { location.hash = `#/review/${id}`; }, second);
+  await expect(toast(page)).toContainText('still being saved');
+  await at(page, `#/review/${first}`);
+  go((route) => route.fallback());
+  await expect.poll(async () => (await read(page, first)).title).toBe('Gas bill');
+});
+
 // What may bring another question on show, or take away what the keyboard is on, and is no answer. waits: how many
 // papers there are; go opens the pile and does it, and gives the ids of those that were answered on the way.
 const strays = {

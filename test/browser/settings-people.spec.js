@@ -101,13 +101,37 @@ test('on a narrow screen the button for an invite comes after what they may see'
   expect(await make.evaluate((el) => Boolean([...document.querySelectorAll('.about .chip')].at(-1).compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
 });
 
+// The invitation's chip of a group whose people may open something.
+const openingChip = async (page) => {
+  const { groups } = await read(page.request, '/api/groups');
+  const opens = groups.find((g) => g.perms.includes('view') && g.collections.length > 0);
+  return panel(page).locator('.about .chips').getByRole('button', { name: opens.name, exact: true });
+};
+
+test('a group that opens nothing is no access: the invite says so and asks', async ({ page, playwright, standin }) => {
+  const g = await as(playwright, standin, 'alex', (api) => group(api, 'Nothing yet'));
+  await page.goto('/#/settings/users/invite');
+  const sent = writes(page);
+  const chips = panel(page).locator('.about .chips');
+  await chips.getByRole('button', { name: g.name, exact: true }).click();
+  await expect(panel(page).getByText('They can’t open anything yet.')).toBeVisible();
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Empty');
+  await panel(page).getByRole('textbox', { name: 'Their email' }).fill('empty@example.com');
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await expect(panel(page).getByRole('group', { name: 'Invite Empty with access to nothing?' })).toBeVisible();
+  expect(sent).toEqual([]);
+  await (await openingChip(page)).click();
+  await expect(panel(page).getByText('They can’t open anything yet.')).toBeHidden();
+  await expect(panel(page).getByRole('group', { name: /^Invite Empty/ })).toHaveCount(0);
+});
+
 test('an invite says that it opens nothing for as long as nothing is chosen', async ({ page }) => {
   await page.goto('/#/settings/users/invite');
   const make = panel(page).getByRole('button', { name: 'Make their link' });
   const nothing = panel(page).getByText('They can’t open anything yet.');
   await expect(nothing).toBeVisible();
   await expect(make).toBeEnabled();
-  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  await (await openingChip(page)).click();
   await expect(nothing).toBeHidden();
   await panel(page).getByRole('button', { name: 'Only some collections' }).click();
   await expect(nothing).toBeVisible();
@@ -132,9 +156,9 @@ test('an invite that opens nothing goes out only once that is agreed to', async 
   // Chosen while it is asked, there is nothing left to ask.
   await panel(page).getByRole('button', { name: 'Make their link' }).click();
   await expect(asked).toBeVisible();
-  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  await (await openingChip(page)).click();
   await expect(asked).toHaveCount(0);
-  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  await (await openingChip(page)).click();
   expect(sent).toEqual([]);
 
   await email.press('Enter');

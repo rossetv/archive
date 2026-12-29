@@ -770,7 +770,11 @@ async function fill(p, arg) {
     const send = h('button', { type: 'submit', form: 'sb-invite', class: 'btn primary', 'aria-describedby': 'sb-invite-nothing' }, 'Make their link');
     const nothing = h('p', { class: 'hint', id: 'sb-invite-nothing' });
     let bare = null; // the question about an invite that opens nothing
-    const opens = () => (how === 'groups' ? picked : only).size > 0;
+    const opens = () => {
+      if (how === 'only') return only.size > 0;
+      const { perms, all, cols } = holds(state.groups, [...picked]);
+      return perms.has('view') && (all || cols.size > 0);
+    };
     const weigh = () => {
       if (opens()) bare?.close();
       nothing.textContent = opens() || bare ? '' : 'They can’t open anything yet.';
@@ -779,7 +783,7 @@ async function fill(p, arg) {
     function askBare(name) {
       asking = bare = dialog(p.ctx, {
         title: `Invite ${name} with access to nothing?`,
-        desc: 'They can join, but can’t open or do anything until you give them something.',
+        desc: 'They can join, but can’t open anything until you give them something to see.',
         at: send, onClose: () => { asking = bare = null; weigh(); drawAll(); queueMicrotask(askNext); },
       }, (close) => ({
         body: [],

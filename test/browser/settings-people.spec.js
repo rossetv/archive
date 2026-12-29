@@ -1096,3 +1096,17 @@ test('a refusal that comes after another face was chosen names who it is about',
   release();
   await expect(panel(page).getByRole('alert')).toHaveText('Late Refusal: Not this one.');
 });
+
+test('of many collections, every one that somebody can open is named', async ({ page }) => {
+  await page.route('**/api/groups', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    json.collections.push(...Array.from({ length: 13 }, (_, i) => ({ id: 9001 + i, name: `Shelf ${i + 1}` })));
+    return route.fulfill({ response, json });
+  });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Alex[^,]*').click();
+  const keys = panel(page).locator('.about .keys');
+  await expect(keys.getByText('Shelf 13', { exact: true })).toBeVisible();
+  await noSidewaysScroll(page);
+});

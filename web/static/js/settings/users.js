@@ -498,7 +498,8 @@ async function fill(p, arg) {
     const open = state.collections.filter((c) => held.all || held.cols.has(c.id));
     const many = state.collections.length > 12;
     const hidden = !held.all && held.cols.has(0);
-    const list = many ? open.slice(0, 9) : state.collections;
+    // Of many, only those that are open: all of them.
+    const list = many ? open : state.collections;
     const every = held.all || (open.length === state.collections.length && ctx.me().all_collections);
     return h('div', { class: 'col' },
       h('h4', null, every ? 'Can open everything' : open.length || hidden ? 'Can open' : 'Can’t open anything yet'),
@@ -506,7 +507,6 @@ async function fill(p, arg) {
         const on = open.includes(c);
         return h('div', { class: ['keyed', !on && 'dim'], title: c.name }, folder(c, 'mid', { fly: false }), h('span', { class: 'two-lines' }, c.name), !on && h('span', { class: 'vh' }, 'not open'));
       })),
-      many && open.length > 9 && h('p', { class: 'hint' }, `and ${open.length - 9} more`),
       hidden && h('p', { class: 'hint' }, 'And collections you can’t see.'),
       h('h4', null, 'Is allowed to'),
       h('ul', { class: 'ticks' }, Object.entries(CAN).map(([k, text]) => h('li', { class: held.perms.has(k) ? '' : 'no' },

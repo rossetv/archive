@@ -373,6 +373,7 @@ type trapping struct {
 	flattens, draws int
 }
 
+//nolint:revive // the interface it stands in for fixes the name
 func (p *trapping) FPDFPage_Flatten(r *requests.FPDFPage_Flatten) (*responses.FPDFPage_Flatten, error) {
 	p.flattens++
 	if p.flatten != nil {

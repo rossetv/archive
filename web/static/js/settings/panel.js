@@ -57,6 +57,7 @@ function valueOf(el) {
   if (el.matches('[type="checkbox"], [type="radio"]')) return String(el.checked);
   return el.value;
 }
+const TYPED = 'textarea, input:not([type="checkbox"], [type="radio"], [type="range"])';
 const startOf = (el) => {
   if (el.matches('[type="checkbox"], [type="radio"]')) return String(el.defaultChecked);
   if (el.matches('select')) return String([...el.options].find((o) => o.defaultSelected)?.value ?? el.options[0]?.value);
@@ -161,6 +162,10 @@ export function makePanel(host) {
   const typedIn = (where) => [...touched].some((el) => mine(el, where) && ![...kept].some((w) => w.field === el) && valueOf(el) !== starts.get(el));
   const wordsIn = (where) => [...kept].filter((w) => mine(w.field, where));
   const unsavedIn = (where) => typedIn(where) || wordsIn(where).some((w) => w.left()) || [...others].some((x) => mine(x.where, where) && x.fn());
+
+  // Whether words stand in a field and are not saved. What is pressed or picked is not typed.
+  const wordsTyped = () => wordsIn(shell).some((w) => w.left())
+    || [...touched].some((el) => el.matches(TYPED) && shell.contains(el) && ![...kept].some((w) => w.field === el) && valueOf(el) !== starts.get(el));
 
   // A reload, an update of the app and a session that has ended ask this.
   const warn = (e) => { if (saving > 0 || onWay.size || wordsIn(shell).some((w) => w.going) || unsavedIn(shell)) e.preventDefault(); };
@@ -384,7 +389,7 @@ export function makePanel(host) {
   const hush = () => mark.classList.remove('on');
 
   let line = null;
-  // A save that is out of date or got no answer stands under the head, over what was typed, which stays.
+  // A save that is out of date or got no answer stands under the head, over what was typed, if anything, which stays.
   function unsaved({ stale, again, undo, resource }) {
     hush();
     line?.remove();
@@ -393,7 +398,7 @@ export function makePanel(host) {
     const [lead, text, ...acts] = stale
       ? ['Not saved.', 'Someone else changed this while you were here. Reloading shows theirs and drops yours.',
         act('Reload', () => refill()), act('Not yet', () => { undo?.(); title.focus({ preventScroll: true }); }, 'small ghost')]
-      : ['No answer came back.', 'It may or may not have been saved. What you typed is still here.',
+      : ['No answer came back.', `It may or may not have been saved.${wordsTyped() ? ' What you typed is still here.' : ''}`,
         act('Try again', () => { title.focus({ preventScroll: true }); again(); }), act('Show what Archive holds', () => refill(), 'small ghost')];
     line = h('div', { class: 'notice', role: 'alert' }, icon('warning'), h('p', null, h('b', null, lead), ' ', text), h('div', { class: 'acts' }, acts));
     head.after(line);

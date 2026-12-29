@@ -38,6 +38,9 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 		}
 		// Recorded as having none, or the next reading would ask for the date again.
 		if d.status == "needs_look" && d.step == "date" && !d.date.Valid && !d.awaiting {
+			if err := e.markReady(id); err != nil {
+				return err
+			}
 			return e.noDate(d)
 		}
 		return s.confirm(e, d)

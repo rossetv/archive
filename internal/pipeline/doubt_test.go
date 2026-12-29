@@ -27,12 +27,12 @@ func TestCorrectingWhatTheAIDoubtedSettlesTheDocument(t *testing.T) {
 
 // A doubt is only about details that were read: a missing field or an unread
 // page is not answered by correcting something else.
-func TestCorrectingSomethingElseLeavesAMissingDateOrUnreadPageWaiting(t *testing.T) {
+func TestCorrectingSomethingElseLeavesADateAskedForOrAnUnreadPageWaiting(t *testing.T) {
 	for name, c := range map[string]struct {
 		setUp func(*testing.T, *env)
 		file  []byte
 	}{
-		"no date": {func(_ *testing.T, e *env) { e.fake.set("date", "") }, pdfOf("Electricity bill from Acme Energy, total 40")},
+		"a date to be given": {func(_ *testing.T, e *env) { e.fake.set("date", "31/02/2026") }, pdfOf("Electricity bill from Acme Energy, total 40")},
 		"unread page": {func(t *testing.T, e *env) {
 			e.onReading(t, func(w http.ResponseWriter, _, _ int) bool {
 				w.WriteHeader(http.StatusBadRequest)

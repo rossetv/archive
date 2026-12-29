@@ -40,6 +40,6 @@ Setup makes you the admin, then asks how people sign in, for an Anthropic or Ope
 
 ## What leaves your server
 
-Scanned pages and the text of your documents go to the AI provider whose key you add, and to Claude if you connect it. With an OpenAI key, [what you search for](docs/documents.md#find) goes to OpenAI too. A document's file goes to another app only if you [list that app](docs/running.md#copy-to-another-app) and Claude is asked to copy it there. If you turn on [confirmation emails](docs/email.md#confirmation-emails), document titles and file names go through your sending provider.
+Scanned or written-on pages and the text of your documents go to the AI provider whose key you add, and to Claude if you connect it. With an OpenAI key, [what you search for](docs/documents.md#find) goes to OpenAI too. A document's file goes to another app only if you [list that app](docs/running.md#copy-to-another-app) and Claude is asked to copy it there. If you turn on [confirmation emails](docs/email.md#confirmation-emails), document titles and file names go through your sending provider.
 
 Licence: [GPL-3.0](LICENSE).

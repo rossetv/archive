@@ -341,6 +341,7 @@ func TestAKnownAccountFromAnotherSenderIsAskedAbout(t *testing.T) {
 	e.fake.set("account", idAnswer("1234 5678"))
 	e.file(t, "Account 1234 5678")
 	e.fake.set("sender", "Umbrella Bank")
+	e.fake.set("account", idAnswer(""))
 	other := e.file(t, "Umbrella Bank quoting 1234 5678")
 	e.status(t, other, "needs_look")
 	if got := e.held(t, other, "account"); got != "" {
@@ -838,6 +839,7 @@ func TestAnAccountKeptFromTheReaderIsNotToldOfByWhyTheyAreAsked(t *testing.T) {
 	e.fake.set("account", idAnswer("1234 5678"))
 	e.file(t, "Account 1234 5678")
 	e.fake.set("sender", "Umbrella Bank")
+	e.fake.set("account", idAnswer(""))
 	id := e.file(t, "Umbrella Bank quoting 1234 5678")
 	e.exec(t, `INSERT INTO collections (name) VALUES ('School')`)
 	e.exec(t, `UPDATE documents SET collection_id = (SELECT id FROM collections WHERE name = 'School') WHERE id = ?`, id)
@@ -891,6 +893,7 @@ func TestAKnownAccountFromAnotherSenderComesWithTheOtherIDsPrinted(t *testing.T)
 	e.file(t, "Account 1234 5678")
 	e.fake.set("sender", "Umbrella Bank")
 	e.fake.set("account", idAnswer("1234 5678", "8765 4321"))
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "It may be neither", "printed": "", "others": []any{}}})
 	id := e.file(t, "Umbrella Bank account 8765 4321, direct debit to 1234 5678")
 	r := e.review(t, id)
 	if len(r.Doubts) != 1 || r.Doubts[0].Why != whySender || r.Doubts[0].Guess == nil || len(r.Doubts[0].Others) != 1 {
@@ -898,5 +901,27 @@ func TestAKnownAccountFromAnotherSenderComesWithTheOtherIDsPrinted(t *testing.T)
 	}
 	if got := []string{r.Doubts[0].Guess.ID, r.Doubts[0].Others[0].ID}; !slices.Equal(got, []string{"1234 5678", "8765 4321"}) {
 		t.Errorf("offered %v", got)
+	}
+}
+
+func TestAKnownAccountTheModelGivesAndDoesNotDoubtIsFiledOnAnotherSendersPaper(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.fake.set("account", idAnswer("1234 5678"))
+	e.file(t, "Account 1234 5678")
+	e.fake.set("sender", "Umbrella Bank")
+	sure := e.file(t, "Umbrella Bank, your policy 1234 5678")
+	e.status(t, sure, "ready")
+	if got := e.held(t, sure, "account"); got != "1234 5678" {
+		t.Errorf("account = %q", got)
+	}
+	// Once that sender has a paper on the account it is no stranger, so another one.
+	e.fake.set("sender", "Hooli Mobile")
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "It may be a claim number", "printed": "", "others": []any{}}})
+	doubted := e.file(t, "Hooli Mobile, about 1234 5678")
+	e.status(t, doubted, "needs_look")
+	if got := e.held(t, doubted, "account"); got != "" {
+		t.Errorf("doubted, account = %q", got)
 	}
 }

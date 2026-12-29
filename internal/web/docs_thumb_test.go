@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/pdf"
 )
@@ -236,5 +237,35 @@ func TestASmallThumbDoesNotWaitForTheHeavySlot(t *testing.T) {
 		e.D.Heavy.Release()
 		<-answered
 		t.Error("it waited for the slot")
+	}
+}
+
+// Pictures kept from before notes were drawn lack them.
+func TestAPagePictureKeptUnderAnEarlierNameIsNotShownAgain(t *testing.T) {
+	e := newDocsEnv(t)
+	id := e.addFile(t, "application/pdf", onePagePDF(200, 280))
+	var sha string
+	if err := e.D.DB.R.QueryRow(`SELECT sha256 FROM documents WHERE id = ?`, id).Scan(&sha); err != nil {
+		t.Fatal(err)
+	}
+	old := []byte("an old picture")
+	for _, variant := range []string{"", "view", "large", "w800"} {
+		if err := e.D.Files.CachePage(sha, 1, variant, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, variant := range []string{"thumb", "thumb240"} {
+		if err := e.D.Files.PutDerived(sha, variant, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, path := range []string{"/pages/1", "/pages/1?size=large", "/pages/1?w=800", "/thumb", "/thumb?w=240"} {
+		if rec := e.call(e.Alex, "GET", docPath(id, path), nil); rec.Code != http.StatusOK || bytes.Equal(rec.Body.Bytes(), old) {
+			t.Errorf("%s: %d, the old picture: %v", path, rec.Code, bytes.Equal(rec.Body.Bytes(), old))
+		}
+	}
+	data, err := e.D.PageJPEG(context.Background(), authz.Principal{UserID: e.Alex, Perms: authz.View, Collections: []int64{e.AlexCol}}, id, 1)
+	if err != nil || bytes.Equal(data, old) {
+		t.Errorf("the plain page: %v", err)
 	}
 }

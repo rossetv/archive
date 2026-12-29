@@ -1155,3 +1155,25 @@ test('“Only these” after a lost “Everything” gives back no folder anothe
   expect((await saved).ok()).toBe(true);
   expect(await serverGroup(page, g.id)).toEqual({ all: false, collections: [folders[0].id] });
 });
+
+test('a refusal after a press that was saved but never answered shows what was saved', async ({ page, standin, playwright, expectError }) => {
+  const { them, a, b } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Kept Unheard', []), a: await group(api, 'Unheard first'), b: await group(api, 'Unheard second') }));
+  expectError(0, `/api/users/${them.id}`);
+  expectError(0, '/api/users');
+  expectError(400, `/api/users/${them.id}`);
+  await loseFirst(page, [`/api/users/${them.id}`], true);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await expect(chip(page, a.name)).toBeVisible();
+  const away = (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback());
+  await page.route('**/api/users', away);
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/users'));
+  await chip(page, a.name).click();
+  await failed;
+  await quiet(page);
+  await page.unroute('**/api/users', away);
+  await page.route(`**/api/users/${them.id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 400, json: { error: 'Not this one.' } }) : route.fallback()));
+  await chip(page, b.name).click();
+  await expect(panel(page).getByRole('alert')).toContainText('Not this one.');
+  await expect(chip(page, b.name)).toHaveAttribute(...pressed(false));
+  await expect(chip(page, a.name)).toHaveAttribute(...pressed(true));
+});

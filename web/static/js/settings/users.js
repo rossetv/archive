@@ -365,6 +365,7 @@ async function fill(p, arg) {
     let sent = [];
     let asSent;
     let refused;
+    const inDoubt = doubted.has(resource);
     changes += 1;
     try {
       // Whether the last one was made has to be known, or the same wishes would look like somebody else's change.
@@ -398,6 +399,8 @@ async function fill(p, arg) {
             refused = e;
             // Nothing was sent where what is there now could not be read: then all of it is refused.
             unwish(resource, sent.length ? sent : undefined);
+            // A press before it that got no answer may be saved all the same, and the screen was never told.
+            if (inDoubt) again();
             return true;
           }
           const asked = sent;

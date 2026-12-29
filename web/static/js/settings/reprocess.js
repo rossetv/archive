@@ -6,6 +6,7 @@ import { loadStyles } from '../shell.js';
 import { addCleanup, dialog, say } from './ui.js';
 import * as motion from './motion.js';
 import { released } from './save.js';
+import { readUnpaid, unpaid } from './advice.js';
 
 const STAYS = 'Values you set by hand stay as they are.';
 // An instruction redoes details, and somebody may expect that to file a document elsewhere.
@@ -502,7 +503,7 @@ function words(run, extra) {
         : run.within === 'usually_day' ? 'This is usually done within a day, and you can leave this page.' : 'You can leave this page.';
     const resting = {
       key: 'Waiting: the AI key doesn’t work.',
-      billing: 'Waiting: there is no credit left at your provider.',
+      billing: `Waiting: the AI account ${unpaid().is}. ${unpaid().fix}, and it goes on by itself.`,
       down: 'Waiting: your provider can’t be reached. It goes on by itself.',
       other: 'Waiting for another reprocessing to finish. It goes on by itself.',
     }[run.resting];
@@ -546,7 +547,7 @@ function words(run, extra) {
   const noAnswer = run.unanswered ? `${count(run.unanswered)} got no answer.` : hidden;
   const again = join(noAnswer, spent, restTokens(run, 'Trying those again'));
   if (run.unanswered && run.unanswered === run.documents && !run.changed) {
-    const why = { key: 'The AI key doesn’t work.', billing: 'There is no credit left at your provider.', down: 'Your provider couldn’t be reached.' }[run.resting];
+    const why = { key: 'The AI key doesn’t work.', billing: `The AI account ${unpaid().is}. ${unpaid().fix}.`, down: 'Your provider couldn’t be reached.' }[run.resting];
     return { title: 'No document got an answer.', line: join(why, restTokens(run, 'Trying those again')) };
   }
   if (none) return { done: true, title: `Finished: ${name}`, line: join(`${capital(UNSEEN)}.`, again) };
@@ -695,6 +696,7 @@ export function strips(ctx, { key, except, onEdit, onChange } = {}) {
     const mine = ++asked;
     try {
       const got = (await api.get('/api/reprocess')).runs;
+      if (got.some((r) => r.resting === 'billing')) await readUnpaid();
       if (mine !== asked || gone) return;
       runs = key ? got.filter((r) => r.key === key) : got;
       draw();

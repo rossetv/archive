@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
@@ -483,6 +484,22 @@ func TestWhatARedoCanChangeIsAskedOnce(t *testing.T) {
 	}
 	if n := e.asked(); n != 1 {
 		t.Errorf("asked %d times", n)
+	}
+}
+
+func TestWhatARedoCanChangeIsAskedThoughReadingHoldsEverySlot(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.fake.set("details", []string{"title"})
+	e.fake.set("needs_text", false)
+	e.p.Limiter.SetLimit(1)
+	if err := e.p.Limiter.Acquire(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if _, err := e.p.Scope(ctx, []string{"Always write in British English."}); err != nil {
+		t.Errorf("a person's question waited for a slot: %v", err)
 	}
 }
 

@@ -883,8 +883,8 @@ function notice(marked) {
   }
   if (d.status === 'processing') {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('clock'), h('div', null,
-      h('strong', null, stepLabel(d) + '.'), ' Usually ready within a minute. You can leave this page.',
-      h('div', { class: 'c-actions' }, steps(d.step))));
+      h('strong', null, stepLabel(d) + '.'), d.queued ? ' You can leave this page.' : ' Usually ready within a minute. You can leave this page.',
+      h('div', { class: 'c-actions' }, steps(d.step, d.queued))));
   }
   if (d.text_cut) {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('paragraph'), h('div', null,

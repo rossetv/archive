@@ -20,6 +20,7 @@ import (
 
 const (
 	mostTries  = 3
+	waitLimit  = 6 * time.Hour
 	usedALook  = 50
 	rememberAt = 1000 // calls, past which ai_use is halved
 
@@ -45,7 +46,6 @@ type Runner struct {
 	DownMax   time.Duration
 	KeyWait   time.Duration // without a key or credit
 	Busy      time.Duration // while jobs are due
-	CallWait  time.Duration // for one full-price call
 
 	wake  chan struct{}
 	woken atomic.Bool
@@ -53,7 +53,9 @@ type Runner struct {
 	rests map[int64]rest
 	// unheard is when each batch with no reply was first looked for, by token.
 	unheard map[string]time.Time
-	caps    map[string]*limit // by provider and model
+	// asked is when each document was first asked to wait, by run and document.
+	asked map[[2]int64]time.Time
+	caps  map[string]*limit // by provider and model
 }
 
 // rest keeps a run from sending until it is over.
@@ -78,8 +80,8 @@ func New(s *reprocess.Service) *Runner {
 		Idle:    5 * time.Minute, FirstLook: 2 * time.Second, MaxLook: time.Minute,
 		FindFor: 10 * time.Minute, DeleteFor: 24 * time.Hour, Retry: time.Minute, RateWait: time.Minute,
 		DownFirst: time.Minute, DownMax: 15 * time.Minute, KeyWait: 5 * time.Minute,
-		Busy: 2 * time.Second, CallWait: 5 * time.Minute,
-		wake: make(chan struct{}, 1), rests: map[int64]rest{}, unheard: map[string]time.Time{}, caps: map[string]*limit{},
+		Busy: 2 * time.Second,
+		wake: make(chan struct{}, 1), rests: map[int64]rest{}, unheard: map[string]time.Time{}, asked: map[[2]int64]time.Time{}, caps: map[string]*limit{},
 	}
 }
 

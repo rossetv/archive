@@ -485,10 +485,14 @@ func (c *Client) LookBatch(ctx context.Context, s Sent) (Look, error) {
 func (c *Client) refusedBatch(e *Error) *Error {
 	why := strings.ToLower(e.why)
 	switch {
+	// First, or a spend cap's 429 reads as too much waiting.
+	case e.Kind == Billing:
+		return e
 	case strings.Contains(strings.ToLower(e.Code), "token_limit") || strings.Contains(why, "enqueued token") ||
 		c.provider == Anthropic && e.status == http.StatusTooManyRequests:
 		t := temporary(c.name() + " has too much waiting; Archive sends less once that is done.")
 		t.TooMany, t.Code = true, e.Code
+		t.Pause, t.RetryAfter = e.Pause, e.RetryAfter
 		return t
 	case e.Kind != Permanent:
 		return e
@@ -514,7 +518,7 @@ func (c *Client) batchFailure(b openAIBatch) *Error {
 		var p providerError
 		p.Error.Type, p.Error.Code, p.Error.Message = d.Code, d.Code, d.Message
 		body, _ := json.Marshal(p)
-		e := c.refusedBatch(c.statusError(http.StatusBadRequest, "", body))
+		e := c.refusedBatch(c.statusError(http.StatusBadRequest, nil, body))
 		if e.TooMany {
 			return e
 		}
@@ -653,7 +657,7 @@ func (c *Client) anthropicItem(r anthropicResult) Answer {
 	if !ok {
 		status = http.StatusInternalServerError
 	}
-	e := c.statusError(status, "", r.Result.Error)
+	e := c.statusError(status, nil, r.Result.Error)
 	return Answer{ID: r.ID, Err: e, Sent: !e.NoModel}
 }
 
@@ -684,7 +688,7 @@ func (c *Client) openAIItem(b openAIBatch, r openAIResult) Answer {
 		raw, u, err := openAIAnswer(r.Response.Body)
 		return Answer{ID: r.ID, Raw: raw, Usage: u, Err: err, Sent: true}
 	}
-	e := c.statusError(r.Response.Status, "", r.Response.Body)
+	e := c.statusError(r.Response.Status, nil, r.Response.Body)
 	if e.overCap && b.Metadata["limit"] == strconv.Itoa(maxOpenAIOutput) {
 		rememberShort(c.base + " " + b.Metadata["model"])
 		e = temporary("the model takes a shorter answer; Archive asks again for one.")

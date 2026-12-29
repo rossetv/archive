@@ -87,7 +87,7 @@ const (
 	publicRatePerMinute = 60
 	// jobWorkers is how many jobs run at once; the AI limiter and the shared
 	// decode slot bound the heavy parts further.
-	jobWorkers = 2
+	jobWorkers = 8
 )
 
 // App is the wired archive.

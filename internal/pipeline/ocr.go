@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -33,6 +35,110 @@ const maxEngineTime = 30 * time.Minute
 // errSpent says that the document's pictures have all been sent, or that the
 // PDF engine's time for it is used up.
 var errSpent = errors.New("the document's limit of reading is reached")
+
+// callsPerDocument is how many reading calls of one document are out at once.
+const callsPerDocument = 4
+
+// pageCall is the outcome of one request for several pages.
+type pageCall struct {
+	pages []int
+	imgs  [][]byte
+	// release gives up the batch's place; it may be called twice.
+	release  func()
+	err      error
+	panicked any
+}
+
+// sideBySide is the calls of one document that are out together. Each stores
+// what it read by itself; the rest is dealt with by the job's own goroutine.
+type sideBySide struct {
+	done chan pageCall
+	out  int
+	// limit is how many may be out: one until the provider has taken a call of
+	// this job, so that a model that is no use is asked once.
+	limit int
+	// started is closed once the call made last has a slot, or has ended.
+	started chan struct{}
+	ended   func(pageCall)
+}
+
+// collect waits for one call to end.
+func (s *sideBySide) collect() {
+	c := <-s.done
+	s.out--
+	s.ended(c)
+}
+
+// poll collects the calls that have ended already.
+func (s *sideBySide) poll() {
+	for len(s.done) > 0 {
+		s.collect()
+	}
+}
+
+// drain waits for every call still out.
+func (s *sideBySide) drain() {
+	for s.out > 0 {
+		s.collect()
+	}
+}
+
+// run makes call beside the others, when there is room for it. call says when
+// it has its slot.
+func (s *sideBySide) run(c pageCall, call func(started func()) error) {
+	for s.out >= s.limit {
+		s.collect()
+	}
+	started := make(chan struct{})
+	s.started = started
+	s.out++
+	go func() {
+		begun := sync.OnceFunc(func() { close(started) })
+		defer func() {
+			// Raised again on the job's goroutine, where the runner recovers it.
+			c.panicked = recover()
+			// A refused batch is kept, to be asked for again page by page.
+			if !refusedPage(c.err) {
+				c.imgs = nil
+				c.release()
+			}
+			begun()
+			s.done <- c
+		}()
+		c.err = call(begun)
+	}()
+}
+
+// wait drains without looking at what came back, so that no call outlives its job.
+func (s *sideBySide) wait() {
+	for ; s.out > 0; s.out-- {
+		c := <-s.done
+		c.release()
+	}
+}
+
+// awaitSlot waits until a call to provider could start, and takes nothing.
+func (p *Pipeline) awaitSlot(ctx context.Context, provider string) error {
+	if err := p.Limiter.Wait(ctx, provider); err != nil {
+		return err
+	}
+	if err := p.Limiter.Acquire(ctx); err != nil {
+		return err
+	}
+	p.Limiter.Release()
+	return nil
+}
+
+// holdBatch waits for a place for one more batch of page pictures and returns
+// what gives it up. The caller must hold none, or it could wait for its own.
+func (p *Pipeline) holdBatch(ctx context.Context) (release func(), err error) {
+	select {
+	case p.batches <- struct{}{}:
+		return sync.OnceFunc(func() { <-p.batches }), nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
 
 // countPictures counts n pictures about to be sent, and reports false when they
 // are over the document's limit. Counted first, so a crash cannot forget them.
@@ -203,9 +309,11 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 }
 
 // ocr reads the pages the job names (all of them when it names none) with the
-// reading model, a few page images per call. Pages are stored as each call
-// returns, so a retry carries on from the pages already read; a re-read stages
-// them as it goes and swaps them in together, so the old text stays until then.
+// reading model, a few page images per call and, once one has been taken, a few
+// calls side by side. Pictures are counted in page order, and pages are stored
+// as each call returns, so a retry carries on from the pages already read; a
+// re-read stages them as it goes and swaps them in together, so the old text
+// stays until then.
 // A page that cannot be rendered or read is left without a row, unless no page
 // of the document has text.
 func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
@@ -252,36 +360,64 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	anyRead, refused := len(have) > 0, 0
 	// spent stops the sending as giveUp does, without blaming the model.
 	spent := false
-	// newPage is false for the later calls of a tall page: parking between them
-	// would lose what was read of it, to be paid for again.
-	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
-		err = p.withLimit(ctx, d.id, cfg, cfg.OCR.Provider, c, func() (err error) {
+	// reserve counts imgs against the document's limit, in the order they are
+	// to be sent, and reports false when they are over it.
+	reserve := func(imgs [][]byte) (bool, error) {
+		return p.countPictures(ctx, d.id, len(imgs))
+	}
+	// send makes one request for imgs, which are counted already. newPage is
+	// false for the later calls of a tall page: parking between them would lose
+	// what was read of it, to be paid for again.
+	send := func(imgs [][]byte, newPage bool, started func()) (texts []string, err error) {
+		unpaid := true
+		attempt := func() (err error) {
+			started()
 			// Asked before each page is begun: a long scan can be trashed half way.
 			if newPage {
 				if err := p.putOffTrashed(ctx, d.id); err != nil {
 					return err
 				}
 			}
-			count := func() (bool, error) { return p.countPictures(ctx, d.id, len(imgs)) }
-			if ok, err := count(); err != nil {
-				return err
-			} else if !ok {
-				spent = true
-				return errSpent
-			}
 			again := ai.WithAskAgain(ctx, func() bool {
-				ok, err := count()
+				ok, err := reserve(imgs)
 				return ok && err == nil
 			})
 			texts, _, err = c.OCR(again, cfg.OCR.Model, imgs)
+			_, unpaid = asksToWait(err)
 			return err
+		}
+		// The paper is looked at for the Trash in attempt, where newPage allows it.
+		err = p.reportCalls(ctx, d.id, cfg, cfg.OCR.Provider, c, func() error {
+			return p.request(ctx, cfg.OCR.Provider, 0, attempt)
 		})
+		// Pictures the provider would not take are not paid for, and waiting
+		// must not use up the paper's limit of them.
+		if unpaid {
+			if _, cerr := p.countPictures(context.WithoutCancel(ctx), d.id, -len(imgs)); cerr != nil {
+				return texts, cerr
+			}
+		}
+		return texts, err
+	}
+	calls := &sideBySide{done: make(chan pageCall, callsPerDocument), limit: 1}
+	note := func(err error) {
 		switch {
 		case err == nil:
-			anyRead = true
+			anyRead, calls.limit = true, callsPerDocument
 		case refusedPage(err):
 			refused++
 		}
+	}
+	// read sends imgs and waits for the answer.
+	read := func(imgs [][]byte, newPage bool) ([]string, error) {
+		if ok, err := reserve(imgs); err != nil {
+			return nil, err
+		} else if !ok {
+			spent = true
+			return nil, errSpent
+		}
+		texts, err := send(imgs, newPage, func() {})
+		note(err)
 		return texts, err
 	}
 	store := func(nums []int, texts []string) error {
@@ -299,7 +435,9 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 					return err
 				}
 			}
-			return nil
+			// A reading that gets on has not been kept waiting.
+			_, err := tx.ExecContext(ctx, `UPDATE jobs SET payload = json_remove(payload, '$.waiting_since') WHERE id = ?`, job.ID)
+			return err
 		})
 	}
 	// A refused page is left out and the rest are still asked for, unless the
@@ -396,32 +534,39 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		typed := src.typed(ctx, n)
 		return p.DB.Write(ctx, func(tx *sql.Tx) error { return storePartial(ctx, tx, d.id, n, text, typed) })
 	}
-	var batch [][]byte
-	var nums []int
-	size := 0
-	flush := func() error {
-		if len(batch) == 0 {
-			return nil
+	// The calls out side by side, what they refused and what else went wrong.
+	var turnedDown []pageCall
+	var failed error
+	calls.ended = func(c pageCall) {
+		if c.panicked != nil {
+			panic(c.panicked)
 		}
-		imgs, pages := batch, nums
-		batch, nums, size = nil, nil, 0
-		texts, err := read(imgs, true)
-		if err == nil {
-			return store(pages, texts)
+		note(c.err)
+		switch {
+		case c.err == nil:
+			for _, n := range c.pages {
+				have[n] = true
+			}
+		case refusedPage(c.err):
+			turnedDown = append(turnedDown, c)
+		case failed == nil:
+			failed = c.err
 		}
-		if errors.Is(err, errSpent) {
-			return nil
-		}
-		if !refusedPage(err) {
-			return p.readingFailed(ctx, d.id, pl.Restore, err)
-		}
-		refuse(err)
+	}
+	defer calls.wait()
+	// alone asks again for the pages of a refused call: one page may be what was
+	// refused.
+	alone := func(refusedCall pageCall) error {
+		imgs, pages := refusedCall.imgs, refusedCall.pages
+		refuse(refusedCall.err)
 		last := pages[len(pages)-1]
 		if err := probe(last); err != nil {
 			return err
 		}
-		// One page may be what was refused: ask for each on its own.
 		for i := 0; len(imgs) > 1 && !giveUp && !spent && i < len(imgs); i++ {
+			if have[pages[i]] {
+				continue
+			}
 			texts, err := read(imgs[i:i+1], true)
 			switch {
 			case errors.Is(err, errSpent):
@@ -441,6 +586,93 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		}
 		return nil
 	}
+	// settle deals with what has come back. A refusal or a failure, and all,
+	// waits for every call out first. end says the job goes no further.
+	settle := func(all bool) (end bool, err error) {
+		calls.poll()
+		if !all && failed == nil && len(turnedDown) == 0 {
+			return false, nil
+		}
+		calls.drain()
+		if failed != nil {
+			return true, p.readingFailed(ctx, d.id, pl.Restore, failed)
+		}
+		slices.SortFunc(turnedDown, func(a, b pageCall) int { return a.pages[0] - b.pages[0] })
+		for _, c := range turnedDown {
+			err := alone(c)
+			c.release()
+			if err != nil {
+				return true, err
+			}
+			if stop, err := p.stopped(ctx, d.id); err != nil || stop {
+				return true, err
+			}
+		}
+		turnedDown = nil
+		return false, nil
+	}
+	var batch [][]byte
+	var nums []int
+	size := 0
+	// wait holds the drawing back until what is drawn next could be sent.
+	wait := true
+	// release is set while the job has a place for the pages it draws next.
+	var release func()
+	defer func() {
+		if release != nil {
+			release()
+		}
+		for _, c := range turnedDown {
+			c.release()
+		}
+	}()
+	// place takes one of the places all jobs share. end says the job goes no
+	// further.
+	place := func() (end bool, err error) {
+		if release != nil {
+			return false, nil
+		}
+		select {
+		case p.batches <- struct{}{}:
+			release = sync.OnceFunc(func() { <-p.batches })
+			return false, nil
+		default:
+		}
+		// Waiting with a batch of its own out, a job could wait for itself.
+		if end, err := settle(true); end || err != nil {
+			return end, err
+		}
+		release, err = p.holdBatch(ctx)
+		return err != nil, err
+	}
+	flush := func() (end bool, err error) {
+		if len(batch) == 0 {
+			return false, nil
+		}
+		c := pageCall{pages: nums, imgs: batch, release: release}
+		batch, nums, size, wait, release = nil, nil, 0, true, nil
+		ok, err := reserve(c.imgs)
+		if err != nil || !ok {
+			c.release()
+		}
+		if err != nil {
+			return true, p.readingFailed(ctx, d.id, pl.Restore, err)
+		}
+		if !ok {
+			// Earlier pages refused are asked for again before the reading ends.
+			end, err = settle(true)
+			spent = true
+			return end, err
+		}
+		calls.run(c, func(started func()) error {
+			texts, err := send(c.imgs, true, started)
+			if err != nil {
+				return err
+			}
+			return store(c.pages, texts)
+		})
+		return false, nil
+	}
 	var renderErr, later error
 	for _, n := range todo {
 		if giveUp || spent {
@@ -449,10 +681,41 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		if n > src.pages || have[n] {
 			continue
 		}
+		if wait {
+			for calls.out >= calls.limit {
+				calls.collect()
+			}
+			if calls.started != nil {
+				<-calls.started
+			}
+			if end, err := place(); end || err != nil {
+				return err
+			}
+			if err := p.awaitSlot(ctx, cfg.OCR.Provider); err != nil {
+				failed = cmp.Or(failed, err)
+			}
+			if end, err := settle(false); end || err != nil {
+				return err
+			}
+			if stop, err := p.stopped(ctx, d.id); err != nil || stop {
+				return err
+			}
+			wait = false
+		}
+		// Asking again for refused pages may have ended the reading, or read this one.
+		if giveUp || spent {
+			break
+		}
+		if have[n] {
+			continue
+		}
 		imgs, err := src.render(ctx, n)
 		if errors.Is(err, errSpent) {
 			// The pages drawn before it are still read.
-			if err := flush(); err != nil {
+			if end, err := flush(); end || err != nil {
+				return err
+			}
+			if end, err := settle(true); end || err != nil {
 				return err
 			}
 			spent = true
@@ -473,13 +736,34 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		for _, img := range imgs {
 			total += len(img)
 		}
-		if len(batch) > 0 && (len(imgs) > 1 || len(batch) >= limits.OCRPagesPerCall || size+total > limits.OCRBytesPerCall) {
-			if err := flush(); err != nil {
+		if len(batch) > 0 && (len(imgs) > 1 || size+total > limits.OCRBytesPerCall) {
+			if end, err := flush(); end || err != nil {
 				return err
 			}
-			if stop, err := p.stopped(ctx, d.id); err != nil || stop {
-				return err
+		}
+		if end, err := place(); end || err != nil {
+			return err
+		}
+		// Waiting for it may have ended the reading, or read this page.
+		if giveUp || spent {
+			break
+		}
+		if have[n] {
+			continue
+		}
+		if len(imgs) == 1 {
+			batch, nums, size = append(batch, imgs[0]), append(nums, n), size+total
+			// A full call goes at once, before another page is drawn.
+			if len(batch) == limits.OCRPagesPerCall {
+				if end, err := flush(); end || err != nil {
+					return err
+				}
 			}
+			continue
+		}
+		// A tall page has calls of its own, after those of the pages before it.
+		if end, err := settle(true); end || err != nil {
+			return err
 		}
 		if giveUp || spent {
 			break
@@ -488,11 +772,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		if have[n] {
 			continue
 		}
-		if len(imgs) == 1 {
-			batch, nums, size = append(batch, imgs[0]), append(nums, n), size+total
-			continue
-		}
-		if err := readSliced(n, imgs); err != nil {
+		// A tall page's slices are one batch.
+		wait = true
+		err = readSliced(n, imgs)
+		release()
+		release = nil
+		if err != nil {
 			return err
 		}
 		if stop, err := p.stopped(ctx, d.id); err != nil || stop {
@@ -500,9 +785,12 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		}
 	}
 	if !giveUp && !spent {
-		if err := flush(); err != nil {
+		if end, err := flush(); end || err != nil {
 			return err
 		}
+	}
+	if end, err := settle(true); end || err != nil {
+		return err
 	}
 	if stop, err := p.stopped(ctx, d.id); err != nil || stop {
 		return err

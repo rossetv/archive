@@ -3,10 +3,17 @@ package jobs
 import (
 	"context"
 	"sync"
+	"time"
 )
 
-// Limiter is a resizable semaphore that caps calls in flight.
+// Limiter is a resizable semaphore that caps calls in flight, and holds the one
+// pause all calls to a provider wait out after it refused one for coming too fast.
 type Limiter struct {
+	// FirstPause, MaxPause and GiveUp replace the defaults of 3 s, 1 min and
+	// 10 min when set, before the first call.
+	FirstPause, MaxPause, GiveUp time.Duration
+
+	pauses  map[string]*pause
 	mu      sync.Mutex
 	limit   int
 	inUse   int

@@ -458,8 +458,8 @@ func crashesOf(t *testing.T, q *Queue, id int64) int {
 func TestCrashIsCountedOnlyAgainstTheJobThatWasRunningAlone(t *testing.T) {
 	q := setup(t, 2)
 	ctx := context.Background()
-	culprit, _ := q.Enqueue(ctx, nil, 1, "k", nil)
-	bystander, _ := q.Enqueue(ctx, nil, 2, "k", nil)
+	bystander, _ := q.Enqueue(ctx, nil, 1, "k", nil)
+	culprit, _ := q.Enqueue(ctx, nil, 2, "k", nil)
 	for range 2 { // both were running together when the process died
 		if _, ok, _ := q.claim(ctx); !ok {
 			t.Fatal("no job to claim")
@@ -474,7 +474,7 @@ func TestCrashIsCountedOnlyAgainstTheJobThatWasRunningAlone(t *testing.T) {
 	for range 3 { // from now the suspect runs alone, so each crash is its own
 		j, ok, _ := q.claim(ctx)
 		if !ok || j.ID != culprit {
-			t.Fatalf("claimed %v %v, want the first job alone", j.ID, ok)
+			t.Fatalf("claimed %v %v, want the newest document's job alone", j.ID, ok)
 		}
 		if _, ok, _ := q.claim(ctx); ok {
 			t.Fatal("a second job started beside a suspect one")
@@ -561,10 +561,10 @@ func TestPruneDoneDropsFailedJobsAfterThirtyDays(t *testing.T) {
 func TestNothingStartsWhileAJobMarkedToRunAloneIsDueOrRunning(t *testing.T) {
 	q := setup(t, 3)
 	ctx := context.Background()
-	other, _ := q.Enqueue(ctx, nil, 1, "k", nil)
-	alone, _ := q.Enqueue(ctx, nil, 2, "k", map[string]bool{"solo": true})
+	other, _ := q.Enqueue(ctx, nil, 2, "k", nil)
+	alone, _ := q.Enqueue(ctx, nil, 1, "k", map[string]bool{"solo": true})
 
-	// The job queued first is held back while the solo one is due.
+	// The newer document's job is held back while the solo one is due.
 	j, ok, err := q.claim(ctx)
 	if err != nil || !ok || j.ID != alone {
 		t.Fatalf("claimed %v %v %v, want the solo job first", j.ID, ok, err)

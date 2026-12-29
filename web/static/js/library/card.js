@@ -250,5 +250,15 @@ export function patchRow(d) {
   }
 }
 
+// A paper that began to be read, or went back to the queue: only its words change, and no list is read again.
+export function patchTurn({ id, step, queued }) {
+  for (const el of T.lib?.querySelectorAll(`.l-card[data-id="${id}"]`) || []) {
+    const said = el.querySelector('.l-card-step');
+    if (!said || el.drawn.said !== undefined) continue;
+    Object.assign(el.drawn.doc, { step, queued });
+    said.textContent = stepLabel(el.drawn.doc);
+  }
+}
+
 // Told of every change of a paper, for those that have left the page and will be drawn again.
 export const patched = new Set();

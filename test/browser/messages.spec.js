@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails, SOON } = require('./support/helpers');
+const { openDetails, settled, SOON } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
@@ -699,5 +699,43 @@ test.describe('with a link that is shown once', () => {
       await expect(page.locator('.toast:not(.leaving)')).toHaveCount(3);
       await expect.poll(covered).toEqual([]);
     });
+  }
+});
+
+// An open settings panel once it has stopped growing, and the messages that may then stand over it.
+async function panelOpen(page, size, route) {
+  await page.setViewportSize(size);
+  await page.goto(route);
+  const panel = page.locator('.spanel:not(.leaving):not(.unseen)');
+  await expect(panel.locator('.body:not(.coming)')).toBeVisible();
+  const rect = async () => (await settled(page), panel.boundingBox());
+  return { panel, rect };
+}
+const say = (page, ...texts) => page.evaluate(async (list) => {
+  const { toast, clearToasts } = await window.appModule('toast.js');
+  if (!list.length) clearToasts();
+  else list.forEach((text, i) => toast(text, i ? { action: { label: 'Open', fn: () => {} } } : { undo: () => {} }));
+}, texts);
+
+test('on a laptop a short panel stays on the screen under three messages', async ({ page }) => {
+  for (const route of ['/#/settings/ai', '/#/settings/claude']) {
+    const { panel, rect } = await panelOpen(page, { width: 1512, height: 792 }, route);
+    await page.evaluate(async () => {
+      const { toast } = await window.appModule('toast.js');
+      toast('A long job is running', { sticky: true });
+      toast('The collection was renamed', { undo: () => {} });
+      toast('Something else was said', { action: { label: 'Open', fn: () => {} } });
+    });
+    await expect.poll(async () => {
+      const { y, height } = await rect();
+      const lowest = Math.max(...await Promise.all((await page.locator('.toast:not(.leaving)').all()).map(async (t) => {
+        const box = await t.boundingBox();
+        return box.y + box.height;
+      })));
+      return [y >= lowest, y + height <= 792];
+    }, route).toEqual([true, true]);
+    await panel.locator('.panel-top .close').click();
+    await expect(panel).toHaveCount(0);
+    await say(page);
   }
 });

@@ -32,6 +32,8 @@ export function fit(view) {
   const zoom = zoomOf(view.face);
   const to = place(view.size(), zoom);
   Object.assign(view.shell.style, px(to));
+  // The stylesheet moves the panel down from here to clear the messages.
+  view.shell.style.setProperty('--panel-top', `${to.top}px`);
   Object.assign(view.face.style, { width: `${to.width / zoom}px`, height: `${to.height / zoom}px` });
   return to;
 }

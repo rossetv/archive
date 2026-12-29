@@ -11,7 +11,7 @@
 .sboard.sb-flight, .spanel.sb-flight, .sb-stage .sb-flight { display: contents; }
 .sb-stage .flying { position: fixed; z-index: 22; pointer-events: none; transform-origin: 50% 50%; }
 /* A message stands at the top over an open panel, which starts below it: nothing in the panel is ever under one. */
-html:has(.toasts > .toast:not(.leaving)) .spanel:not(.leaving) { margin-top: max(0px, var(--toasts-room, 0px) - 76px); max-height: calc(100dvh - max(76px, var(--toasts-room, 0px)) - 24px); }
+html:has(.toasts > .toast:not(.leaving)) .spanel:not(.leaving) { margin-top: max(0px, var(--toasts-room, 0px) - var(--panel-top, 76px)); max-height: calc(100dvh - max(var(--panel-top, 76px), var(--toasts-room, 0px)) - 24px); }
 .spanel > .content { max-height: 100%; }
 /* The tile's own look, over the panel while the one becomes the other. */
 .spanel .tile.shade { position: absolute; top: 0; left: 0; background: none; box-shadow: none; transform: none; transition: none; }

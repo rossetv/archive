@@ -50,6 +50,7 @@ jobs:
         id: look
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ github.event.before }}
         run: node scripts/tested.mjs
 
   # The Go tests, in parts that run side by side.

@@ -11,7 +11,9 @@ const answers = () => ({
   pushed: { tree: { sha: 'tree' }, parents: [{ sha: 'before' }, { sha: 'head' }] },
   tip: { tree: { sha: 'tree' } },
   compared: { merge_base_commit: { sha: 'before' }, files: [{ filename: 'web/static/app.js' }] },
-  runs: [{ run_number: 3, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: 'head', path: '.github/workflows/ci.yml', repository: { full_name: repo }, head_repository: { full_name: repo } }],
+  runs: [{ id: 30, run_number: 3, status: 'completed', conclusion: 'success', event: 'pull_request', head_sha: 'head', path: '.github/workflows/ci.yml', repository: { full_name: repo }, head_repository: { full_name: repo } }],
+  jobs: [{ name: 'go tests (rest)', conclusion: 'success' }, { name: 'browser (webkit-phone 1/2)', conclusion: 'success' }, { name: 'merge', conclusion: 'skipped' }],
+  old: 'before',
 });
 
 const ask = (change) => {
@@ -23,11 +25,12 @@ const ask = (change) => {
     'git/commits/head': given.tip,
     'compare/before...head': given.compared,
     'actions/workflows/ci.yml/runs?head_sha=head&event=pull_request&per_page=100': { workflow_runs: given.runs },
+    'actions/runs/30/jobs?per_page=100': { jobs: given.jobs, total_count: given.total ?? given.jobs?.length },
   };
   return proof(async (path) => {
     if (!paths[path]) throw new Error(`GitHub answered 404 to ${path}`);
     return paths[path];
-  }, repo, sha);
+  }, repo, sha, given.old);
 };
 
 test('a merge of the tree a run passed is proven', async () => {
@@ -54,6 +57,11 @@ const doubts = {
   'a run under way': (a) => { a.runs.push({ ...a.runs[0], run_number: 2, status: 'in_progress', conclusion: null }); },
   'a run of another event': (a) => { a.runs[0].event = 'workflow_dispatch'; },
   'a run of a fork': (a) => { a.runs[0].head_repository.full_name = 'other/thing'; },
+  'browser tests that were skipped': (a) => { a.jobs[1].conclusion = 'skipped'; },
+  'no Go tests in the run': (a) => { a.jobs.shift(); },
+  'a list of jobs cut short': (a) => { a.total = 101; },
+  'a commit that does not stand on main': (a) => { a.old = 'other'; },
+  'not knowing what main was': (a) => { a.old = ''; },
   'an answer with a part missing': (a) => { delete a.compared.files; },
   'an API error': (a) => { a.tip = null; },
 };

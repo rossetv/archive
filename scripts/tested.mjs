@@ -12,8 +12,8 @@ const need = (proven, otherwise) => {
 const same = (a, b) => typeof a === 'string' && a !== '' && a === b;
 
 // Resolves to the number of the pull request whose run proves it, and rejects with what is not proven.
-// get takes a path below the repository's in GitHub's API.
-export async function proof(get, repo, sha) {
+// get takes a path below the repository's in GitHub's API; old is what main was before the push.
+export async function proof(get, repo, sha, old) {
   const merged = (await get(`commits/${sha}/pulls?per_page=100`))
     .filter((pull) => pull.merged_at && same(pull.merge_commit_sha, sha) && pull.base.ref === 'main');
   need(merged.length === 1, 'the commit is not the merge of one pull request');
@@ -27,6 +27,7 @@ export async function proof(get, repo, sha) {
 
   // With main's tip before the merge already in the head, merging the two, as the run did, gives the head's tree.
   const before = pushed.parents[0].sha;
+  need(same(before, old), 'the commit does not stand on what main was before the push');
   const compared = await get(`compare/${before}...${head}`);
   need(same(compared.merge_base_commit.sha, before), "the pull request's head did not have all of main");
   need(compared.files.length < 300, 'too many files changed to list them all');
@@ -41,10 +42,17 @@ export async function proof(get, repo, sha) {
     'the run found is not the one asked for');
   need(same(last.repository?.full_name, repo) && same(last.head_repository?.full_name, repo), 'the run is from a fork');
   need(last.conclusion === 'success', `the last CI run for the head of the pull request ended in ${last.conclusion}`);
+  // A run is a success, too, when its tests were skipped.
+  const { jobs, total_count: total } = await get(`actions/runs/${last.id}/jobs?per_page=100`);
+  need(jobs.length === total, 'too many jobs to list them all');
+  for (const kind of ['go tests (', 'browser (']) {
+    const tests = jobs.filter((job) => job.name.startsWith(kind));
+    need(tests.length && tests.every((job) => job.conclusion === 'success'), `not every "${kind}…)" passed in that run`);
+  }
   return pull.number;
 }
 
-async function main({ GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_TOKEN, GITHUB_OUTPUT }) {
+async function main({ BEFORE, GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_TOKEN, GITHUB_OUTPUT }) {
   const get = async (path) => {
     const answer = await fetch(`${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/${path}`, {
       headers: { Authorization: `Bearer ${GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
@@ -55,7 +63,7 @@ async function main({ GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GITHUB_TOKE
   };
   let tested = false;
   try {
-    const pull = await proof(get, GITHUB_REPOSITORY, GITHUB_SHA);
+    const pull = await proof(get, GITHUB_REPOSITORY, GITHUB_SHA, BEFORE);
     console.log(`Pull request #${pull} passed CI on this very tree: it is not tested again.`);
     tested = true;
   } catch (error) {

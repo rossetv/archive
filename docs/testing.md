@@ -80,7 +80,7 @@ cd test/browser && node library-many.perf.js <commit>
 
 ## In CI
 
-A merge into `main` goes straight to building the image when CI has already passed on the very same tree: the Go and browser tests are skipped, and `scripts/tested.mjs` says what it needs to be sure of that. A direct push, the weekly run, and a merge that changes a file the Go caches are keyed on run everything.
+A merge into `main` goes straight to building the image when CI has already passed on the very same tree: the Go and browser tests are skipped, and `scripts/tested.mjs` says what it needs to be sure of that. A direct push, the weekly run, a run started by hand, and a merge that changes a file the Go caches are keyed on run everything.
 
 GitHub runs the browser tests in several jobs for each browser and screen size. `test/browser/legs.js` shares the spec files out among them by how long each took, as `times.json` records it, and keeps files that start the same kind of stand-in together; a new file runs too. When one browser job takes clearly longer than the rest, run `node test/browser/times.js <run id> <run id>` with the ids of two or more green runs of pull requests, and commit the new `times.json`. Some of GitHub's machines are a third faster than others, and more than one run lets the script take that out. The script needs a recent [GitHub CLI](https://cli.github.com), signed in. How many jobs each browser and screen size gets is set by hand in `.github/workflows/ci.yml`.
 

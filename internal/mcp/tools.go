@@ -1473,7 +1473,7 @@ func (t *tools) restore(ctx context.Context, in idIn) (any, error) {
 	if res != nil || err != nil {
 		return res, err
 	}
-	if err := t.Store.RestoreRecorded(ctx, t.p, in.ID); err != nil {
+	if err := t.Store.Restore(ctx, t.p, in.ID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			if d, e := t.Store.Get(ctx, t.p, in.ID); e == nil && !d.InTrash {
 				return nil, badInput("it is not in the Trash")

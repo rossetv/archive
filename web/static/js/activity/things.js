@@ -10,6 +10,8 @@ export { colour };
 // What the letterbox says at each step the server counts.
 export const STEPS = ['Just arrived', 'Reading it', 'Working out what it is', 'Putting it away'];
 const OUT = ['62%', '38%', '16%', '3%'];
+// The words for a paper still on its way.
+export const stepSays = (d) => (d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
 
 // A time of today, else the day: "Yesterday", a weekday, or the date.
 export function shortWhen(iso, now = new Date()) {
@@ -60,7 +62,7 @@ export function card(doc, press, { when = shortWhen(doc.added_at) } = {}) {
   const inside = [sheet(doc),
     h('span', { class: 'dk-cap' },
       h('b', null, h('bdi', null, (!coming && doc.title) || doc.file)),
-      h('small', null, coming ? STEPS[doc.step ?? 1] : [folder(doc.collection, 'mark'), when]))];
+      h('small', null, coming ? stepSays(doc) : [folder(doc.collection, 'mark'), when]))];
   return press ? h('button', { type: 'button', ...attrs, onclick: press }, inside) : h('div', attrs, inside);
 }
 

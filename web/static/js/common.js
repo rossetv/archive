@@ -40,7 +40,7 @@ export function viaText(v) {
 export const STEPS = ['Arrived', 'Reading text', 'Classifying', 'Indexing'];
 
 // A document still being read has no step yet; that is the reading step.
-export const stepLabel = (d) => STEPS[d.step ?? 1];
+export const stepLabel = (d) => (d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
 
 export function steps(n) {
   const at = Math.min(Math.max(n ?? 1, 0), STEPS.length - 1);

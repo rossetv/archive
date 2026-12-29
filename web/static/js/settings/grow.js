@@ -35,7 +35,9 @@ export function fit(view) {
   Object.assign(view.shell.style, px(to));
   // The stylesheet moves the panel down from here to clear the messages.
   view.shell.style.setProperty('--panel-top', `${to.top}px`);
-  Object.assign(view.face.style, { width: `${to.width / zoom}px`, height: `${to.height / zoom}px` });
+  // A phone's panel is as wide as the window, but nothing shows in the room the page keeps for its scrollbar.
+  const width = Math.min(to.width, document.documentElement.getBoundingClientRect().width);
+  Object.assign(view.face.style, { width: `${width / zoom}px`, height: `${to.height / zoom}px` });
   return to;
 }
 
@@ -105,6 +107,8 @@ export function grow(view, tile) {
   // What flies is hidden on the tile, and so in its copy.
   const land = fly(view, tile, view.face, box(view.shell), OPEN_MS, `sboard t-${view.area}`);
   const to = stands(view.shell);
+  // At its last height from the start, or a field given the keyboard meanwhile is scrolled to as if there were no room.
+  view.face.style.maxHeight = `${box(view.shell).height / zoomOf(view.face)}px`;
   const { root, g } = ghost(tile);
   view.shell.append(root);
   tile.classList.add('away');
@@ -119,6 +123,7 @@ export function grow(view, tile) {
     view.land = () => {};
     for (const a of anims) a.finish();
     root.remove();
+    view.face.style.maxHeight = '';
     land();
   };
   anims[0].finished.then(() => view.land(), () => {});

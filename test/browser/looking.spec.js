@@ -173,8 +173,9 @@ test('a look the mouse began ends as the keyboard leaves the answer both were on
   const answer = button(bar(page), ON_TWO); // the last of them
   await answer.hover();
   await expect(label(page)).toHaveText('Page 2 of 3');
-  await bar(page).locator('.rv-q').focus();
-  for (let i = 0; i < 8 && !await answer.evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(tab);
+  // From below, past no other answer.
+  await button(bar(page), 'Skip').focus();
+  for (let i = 0; i < 8 && !await answer.evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(`Shift+${tab}`);
   await expect(answer).toBeFocused();
   await page.mouse.move(0, 0);
   // The page is given back a moment after the mouse has left; here it stays, which nothing says.

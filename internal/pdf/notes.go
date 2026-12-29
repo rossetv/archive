@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 
@@ -36,13 +37,37 @@ func addNotes(p pdfium.Pdfium, pg requests.Page) (err error) {
 		return err
 	}
 	defer done()
-	// Flatten would draw a link's frame, and a note meant for paper only.
+	shown := false
 	for i := range count.Count {
-		if err := hideUnshown(p, pg, i); err != nil {
+		s, err := prepare(p, pg, i)
+		if err != nil {
 			return err
 		}
+		shown = shown || s
+	}
+	// Flattening parses the page again, which a very dense one does not survive.
+	if !shown {
+		return nil
+	}
+	if err := ownBoxes(p, pg); err != nil {
+		return err
 	}
 	_, err = p.FPDFPage_Flatten(&requests.FPDFPage_Flatten{Page: pg, Usage: requests.FPDFPage_FlattenUsageNormalDisplay})
+	return err
+}
+
+// ownBoxes writes the page's size into its own dictionary: flatten reads no
+// inherited box, and takes US Letter for one it does not find.
+func ownBoxes(p pdfium.Pdfium, pg requests.Page) error {
+	got, err := p.FPDF_GetPageBoundingBox(&requests.FPDF_GetPageBoundingBox{Page: pg})
+	if err != nil {
+		return err
+	}
+	r := got.Rect
+	if _, err := p.FPDFPage_SetMediaBox(&requests.FPDFPage_SetMediaBox{Page: pg, Left: r.Left, Bottom: r.Bottom, Right: r.Right, Top: r.Top}); err != nil {
+		return err
+	}
+	_, err = p.FPDFPage_SetCropBox(&requests.FPDFPage_SetCropBox{Page: pg, Left: r.Left, Bottom: r.Bottom, Right: r.Right, Top: r.Top})
 	return err
 }
 
@@ -82,24 +107,46 @@ func fillFields(p pdfium.Pdfium, pg requests.Page) (done func(), err error) {
 	}, nil
 }
 
-func hideUnshown(p pdfium.Pdfium, pg requests.Page, index int) error {
+// prepare readies an annotation for flatten and reports whether a reader shows
+// it. Flatten would draw a link's frame, and a note meant for paper only.
+func prepare(p pdfium.Pdfium, pg requests.Page, index int) (shown bool, err error) {
 	got, err := p.FPDFPage_GetAnnot(&requests.FPDFPage_GetAnnot{Page: pg, Index: index})
 	if err != nil {
-		return nil // an entry that is no annotation is not drawn either
+		return false, nil // an entry that is no annotation is not drawn either
 	}
-	defer func() { _, _ = p.FPDFPage_CloseAnnot(&requests.FPDFPage_CloseAnnot{Annotation: got.Annotation}) }()
-	kind, err := p.FPDFAnnot_GetSubtype(&requests.FPDFAnnot_GetSubtype{Annotation: got.Annotation})
+	a := got.Annotation
+	defer func() { _, _ = p.FPDFPage_CloseAnnot(&requests.FPDFPage_CloseAnnot{Annotation: a}) }()
+	kind, err := p.FPDFAnnot_GetSubtype(&requests.FPDFAnnot_GetSubtype{Annotation: a})
+	if err != nil {
+		return false, err
+	}
+	flags, err := p.FPDFAnnot_GetFlags(&requests.FPDFAnnot_GetFlags{Annotation: a})
+	if err != nil {
+		return false, err
+	}
+	if kind.Subtype == enums.FPDF_ANNOT_SUBTYPE_LINK || flags.Flags&enums.FPDF_ANNOT_FLAG_NOVIEW != 0 {
+		_, err = p.FPDFAnnot_SetFlags(&requests.FPDFAnnot_SetFlags{Annotation: a, Flags: flags.Flags | enums.FPDF_ANNOT_FLAG_HIDDEN})
+		return false, err
+	}
+	// Flatten skips these two by itself.
+	if kind.Subtype == enums.FPDF_ANNOT_SUBTYPE_POPUP || flags.Flags&enums.FPDF_ANNOT_FLAG_HIDDEN != 0 {
+		return false, nil
+	}
+	return true, setState(p, a)
+}
+
+// setState names the appearance of a box that does not say which it stands in:
+// flatten would take the first, ticked or not.
+func setState(p pdfium.Pdfium, a references.FPDF_ANNOTATION) error {
+	has, err := p.FPDFAnnot_HasKey(&requests.FPDFAnnot_HasKey{Annotation: a, Key: "AS"})
+	if err != nil || has.HasKey {
+		return err
+	}
+	v, err := p.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: "V"})
 	if err != nil {
 		return err
 	}
-	flags, err := p.FPDFAnnot_GetFlags(&requests.FPDFAnnot_GetFlags{Annotation: got.Annotation})
-	if err != nil {
-		return err
-	}
-	if kind.Subtype != enums.FPDF_ANNOT_SUBTYPE_LINK && flags.Flags&enums.FPDF_ANNOT_FLAG_NOVIEW == 0 {
-		return nil
-	}
-	_, err = p.FPDFAnnot_SetFlags(&requests.FPDFAnnot_SetFlags{Annotation: got.Annotation, Flags: flags.Flags | enums.FPDF_ANNOT_FLAG_HIDDEN})
+	_, err = p.FPDFAnnot_SetStringValue(&requests.FPDFAnnot_SetStringValue{Annotation: a, Key: "AS", Value: cmp.Or(v.Value, "Off")})
 	return err
 }
 

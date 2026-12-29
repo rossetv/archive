@@ -7,9 +7,15 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"maps"
+	"os"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/klippa-app/go-pdfium/requests"
 )
 
 // annot is an annotation on notedPDF's page. Its appearance, if it has one,
@@ -17,11 +23,13 @@ import (
 type annot struct {
 	dict, appearance string
 	x, y, w, h       int
+	// states are the named appearances of a box, in place of appearance.
+	states map[string]string
 }
 
 // freeText is a note typed onto the page.
 func freeText(text string, x, y int) annot {
-	return annot{"/Subtype /FreeText /Contents (" + text + ")", "BT /F1 18 Tf 2 5 Td (" + text + ") Tj ET", x, y, 200, 24}
+	return annot{"/Subtype /FreeText /Contents (" + text + ")", "BT /F1 18 Tf 2 5 Td (" + text + ") Tj ET", x, y, 200, 24, nil}
 }
 
 // noted is what notedPDF makes its file from.
@@ -33,6 +41,9 @@ type noted struct {
 	form string
 	// inherit leaves the page's resources to the page tree.
 	inherit bool
+	// tree is more entries of the page tree; bare leaves the page's size to it.
+	tree string
+	bare bool
 }
 
 // notedPDF is one 612x792 page with annotations.
@@ -44,12 +55,22 @@ func notedPDF(n noted, annots ...annot) []byte {
 		id := 6 + len(objs)
 		refs += fmt.Sprintf("%d 0 R ", id)
 		ap := ""
+		var forms []string
 		if a.appearance != "" {
 			ap = fmt.Sprintf("/AP << /N %d 0 R >>", id+1)
+			forms = []string{a.appearance}
+		}
+		if a.states != nil {
+			ap = "/AP << /N <<"
+			for _, name := range slices.Sorted(maps.Keys(a.states)) {
+				forms = append(forms, a.states[name])
+				ap += fmt.Sprintf(" /%s %d 0 R", name, id+len(forms))
+			}
+			ap += " >> >>"
 		}
 		objs = append(objs, fmt.Sprintf("<< /Type /Annot /Rect [%d %d %d %d] %s %s >>", a.x, a.y, a.x+a.w, a.y+a.h, a.dict, ap))
-		if a.appearance != "" {
-			objs = append(objs, stream(fmt.Sprintf("/Type /XObject /Subtype /Form /BBox [0 0 %d %d] %s", a.w, a.h, cmp.Or(n.form, res)), a.appearance))
+		for _, f := range forms {
+			objs = append(objs, stream(fmt.Sprintf("/Type /XObject /Subtype /Form /BBox [0 0 %d %d] %s", a.w, a.h, cmp.Or(n.form, res)), f))
 		}
 	}
 	catalog, page, tree := n.catalog, res, ""
@@ -59,11 +80,15 @@ func notedPDF(n noted, annots ...annot) []byte {
 	if n.inherit {
 		page, tree = "", res
 	}
+	media := "/MediaBox [0 0 612 792]"
+	if n.bare {
+		media = ""
+	}
 	return build(append([]string{
 		"<< /Type /Catalog /Pages 2 0 R " + catalog + " >>",
-		"<< /Type /Pages /Kids [4 0 R] /Count 1 " + tree + " >>",
+		"<< /Type /Pages /Kids [4 0 R] /Count 1 " + tree + " " + n.tree + " >>",
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Annots [%s] %s %s >>", refs, page, n.page),
+		fmt.Sprintf("<< /Type /Page /Parent 2 0 R %s /Contents 5 0 R /Annots [%s] %s %s >>", media, refs, page, n.page),
 		stream("", n.content),
 	}, objs...), "")
 }
@@ -134,15 +159,15 @@ func TestWhatIsAddedToAPageIsDrawnReadAndFound(t *testing.T) {
 		text    string // that it adds to the page
 	}{
 		"typed note": {"", freeText("12 March 2025", 300, 400), "12 March 2025"},
-		"stamp": {"", annot{"/Subtype /Stamp", "BT /F1 18 Tf 2 5 Td (PAID IN FULL) Tj ET", 300, 400, 200, 24},
+		"stamp": {"", annot{"/Subtype /Stamp", "BT /F1 18 Tf 2 5 Td (PAID IN FULL) Tj ET", 300, 400, 200, 24, nil},
 			"PAID IN FULL"},
 		"filled field": {"/AcroForm << /Fields [%s] >>",
-			annot{"/Subtype /Widget /FT /Tx /T (name) /V (Jane Example)", "BT /F1 18 Tf 2 5 Td (Jane Example) Tj ET", 300, 400, 200, 24},
+			annot{"/Subtype /Widget /FT /Tx /T (name) /V (Jane Example)", "BT /F1 18 Tf 2 5 Td (Jane Example) Tj ET", 300, 400, 200, 24, nil},
 			"Jane Example"},
 		"filled field without appearance": {"/AcroForm << /Fields [%s] /NeedAppearances true /DR << /Font << /Helv 3 0 R >> >> /DA (/Helv 18 Tf 0 g) >>",
-			annot{"/Subtype /Widget /FT /Tx /T (name) /V (Jane Example) /DA (/Helv 18 Tf 0 g)", "", 300, 400, 200, 24},
+			annot{"/Subtype /Widget /FT /Tx /T (name) /V (Jane Example) /DA (/Helv 18 Tf 0 g)", "", 300, 400, 200, 24, nil},
 			"Jane Example"},
-		"highlight over text": {"", annot{"/Subtype /Highlight", "1 1 0 rg 0 0 100 24 re f", 300, 400, 100, 24}, ""},
+		"highlight over text": {"", annot{"/Subtype /Highlight", "1 1 0 rg 0 0 100 24 re f", 300, 400, 100, 24, nil}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := open(t, e, notedPDF(noted{content: line, catalog: n.catalog}, n.a))
@@ -170,11 +195,11 @@ func TestWhatAReaderDoesNotShowStaysUnshown(t *testing.T) {
 	const box = "q 2 w 1 1 198 22 re S Q BT /F1 18 Tf 2 5 Td (unseen) Tj ET"
 	e := newEngine(t, time.Minute)
 	for name, a := range map[string]annot{
-		"link":              {"/Subtype /Link /Border [0 0 2] /C [1 0 0]", box, 300, 400, 200, 24},
-		"popup":             {"/Subtype /Popup /Open true", box, 300, 400, 200, 24},
-		"hidden note":       {"/Subtype /FreeText /F 2", box, 300, 400, 200, 24},
-		"note not for view": {"/Subtype /FreeText /F 36", box, 300, 400, 200, 24},
-		"empty appearance":  {"/Subtype /Widget /FT /Sig /T (s)", "% DSBlank", 300, 400, 200, 24},
+		"link":              {"/Subtype /Link /Border [0 0 2] /C [1 0 0]", box, 300, 400, 200, 24, nil},
+		"popup":             {"/Subtype /Popup /Open true", box, 300, 400, 200, 24, nil},
+		"hidden note":       {"/Subtype /FreeText /F 2", box, 300, 400, 200, 24, nil},
+		"note not for view": {"/Subtype /FreeText /F 36", box, 300, 400, 200, 24, nil},
+		"empty appearance":  {"/Subtype /Widget /FT /Sig /T (s)", "% DSBlank", 300, 400, 200, 24, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			d := open(t, e, notedPDF(noted{content: line}, a))
@@ -208,7 +233,7 @@ func TestASeeThroughHighlightLeavesThePaperWhite(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			img := picture(t, open(t, e, notedPDF(noted{content: line, form: form},
-				annot{"/Subtype /Highlight", "/G gs 1 1 0 rg 0 0 100 24 re f", 50, 700, 100, 24})))
+				annot{"/Subtype /Highlight", "/G gs 1 1 0 rg 0 0 100 24 re f", 50, 700, 100, 24, nil})))
 			if inked(img, 300, 100, 100, 100) {
 				t.Error("the empty paper is not white")
 			}
@@ -252,7 +277,7 @@ func TestANoteLeavesTheRestOfThePageInPlace(t *testing.T) {
 }
 
 func TestAStampedScanCountsAsAPicture(t *testing.T) {
-	a := annot{"/Subtype /Stamp", "q 612 0 0 792 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q", 0, 0, 612, 792}
+	a := annot{"/Subtype /Stamp", "q 612 0 0 792 0 0 cm BI /W 1 /H 1 /CS /G /BPC 8 ID \x80 EI Q", 0, 0, 612, 792, nil}
 	d := open(t, newEngine(t, time.Minute), notedPDF(noted{}, a))
 	got, err := d.HasImage(context.Background(), 1)
 	if err != nil || !got {
@@ -284,5 +309,82 @@ func TestAHyphenAtTheEndOfALineIsKeptAndFound(t *testing.T) {
 		if err != nil || !ok || y > 0.12 {
 			t.Errorf("find %q = %v at %v, %v", value, ok, y, err)
 		}
+	}
+}
+
+// PDFium's flatten reads only the page's own boxes.
+func TestANoteLeavesThePageItsSize(t *testing.T) {
+	e := newEngine(t, time.Minute)
+	const a4 = "/MediaBox [0 0 595 842]"
+	for name, n := range map[string]noted{
+		"inherited A4":          {tree: a4, bare: true},
+		"inherited landscape":   {tree: "/MediaBox [0 0 842 595]", bare: true},
+		"inherited and rotated": {tree: a4, bare: true, page: "/Rotate 270"},
+		"inherited crop box":    {tree: "/CropBox [0 300 400 792]"},
+		"crop box beyond":       {page: "/CropBox [-50 -50 700 850]"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			n.content = "BT /F1 18 Tf 50 400 Td (Water bill) Tj ET"
+			shown := annot{dict: "/Subtype /Square", appearance: "q Q", x: 100, y: 450, w: 50, h: 50}
+			with, without := picture(t, open(t, e, notedPDF(n, shown))), picture(t, open(t, e, notedPDF(n)))
+			if with.Bounds() != without.Bounds() {
+				t.Fatalf("size %v, without the note %v", with.Bounds(), without.Bounds())
+			}
+			if !reflect.DeepEqual(with, without) {
+				t.Error("the picture changed")
+			}
+		})
+	}
+}
+
+func TestABoxIsDrawnInTheStateItStandsIn(t *testing.T) {
+	const tick, blank = "0 0 24 24 re f", "% nothing"
+	e := newEngine(t, time.Minute)
+	for name, c := range map[string]struct {
+		dict   string
+		states map[string]string
+		ticked bool
+	}{
+		"off":                     {"/V /Off", map[string]string{"Yes": tick}, false},
+		"no value":                {"", map[string]string{"Yes": tick}, false},
+		"off, ticked state first": {"/V /Off", map[string]string{"1": tick, "Off": "0 0 1 1 re f"}, false},
+		"ticked":                  {"/V /Yes /AS /Yes", map[string]string{"Yes": tick, "Off": blank}, true},
+		"ticked, state unsaid":    {"/V /Yes", map[string]string{"Yes": tick, "Off": blank}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			box := annot{dict: "/Subtype /Widget /FT /Btn /T (agree) " + c.dict, states: c.states, x: 300, y: 400, w: 24, h: 24}
+			d := open(t, e, notedPDF(noted{content: line, catalog: "/AcroForm << /Fields [%s] >>"}, box))
+			if got := inked(picture(t, d), 306, 406, 12, 12); got != c.ticked {
+				t.Errorf("ticked = %v", got)
+			}
+		})
+	}
+}
+
+// Flattening parses the page a second time, which a very dense page does not
+// survive.
+func TestAPageWithNothingToShowIsNotFlattened(t *testing.T) {
+	w := worker{open: os.Open}
+	if err := w.start(New().cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(write(t, notedPDF(noted{content: line},
+		annot{dict: "/Subtype /Link", x: 300, y: 400, w: 200, h: 24},
+		annot{dict: "/Subtype /FreeText /F 2", x: 300, y: 500, w: 200, h: 24})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	doc, err := w.load(&source{File: f})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: 0}}
+	if err := addNotes(w.inst, pg); err != nil {
+		t.Fatal(err)
+	}
+	left, err := w.inst.FPDFPage_GetAnnotCount(&requests.FPDFPage_GetAnnotCount{Page: pg})
+	if err != nil || left.Count != 2 {
+		t.Errorf("annotations left = %v, %v; flattening takes them off the page", left, err)
 	}
 }

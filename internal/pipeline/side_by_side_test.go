@@ -368,3 +368,12 @@ func TestAStopEndsTheWaitForAPlaceToDraw(t *testing.T) {
 		t.Errorf("%d pages drawn without a place", n)
 	}
 }
+
+func TestAnAnsweredCallHoldsNoPicturesWhileItWaitsToBeCollected(t *testing.T) {
+	t.Parallel()
+	calls := &sideBySide{done: make(chan pageCall, 1), limit: 1}
+	calls.run(pageCall{imgs: [][]byte{{1}}, release: func() {}}, func(func()) error { return nil })
+	if c := <-calls.done; c.imgs != nil {
+		t.Error("the pictures are still held, though their place was given up")
+	}
+}

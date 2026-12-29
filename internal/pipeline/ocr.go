@@ -99,6 +99,7 @@ func (s *sideBySide) run(c pageCall, call func(started func()) error) {
 			c.panicked = recover()
 			// A refused batch is kept, to be asked for again page by page.
 			if !refusedPage(c.err) {
+				c.imgs = nil
 				c.release()
 			}
 			begun()

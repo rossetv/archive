@@ -114,7 +114,7 @@ func TestAnIDIsNotReadOutOfAPaymentCardsNumber(t *testing.T) {
 	}
 }
 
-func TestAnIDInsideAnIBANIsFoundOnlyAsTheNumberAtItsEnd(t *testing.T) {
+func TestAnIDInsideAnIBANIsFoundOnlyAsItsAccountNumber(t *testing.T) {
 	const german, british = "DE35 0000 0012 3456 7890 12", "GB65 ACME 0000 0012 3456 78"
 	for _, c := range []struct {
 		text, known string
@@ -130,6 +130,12 @@ func TestAnIDInsideAnIBANIsFoundOnlyAsTheNumberAtItsEnd(t *testing.T) {
 		{"Pay to " + german + ", customer 3456 7890", "3456 7890", true},
 		{german + " 2026-01", "7890 12 2026", true},
 		{"DE36 0000 0012 3456 7890 12", "3456 7890", true}, // its check digits fail
+		{"HU47 1111 2222 3333 4444 0000 0000", "11112222-33334444", true},
+		{"HU84 1111 2222 3333 4444 5555 6666", "11112222-33334444", false}, // a longer number
+		{"HU47 1111 2222 3333 4444 0000 0000", "2222 3333", false},
+		{"IS31 0111 2200 3333 5555 6666 77", "0111-22-003333", true},
+		{"MU21 ACME 0011 2222 3333 4444 000M UR", "222233334444", true},
+		{"SC50 ACME 0011 2222 3333 4444 5555 SCR", "2222 3333 4444 5555", true},
 	} {
 		if got := Printed(c.text, c.known); got != c.want {
 			t.Errorf("Printed(%q, %q) = %v", c.text, c.known, got)

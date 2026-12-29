@@ -250,12 +250,19 @@ func printedIBANs(text string) (out []group) {
 	return out
 }
 
+// afterNumber matches the country of an IBAN and what follows the account's number
+// in it, where that is not its end: zeros, the holder's own ID or a currency.
+var afterNumber = regexp.MustCompile(`^(?:HU0{8}|IS.{10}|MU.{6}|SC.{3})$`)
+
 // partOfIBAN reports whether g is some of the characters of one of the IBANs. The
 // end of one is the account's number, unless it is so short that it is only the
 // last of its groups; with apart set it counts as a part too.
 func partOfIBAN(text string, ibans []group, g group, apart bool) bool {
 	return slices.ContainsFunc(ibans, func(i group) bool {
 		inside := g.start >= i.start && g.end <= i.end && g != i
+		if inside && afterNumber.MatchString(Norm(text[i.start:i.start+2]+text[g.end:i.end])) {
+			return false
+		}
 		return inside && (apart || g.end != i.end || utf8.RuneCountInString(Norm(text[g.start:g.end])) <= 6)
 	})
 }

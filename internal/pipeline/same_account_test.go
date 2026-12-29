@@ -112,6 +112,7 @@ func TestAPaperWithOneWritingOfAKnownAccountJoinsIt(t *testing.T) {
 		"a sort code alone":                 {[][]string{{sortIBAN}}, []string{"11-22-33"}, 0, nil},
 		"a sort code that ends an IBAN":     {[][]string{{sixIBAN}}, []string{"11-22-33"}, 0, nil},
 		"a number with another IBAN":        {[][]string{{"12345678", likeIBAN}}, []string{testIBAN}, 0, nil},
+		"a number before an IBAN's end":     {[][]string{{"11112222-33334444"}}, []string{"HU47 1111 2222 3333 4444 0000 0000"}, 1, nil},
 		"digits inside another IBAN":        {[][]string{{"0000 0098"}}, []string{zeroIBAN}, 0, nil},
 		"an IBAN ending as another account": {[][]string{{"0012345678", likeIBAN}}, []string{testIBAN}, 0, nil},
 		"its number apart as well":          {[][]string{{"0012345678", likeIBAN}}, []string{"0012345678"}, 1, nil},

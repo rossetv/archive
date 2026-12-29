@@ -353,8 +353,9 @@ function take(step, data) {
 function readAhead(step) {
   // A locked PDF has no page to fetch.
   if (step.docs[0].pages) fetchAhead(step.docs[0].id);
-  // A failure is left for the visit, which reads it then.
-  if (!step.data) read(step.docs[0].id, R.ctx).then((data) => { if (data && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
+  const mine = R;
+  // A failure is left for the visit, which reads it then. So is an answer that comes after this sitting has ended.
+  if (!step.data) read(step.docs[0].id, mine.ctx).then((data) => { if (R === mine && data && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
 }
 
 // What is on show may have changed or gone since it was read.

@@ -233,6 +233,8 @@ async function fill(p, arg) {
   }
   const dropForm = () => { if (form) p.clean(form.el); form = null; making = false; };
   p.dirty(() => Boolean(form?.el.isConnected && form.typed()));
+  // A press that got no answer is forgotten with the panel.
+  p.dirty(() => doubted.size > 0);
 
   /* ----- questions ----- */
 
@@ -273,6 +275,7 @@ async function fill(p, arg) {
     take(next);
     if (view === 'people' && !known(who)) who = usual();
     drawAll();
+    return true;
   }
 
   const spot = h('div', { class: 'sb-spot' });
@@ -345,7 +348,7 @@ async function fill(p, arg) {
     doubt = h('div', { class: 'notice', role: 'alert' }, icon('warning'),
       h('p', null, h('b', null, 'No answer came back.'), ` What you pressed${names.length ? ` for ${andList(names)}` : ''} may or may not have been saved.`),
       h('div', { class: 'acts' }, act('Try again', () => left.forEach((x) => send(x)), 'small'),
-        act('Show what Archive holds', () => { left.forEach((x) => unwish(x)); again(); }, 'small ghost')));
+        act('Show what Archive holds', async () => { if (await again()) left.forEach((x) => unwish(x)); }, 'small ghost')));
     p.body.before(doubt);
   }
   p.onClose(() => doubt?.remove());

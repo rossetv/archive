@@ -1045,3 +1045,22 @@ test('a refused press leaves the ones pressed after it to be saved', async ({ pa
   await expect(chip(page, b.name)).toHaveAttribute(...pressed(true));
   await expect(panel(page).getByRole('alert')).toHaveText('Not this one.');
 });
+
+test('a press in doubt is kept until the lists are read, and closing asks first', async ({ page, standin, playwright, expectError }) => {
+  const { them, g } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Doubted Person', []), g: await group(api, 'Doubted group') }));
+  expectError(0, `/api/users/${them.id}`);
+  expectError(0, '/api/users');
+  await loseFirst(page, [`/api/users/${them.id}`]);
+  await page.goto(`/#/settings/users/${them.id}`);
+  await chip(page, g.name).click();
+  await expect(again(page)).toBeVisible();
+  await quiet(page);
+  await page.route('**/api/users', (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback()));
+  const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/users'));
+  await panel(page).getByRole('button', { name: 'Show what Archive holds' }).click();
+  await failed;
+  await quiet(page);
+  await expect(again(page)).toBeVisible();
+  await panel(page).locator('.panel-top').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel(page).locator('.asked')).toContainText('Leave without saving?');
+});

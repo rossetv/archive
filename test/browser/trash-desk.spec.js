@@ -42,7 +42,8 @@ test('the Trash leaves the look of the Library as it was', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await trashAs(page);
   await page.goto('/#/library');
-  await expect(page.locator('.l-card').first()).toBeVisible();
+  // The question comes a moment after the papers, which then make room for it.
+  await expect(page.locator('.l-desk-asked')).toBeVisible();
   const before = await looks(page);
   await page.evaluate(() => { location.hash = '#/trash'; });
   await expect(tray(page).locator('.td-p').first()).toBeVisible();

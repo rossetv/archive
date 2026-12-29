@@ -397,7 +397,7 @@ test('a paper brought back from Trash with no answer is not said to have failed'
   await page.goto('/#/library');
   await expect(question(page)).toHaveText('This file is locked');
   await press(page, 'Trash');
-  await expect(toast(page, /moved to Trash$/)).toBeVisible();
+  await expect(toast(page, /is in the Trash until \d+ \w+$/)).toBeVisible();
   await page.route('**/api/documents/*/restore', async (route) => {
     await route.fetch();
     expectError(0, new URL(route.request().url()).pathname);

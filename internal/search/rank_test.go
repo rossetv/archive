@@ -107,7 +107,6 @@ func TestSmallWordsLiftNothing(t *testing.T) {
 		"the mortgage":    1,
 		"The Mortgage of": 1,
 		"die Hypothek":    4,
-		"of the":          1,
 	} {
 		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: q})
 		if err != nil || len(got) == 0 || got[0] != first {
@@ -130,5 +129,70 @@ func TestAShortWordThatMeansSomethingStillLifts(t *testing.T) {
 		if err != nil || len(got) == 0 || got[0] != first {
 			t.Errorf("%q ranked %v, %v; want %d first", q, got, err, first)
 		}
+	}
+}
+
+func TestSmallWordsLiftWhenNothingElseIsTyped(t *testing.T) {
+	d := open(t)
+	filler := strings.Repeat("Nothing else was said. ", 300)
+	write(t, d, func(tx *sql.Tx) {
+		for i, title := range []string{"Ticket from El Al", "Note for Al", "Menu of El Greco", "School report"} {
+			addDoc(t, tx, int64(i)+1, 1, 1, false, title, filler+"el, al, an, le. "+filler)
+		}
+		addDoc(t, tx, 5, 1, 1, false, "Diary", strings.Repeat("el al an le ", 30))
+		for _, q := range []string{
+			`INSERT INTO people (id, name) VALUES (7, 'An Le')`,
+			`INSERT INTO document_people (document_id, person_id) VALUES (4, 7)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	for q, above := range map[string][]int64{
+		"al":    {1, 2},
+		"El Al": {1}, // not what holds only one of the two
+		"an":    {4},
+		"le":    {4},
+		"Le An": {4},
+		"el le": {}, // no title or name holds both
+	} {
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: q})
+		if err != nil || len(got) != 5 {
+			t.Errorf("%q ranked %v, %v", q, got, err)
+			continue
+		}
+		lifted := slices.Sorted(slices.Values(got[:slices.Index(got, 5)]))
+		if !slices.Equal(lifted, above) {
+			t.Errorf("%q lifted %v; want %v", q, lifted, above)
+		}
+	}
+}
+
+func TestASmallWordBesideAnotherLeavesTheLiftingToIt(t *testing.T) {
+	d := open(t)
+	filler := strings.Repeat("Nothing else was said. ", 300)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Letter to Al Quill", filler+filler)
+		addDoc(t, tx, 2, 1, 1, false, "Ricorso al comune", filler+"Quill. "+filler)
+		addDoc(t, tx, 3, 1, 1, false, "Diary", strings.Repeat("Al Quill came by. ", 30))
+	})
+	for _, q := range []string{"Al Quill", "Quill Al"} {
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: q})
+		if err != nil || !slices.Equal(got, []int64{1, 3, 2}) {
+			t.Errorf("%q ranked %v, %v; want the letter, the diary, the appeal", q, got, err)
+		}
+	}
+}
+
+func TestAWordTypedAsOneLiftsATitleThatPrintsItAsTwo(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "Credit card", strings.Repeat("The figures of the month. ", 300))
+		addDoc(t, tx, 2, 1, 1, false, "Diary", strings.Repeat("The credit card came up. ", 30))
+	})
+	got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: "creditcard"})
+	if err != nil || !slices.Equal(got, []int64{1, 2}) {
+		t.Errorf("ranked %v, %v; want the paper named after it first", got, err)
 	}
 }

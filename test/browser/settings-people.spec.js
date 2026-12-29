@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { quiet } = require('./support/session');
+const { boardRead, quiet } = require('./support/session');
 const { noSidewaysScroll } = require('./support/helpers');
 
 // These tests change people and groups, so this file gets a stand-in nothing else uses.
@@ -410,6 +410,7 @@ test('a name saved over somebody else’s change is refused, and can be reloaded
   const sasha = await as(playwright, standin, 'alex', (api) => person(api, 'Sasha', []));
   expectError(409, `/api/users/${sasha.id}`);
   await page.goto(`/#/settings/users/${sasha.id}`);
+  await boardRead(page);
   const name = panel(page).getByRole('textbox', { name: 'Name' });
   await expect(name).toHaveValue('Sasha');
   const { groups } = await read(page.request, '/api/groups');
@@ -982,6 +983,7 @@ test('a press refused because somebody else changed the person is taken off the 
   const { them, mine, theirs } = await as(playwright, standin, 'alex', async (api) => ({ them: await person(api, 'Stale Person', []), mine: await group(api, 'Stale mine'), theirs: await group(api, 'Stale theirs') }));
   expectError(409, `/api/users/${them.id}`);
   await page.goto(`/#/settings/users/${them.id}`);
+  await boardRead(page);
   await expect(chip(page, mine.name)).toBeVisible();
   await as(playwright, standin, 'alex', (api) => patchUser(api, them.id, [theirs.id]));
   await chip(page, mine.name).click();
@@ -1052,6 +1054,7 @@ test('a press in doubt is kept until the lists are read, and closing asks first'
   expectError(0, '/api/users');
   await loseFirst(page, [`/api/users/${them.id}`]);
   await page.goto(`/#/settings/users/${them.id}`);
+  await boardRead(page);
   await chip(page, g.name).click();
   await expect(again(page)).toBeVisible();
   await quiet(page);
@@ -1164,6 +1167,8 @@ test('a refusal after a press that was saved but never answered shows what was s
   await loseFirst(page, [`/api/users/${them.id}`], true);
   await page.goto(`/#/settings/users/${them.id}`);
   await expect(chip(page, a.name)).toBeVisible();
+  // Claude's tile reads the people too, and may come after the panel.
+  await boardRead(page);
   const away = (route) => (route.request().method() === 'GET' ? route.abort() : route.fallback());
   await page.route('**/api/users', away);
   const failed = page.waitForEvent('requestfailed', (r) => r.url().endsWith('/api/users'));
@@ -1208,6 +1213,7 @@ test('a press tried again is told of when the panel closed before the lists coul
   expectError(0, '/api/users');
   await loseFirst(page, [`/api/users/${them.id}`]);
   await page.goto(`/#/settings/users/${them.id}`);
+  await boardRead(page);
   await chip(page, g.name).click();
   await expect(again(page)).toBeVisible();
   await quiet(page);
@@ -1301,6 +1307,30 @@ test('the face chosen is in sight though the faces came while the panel still gr
     document.adoptedStyleSheets.push(growing);
     location.hash = '#/settings/users/invite';
   });
+  await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 0.99 });
+});
+
+test('the faces stay in sight when a field gets the keyboard while the panel still grows', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings');
+  await boardRead(page);
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/groups', async (route) => { await held; return route.fallback(); });
+  await page.evaluate(() => {
+    // The growing stands still at its start, as on a slow machine, until the field has the keyboard.
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function held(...args) {
+      const anim = animate.apply(this, args);
+      if (this.matches('.p-users')) { anim.pause(); window.growing = anim; }
+      return anim;
+    };
+    location.hash = '#/settings/users/invite';
+  });
+  await page.waitForFunction(() => window.growing);
+  release();
+  await expect(panel(page).getByRole('textbox', { name: 'Their name' })).toBeFocused();
+  await page.evaluate(() => window.growing.play());
   await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 0.99 });
 });
 

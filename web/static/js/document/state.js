@@ -6,6 +6,7 @@ import { draw, load } from '../document.js';
 import { DOUBT, whenBack, late } from '../review/pile.js';
 import { withPicks } from './callout.js';
 import { refuseMoved } from '../review/step.js';
+import { saidSaved } from './actions.js';
 
 export let st = null;
 export const setState = (next) => { st = next; };
@@ -102,6 +103,7 @@ export function settle(mine, doc) {
     if (!draft.doubt) continue;
     if (draft.held(doc)) {
       delete mine.drafts[key];
+      draft.done?.(doc);
       made = true;
     // The server may yet do what a gateway gave up on, so that stays in doubt.
     } else if (draft.late) mine.unsure = true;
@@ -148,11 +150,11 @@ async function sent(mine, path, send, held) {
 
 // Saves go one at a time, so that an earlier one never lands on top of a later one. send(opts) resolves to the
 // document as saved, and hands opts to its requests. With a key, the typed value is kept until then, and for
-// good if it fails.
-export function save(key, typed, send, held = key && ((doc) => holds(doc, key, typed))) {
+// good if it fails. done is told the document once the change is saved.
+export function save(key, typed, send, held = key && ((doc) => holds(doc, key, typed)), done) {
   const mine = st;
   const path = url();
-  const draft = key && (mine.drafts[key] = { value: typed, send, held });
+  const draft = key && (mine.drafts[key] = { value: typed, send, held, done });
   mine.pending++;
   setPill('saving');
   mine.queue = mine.queue.then(async () => {
@@ -162,6 +164,7 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
       mine.writes++;
       mine.doc = doc;
       if (draft && mine.drafts[key] === draft) delete mine.drafts[key];
+      done?.(doc);
       if (st !== mine) return true;
       setPill(mine.pending ? 'saving' : 'saved');
       draw();
@@ -196,14 +199,17 @@ export function save(key, typed, send, held = key && ((doc) => holds(doc, key, t
 }
 
 // seen, for an added attribute, is what its value read when the person changed it, so that a change made elsewhere
-// meanwhile is refused rather than overwritten. null stands for what it reads when the save is sent.
-export function patch(body, key, typed, seen) {
+// meanwhile is refused rather than overwritten. null stands for what it reads when the save is sent. words, given
+// the saved document, gives the message that says so, where "… saved" would not do.
+export function patch(body, key, typed, seen, words) {
   const mine = st;
   const { api } = mine.ctx;
   const path = url();
   const kind = SET_KEY.exec(key)?.[2];
   const id = (kind ? body.add_people || body.add_tags || body.attributes?.[kind]?.add : [body[key]])?.[0]?.id;
   let was = seen;
+  // The history entries the save wrote, as its answer names them: none for one that found all as typed already.
+  let wrote;
   const send = (opts) => {
     const all = seen === undefined ? body : { ...body, seen: { attributes: { [key]: was ?? textOf(mine.doc, key) } } };
     const unseen = {};
@@ -211,13 +217,17 @@ export function patch(body, key, typed, seen) {
     const sending = Object.keys(unseen).length
       ? api.get(path, opts).then((now) => { refuseMoved(now, unseen); return api.patch(path, full, opts); })
       : api.patch(path, full, opts);
-    return sending.catch((e) => {
+    return sending.then((doc) => {
+      wrote = doc?.wrote;
+      return doc;
+    }, (e) => {
       // By the time of a Retry the person has been shown what it reads now.
       if (e.status === 409) was = null;
       throw e;
     });
   };
-  return save(key, typed, send, (doc) => holds(doc, key, typed, id));
+  const field = kind === 'tag' ? 'tags' : kind || key;
+  return save(key, typed, send, (doc) => holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, wrote, field, words));
 }
 
 export function pill() {

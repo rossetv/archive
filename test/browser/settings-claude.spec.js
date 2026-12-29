@@ -136,6 +136,19 @@ test('behind a gateway the panel names who has connected and offers no Disconnec
   await noSidewaysScroll(page);
 });
 
+test('whom Claude changed something for is told apart from a user who never connected it', async ({ page }) => {
+  await page.route('**/api/users', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    await route.fulfill({ response, json: { ...body, users: [...body.users, { ...body.users[0], id: 99, name: 'Sam Reed' }] } });
+  });
+  await page.route('**/api/connector', (route) => route.fulfill({ json: connector({ clients: [alex], activity }) }));
+  await page.goto('/#/settings');
+  await expect(page.locator('.t-claude')).toContainText('for Sam Okafor,');
+  await page.getByRole('button', { name: 'Open Claude' }).click({ position: { x: 14, y: 14 } });
+  await expect(panel(page)).toContainText('for Sam Okafor,');
+});
+
 test('the tile says what Claude did and for whom, and the panel has the address and the upload domain to copy', async ({ page }) => {
   await page.addInitScript(() => { navigator.clipboard.writeText = () => Promise.resolve(); });
   await page.route('**/api/connector', (route) => route.fulfill({ json: connector({ url: 'https://archive.example.com/mcp', activity }) }));

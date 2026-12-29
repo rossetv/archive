@@ -1006,3 +1006,37 @@ test('a name that is offered only with another apostrophe is sent as typed, for 
   await box.press('Enter');
   await expect.poll(() => sent).toEqual({ sender: { name: "Jo's" } });
 });
+
+test('a move to another collection is said once, with an Undo', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { collection } = await saved(page, id);
+  await page.goto(`/#/doc/${id}`);
+  await openDetails(page);
+  await page.getByRole('button', { name: /^Collection:/ }).click();
+  const select = page.getByRole('combobox', { name: 'Collection' });
+  const other = await select.locator('option:not(:checked)').first().getAttribute('value');
+  await select.selectOption(other);
+  const said = page.locator('.toast:not(.leaving)');
+  await expect(said).toHaveCount(1);
+  await expect(said).toContainText('Moved to');
+  await said.getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await saved(page, id)).collection.id).toBe(collection.id);
+});
+
+test('“It has no date” is said, with an Undo', async ({ page, standin }) => {
+  const { id } = await addDocument(page, standin);
+  const { date } = await saved(page, id);
+  expect(date).not.toBe('');
+  await shownAs(page, id, { status: 'needs', fix: 'date', reason: 'The date is missing', date: '' });
+  // The stand-in has no paper without a date: the press takes the date off, which is what it writes down.
+  await page.route(`**/api/documents/${id}/no-date`, async (route) => {
+    const response = await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { date: '' } });
+    await route.fulfill({ response });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await openQuestion(page);
+  await pastMoment(page);
+  await page.getByRole('button', { name: 'It has no date' }).click();
+  await page.locator('.toast', { hasText: 'Date saved' }).getByRole('button', { name: 'Undo' }).click();
+  await expect.poll(async () => (await saved(page, id)).date).toBe(date);
+});

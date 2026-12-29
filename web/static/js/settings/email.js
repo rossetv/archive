@@ -4,6 +4,7 @@ import { icon } from '../icons.js';
 import { api } from '../api.js';
 import { face, letter, letterbox } from '../art.js';
 import { label, valueText } from '../attributes.js';
+import { shortName } from '../names.js';
 import { midSentence, plural, say, when } from './ui.js';
 import * as parts from './parts.js';
 import * as reads from './reads.js';
@@ -17,7 +18,8 @@ const PORTS = { tls: 993, starttls: 143, none: 143 };
 const WAIT_MS = 90_000;
 
 const sleep = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
-const first = (name) => String(name || '').split(' ')[0];
+// Everybody who may be named: the users, where this person may read them, and those who may send.
+const namesOf = (data) => [...data.people, ...data.mail.senders.map((s) => s.user)].map((u) => u.name);
 const providerOf = (server) => Object.keys(SERVERS).find((k) => SERVERS[k] && SERVERS[k] === server) || 'Another';
 const addresses = (m) => String((m.kind === 'ses' ? m.ses_accept_for : m.accept_for) || '').split(/[\s,;]+/).filter(Boolean).join(', ');
 const sentence = (text) => (/[.!?…]$/.test(text) ? text : `${text}.`);
@@ -116,7 +118,7 @@ function letterPlace(ctx, data, { changed, failed }) {
     const l = data.letter;
     const set = health(data.mail).set;
     came.replaceChildren(...(l
-      ? [h('b', null, l.title), h('span', null, `From ${first(l.by.name)}, ${midSentence(l.when)} · in ${l.collection.name}`)]
+      ? [h('b', null, l.title), h('span', null, `From ${shortName(l.by.name, namesOf(data))}, ${midSentence(l.when)} · in ${l.collection.name}`)]
       : [h('b', null, set ? 'Nothing has come in yet' : 'No letterbox yet'),
         h('span', null, set ? 'What you email to Archive shows here' : 'Give Archive a mailbox, and what you email to it is filed')]));
   };
@@ -163,9 +165,9 @@ function letterPlace(ctx, data, { changed, failed }) {
 
 export const tile = {
   open: 'Open Email',
-  load: async () => {
-    const [mail, got] = await Promise.all([reads.mail(), reads.letter()]);
-    return { mail, letter: got.letter };
+  load: async (ctx) => {
+    const [mail, got, users] = await Promise.all([reads.mail(), reads.letter(), ctx.can('manage_users') ? reads.users() : null]);
+    return { mail, letter: got.letter, people: users?.users || [] };
   },
   draw(data, { ctx, open, state }) {
     const head = parts.part('head-line', () => {
@@ -215,7 +217,7 @@ export const panel = {
     const me = ctx.me();
     const manages = ctx.can('manage_users');
     const [mail, conf, got, users] = await Promise.all([reads.mail(), reads.confirmations(), reads.letter(), manages ? reads.users() : null]);
-    const data = { mail, conf, letter: got.letter };
+    const data = { mail, conf, letter: got.letter, people: users?.users || [] };
     const people = users?.users.filter((u) => !u.invited) || [];
     // Unfiled mail belongs to no collection yet, so only someone who sees every file hears of it.
     const seesAll = me.all_collections && ctx.can('view');
@@ -353,7 +355,7 @@ function sendersSection(p, data, people) {
     return order.map((id) => {
       const mine = byUser.get(id);
       const who = people.find((u) => u.id === id) || mine[0].user;
-      return h('div', { class: 'sender' }, face(who, 'm', { fly: false }), h('div', null, h('b', { title: who.name }, first(who.name)),
+      return h('div', { class: 'sender' }, face(who, 'm', { fly: false }), h('div', null, h('b', { title: who.name }, shortName(who.name, namesOf(data))),
         h('div', { class: 'chips' }, mine.map((s) => h('span', { class: 'chip small has-x' }, h('span', { class: 'cut', title: s.address }, s.address),
           h('button', { type: 'button', class: 'x', 'aria-label': `Remove ${s.address}`, onclick: (e) => remove(s.address, e.currentTarget) }, icon('close', 's')))))));
     });
@@ -373,7 +375,7 @@ function sendersSection(p, data, people) {
   const field = h('input', { class: 'field', placeholder: 'Another address', 'aria-label': 'Another address', inputmode: 'email', autocapitalize: 'off', autocomplete: 'off', spellcheck: 'false', title: 'An address, or *@example.com for everyone at a domain' });
   const wrong = h('p', { class: 'warn-line', role: 'alert' });
   let as = uploaders.some((u) => u.id === me.user.id) ? me.user.id : uploaders[0]?.id;
-  const who = parts.menu('Files as', uploaders.map((u) => [u.id, first(u.name)]), as, (v) => { as = Number(v); }, 'compact auto');
+  const who = parts.menu('Files as', uploaders.map((u) => [u.id, shortName(u.name, namesOf(data))]), as, (v) => { as = Number(v); }, 'compact auto');
   const add = parts.button('Add', null);
   add.type = 'submit';
   const form = h('form', {

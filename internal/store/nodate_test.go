@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -95,5 +96,21 @@ func TestNoDateIsNotUndoneWhilePagesAreUnread(t *testing.T) {
 	}
 	if _, err := s.Undo(ctx, boss, 900); !errors.Is(err, ErrInvalid) {
 		t.Errorf("Undo = %v, want ErrInvalid", err)
+	}
+}
+
+func TestNoDateNamesTheEntryItWroteForUndo(t *testing.T) {
+	ctx := context.Background()
+	s := undated(t)
+	if _, err := s.Undo(ctx, boss, 900); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := s.NoDate(ctx, boss, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := one[int64](t, s, "SELECT id FROM history WHERE document_id = 1 AND field = 'date' AND undone_at IS NULL")
+	if !slices.Equal(doc.Wrote, []int64{want}) {
+		t.Errorf("wrote %v, want [%d]", doc.Wrote, want)
 	}
 }

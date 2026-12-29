@@ -1,6 +1,7 @@
 // The Collections panel: the folders, who opens each, and the rules that say what goes into which.
 const { test, expect } = require('./support/fixtures');
 const { noSidewaysScroll } = require('./support/helpers');
+const { boardRead } = require('./support/session');
 
 // Every test changes collections or rules, so each has an Archive of its own.
 test.use({ standinFlags: ['-docs', '13'], ownStandin: true });
@@ -46,6 +47,7 @@ test('a rule added after someone else changed the collections is not saved over 
   await household(page);
   expectError(409, '/api/collection-rules');
   await open(page);
+  await boardRead(page);
   const { collections, default_id: usual, version } = await collectionsNow(page);
   await call(page, 'PUT', '/api/collections', {
     version, default_id: usual, collections: [...collections.map(({ id, name }) => ({ id, name })), { name: 'Attic' }],

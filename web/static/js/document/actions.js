@@ -14,7 +14,7 @@ import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, dele
 import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, find, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
-import { arrived, entriesSince, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
+import { arrived, file, onScreen, said as filed, takeBack, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -119,7 +119,9 @@ async function flyHome(mine, d) {
   const folder = d.collection;
   if (!folder) return;
   let home = [...document.querySelectorAll('.td-kept .td-fold')].find(inView);
-  const found = !home && await Promise.race([folderCounts.folderOf(mine.ctx, folder).catch(() => null), pause(LATE)]);
+  // One not read in time rises by its name alone.
+  const bare = () => ({ ...folder, count: null, papers: [] });
+  const found = !home && await Promise.race([folderCounts.folderOf(mine.ctx, folder).catch(bare), pause(LATE).then(bare)]);
   let rise;
   if (found) {
     home = folderCard(found, { size: 'mid' });
@@ -246,12 +248,100 @@ export async function noDate() {
   const { api, refreshMe } = st.ctx;
   const doc = url();
   const path = url('/no-date');
+  const mine = st;
+  let wrote;
   const send = async (opts) => {
-    await api.post(path, undefined, opts);
+    ({ wrote } = await api.post(path, undefined, opts));
     // Sent and taken: what failed to come back is only the reading of it.
     return api.get(doc, opts).catch((e) => { throw Object.assign(e, { unanswered: true }); });
   };
-  if (await save(null, null, send, (d) => !(d.status === 'needs' && d.fix === 'date'))) refreshMe();
+  const done = (d) => saidSaved(mine, d, wrote, 'date');
+  if (await save(null, null, send, (d) => !(d.status === 'needs' && d.fix === 'date'), done)) refreshMe();
+}
+
+// How often anything has been typed, to tell a box left as it was saved from one written in since.
+let typings = 0;
+addEventListener('input', () => typings++, true);
+
+// The entry of a field that a save wrote. wrote is what its answer named: nothing where no answer came back.
+const writtenBy = (doc, wrote, field) => doc.history?.find((e) => wrote?.includes(e.id) && e.field === field && e.can_undo);
+
+// Says what a save changed, with the Undo of just that.
+export function saidSaved(mine, doc, wrote, field, words) {
+  const { ctx } = mine;
+  const key = field === 'tags' ? 'tag' : field;
+  const label = { title: 'Title', date: 'Date', collection: 'Collection' }[key] || byKey(ctx, key)?.name;
+  const entry = writtenBy(doc, wrote, field);
+  // A save that wrote nothing has nothing to say, unless the screen has words for it.
+  const text = words?.(doc) || (entry && `${label} saved`);
+  if (!text) return;
+  const at = typings;
+  // The title and the note keep the cursor once saved, and then have nothing of their own to undo.
+  const untouched = (box) => typings === at && box.dataset?.field === field && box.value === (doc[field] || '');
+  const boxed = ['title', 'note'].includes(field);
+  // On a narrow window the details and the question are in sheets, which have no undo of their own but in a box.
+  const inSheet = (el) => !el.matches('input, textarea, select') && [mine.sheet, mine.asking].some((s) => s?.panel.contains(el));
+  const undo = async () => {
+    // Pressed from the box itself, which the redraw leaves as it is under the cursor.
+    const box = document.activeElement;
+    const fromBox = boxed && untouched(box);
+    await takeSaved(mine, entry.id, label, note);
+    if (!fromBox || typings !== at) return;
+    box.value = box.defaultValue = mine.doc[field] || '';
+    box.fit?.();
+  };
+  const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: (el) => (boxed && untouched(el)) || inSheet(el) });
+}
+
+// Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a
+// later change replaced, and says no more than that it refused: the document tells which it was.
+async function takeSaved(mine, entry, label, note) {
+  const { api, toast, navigate, refreshMe } = mine.ctx;
+  const path = `/api/history/${entry}/undo`;
+  const at = `/api/documents/${encodeURIComponent(mine.id)}`;
+  // now is the document as read after e, null where it could not be read.
+  const refused = (e, now) => {
+    const found = now?.history.find((x) => x.id === entry);
+    if (!now || found?.can_undo) return toast(`Not undone: ${said(e)}`, { kind: 'bad' });
+    note?.close();
+    if (found?.undone) toast(label ? `“${label}” was already undone` : 'Already undone');
+    else toast(`${label ? `“${label}”` : 'The document'} was changed since, so nothing was undone`, { kind: 'bad' });
+  };
+  if (st !== mine) {
+    try {
+      await api.post(path);
+    } catch (e) {
+      const now = await api.get(at).catch(() => null);
+      // Only the answer was lost where the entry now reads as undone.
+      if (!(e.unanswered && now?.history.some((x) => x.id === entry && x.undone))) return refused(e, now);
+    }
+    refreshMe();
+    toast('Undone');
+    if (st?.id === mine.id) await load();
+    return;
+  }
+  let changed = false;
+  const ok = await save(null, null, async (opts) => {
+    let doc;
+    try {
+      doc = await api.post(path, undefined, opts);
+    } catch (e) {
+      if (e.status !== 400) throw e;
+      changed = true;
+      const now = await api.get(at, opts);
+      refused(e, now);
+      return now;
+    }
+    toast('Undone');
+    // No document back: the undo applied and it is no longer ours to see.
+    if (!doc && st === mine) {
+      mine.drafts = {};
+      navigate(libraryAddress());
+    }
+    return doc || mine.doc;
+  }, (d) => d.history.some((h) => h.id === entry && h.undone));
+  if (ok && changed) wroteNothing(mine);
+  if (ok) refreshMe();
 }
 
 // Takes back the "Saved" of a send that wrote nothing.
@@ -272,7 +362,7 @@ export async function looksRight() {
   if (mine.confirming) return;
   const { api, toast, refreshMe } = mine.ctx;
   const path = url();
-  const before = new Set(mine.doc.history.map((e) => e.id));
+  let wrote;
   // The button is redrawn, which would drop the keyboard's place.
   const redraw = () => {
     if (st !== mine) return;
@@ -285,7 +375,9 @@ export async function looksRight() {
   const ok = await save(null, null, async (opts) => {
     try {
       // Read when sent, after the person's own saves before it.
-      return await api.patch(path, { confirm: true, seen: seenIn(mine.ctx, mine.doc) }, opts);
+      const doc = await api.patch(path, { confirm: true, seen: seenIn(mine.ctx, mine.doc) }, opts);
+      ({ wrote } = doc);
+      return doc;
     } catch (e) {
       if (e.status !== 409) throw e;
       changed = true;
@@ -307,18 +399,8 @@ export async function looksRight() {
   }
   // Also left as it is when something else is now asked first, which the callout says.
   if (changed || mine.doc.status === 'needs') return;
-  const entry = mine.doc.history.find((e) => !before.has(e.id) && e.can_undo);
-  toast('Marked as looking right', {
-    undo: entry && (() => {
-      if (st === mine) return undo(entry);
-      // Another screen by now, or the same document opened again.
-      return api.post(`/api/history/${entry.id}/undo`).then(() => {
-        refreshMe();
-        toast('Undone');
-        if (st?.id === mine.id) return load();
-      }).catch((e) => toast(said(e), { kind: 'bad' }));
-    }),
-  });
+  const entry = writtenBy(mine.doc, wrote, 'confirmed');
+  toast('Marked as looking right', { undo: entry && (() => takeSaved(mine, entry.id)) });
 }
 
 // Files a document with the answers held when their turn comes, after the person's own saves before them: those may have
@@ -387,12 +469,8 @@ export async function answer(ask, keep) {
 export async function chooseCollection(collection) {
   const mine = st;
   const title = mine.doc.title || mine.doc.file;
-  const had = new Set(mine.doc.history.map((e) => e.id));
-  if (!await patch({ collection }, 'collection', String(collection))) return;
-  mine.ctx.refreshMe();
-  if (mine.doc.status === 'needs') return;
-  const entries = entriesSince(mine.doc, had);
-  mine.ctx.toast(filed(title, { collection }), { kind: 'ok', undo: entries.length > 0 && (() => takeAnswerBack(mine, entries)) });
+  const words = (doc) => doc.status !== 'needs' && filed(title, { collection });
+  if (await patch({ collection }, 'collection', String(collection), undefined, words)) mine.ctx.refreshMe();
 }
 
 async function takeAnswerBack(mine, entries) {

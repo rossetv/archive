@@ -436,9 +436,9 @@ function box(input, { take, cancel, entered }) {
 // A text field that offers existing values of one kind as you type, and the adding of another. pick gets the name and
 // {id}, {name}, or {} to clear, and what is to go before the save. ids is for a kind known by its IDs; of, the sender
 // whose values alone are asked for; keyFor, the key of the draft that holds a name, where it is not the kind.
-function namePicker(kind, current, label, { pick, cancel, entered, ids, of, keyFor = () => kind }) {
+function namePicker(kind, current, label, { pick, cancel, entered, ids, of, hint = 'Name', keyFor = () => kind }) {
   const mine = st;
-  const input = h('input', { class: 'field compact', type: 'text', value: current, maxlength: '200', autocomplete: 'off', placeholder: 'Name', 'data-field': kind, 'aria-label': label });
+  const input = h('input', { class: 'field compact', type: 'text', value: current, maxlength: '200', autocomplete: 'off', placeholder: hint, 'data-field': kind, 'aria-label': label });
   const look = (typed) => lookUp(kind, typed, { ids, of });
   // Told which it is, the name is taken as said.
   const choose = (name, ref) => {
@@ -586,7 +586,7 @@ function setWords(kind) {
   return {
     title: name,
     add: own ? own.add : `Add to ${name}`,
-    adding: own ? `New ${own.one}` : `New in ${name}`,
+    adding: own ? `Find or add a ${own.one}` : `Find or add in ${name}`,
     remove: (value) => (own ? `Remove ${own.one} ${value}` : `Remove ${value} from ${name}`),
     none: own ? own.none : 'None',
   };
@@ -603,7 +603,9 @@ function setPicker(kind) {
   // Where the whole row went with the box, what brings it back takes the keyboard.
   const back = () => (addButton(kind) || addAttributeButton())?.focus();
   const keyFor = (name) => `${kind}:${name.toLowerCase()}`;
-  const picker = namePicker(kind, '', setWords(kind).adding, {
+  const words = setWords(kind).adding;
+  const picker = namePicker(kind, '', words, {
+    hint: words,
     pick: (name, ref, first) => {
       const dup = set.values(st.doc).some((t) => (ref.id ? t.id === ref.id : sameName(t.name, name)));
       if (!name || dup) { stop(); catchFocus(kind); return; }

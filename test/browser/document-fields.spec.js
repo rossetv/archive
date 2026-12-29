@@ -258,7 +258,7 @@ test('Set date sends the date in the box, however often the panel was redrawn si
   await input.fill('2021-04-01');
   await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await page.getByRole('combobox', { name: 'New tag' }).press('Escape');
+  await page.getByRole('combobox', { name: 'Find or add a tag' }).press('Escape');
   await closeDetails(page);
   await input.fill('2022-05-02');
   await page.getByRole('button', { name: 'Set date' }).click();
@@ -279,7 +279,7 @@ test('the tag being typed keeps its suggestions when the panel is redrawn', asyn
   const panel = await openDetails(page);
   await note.fill('A note');
   await note.blur();
-  const input = page.getByRole('combobox', { name: 'New tag' });
+  const input = page.getByRole('combobox', { name: 'Find or add a tag' });
   await page.getByRole('button', { name: 'Add tag' }).click();
   await input.fill('mine');
   const options = page.locator('#values-tag [role=option]').first();
@@ -294,7 +294,7 @@ test('the tag being typed keeps its suggestions when the panel is redrawn', asyn
 test('a second tag starts empty while the first is still being saved', async ({ page, standin }) => {
   const { id } = await open(page, standin);
   const release = await hold(page, 'PATCH', `**/api/documents/${id}`);
-  const input = page.getByRole('combobox', { name: 'New tag' });
+  const input = page.getByRole('combobox', { name: 'Find or add a tag' });
   await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
   await input.fill('first-tag');
@@ -320,7 +320,7 @@ test('a second person is added beside the first and stays, and is not named twic
   await page.reload();
   const panel = await openDetails(page);
   const add = panel.getByRole('button', { name: 'Add person' });
-  const box = page.getByRole('combobox', { name: 'New person' });
+  const box = page.getByRole('combobox', { name: 'Find or add a person' });
   await add.click();
   await box.fill('Sam');
   await expect(page.getByRole('option', { name: 'Sam Example', exact: true })).toBeVisible();
@@ -352,7 +352,7 @@ test('the question about leaving calls people being added and removed "people"',
   const panel = await openDetails(page);
   await panel.getByRole('button', { name: 'Remove person Sam Example' }).click();
   await panel.getByRole('button', { name: 'Add person' }).click();
-  const box = page.getByRole('combobox', { name: 'New person' });
+  const box = page.getByRole('combobox', { name: 'Find or add a person' });
   await box.fill('Robin Sample');
   await box.press('Enter');
   await closeDetails(page);
@@ -411,7 +411,7 @@ test('a date and a tag left half way by a link are saved, not dropped', async ({
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue(title);
   await openDetails(page);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await page.getByRole('combobox', { name: 'New tag' }).fill('left-behind');
+  await page.getByRole('combobox', { name: 'Find or add a tag' }).fill('left-behind');
   await leave();
   await expect(page).toHaveURL(/#\/library/);
   await expect.poll(async () => (await saved(page, id)).tags.map((t) => t.name)).toContain('left-behind');
@@ -422,7 +422,7 @@ test('a press on the Library link held while the save it began lands still leave
   // A sheet covers the link: only the title, above the paper, can be left half typed with the link at hand.
   if (besidePaper(page)) {
     await page.getByRole('button', { name: 'Add tag' }).click();
-    await page.getByRole('combobox', { name: 'New tag' }).fill('held-press');
+    await page.getByRole('combobox', { name: 'Find or add a tag' }).fill('held-press');
   } else await field.fill('Held press');
   // The icon is what a phone's link shows, and what the press lands on.
   await page.locator('.along a[href="#/library"] svg').hover();
@@ -457,7 +457,7 @@ test('every tag that could not be saved or removed stays with its own Retry', as
     await route.fulfill({ status: 500, json: { error: 'The disk is full' } });
   });
   expectError(500, `/api/documents/${id}`);
-  const input = page.getByRole('combobox', { name: 'New tag' });
+  const input = page.getByRole('combobox', { name: 'Find or add a tag' });
   await openDetails(page);
   for (const name of ['alpha', 'beta']) {
     await page.getByRole('button', { name: 'Add tag' }).click();
@@ -934,7 +934,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   expectError(0, `/api/documents/${id}`);
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Max's");
+  await type('tag', page.getByRole('combobox', { name: 'Find or add a tag' }), "Max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   await expect.poll(() => sent.length).toBe(2);
   await expect(await saveSaid(page, 'Saved')).toBeVisible();
@@ -942,7 +942,7 @@ test('a name typed with another apostrophe than the stored one is that name, eve
 
   // The document has it already, so there is nothing to send.
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "max's");
+  await type('tag', page.getByRole('combobox', { name: 'Find or add a tag' }), "max's");
   await expect(page.getByRole('button', { name: 'Add tag' })).toBeVisible();
   expect(sent).toHaveLength(2);
 });
@@ -982,7 +982,7 @@ test('a switch between two names an apostrophe apart that never arrived is not c
 
   lost();
   await page.getByRole('button', { name: 'Add tag' }).click();
-  await type('tag', page.getByRole('combobox', { name: 'New tag' }), "Sam's");
+  await type('tag', page.getByRole('combobox', { name: 'Find or add a tag' }), "Sam's");
   await expect(unsaved("Sam's")).toBeVisible();
 });
 
@@ -1038,7 +1038,7 @@ test('a name that is part of another is still added, by choosing to', async ({ p
   const panel = await openDetails(page);
   const sent = patches(page, id);
   await panel.getByRole('button', { name: 'Add person' }).click();
-  const box = page.getByRole('combobox', { name: 'New person' });
+  const box = page.getByRole('combobox', { name: 'Find or add a person' });
   await box.fill('Sa');
   await box.press('Enter');
   await expect(page.getByRole('option', { name: 'Sam Example', exact: true })).toBeVisible();

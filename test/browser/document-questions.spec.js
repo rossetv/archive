@@ -300,7 +300,7 @@ test.describe('answering', () => {
       await route.fallback();
     });
     await page.getByRole('button', { name: 'Add person' }).click();
-    const person = page.getByRole('combobox', { name: 'New person' });
+    const person = page.getByRole('combobox', { name: 'Find or add a person' });
     await person.fill('Robin Sample');
     await person.press('Enter');
     const note = page.getByRole('textbox', { name: 'Note' });
@@ -479,7 +479,7 @@ test.describe('answering', () => {
     await pastMoment(page);
     await button(page, 'Sam Example').click();
     await page.getByRole('button', { name: 'Add person' }).click();
-    const box = page.getByRole('combobox', { name: 'New person' });
+    const box = page.getByRole('combobox', { name: 'Find or add a person' });
     await box.fill('Robin Sample');
     await box.press('Enter');
     await expect(page.getByRole('button', { name: 'Remove person Robin Sample' })).toBeVisible();
@@ -495,7 +495,7 @@ test.describe('answering', () => {
     await button(page, SECOND).click();
     await pastMoment(page);
     await page.getByRole('button', { name: 'Add person' }).click();
-    await page.getByRole('combobox', { name: 'New person' }).fill('Robin Sample');
+    await page.getByRole('combobox', { name: 'Find or add a person' }).fill('Robin Sample');
     await button(page, 'Keep it as it is').click();
     release();
     await expect(card(page)).toHaveCount(0);

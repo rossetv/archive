@@ -111,8 +111,8 @@ test('what was saved is said, with an Undo that Control+Z presses too', async ({
 
   const panel = await openDetails(page);
   await panel.getByRole('button', { name: 'Add tag' }).click();
-  await panel.getByRole('combobox', { name: 'New tag' }).fill('Boiler');
-  await panel.getByRole('combobox', { name: 'New tag' }).press('Enter');
+  await panel.getByRole('combobox', { name: 'Find or add a tag' }).fill('Boiler');
+  await panel.getByRole('combobox', { name: 'Find or add a tag' }).press('Enter');
   await expect(message(page, 'Tags saved')).toBeVisible();
   await expect(message(page, /saved/i)).toHaveCount(1);
   await page.keyboard.press('Control+z');
@@ -242,8 +242,8 @@ for (const [held, viewport] of [['upright', { width: 390, height: 844 }], ['side
     };
     const before = await place();
     await sheet.getByRole('button', { name: 'Add tag' }).click();
-    await sheet.getByRole('combobox', { name: 'New tag' }).fill('Boiler');
-    await sheet.getByRole('combobox', { name: 'New tag' }).press('Enter');
+    await sheet.getByRole('combobox', { name: 'Find or add a tag' }).fill('Boiler');
+    await sheet.getByRole('combobox', { name: 'Find or add a tag' }).press('Enter');
     const said = message(page, 'Tags saved');
     await expect(said).toBeVisible();
     expect(await place()).toEqual(before);

@@ -26,7 +26,7 @@ html:has(.overlay .doc-sheet) { --toasts-room: calc(var(--safe-top) + max(var(--
 .drop.offers .m-item > span { overflow-wrap: anywhere; }
 .drop.offers .m-item > .i { flex: none; }
 .drop.offers .m-item[aria-selected='true'] { background-color: var(--colour-fill-strong); }
-.tag-add .field { width: 170px; border-radius: 999px; }
+.tag-add .field { width: 200px; border-radius: 999px; }
 .doc-title:not(.unfolded) { max-height: calc(4lh + 2 * var(--space-4)); }
 h1.doc-title.readonly { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; overflow-wrap: anywhere; }
 .tags-edit .chip:not(.outline) { flex: 0 1 auto; min-width: 0; }

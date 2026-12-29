@@ -730,8 +730,8 @@ function toPage(at, moving) {
   const el = sheet();
   const to = el?.querySelectorAll('.rv-page')[at];
   if (!to) return;
-  // Not where the pages are drawn, which is elsewhere while a zoom is moving.
-  const top = to.offsetParent.offsetTop + to.offsetTop - 16;
+  // Not where the pages are drawn, which is elsewhere while a zoom is moving. A short last page stops below the top.
+  const top = Math.min(to.offsetParent.offsetTop + to.offsetTop - 16, el.scrollHeight - el.clientHeight);
   const behavior = calm() || !moving ? 'auto' : 'smooth';
   // Stopped on their way there, Chromium takes the pages to be going still and drops the call, unless one for another
   // place comes between.

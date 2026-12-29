@@ -11,8 +11,7 @@
 .doc-sheet .panel-head { position: sticky; top: calc(-1 * var(--head-top)); z-index: 1; margin: calc(-1 * var(--head-top)) calc(-1 * var(--head-side)) 0; padding: var(--head-top) var(--head-side) var(--size-control-small); background: var(--glass-tint-solid); }
 /* Messages stand over this sheet. The room for one is kept all the time: given only while one shows, the sheet and its
    fields would move under the finger at every save. */
-@media (width < 700px) { .sheet-layer > .panel:has(> .doc-sheet) { max-height: calc(100dvh - max(var(--toasts-kept), var(--toasts-room, 0px))); } }
-@media (width >= 700px) and (height >= 600px) { .sheet-layer > .panel:has(> .doc-sheet) { max-height: calc(100dvh - 2 * max(var(--toasts-kept), var(--toasts-room, 0px))); } }
+html:has(.overlay .doc-sheet) { --toasts-room: calc(var(--safe-top) + max(var(--toasts-height, 0px), var(--size-bar-phone)) + var(--space-16)); }
 .sheet-pill { position: absolute; bottom: 0; right: var(--head-side); }
 /* What is brought into view must come out from under that head. */
 .doc-sheet .panel-body * { scroll-margin-top: var(--space-96); }

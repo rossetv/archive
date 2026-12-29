@@ -227,31 +227,33 @@ test('a title already saved on another of the person’s screens is not said to 
 });
 
 // The sheet of the details of a paper on a phone, filled enough to reach as high as it may.
-test('on a phone a saved field leaves the sheet of the details where it was', async ({ page, standin }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { id } = await openOwn(page, standin);
-  const note = 'A line of the note\n'.repeat(30);
-  const long = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { note } });
-  expect(long.ok(), await long.text()).toBe(true);
-  await page.reload();
-  const sheet = await openDetails(page);
-  const top = async () => {
-    await settled(page);
-    return (await sheet.boundingBox()).y;
-  };
-  const before = await top();
-  await sheet.getByRole('button', { name: 'Add tag' }).click();
-  await sheet.getByRole('combobox', { name: 'New tag' }).fill('Boiler');
-  await sheet.getByRole('combobox', { name: 'New tag' }).press('Enter');
-  const said = message(page, 'Tags saved');
-  await expect(said).toBeVisible();
-  expect(await top()).toBe(before);
-  const box = await said.boundingBox();
-  expect(box.y + box.height).toBeLessThanOrEqual(before);
-  await said.getByRole('button', { name: 'Undo' }).click();
-  await expect(message(page, 'Tags saved')).toHaveCount(0);
-  expect(await top()).toBe(before);
-});
+for (const [held, viewport] of [['upright', { width: 390, height: 844 }], ['sideways', { width: 844, height: 390 }]]) {
+  test(`on a phone held ${held} a saved field leaves the sheet of the details where it was`, async ({ page, standin }) => {
+    await page.setViewportSize(viewport);
+    const { id } = await openOwn(page, standin);
+    const note = 'A line of the note\n'.repeat(30);
+    const long = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { note } });
+    expect(long.ok(), await long.text()).toBe(true);
+    await page.reload();
+    const sheet = await openDetails(page);
+    const place = async () => {
+      await settled(page);
+      return sheet.boundingBox();
+    };
+    const before = await place();
+    await sheet.getByRole('button', { name: 'Add tag' }).click();
+    await sheet.getByRole('combobox', { name: 'New tag' }).fill('Boiler');
+    await sheet.getByRole('combobox', { name: 'New tag' }).press('Enter');
+    const said = message(page, 'Tags saved');
+    await expect(said).toBeVisible();
+    expect(await place()).toEqual(before);
+    const box = await said.boundingBox();
+    expect(box.y + box.height).toBeLessThanOrEqual(before.y);
+    await said.getByRole('button', { name: 'Undo' }).click();
+    await expect(message(page, 'Tags saved')).toHaveCount(0);
+    expect(await place()).toEqual(before);
+  });
+}
 
 for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
   test(`Control+Z in the ${box.toLowerCase()} just saved undoes the save, until something is typed there`, async ({ page, standin }) => {

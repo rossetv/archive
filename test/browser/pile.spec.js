@@ -1047,6 +1047,25 @@ test('an older key box whose key works leaves a newer one, and what is typed in 
   await expect(key).toHaveValue('another-made-up-key');
 });
 
+test('a paper the AI refused that also waits for a folder can be read again', async ({ page, standin }) => {
+  const [id] = await papers(page, standin, 1);
+  await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({
+    json: { cause: 'ai_refused', can_retry: true, reason: 'Refused', doubts: [] },
+  }));
+  // A collection rule may still claim it.
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...await response.json(), waiting: true } });
+  });
+  const sent = [];
+  await page.route(`**/api/documents/${id}/rerun`, (route) => { sent.push(route.request().postDataJSON()); return route.fulfill({ json: {} }); });
+  await page.goto('/#/review');
+  await readIt(page);
+  await expect(bar(page)).toContainText('Where does it belong?');
+  await button(bar(page), 'Try again').click();
+  await expect.poll(() => sent).toEqual([{ what: 'retry' }]);
+});
+
 const unasked = {
   'where the settings could not be read': async (page, add, expectError) => {
     expectError(500, '/api/settings/ai');

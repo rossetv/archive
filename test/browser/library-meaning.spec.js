@@ -290,7 +290,7 @@ test('a title corrected on a result’s own page is the one shown on the way bac
   expect(await sent(standin)).toEqual([]);
 });
 
-test('a document moved out of reach does not come back with the words', async ({ page, context, standin, playwright }) => {
+test('a document moved out of reach does not come back with the words', async ({ page, context, standin, playwright, expectError }) => {
   const alex = await playwright.request.newContext({
     baseURL: standin.url, ignoreHTTPSErrors: true,
     extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info.alex.session}`, 'X-Archive': '1', Origin: standin.url },
@@ -306,6 +306,8 @@ test('a document moved out of reach does not come back with the words', async ({
   const [first] = await ids(close(page));
 
   await move(first);
+  // A picture of it not yet asked for is refused from here on.
+  await expectError(404, `/api/documents/${first}/thumb`);
   await (await searchBox(page)).fill(WARRANTY);
   await expect(close(page).first()).toContainText('Appliance warranty');
   const answered = page.waitForResponse('**/api/search/close*');

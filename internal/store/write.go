@@ -829,30 +829,17 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 	}
 	err := s.db.Write(ctx, func(tx *sql.Tx) error {
 		e := s.newEditor(ctx, tx, p, "")
-		if r.Seen != nil {
-			if err := e.unchanged(id, *r.Seen, r.Confirm); err != nil {
-				return err
-			}
-		}
-		if _, err := e.edit(id, r); err != nil || !r.Confirm {
+		order, err := e.orderAnswered(id, r)
+		if err != nil {
 			return err
 		}
-		d, err := e.load(id, authz.Live)
-		switch {
-		case err != nil:
-			return err
-		case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
-			return nil
-		case d.step == "date" && !d.date.Valid:
-			if r.Date != nil && *r.Date == "" {
-				if err := e.markReady(id); err != nil {
-					return err
-				}
-				return e.noDate(d)
-			}
-			return nil
+		if order != nil {
+			e.batch = NewBatch()
 		}
-		return s.confirm(e, d)
+		if err := s.save(e, id, r); err != nil || order == nil {
+			return err
+		}
+		return e.learnOrder(id, order)
 	})
 	if err != nil {
 		return api.DocumentResponse{}, err
@@ -861,6 +848,34 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 		s.wake()
 	}
 	return s.Get(ctx, p, id)
+}
+
+// save is Edit in e's transaction.
+func (s *Store) save(e *editor, id int64, r api.PatchRequest) error {
+	if r.Seen != nil {
+		if err := e.unchanged(id, *r.Seen, r.Confirm); err != nil {
+			return err
+		}
+	}
+	if _, err := e.edit(id, r); err != nil || !r.Confirm {
+		return err
+	}
+	d, err := e.load(id, authz.Live)
+	switch {
+	case err != nil:
+		return err
+	case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
+		return nil
+	case d.step == "date" && !d.date.Valid:
+		if r.Date != nil && *r.Date == "" {
+			if err := e.markReady(id); err != nil {
+				return err
+			}
+			return e.noDate(d)
+		}
+		return nil
+	}
+	return s.confirm(e, d)
 }
 
 // unchanged answers ErrChanged when a value in seen is no longer the document's,

@@ -44,6 +44,21 @@ type DocumentResponse struct {
 	// key, the documents that share a value of one name or an account.
 	Attributes []AttributeValue `json:"attributes,omitempty"`
 	SeeAll     map[string]int   `json:"see_all,omitempty"`
+	// DateOrder is set for an editor while documents filed along with the last
+	// answer about this one's date still are.
+	DateOrder *DateOrder `json:"date_order,omitempty"`
+}
+
+// DateOrder is what a person's answer about a date printed in figures alone,
+// such as 04/02/2022, settled beside its own document. DayFirst is how it was
+// read, and Others counts the sender's other documents, of those the caller sees,
+// that waited only for the same question about a date in the same printed form
+// and were filed with it. POST /api/bulk/{batch}/undo takes back all of it: the
+// answer, those documents and what later ones would be read by.
+type DateOrder struct {
+	DayFirst bool   `json:"day_first"`
+	Others   int    `json:"others"`
+	Batch    string `json:"batch"`
 }
 
 // TextResponse answers GET /api/documents/{id}/text?page&q (perm view).

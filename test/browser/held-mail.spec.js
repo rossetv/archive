@@ -614,6 +614,37 @@ test('the next email starts at the first person, whoever the one before was file
   await expect(radio(panel(page), 'Alex')).toBeChecked();
 });
 
+test('an email still being filed says as whom, though another has been sent off since', async ({ page }) => {
+  await holds(page, () => [{ id: 9000, subject: 'One' }, { id: 9001, subject: 'Two' }]);
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users: ['Alex', 'Sam'].map((name, i) => ({ id: i + 1, name, may_upload: true })) } }));
+  const sent = [];
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route('**/api/held/*/accept', async (route) => {
+    sent.push(route.request().postDataJSON().user_id);
+    await held;
+    await route.fulfill({ json: { documents_filed: 0 } });
+  });
+  const open = async (id) => {
+    await page.evaluate((to) => { location.hash = `#/activity/${to}`; }, id);
+    await expect(panel(page).getByRole('heading', { name: id === 9000 ? 'One' : 'Two' })).toBeVisible();
+  };
+  await page.goto('/#/activity');
+  await open(9000);
+  await press(page, radio(panel(page), 'Sam'));
+  await press(page, button(panel(page), 'File once'));
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await open(9001);
+  await press(page, button(panel(page), 'File once'));
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await open(9000);
+  await expect(radio(panel(page), 'Sam')).toBeChecked();
+  expect(sent).toEqual([2, 1]);
+  release();
+});
+
 test('a press on a face just as the next email takes the place does not choose as whom that one is filed', async ({ page }) => {
   let gone = false;
   await holds(page, () => [{ id: 9000, subject: 'Taken' }, { id: 9001, subject: 'Still here' }].slice(gone ? 1 : 0));

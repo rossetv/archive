@@ -113,7 +113,7 @@ test('a heading only screen readers hear does not count as the new page', async 
     }
     export const destroy = () => {};` }));
   await page.goto('/#/library');
-  await expect(page.locator('.group-h').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.evaluate(() => { location.hash = '#/trash'; });
   await expect(page.locator('#page h1.vh')).toBeAttached();
   await expect(page.locator('.leaving-page')).toHaveCount(1);

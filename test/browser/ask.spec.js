@@ -89,6 +89,7 @@ test('origin is turned on, its values renamed, and the filed ones chosen since t
   free();
   await expect(filed(page)).toBeChecked();
   await expect(card(page).getByText('Costs nothing.')).toBeVisible();
+  await expect(main(page)).toBeFocused();
   await card(page).getByLabel('Or', { exact: true }).fill('From paper');
   await expect(main(page)).toHaveText('Turn on and start');
   await main(page).click();

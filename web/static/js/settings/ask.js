@@ -380,7 +380,10 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
     const relabel = () => {
       if (!choice || adding) return;
       btn.textContent = choice.label(verb());
+      const waited = btn.disabled;
       btn.disabled = Boolean(blocked()) || !choice.ready();
+      // The keyboard that rested on the card while the button waited.
+      if (waited && !btn.disabled && document.activeElement === card) btn.focus({ preventScroll: true });
     };
 
     // The cost holds for the words it was worked out from: it is asked for again a second after the last key.

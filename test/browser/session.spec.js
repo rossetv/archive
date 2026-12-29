@@ -365,6 +365,23 @@ test('the account menu stays open when a save draws the page again under it', as
   await expect(page.getByRole('menuitem', { name: 'Sign out' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(account(page)).toBeFocused();
+  // Who is signed in is asked again by whatever changes the count, and may be answered only now.
+  await drawBarAgain(page);
+  await expect(account(page)).toBeFocused();
+});
+
+const drawBarAgain = (page) => page.evaluate(() => new Promise((done) => {
+  addEventListener('archive:me', () => done(), { once: true });
+  dispatchEvent(new Event('archive:rules'));
+}));
+
+test('a button of the bar that is made anew keeps the keyboard', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone’s bar has no Upload button');
+  await page.goto('/#/library');
+  const upload = page.getByRole('button', { name: 'Upload', exact: true });
+  await upload.focus();
+  await drawBarAgain(page);
+  await expect(upload).toBeFocused();
 });
 
 test('signing in with a password goes where sign-in was asked from', async ({ page, standin, expectError }) => {

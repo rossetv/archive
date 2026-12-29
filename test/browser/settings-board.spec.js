@@ -404,6 +404,9 @@ test('the board and its panels look the same after the rest of Archive as on a f
     }
     return seen;
   };
+  // Both drawings read the same date: past midnight "today 23:59" turns into an older, wider date. It is held at the
+  // real now, as the server's times are real ones.
+  await page.clock.setFixedTime(Date.now());
   await page.goto('/#/settings');
   const fresh = await all();
   await library(page);

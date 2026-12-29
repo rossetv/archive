@@ -1012,3 +1012,34 @@ test('an answer found to have arrived does not move on somebody who went back to
   });
   expect(got).toEqual({ show: '2 filed', said: 'Filed from Northwind' });
 });
+
+test('a typed answer is in the box again on going back to its question', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    w.paper(1, { doubts: [{ field: 'sender', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+    await w.open({});
+    w.type('Northwind Water');
+    w.s.save(w.s.on, w.late());
+    w.s.change(w.s.on, 0);
+    const box = w.text?.value;
+    w.s.save(w.s.on, w.late());
+    w.type('Water bill');
+    w.s.save(w.s.on, w.late());
+    await w.until(() => w.sent().length);
+    return { box, sent: [w.sent()[0].body.sender.name, w.sent()[0].body.title] };
+  });
+  expect(got).toEqual({ box: 'Northwind Water', sent: ['Northwind Water', 'Water bill'] });
+});
+
+test('a name typed to be added is still added after going back to its question', async ({ page }) => {
+  const names = await page.evaluate(async () => {
+    w.paper(1, { tags: [{ id: 5, name: 'bills' }], doubts: [{ field: 'tag', why: '', others: [] }, { field: 'title', why: '', others: [] }] });
+    await w.open({});
+    w.s.edit(w.s.on, false, w.late());
+    w.text.value = 'water';
+    w.s.save(w.s.on, w.late());
+    w.s.change(w.s.on, 0);
+    w.s.save(w.s.on, w.late());
+    return w.s.step.picks.tag;
+  });
+  expect(names).toBe('bills\nwater');
+});

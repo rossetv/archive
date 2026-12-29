@@ -1219,7 +1219,16 @@ function cancel() {
 function change(at) {
   stow();
   cur().at = at;
+  // An answer of theirs that was typed is asked again with the box holding it, to be added as before.
+  const step = cur();
+  const { field } = doubt();
+  const [typedValue, how] = step.typed.has(field) ? [step.picks[field] ?? step.kept[field], step.how[field]] : [];
   forget();
+  if (typedValue) {
+    step.kept[field] = typedValue;
+    step.typed.add(field);
+    step.how[field] = how;
+  }
   begin();
   question();
   R.view.mark();

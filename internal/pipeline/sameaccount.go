@@ -10,7 +10,8 @@ import (
 )
 
 // oneEach keeps the first ID of each account among ids: an IBAN and the account
-// number it ends in, with or without the sort code, are one account.
+// number it ends in, with or without the sort code, or the sort code alone, are
+// one account.
 func oneEach(ids []string) (out []string) {
 	var ibans []string
 	for _, id := range ids {
@@ -39,7 +40,7 @@ func oneEach(ids []string) (out []string) {
 }
 
 // sameAccount reports whether a and b are the same ID, or one is an IBAN and the
-// other the digits at its end.
+// other the digits at its end or the sort code in it.
 func sameAccount(a, b string) bool {
 	if idmatch.Norm(a) == idmatch.Norm(b) {
 		return true
@@ -47,6 +48,9 @@ func sameAccount(a, b string) bool {
 	x, y := bare(a), bare(b)
 	if isIBAN(y) {
 		x, y = y, x
+	}
+	if isIBAN(x) && len(x) == 22 && (x[:2] == "GB" || x[:2] == "IE") && x[8:14] == y {
+		return true
 	}
 	y = strings.TrimLeft(y, "0")
 	return isIBAN(x) && len(y) >= 6 && strings.Trim(y, "0123456789") == "" && strings.HasSuffix(x, y)

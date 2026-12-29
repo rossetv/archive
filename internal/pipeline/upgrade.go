@@ -16,10 +16,8 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/store"
 )
-
-// The reason stored for a missing date the model said nothing about.
-const oldReasonNoDate = "The date is missing"
 
 // ReleaseDates takes the question about a date from the documents that have none
 // to give, once, when the database asks for it, in one transaction.
@@ -40,7 +38,7 @@ func ReleaseDates(ctx context.Context, d *db.DB, now time.Time) error {
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.reason, d.doubts, d.sender_id IS NULL, COALESCE(d.collection_id, 0), d.set_by_person
 			FROM documents d WHERE d.status = 'needs_look' AND d.step = ? AND d.doc_date IS NULL AND d.missed_pages = '[]'
 				AND d.ai_blocked = 0 AND d.awaiting_rules = 0 AND d.set_by_person & ? = 0
-				AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running'))
+				AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.kind <> 'embed')
 				AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND (h.field = 'confirmed'
 					OR h.field = 'date' AND (h.undone_at IS NOT NULL OR h.user_id IS NOT NULL OR h.via_claude = 1)))`,
 			fixDate, int64(classify.FieldDate))
@@ -76,45 +74,45 @@ type dateWait struct {
 	bits           classify.Field
 }
 
+// release files or keeps waiting a document with no date as a new reading with
+// the same answer would.
 func release(ctx context.Context, tx *sql.Tx, set attributes.Set, w dateWait, now time.Time) error {
 	doubts, err := storedDoubts(w.doubts)
 	if err != nil {
 		slog.Warn("could not read a document's questions", "document", w.id, "err", err)
 		return nil
 	}
-	ours := w.reason == oldReasonNoDate
-	for _, q := range doubts {
-		if q.Field != "date" {
-			continue
-		}
-		// A date that is offered and could not be used is still to be asked about.
-		if q.Value != "" || slices.ContainsFunc(q.Others, func(o classify.Alternative) bool { return !classify.PlausibleDate(o.Value, now) }) {
-			return nil
-		}
-		ours = ours || w.reason == StoredReason(q.Why)
-	}
-	if !ours {
+	// A date that was read or offered and could not be used is still to be asked about.
+	if w.reason == reasonBadDate || slices.ContainsFunc(doubts, func(q classify.Doubt) bool {
+		return q.Field == "date" && (q.Value != "" || slices.ContainsFunc(q.Others, func(o classify.Alternative) bool { return !classify.PlausibleDate(o.Value, now) }))
+	}) {
 		return nil
 	}
 	byHand, err := addedByHand(ctx, tx, w.id)
 	if err != nil {
 		return err
 	}
-	left := slices.DeleteFunc(doubts, func(q classify.Doubt) bool {
-		return q.Field == "date" || byHand[q.Field] || w.bits&fieldOf[q.Field] != 0
-	})
-	status, step, reason, doubt := "ready", "", "", false
-	sender, ok := set.ByKey("sender")
-	switch {
-	case w.noSender && w.bits&classify.FieldSender == 0 && ok && sender.On() && sender.Applies(w.collection) && sender.Ask:
-		status, step, reason = "needs_look", fixSender, "The sender is missing"
-		if i := slices.IndexFunc(left, func(q classify.Doubt) bool { return q.Field == "sender" }); i >= 0 {
-			reason = cmp.Or(StoredReason(left[i].Why), reason)
-		}
-	case len(left) > 0:
-		status, step, reason, doubt = "needs_look", fixRetry, cmp.Or(StoredReason(left[0].Why), reasonUnsure), true
+	said := w.reason
+	if said == reasonUnsure {
+		said = ""
 	}
-	stored, err := doubtsJSON(left)
+	for _, q := range doubts {
+		if said == StoredReason(q.Why) {
+			said = q.Why
+		}
+	}
+	applies := func(key string) bool {
+		a, ok := set.ByKey(key)
+		return ok && a.On() && a.Applies(w.collection)
+	}
+	res := classify.Stored(set, said, doubts)
+	res.Settle(applies, func(key string) bool { return byHand[key] || w.bits&fieldOf[key] != 0 })
+	status, step, reason := "ready", "", ""
+	if res.NeedsLook {
+		status = "needs_look"
+		step, reason = waitsOn(res, w.noSender && w.bits&classify.FieldSender == 0)
+	}
+	stored, err := doubtsJSON(res.Doubts)
 	if err != nil {
 		return err
 	}
@@ -123,13 +121,13 @@ func release(ctx context.Context, tx *sql.Tx, set attributes.Set, w dateWait, no
 		return err
 	}
 	// Set on its own: the change of status above would clear it.
-	if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = ? WHERE id = ?`, doubt, w.id); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = ? WHERE id = ?`, step == fixRetry, w.id); err != nil {
 		return err
 	}
 	if err := releaseHeld(ctx, tx, w.id); err != nil {
 		return err
 	}
-	return noteNoDate(ctx, tx, w.id, now)
+	return noteNoDate(ctx, tx, w.id, res.NoDate, now)
 }
 
 // releaseHeld takes the date out of the questions kept for attributes that are
@@ -161,10 +159,24 @@ func releaseHeld(ctx context.Context, tx *sql.Tx, id int64) error {
 	return err
 }
 
-// noteNoDate records that the document has no date, as Archive's own doing.
-// Undoing it asks for one again.
-func noteNoDate(ctx context.Context, tx *sql.Tx, id int64, now time.Time) error {
-	res, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field, new) VALUES (?, ?, 'date', ?)`, id, now.Unix(), strJSON("no date"))
+// noteNoDate records that the document has no date, as Archive's own doing, with
+// the question q that is then not put, which undoing the entry asks. It takes the
+// place of such an entry from an earlier reading.
+func noteNoDate(ctx context.Context, tx *sql.Tx, id int64, q *classify.DateQuestion, now time.Time) error {
+	var last int64
+	err := tx.QueryRowContext(ctx, `SELECT id FROM (SELECT * FROM history WHERE document_id = ? AND field = 'date' ORDER BY id DESC LIMIT 1)
+		WHERE undone_at IS NULL AND user_id IS NULL AND via_claude = 0 AND `+store.IsNoDateNote, id).Scan(&last)
+	if err == nil {
+		_, err = tx.ExecContext(ctx, `DELETE FROM history WHERE id = ?1 OR document_id = ?2 AND field = 'settled' AND new = ?1`, last, id)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	note, err := store.NoDateNote(q)
+	if err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO history (document_id, at, field, new) VALUES (?, ?, 'date', ?)`, id, now.Unix(), note)
 	if err != nil {
 		return err
 	}

@@ -30,7 +30,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 When Archive is not sure or can hardly read a scan, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
 
-A paper with no date of its own is filed without one, under **No date** and with no question. Archive asks about a date when it can't tell which of those on the paper is its own, or can't use the one it read.
+A paper with no date of its own is filed without one, under **No date** and with no question. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. Where it saw dates and took none for the paper's own, the paper's **History** names them, and **Undo** there asks you.
 
 Typed notes, stamps, highlights and filled-in form fields on a PDF are shown and read as part of the page. Where one filed before Archive could do this carries any, open it and press **More actions**, **Read the text again**.
 

@@ -157,9 +157,19 @@ type Result struct {
 	Usage        ai.Usage
 
 	Undated bool // the document has no date but one that a doubt may offer; set before Settle
+	// NoDate is what would have been asked about the date of a document that
+	// has none, or nil; set by Settle.
+	NoDate *DateQuestion
 
-	asked attributes.Set
-	named []string // the fields the model doubted, also those not asked about
+	asked  attributes.Set
+	named  []string // the fields the model doubted, also those not asked about
+	silent []Doubt  // those of named with nothing on the document to ask about
+}
+
+// DateQuestion is a question about a document's date that is not put.
+type DateQuestion struct {
+	Reason string // why the document would have waited, or ""
+	Doubt  *Doubt // nil where the model named none
 }
 
 const (
@@ -575,7 +585,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	if in.Attributes == nil {
 		r.NeedsLook = r.Low
 		if r.NeedsLook {
-			r.Doubts = read.cleanDoubts(a, in, list)
+			r.Doubts, _ = read.cleanDoubts(a, in, list)
 		}
 		return r
 	}
@@ -584,7 +594,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	for _, d := range a.Doubts {
 		r.named = append(r.named, strings.ToLower(d.Field))
 	}
-	r.Doubts = read.cleanDoubts(a, in, list)
+	r.Doubts, r.silent = read.cleanDoubts(a, in, list)
 	return r
 }
 

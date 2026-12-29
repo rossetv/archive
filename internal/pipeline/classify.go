@@ -378,6 +378,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
 		noDate := res.Date == "" && mask&classify.FieldDate == 0 && !kept
 		res.Undated = noDate
+		// A date stored by an earlier reading that cannot be true goes.
+		impossible := noDate && cur.date.Valid
+		res.BadDate = res.BadDate || impossible
 		res.Settle(applies, func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 })
 		allowed := res.Fields &^ mask
 
@@ -401,9 +404,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		badDate := res.BadDate && noDate
-		// A date stored by an earlier reading that cannot be true goes.
-		if mask&classify.FieldDate == 0 && res.Date == "" && cur.date.Valid && !classify.PlausibleDate(cur.date.String, p.Now()) {
-			badDate = true
+		if impossible {
 			if err := a.set("date", "doc_date", nil, strJSON(cur.date.String), nil); err != nil {
 				return err
 			}
@@ -499,32 +500,24 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				}
 			}
 		}
+		if q := res.NoDate; q != nil && q.Doubt != nil && len(q.Doubt.Others) > 0 {
+			if err := noteNoDate(ctx, tx, d.id, q, p.Now()); err != nil {
+				return err
+			}
+		}
 		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
 			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
 		if res.NeedsLook {
-			status, step = "needs_look", fixRetry
-			reason = res.Reason
-			if reason == "" && len(res.Doubts) > 0 {
-				reason = StoredReason(res.Doubts[0].Why)
-			}
-			reason = cmp.Or(reason, reasonUnsure)
-			has := mask
+			x, ok := have.ByKey("sender")
 			// A missing sender holds a document only where it would be asked about.
-			if x, ok := have.ByKey("sender"); !ok || !applies("sender") || !x.Ask {
-				has |= classify.FieldSender
-			}
-			// A document the model is sure of does without a sender it does not doubt.
-			if !res.Low && !slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" }) {
-				has |= classify.FieldSender
-			}
-			if a.missing(res, has) {
-				step = a.fix
-			}
+			noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && x.Ask
+			status = "needs_look"
+			step, reason = waitsOn(res, noSender)
 		}
 		if badDate {
-			status, step, reason = "needs_look", fixDate, "The date on this document could not be used"
+			status, step, reason = "needs_look", fixDate, reasonBadDate
 		}
 		// Unread pages outrank the rest: reading them again redoes the details too.
 		unread, err := missedPages(ctx, tx, d.id)
@@ -566,6 +559,22 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 	}
 	return err
+}
+
+// waitsOn is the step and the reason with which a document waits on res, a
+// settled reading that needs a look. noSender says that it has no sender and
+// could be asked for one.
+func waitsOn(res classify.Result, noSender bool) (step, reason string) {
+	step, reason = fixRetry, res.Reason
+	if reason == "" && len(res.Doubts) > 0 {
+		reason = StoredReason(res.Doubts[0].Why)
+	}
+	// One the model is sure of does without a sender it does not doubt, and so
+	// does one without a date.
+	if noSender && (res.Low && !res.Undated || slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == "sender" })) {
+		step = fixSender
+	}
+	return step, cmp.Or(reason, reasonUnsure)
 }
 
 // dateEdited reports whether the history holds a person's edit of the date.
@@ -636,20 +645,9 @@ type applier struct {
 	tx  *sql.Tx
 	id  int64
 	now int64
-	fix string
 	// batch is that of the run writing, so that it can be undone as a whole.
 	batch string
 	wrote bool
-}
-
-// missing reports whether the model left the sender out, and sets fix to it. A
-// sender in set, one a person set or one that is not asked about, is not missing.
-func (a *applier) missing(res classify.Result, set classify.Field) bool {
-	if res.Sender != "" || set&classify.FieldSender != 0 {
-		return false
-	}
-	a.fix = fixSender
-	return true
 }
 
 func (a *applier) log(field string, oldJ, newJ any) error {

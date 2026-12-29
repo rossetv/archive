@@ -51,24 +51,70 @@ func TestADateDetailIsAskedAboutWhereTheModelGaveOrOfferedOne(t *testing.T) {
 	}
 }
 
-func TestTheModelsReasonStandsWhereAnUndatedPaperWaitsWithNoQuestion(t *testing.T) {
-	const noDate, both = "No date is printed", "Neither a date nor a total can be read"
-	date, total := doubt("date", noDate), doubt("amount", "No total is printed")
-	sender := doubt("sender", "The letterhead is torn")
+func TestAnUndatedPaperIsFiledUnlessSomethingBesideItsDateIsUnclear(t *testing.T) {
+	const illegible = "Half of the page is illegible"
+	date := doubt("date", "No issue day appears on the pages provided", "2026-02-03", "2026-03-04")
+	person, sender := doubt("person", "Two people are named"), doubt("sender", "The letterhead is torn")
 	for name, c := range map[string]struct {
 		reason string
 		doubts []any
-		want   string
+		waits  bool
+		want   string // the reason it waits with
+		asks   string
 	}{
-		"a total that is not printed":   {both, []any{date, total}, both},
-		"and a sender not to ask about": {both, []any{date, total, sender}, both},
-		"the date's own complaint":      {noDate, []any{date, total}, ""},
+		"no doubt named":              {"The date line is blank, so the document date is unknown.", nil, false, "", ""},
+		"a reason in other words":     {"No issue date is shown, and pages 4 and 5 are not in the text.", []any{date}, false, "", ""},
+		"in capitals":                 {"Neither signed nor DATED", nil, false, "", ""},
+		"the doubt's own words":       {"No issue day appears on the pages provided", []any{date}, false, "", ""},
+		"no reason but the doubt":     {"", []any{date}, false, "", ""},
+		"nothing said at all":         {"", nil, true, "", ""},
+		"about something else":        {illegible, []any{date}, true, illegible, ""},
+		"no word of its own":          {"The mandate is torn", nil, true, "The mandate is torn", ""},
+		"a person doubted too":        {"The date is unclear", []any{date, person}, true, "", "person"},
+		"a sender doubted, no date":   {"The date is unclear", []any{sender}, true, "", "sender"},
+		"a type that is not asked of": {illegible, []any{date, doubt("type", "It may be a bill")}, true, illegible, ""},
 	} {
-		set := change(household(), "sender", func(a *attributes.Attribute) { a.Ask = false })
-		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": c.reason, "doubts": c.doubts})
+		set := change(household(), "type", func(a *attributes.Attribute) { a.Ask = false })
+		set = change(set, "person", func(a *attributes.Attribute) { a.Ask = true })
+		answer := map[string]any{"confidence": "low", "reason": c.reason}
+		if c.doubts != nil {
+			answer["doubts"] = c.doubts
+		}
+		r := filed(t, Input{Attributes: set}, "x", answer)
 		r.Undated = true
-		if !r.Settle(everywhere, nobody) || len(r.Doubts) != 0 || r.Reason != c.want {
-			t.Errorf("%s: %v, reason %q, %+v", name, r.NeedsLook, r.Reason, r.Doubts)
+		waits, asks := r.Settle(everywhere, nobody), ""
+		for _, d := range r.Doubts {
+			asks += d.Field
+		}
+		if waits != c.waits || r.Reason != c.want || asks != c.asks {
+			t.Errorf("%s: waits %v with %q, asking %q", name, waits, r.Reason, asks)
+		}
+	}
+}
+
+func TestALowReadingOverADetailThatIsNotPrintedIsFiled(t *testing.T) {
+	const illegible = "Half of the page is illegible"
+	total, end := doubt("amount", "No total is printed"), doubt("expires", "No end is printed")
+	set := household()
+	for _, key := range []string{"amount", "expires"} {
+		set = change(set, key, func(a *attributes.Attribute) { a.Ask = true })
+	}
+	set = change(set, "tag", func(a *attributes.Attribute) { a.Ask = false })
+	for name, c := range map[string]struct {
+		reason string
+		doubts []any
+		waits  bool
+	}{
+		"an amount":                {"The amount is nowhere on it", []any{total}, false},
+		"when it runs out":         {"No expiry date is shown", []any{end}, false},
+		"no reason given":          {"", []any{total, end}, false},
+		"about something else":     {illegible, []any{total, end}, true},
+		"a word for a date of two": {"No expiry date is shown", []any{total}, true},
+		"tags left empty too":      {"", []any{total, doubt("tag", "Two tags fit")}, true},
+	} {
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": c.reason, "doubts": c.doubts})
+		if got := r.Settle(everywhere, nobody); got != c.waits || len(r.Doubts) != 0 || got && r.Reason != c.reason {
+			t.Errorf("%s: waits %v with %q, %+v", name, got, r.Reason, r.Doubts)
 		}
 	}
 }

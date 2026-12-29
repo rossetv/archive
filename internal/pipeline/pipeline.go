@@ -64,6 +64,9 @@ const reasonNoKey = "Set a model and its key in Settings"
 // reasonUnsure is shown where the model was unsure and did not say of what.
 const reasonUnsure = "The details may be wrong"
 
+// reasonBadDate is shown where the document's date was read as one that cannot be.
+const reasonBadDate = "The date on this document could not be used"
+
 // reasonGaveUp says a job ran out of tries. One the AI had stopped was waiting
 // for the provider all along.
 const reasonGaveUp = "Processing failed after several tries"

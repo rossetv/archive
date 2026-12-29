@@ -6,7 +6,12 @@ import (
 )
 
 // Made up, with check digits that add up.
-const testIBAN = "GB65 ACME 0000 0012 3456 78"
+const (
+	testIBAN  = "GB65 ACME 0000 0012 3456 78"
+	sortIBAN  = "GB30 ACME 1122 3344 5566 77"
+	irishIBAN = "IE03 ACME 1122 3344 5566 77"
+	otherIBAN = "BG60 ACME 1122 3344 5566 77"
+)
 
 func TestAnIBANAndTheNumberItEndsInAreOneAccount(t *testing.T) {
 	t.Parallel()
@@ -23,6 +28,10 @@ func TestAnIBANAndTheNumberItEndsInAreOneAccount(t *testing.T) {
 		"another number":          {[]string{testIBAN, "87654321"}, "", []string{testIBAN, "87654321"}},
 		"a third number":          {[]string{"12345678", testIBAN, "87654321"}, "", []string{"12345678", "87654321"}},
 		"too short a tail":        {[]string{testIBAN, "45678"}, "", []string{testIBAN, "45678"}},
+		"the sort code alone":     {[]string{sortIBAN, "11-22-33"}, sortIBAN, nil},
+		"an Irish sort code":      {[]string{"11 22 33", irishIBAN}, "11 22 33", nil},
+		"no sort code in it":      {[]string{otherIBAN, "11-22-33"}, "", []string{otherIBAN, "11-22-33"}},
+		"another place in it":     {[]string{sortIBAN, "22-33-44"}, "", []string{sortIBAN, "22-33-44"}},
 		"two numbers":             {[]string{"12345678", "345678"}, "", []string{"12345678", "345678"}},
 	} {
 		t.Run(name, func(t *testing.T) {

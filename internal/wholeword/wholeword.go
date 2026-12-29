@@ -3,6 +3,7 @@
 package wholeword
 
 import (
+	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -15,7 +16,7 @@ import (
 const lineHyphen = '\ue000'
 
 // Text is a text in the form it is compared in: lower case, without accents,
-// with one kind of space, quote and dash.
+// with one kind of space, line break, quote and dash.
 type Text struct {
 	folded     []rune
 	start, end []int // of each rune in the text it was folded from
@@ -40,8 +41,16 @@ func New(s string) Text {
 		i = to
 		switch {
 		case unicode.IsSpace(r):
-			if n := len(t.folded); n > 0 && t.folded[n-1] != ' ' && t.folded[n-1] != lineHyphen {
-				add(' ', from, to)
+			space := ' '
+			if strings.ContainsRune("\n\v\f\r\u0085\u2028\u2029", r) {
+				space = '\n'
+			}
+			switch n := len(t.folded); {
+			case n == 0 || t.folded[n-1] == lineHyphen:
+			case !isSpace(t.folded[n-1]):
+				add(space, from, to)
+			case space == '\n':
+				t.folded[n-1] = space
 			}
 		// The marks that may end a line's hyphen in a PDF's own text.
 		case r == 2 || r == '\ufffe':
@@ -75,7 +84,7 @@ func New(s string) Text {
 			}
 		}
 	}
-	if n := len(t.folded); n > 0 && t.folded[n-1] == ' ' {
+	if n := len(t.folded); n > 0 && isSpace(t.folded[n-1]) {
 		t.folded, t.start, t.end = t.folded[:n-1], t.start[:n-1], t.end[:n-1]
 	}
 	return t
@@ -88,6 +97,10 @@ func (t Text) Find(want string) (from, to int, ok bool) {
 		return 0, 0, false
 	}
 	for i := range t.folded {
+		// A match does not begin on the dash that ends the line before it.
+		if t.folded[i] == lineHyphen && !hyphen(w[0]) {
+			continue
+		}
 		if j, ok := t.match(i, w); ok && t.whole(i, j, w) {
 			return t.start[i], t.end[j-1], true
 		}
@@ -104,9 +117,8 @@ func (t Text) match(i int, w []rune) (int, bool) {
 		return 0, false
 	}
 	r, c := t.folded[i], w[0]
-	hyphen := func(r rune) bool { return r == '-' || r == lineHyphen }
 	switch {
-	case r == c || hyphen(r) && hyphen(c):
+	case r == c || hyphen(r) && hyphen(c) || isSpace(r) && isSpace(c):
 		return t.match(i+1, w[1:])
 	case r == lineHyphen:
 		return t.match(i+1, w)
@@ -115,6 +127,23 @@ func (t Text) match(i int, w []rune) (int, bool) {
 	}
 	return 0, false
 }
+
+func hyphen(r rune) bool { return r == '-' || r == lineHyphen }
+
+// isSpace reports whether r is one of the two spaces of folded text.
+func isSpace(r rune) bool { return r == ' ' || r == '\n' }
+
+// A whole date, as folded text writes one, at the end or the start of a text.
+var dateBefore, dateAfter = func() (*regexp.Regexp, *regexp.Regexp) {
+	const month = `(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]{0,6}\.?`
+	const date = `(?:\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})|` +
+		`\d{1,2}(?:st|nd|rd|th)?(?:[ \n]of)?[- \n]` + month + `,?[- \n](?:\d{4}|\d{2})|` +
+		month + `[ \n]\d{1,2}(?:st|nd|rd|th)?,?[ \n]\d{4})`
+	return regexp.MustCompile(`(?:^|\D)` + date + `$`), regexp.MustCompile(`^` + date + `(?:\D|$)`)
+}()
+
+// maxDate is how many runes a date and the one beside it take at most.
+const maxDate = 32
 
 func wordRune(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r)
@@ -139,9 +168,14 @@ func (t Text) whole(i, j int, w []rune) bool {
 		return false
 	}
 	// A point, comma, stroke, dash or apostrophe between digits does not end a number.
+	// A dash does part a value from a date on its other side, as in a range.
 	within := func(r rune) bool { return r == lineHyphen || strings.ContainsRune(".,/-'", r) }
-	if unicode.IsDigit(first) && within(at(i-1)) && unicode.IsDigit(at(i-2)) ||
-		unicode.IsDigit(last) && within(at(j)) && unicode.IsDigit(at(j+1)) {
+	if unicode.IsDigit(first) && within(at(i-1)) && unicode.IsDigit(at(i-2)) &&
+		(!hyphen(at(i-1)) || !dateBefore.MatchString(string(t.folded[max(0, i-1-maxDate):i-1]))) {
+		return false
+	}
+	if unicode.IsDigit(last) && within(at(j)) && unicode.IsDigit(at(j+1)) &&
+		(!hyphen(at(j)) || !dateAfter.MatchString(string(t.folded[j+1:min(len(t.folded), j+1+maxDate)]))) {
 		return false
 	}
 	// Nor does a space between thousands.
@@ -155,12 +189,15 @@ func (t Text) whole(i, j int, w []rune) bool {
 	for lead < len(w) && unicode.IsDigit(w[lead]) {
 		lead++
 	}
-	if lead == 3 && at(i-1) == ' ' && digits(i-2, -1) >= 1 && digits(i-2, -1) <= 3 {
+	// Digits before the space that end another number are no thousands.
+	if n := digits(i-2, -1); lead == 3 && at(i-1) == ' ' && n >= 1 && n <= 3 && !strings.ContainsRune(".,/-", at(i-2-n)) {
 		return false
 	}
 	trail := 0
 	for trail < len(w) && unicode.IsDigit(w[len(w)-1-trail]) {
 		trail++
 	}
-	return trail != 3 || len(w) == trail || w[len(w)-1-trail] != ' ' || at(j) != ' ' || digits(j+1, 1) != 3
+	// Three more digits after a space carry on a number that ends in a group.
+	return trail == 0 || trail > 3 || at(j) != ' ' || digits(j+1, 1) != 3 ||
+		len(w) > trail && strings.ContainsRune(".,/-'", w[len(w)-1-trail])
 }

@@ -1138,7 +1138,7 @@ function ask(text) {
 // A reload, closing the tab or leaving an ended session goes past mayLeave.
 function beforeUnload(e) {
   // Not once the page has been emptied for someone else.
-  if (!V.ctx.me() || !V.box.isConnected || !(S?.unsaved() || S?.steps?.some((s) => !s.done && Object.keys(s.picks).length))) return;
+  if (!V.ctx.me() || !V.box.isConnected || !(S?.unsaved() || S?.halfway())) return;
   e.preventDefault();
   e.returnValue = '';
 }

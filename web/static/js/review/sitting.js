@@ -68,6 +68,9 @@ function keepFiled(step, ctx) {
   if (R.ready) R.view.progress();
 }
 
+// What was picked and is being thought over, which is not what a filing that was taken back had.
+const reconsidered = (step) => (step.back ? [] : Object.keys(step.was).filter((field) => !step.typed.has(field)));
+
 function keepForNext() {
   if (!R.groups) return;
   const filed = R.steps.filter((s) => s.done === 'filed' && !s.group && s.undo.length).sort((a, b) => a.turned - b.turned);
@@ -77,9 +80,10 @@ function keepForNext() {
     if (step.done || !step.data || R.saving && step === R.about) continue;
     // What was typed is asked about on leaving. What was picked is kept without a word.
     const picked = Object.keys(step.picks).filter((field) => !step.typed.has(field));
-    if (!picked.length) continue;
+    const over = reconsidered(step);
+    if (!picked.length && !over.length) continue;
     const only = (all) => Object.fromEntries(picked.filter((f) => f in all).map((f) => [f, all[f]]));
-    halves.set(step.docs[0].id, { asked: asAsked(step.data), picks: only(step.picks), seen: only(step.seen), how: only(step.how) });
+    halves.set(step.docs[0].id, { asked: asAsked(step.data), picks: only(step.picks), seen: only(step.seen), how: only(step.how), was: Object.fromEntries(over.map((f) => [f, step.was[f]])) });
   }
 }
 
@@ -89,7 +93,7 @@ function resume(step) {
   if (!half) return;
   halves.delete(step.docs[0].id);
   if (half.asked !== asAsked(step.data)) return;
-  Object.assign(step, { picks: half.picks, seen: half.seen, how: half.how });
+  Object.assign(step, { picks: half.picks, seen: half.seen, how: half.how, was: half.was });
   const open = step.data.doubts.findIndex((q) => !(q.field in half.picks));
   step.at = Math.max(0, open);
 }
@@ -210,7 +214,7 @@ async function start(mine, { rows, total, asked } = {}) {
   await visit(first || R.steps[0]);
 }
 
-const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, was: {}, back: false, refused: '', old: false, typed: new Set(), skips: 0, done: null, turned: 0, undo: [], ...more });
+const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, was: {}, answered: {}, back: false, refused: '', old: false, typed: new Set(), skips: 0, done: null, turned: 0, undo: [], ...more });
 
 // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
 const notTheirs = (d) => needsKey(d) && !R.ctx.can('manage_settings');
@@ -422,6 +426,7 @@ function asHeld(step, doc, sent) {
   if (doc.status === 'needs') {
     R.ctx.refreshMe();
     // One more thing to ask.
+    step.answered = { ...step.answered, ...sent };
     fresh(step);
     step.data = null;
     return;
@@ -564,11 +569,13 @@ function backward() {
   visit(cur(), 'back');
 }
 
-// What Back leads to: the question of this paper answered before, else the paper before, else one filed on an earlier
-// visit. Those that somebody else settled are passed over. null where there is nothing behind.
+// What Back leads to: the question of this paper answered before, else this paper where it is filed and only looked
+// back at, else the paper before, else one filed on an earlier visit. Those that somebody else settled are passed over.
+// null where there is nothing behind.
 function behind() {
   const step = R.ended ? null : cur();
   if (step?.at > 0 && !step.done) return { step, question: step.at - 1 };
+  if (step?.done === 'filed' && step.undo.length && !step.refused) return { step, at: R.pos };
   for (let at = R.ended ? R.pos : R.pos - 1; at >= 0; at--) if (R.trail[at].done !== 'gone') return { step: R.trail[at], at };
   const old = R.earlier.findLast((s) => s.undo.length && !R.steps.some((other) => other.done !== 'gone' && other.docs.some((d) => d.id === s.docs[0].id)));
   return old ? { step: old, old: true } : null;
@@ -920,6 +927,7 @@ function submit(step) {
     if (!result.done) {
       ctx.refreshMe();
       // One more thing to ask, such as which collection it goes to.
+      step.answered = { ...step.answered, ...step.picks };
       fresh(step);
       step.data = null;
       if (here) await visit(step, 'filed');
@@ -1006,7 +1014,7 @@ function backAgain(step, own = true) {
   step.waiting?.();
   if (own) step.undone?.();
   // What they had answered stays in sight while it is asked again.
-  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [], was: own ? { ...step.picks } : {}, back: own, old: false });
+  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [], was: own ? { ...step.answered, ...step.picks } : {}, answered: {}, back: own, old: false });
   fresh(step, typedOn(step));
 }
 
@@ -1049,7 +1057,8 @@ async function takeAll(step, ctx) {
       // Refused with the document still as it was saved: the server's own reason stands.
       if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
       step.undo.length = 0;
-      return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: this document was changed elsewhere. It now shows the latest.` };
+      const why = doc.in_trash ? 'this document is in the Trash.' : 'this document was changed elsewhere. It now shows the latest.';
+      return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: ${why}` };
     }
   }
 }
@@ -1152,6 +1161,7 @@ function showLatest(step, ctx, doc, text, refuse) {
   if (refuse) {
     const who = last && (last.by_claude ? 'Claude' : isOwn(last) ? 'You' : last.who);
     const kept = step.partly ? 'only part of your answer could be taken back' : 'your answer can’t be taken back';
+    if (doc.in_trash) return refuse(`It’s in the Trash now, so ${kept}.`);
     return refuse(`${who ? `${who} changed it since` : 'It was changed since'}, so ${kept}. This is how it stands now.`);
   }
   if (cur() === step && !R.ended) {
@@ -1410,6 +1420,8 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
 const ACTIONS = {
   unsent,
   unsaved: typed,
+  // Answers picked and not sent, which a reload loses.
+  halfway: () => R.steps.some((s) => !s.done && (Object.keys(s.picks).length > 0 || reconsidered(s).length > 0)),
   doubt,
   kept,
   feed,

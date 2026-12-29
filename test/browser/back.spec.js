@@ -83,6 +83,67 @@ test('Back over two filed papers takes each back in turn and asks it again with 
   expect((await read(page, first)).title).toBe(title);
 });
 
+// The ways of looking back at a paper, which take nothing back.
+const LOOKS = {
+  'the arrow key': (page) => page.keyboard.press('ArrowLeft'),
+  'a swipe': async (page) => {
+    const touch = await page.context().newCDPSession(page);
+    const { x, y, width, height } = await page.locator('.rv-sheet').boundingBox();
+    const send = (type, by) => touch.send('Input.dispatchTouchEvent', { type, touchPoints: by === undefined ? [] : [{ x: x + width / 2 + by, y: y + height / 3 }] });
+    await send('touchStart', -75);
+    for (const by of [-25, 25, 75]) await send('touchMove', by);
+    await send('touchEnd');
+  },
+};
+
+for (const [how, look] of Object.entries(LOOKS)) {
+  test(`Back over a filed paper looked back at by ${how} takes back that one, then the one before`, async ({ page, standin, browserName }) => {
+    test.skip(how === 'a swipe' && browserName !== 'chromium', 'only Chromium can be given a dragging finger');
+    const [first, second, third] = await waiting(page, standin, 3);
+    await page.goto(`/#/review/${first}`);
+    await file(page, first);
+    await onShow(page, second);
+    await file(page, second);
+    await onShow(page, third);
+    await ready(page);
+    await look(page);
+    await onShow(page, second);
+    await expect(bar(page)).toContainText('Done');
+    await back(page);
+    await expect(bar(page)).toContainText(takenBack('Mine'));
+    await onShow(page, second);
+    expect([(await read(page, first)).status, (await read(page, second)).status]).toEqual(['ready', 'needs']);
+    await back(page);
+    await onShow(page, first);
+    await expect(bar(page)).toContainText(takenBack('Mine'));
+    expect((await read(page, first)).status).toBe('needs');
+  });
+}
+
+test('Back over a paper that was asked about twice says what was answered first', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2);
+  // The title is saved without settling the paper, so the server has one more thing to ask.
+  let saved = false;
+  await page.route(`**/api/documents/${first}`, (route) => {
+    if (saved || route.request().method() !== 'PATCH') return route.fallback();
+    saved = true;
+    return route.continue({ postData: { ...route.request().postDataJSON(), confirm: false } });
+  });
+  await page.route(`**/api/documents/${first}/review`, async (route) => {
+    const { title } = await read(page, first);
+    await route.fulfill({ json: { cause: 'doubt', can_retry: false, reason: 'The AI was not sure', doubts: [title === 'Mine' ? ask('type', 'Two kinds fit it', null, 'Form') : TITLE] } });
+  });
+  await page.goto(`/#/review/${first}`);
+  await readIt(page, button(bar(page), 'Mine'));
+  await button(bar(page), 'Mine').click();
+  await readIt(page, button(bar(page), 'Form'));
+  await button(bar(page), 'Form').click();
+  await onShow(page, second);
+  await back(page);
+  await onShow(page, first);
+  await expect(bar(page)).toContainText(takenBack('Mine'));
+});
+
 test('Back takes a paper back after Activity was left and come back to', async ({ page, standin }) => {
   const [first] = await waiting(page, standin, 2);
   await page.goto('/#/activity');
@@ -169,6 +230,26 @@ test('a Back refused half way says that only part was taken back, and who change
   await expect(bar(page)).toContainText(/Sam\b.* changed it since, so only part of your answer could be taken back\. This is how it stands now\./);
   expect(await read(page, first)).toMatchObject({ status: 'ready', people, type: { name: 'Bill' } });
 });
+
+for (const [name, said] of [['Back', 'It’s in the Trash now, so your answer can’t be taken back.'], ['Undo', 'Not done: this document is in the Trash.']]) {
+  test(`${name} on a paper put in the Trash since says that it is there`, async ({ page, standin, expectError }) => {
+    const [first, second] = await waiting(page, standin, 2);
+    await page.goto(`/#/review/${first}`);
+    await file(page, first);
+    await onShow(page, second);
+    await ready(page);
+    await page.keyboard.press('ArrowLeft');
+    await onShow(page, first);
+    // The newest entry of the answer is the first to be undone.
+    const newest = Math.max(...(await read(page, first)).history.map((e) => e.id));
+    expectError(404, `/api/history/${newest}/undo`);
+    const trashed = await page.request.post(`/api/documents/${first}/trash`, { headers: headers(standin) });
+    expect(trashed.ok()).toBe(true);
+    await readIt(page, button(bar(page), name));
+    await button(bar(page), name).click();
+    await expect(name === 'Back' ? bar(page) : toast(page)).toContainText(said);
+  });
+}
 
 test('Back leaves what somebody else changed while the answer was being saved', async ({ page, standin, playwright }) => {
   const [first, second] = await waiting(page, standin, 2);
@@ -371,6 +452,40 @@ test('answers picked and not filed are still picked after Activity was left', as
   await expect(bar(page)).toContainText('question 2 of 2');
   await expect(bar(page)).toContainText('Title: Mine');
   expect((await read(page, id)).status).toBe('needs');
+});
+
+const warns = (page) => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+
+test('an answer being thought over is warned about on a reload, and still there after Activity was left', async ({ page, standin }) => {
+  const [first, second] = await waiting(page, standin, 2, [TITLE, ask('date', 'Two dates appear on it', '2025-06-12')]);
+  await asks(page, first, [TITLE]);
+  await page.goto(`/#/review/${second}`);
+  await readIt(page, button(bar(page), 'Mine'));
+  await button(bar(page), 'Mine').click();
+  await expect(bar(page)).toContainText('question 2 of 2');
+  await back(page);
+  await expect(bar(page)).toContainText('question 1 of 2');
+  expect(await warns(page)).toBe(true);
+  await leave(page);
+  await expect(bar(page)).toHaveCount(0);
+  await toDesk(page);
+  await expect(bar(page)).toContainText('question 1 of 2');
+  await expect(bar(page)).toContainText('You had answered “Mine”.');
+  expect((await read(page, second)).status).toBe('needs');
+});
+
+test('an answer taken back is not kept as a new one when Activity is left', async ({ page, standin }) => {
+  const [first] = await waiting(page, standin, 2);
+  await page.goto(`/#/review/${first}`);
+  await file(page, first);
+  await back(page);
+  await expect(bar(page)).toContainText(takenBack('Mine'));
+  expect(await warns(page)).toBe(false);
+  await leave(page);
+  await expect(bar(page)).toHaveCount(0);
+  await toDesk(page);
+  await readIt(page, button(bar(page), 'Mine'));
+  await expect(bar(page)).not.toContainText('Mine”');
 });
 
 test('an empty date says what is needed, and files nothing', async ({ page, standin }) => {

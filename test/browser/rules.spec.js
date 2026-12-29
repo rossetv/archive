@@ -68,8 +68,14 @@ test('an instruction deleted while it waits its turn to be checked is not asked 
   const before = await texts(page);
   await expect.poll(() => asked.length).toBeGreaterThan(0);
   await line(page, before.length - 1).click();
+  // The server has the deletion before the page hears that it does, and only then does the page drop its turn.
+  await page.evaluate(() => {
+    const mark = document.querySelector('.p-filing .saved-mark');
+    new MutationObserver(() => { window.heard ||= mark.classList.contains('on') && mark.textContent === 'Saved'; }).observe(mark, { attributes: true, childList: true });
+  });
   await press(page, 'Delete').click();
-  await expect.poll(() => texts(page)).toHaveLength(before.length - 1);
+  await page.waitForFunction(() => window.heard);
+  expect(await texts(page)).toHaveLength(before.length - 1);
   release();
   // The one below it has its turn later, so by then the deleted one has had its own.
   await expect.poll(() => asked).toContain(before.at(-1));

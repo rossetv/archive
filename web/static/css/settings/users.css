@@ -44,7 +44,7 @@
 .p-users .ticks .i { flex: none; color: var(--colour-accent); }
 .p-users .ticks .no, .p-users .ticks .no .i { color: var(--colour-text-tertiary); }
 .p-users .link-once { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-8) var(--space-10); width: 100%; padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16); border-radius: 16px; background: var(--colour-accent-wash); }
-.p-users .link-once code { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.p-users .link-once code { min-width: 0; font-size: 14px; overflow-wrap: anywhere; }
 .p-users .link-once p { grid-column: 1 / -1; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
 
 /* People's body has no space of its own at its sides, where a question at the foot takes it. */

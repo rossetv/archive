@@ -144,6 +144,16 @@ test('an invite that opens nothing goes out only once that is agreed to', async 
   expect(invites.find((i) => i.email === 'bare@example.com').groups).toEqual([]);
 });
 
+test('the whole of a link shown once is in sight on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings/users');
+  await inviteSome(page, 'Wanda', 'wanda@example.com');
+  const code = panel(page).locator('.link-once code');
+  await expect(code).toContainText('invite/');
+  expect(await code.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight)).toBe(true);
+  await noSidewaysScroll(page);
+});
+
 test('what an invite gives cannot be pressed, and says why and what to do', async ({ page, standin, playwright }) => {
   await as(playwright, standin, 'alex', async (api) => {
     const g = await group(api, 'Waiting room');

@@ -127,7 +127,7 @@ export async function seeLine(r, from) {
       // It deletes something papers carry: that is shown first, from the same note.
       if (e.impact) {
         close();
-        const lost = whole ? line.changes.filter((c) => c.deletes && c.undo) : [];
+        const lost = whole ? line.changes.filter((c) => c.deletes) : [];
         const others = lost.length ? all.can - lost.length : 0;
         // Something changed between the question and the answer: it is said, and the line is read again.
         const failed = async (err) => {

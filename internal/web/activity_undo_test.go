@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -249,6 +250,10 @@ func TestUndoingALineThatAddedAttributesAsksWithAllTheyWouldTake(t *testing.T) {
 		if !strings.Contains(got.Undo.Does, "The attribute ‘"+name+"’ goes, which is asked about first.") {
 			t.Errorf("does: %q", got.Undo.Does)
 		}
+	}
+	// Both additions say so, for the question to name them.
+	if n := len(slices.DeleteFunc(slices.Clone(got.Things), func(c changedThing) bool { return !c.Deletes })); n != 2 {
+		t.Errorf("%d things delete: %+v", n, got.Things)
 	}
 	code, said := e.press(e.Alex, got.Undo.At, `{"can":3}`)
 	if code != 409 || !strings.Contains(said, `"impact":{"documents":2,`) || !strings.Contains(said, "Size and Colour") {

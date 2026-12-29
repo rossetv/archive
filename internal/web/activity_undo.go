@@ -122,7 +122,7 @@ func (d *Docs) pick(ctx context.Context, to *picked, t lineThing) error {
 	if err != nil {
 		return err
 	}
-	to.things = append(to.things, standing{changedThing: thing})
+	to.things = append(to.things, to.f.standingThing(t, thing, ""))
 	to.units = append(to.units, to.f.units(t.changes)[0])
 	return nil
 }

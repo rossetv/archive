@@ -204,17 +204,24 @@ func claudeScope(p authz.Principal, set attributes.Set) (string, []any) {
 	if !p.Has(authz.View) || may == nil {
 		return "", nil
 	}
-	vis, args := authz.Visible(p, "d", authz.Live)
-	if p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash) {
-		trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
-		vis, args = "("+vis+" OR "+trash+")", append(args, trashArgs...)
-	}
+	vis, args := papersInReach(p)
 	// The entries of an attribute that is off or deleted are left out.
 	return `h.via_claude = 1 AND h.field NOT IN (SELECT value FROM json_each(?))
 		AND (h.batch IS NOT NULL OR h.field IN ('trash', 'restored', 'collection'))
 		AND NOT EXISTS (SELECT 1 FROM value_changes v WHERE v.batch = h.batch)
 		AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = h.batch)
 		AND (` + strings.Join(may, " OR ") + `) AND ` + vis, append([]any{jsonList(offFields(set))}, args...)
+}
+
+// papersInReach is the condition on documents d that p may hear of changes to
+// them.
+func papersInReach(p authz.Principal) (string, []any) {
+	vis, args := authz.Visible(p, "d", authz.Live)
+	if p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash) {
+		trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
+		vis, args = "("+vis+" OR "+trash+")", append(args, trashArgs...)
+	}
+	return "(" + vis + ")", args
 }
 
 // offFields are the history fields of the attributes that are off or deleted.

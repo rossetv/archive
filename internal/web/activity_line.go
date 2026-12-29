@@ -937,6 +937,8 @@ type paperNet struct {
 type fieldNet struct {
 	old, new sql.NullString
 	chosen   bool
+	// last is the newest entry of the field.
+	last int64
 }
 
 // paperNets is the papers the changes, newest first, wrote on, newest first.
@@ -959,10 +961,19 @@ func (f *lineFacts) paperNets(changes []claudeEntry) []*paperNet {
 			n = &fieldNet{old: e.old}
 			p.net[e.field], p.fields = n, append(p.fields, e.field)
 		}
-		n.new, n.chosen = e.new, e.chosen
+		n.new, n.chosen, n.last = e.new, e.chosen, e.id
 	}
-	// What came back to what it was is no change beside what did not.
 	for _, p := range out {
+		// Of a move to the Trash and back, the later says where the paper is.
+		if gone, back := p.net["trash"], p.net["restored"]; gone != nil && back != nil {
+			earlier := "trash"
+			if back.last < gone.last {
+				earlier = "restored"
+			}
+			delete(p.net, earlier)
+			p.fields = slices.DeleteFunc(p.fields, func(field string) bool { return field == earlier })
+		}
+		// What came back to what it was is no change beside what did not.
 		changed := slices.DeleteFunc(slices.Clone(p.fields), func(field string) bool { return p.net[field].same() })
 		if len(changed) == 0 {
 			continue
@@ -1104,7 +1115,7 @@ func (f *lineFacts) sayField(units []unit, field, them string) string {
 			subject = "notes of " + them
 		}
 		switch {
-		case readText(net.new.String) == "":
+		case !slices.ContainsFunc(units, func(x unit) bool { return readText(x.paper.net[field].new.String) != "" }):
 			return "Cleared the " + subject
 		case n == 1 && readText(net.old.String) == "":
 			return "Wrote the " + subject
@@ -1430,14 +1441,23 @@ func (d *Docs) thing(ctx context.Context, f *lineFacts, t lineThing) (changedThi
 		}
 		was, now := netPatch(saves)
 		out.Rule = now.Rule != nil && a.New == (attrchange.Patch{Rule: a.New.Rule})
-		out.Was, out.Now = f.shown(was), f.shown(now)
+		if !unknownFolders(was) {
+			out.Was, out.Now = f.shown(was), f.shown(now)
+		}
 		if len(t.changes) > 1 {
 			newestStanding := ""
 			if len(standing) > 0 {
 				newestStanding = standing[0].row()
 			}
 			for _, c := range t.changes {
-				step := changeStep{ID: c.row(), At: settingsTime(c.at), Was: f.shown(c.attr.Old), Now: f.shown(c.attr.New), Undone: f.state(c).undone}
+				step := changeStep{ID: c.row(), At: settingsTime(c.at), Undone: f.state(c).undone}
+				if !unknownFolders(c.attr.Old) {
+					step.Was, step.Now = f.shown(c.attr.Old), f.shown(c.attr.New)
+				}
+				// A save that has no two sides to show is told in words.
+				if step.Was == "" && step.Now == "" {
+					step.Now = f.sentence([]claudeEntry{c})
+				}
 				if c.row() == newestStanding {
 					var err error
 					if step.Undo, _, err = d.undoAddress(ctx, f, c); err != nil {
@@ -1453,7 +1473,7 @@ func (d *Docs) thing(ctx context.Context, f *lineFacts, t lineThing) (changedThi
 			if err != nil {
 				return out, err
 			}
-			out.Steps = append(out.Steps, changeStep{ID: c.row(), At: settingsTime(c.at), Undo: address, Undone: f.state(c).undone})
+			out.Steps = append(out.Steps, changeStep{ID: c.row(), At: settingsTime(c.at), Now: f.sentence([]claudeEntry{c}), Undo: address, Undone: f.state(c).undone})
 		}
 	}
 	switch {
@@ -1481,6 +1501,12 @@ func adds(changes []claudeEntry) bool {
 	return slices.ContainsFunc(changes, func(c claudeEntry) bool {
 		return c.attr != nil && (c.attr.Action == "add" || c.attr.Action == "put_back")
 	})
+}
+
+// unknownFolders reports whether an edit kept that an attribute was not used
+// everywhere and not where it was, as older records did.
+func unknownFolders(was attrchange.Patch) bool {
+	return was.Everywhere != nil && !*was.Everywhere && was.Collections == nil
 }
 
 // shown is a setting of an edit, for the two sides of it: the words of a rule or
@@ -1530,13 +1556,12 @@ func (d *Docs) thingPage(ctx context.Context, f *lineFacts, changes []claudeEntr
 			batches = append(batches, c.batch)
 		}
 	}
-	var all int
-	if err := d.DB.R.QueryRowContext(ctx, `SELECT COUNT(DISTINCT document_id) FROM history
-		WHERE id IN (SELECT value FROM json_each(?)) OR batch IN (SELECT value FROM json_each(?))`, jsonList(singles), jsonList(batches)).Scan(&all); err != nil {
-		return out, err
-	}
-	out.Unseen = all > len(papers)
-	return out, nil
+	vis, args := papersInReach(f.p)
+	//nolint:gosec // fixed text and authz.Visible's condition, which binds its values
+	err := d.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history h JOIN documents d ON d.id = h.document_id
+		WHERE (h.id IN (SELECT value FROM json_each(?)) OR h.batch IN (SELECT value FROM json_each(?))) AND NOT `+vis+`)`,
+		append([]any{jsonList(singles), jsonList(batches)}, args...)...).Scan(&out.Unseen)
+	return out, err
 }
 
 // detail is what one field of a paper held before and after.
@@ -1558,10 +1583,23 @@ func (f *lineFacts) detail(p *paperNet, field string) api.ReprocessedChange {
 }
 
 // standing is a thing of a line that is not undone, and why it would stay if the
-// whole line were taken back.
+// whole line were taken back. papers are all it wrote on, and trashed says that
+// every one of them it moved to the Trash.
 type standing struct {
 	changedThing
-	why string
+	why     string
+	papers  []int64
+	trashed bool
+}
+
+func (f *lineFacts) standingThing(t lineThing, thing changedThing, why string) standing {
+	out := standing{changedThing: thing, why: why, trashed: true}
+	for _, p := range f.paperNets(f.standing(t.changes)) {
+		out.papers = append(out.papers, p.doc)
+		out.trashed = out.trashed && p.net["trash"] != nil
+	}
+	out.trashed = out.trashed && len(out.papers) > 0
+	return out
 }
 
 // together gives for each thing the reason it would stay if these things, all of
@@ -1661,6 +1699,9 @@ func (d *Docs) paperStays(ctx context.Context, f *lineFacts, c claudeEntry, gone
 		}
 		if !ok {
 			if len(freed) == 0 {
+				if !slices.ContainsFunc(f.papers[c.row()], func(e paperEntry) bool { return e.open && e.field != "restored" }) {
+					return "Can't be undone", nil
+				}
 				return "Not yours to change", nil
 			}
 			open = nil
@@ -1676,18 +1717,16 @@ func (d *Docs) paperStays(ctx context.Context, f *lineFacts, c claudeEntry, gone
 }
 
 // sortOf reports what all of these are: rules, papers moved to the Trash, or
-// deleted names of lists. papers is how many papers they list.
+// deleted names of lists. papers is how many papers they are of.
 func sortOf(things []standing) (rules, trash, names bool, papers int) {
 	rules, trash, names = true, true, true
 	seen := map[int64]bool{}
 	for _, t := range things {
 		rules = rules && t.Rule
-		trash = trash && len(t.Documents) > 0 && !slices.ContainsFunc(t.Documents, func(d api.ReprocessedDocument) bool {
-			return !slices.ContainsFunc(d.Changes, func(c api.ReprocessedChange) bool { return c.After == "Trash" })
-		})
+		trash = trash && t.trashed
 		names = names && strings.HasPrefix(t.What, "Deleted ") && !strings.HasPrefix(t.What, "Deleted the attribute") && len(t.Documents) == 0
-		for _, d := range t.Documents {
-			seen[d.ID] = true
+		for _, id := range t.papers {
+			seen[id] = true
 		}
 	}
 	return rules, trash, names, len(seen)
@@ -1766,8 +1805,9 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 			continue
 		}
 		// With the rest of the line it may go where it cannot alone.
-		thing.Deletes = whys[i] == "" && adds(f.standing(t.changes))
-		stand = append(stand, standing{thing, whys[i]})
+		thing.Deletes = thing.Deletes || whys[i] == "" && adds(f.standing(t.changes))
+		out.Things[len(out.Things)-1].Deletes = thing.Deletes
+		stand = append(stand, f.standingThing(t, thing, whys[i]))
 		of++
 		if whys[i] == "" {
 			can++

@@ -65,17 +65,21 @@ test('a date is set only once given, and a refusal stays under the field', async
   await bar(page).getByRole('button', { name: 'More' }).click();
   await page.getByRole('menuitem', { name: 'Due…' }).click();
   const save = page.getByRole('button', { name: 'Save' });
-  await expect(save).toBeDisabled();
   await expect(page.getByRole('menuitem', { name: 'No date' })).toBeVisible();
   const sent = [];
   await page.route('**/api/bulk', (route) => {
     sent.push(route.request().postDataJSON());
     return route.fulfill({ status: 400, json: { error: 'Due does not cover one of them.' } });
   });
+  const said = page.locator('.menu[role=menu]').getByRole('alert');
+  await save.click();
+  await expect(said).toHaveText('Choose a date first, or press No date.');
+  expect(sent).toEqual([]);
   expectError(400, '/api/bulk');
   await page.locator('.l-pick-finder input').fill('2027-01-04');
+  await expect(said).toBeHidden();
   await save.click();
-  await expect(page.locator('.menu[role=menu]').getByRole('alert')).toHaveText('Due does not cover one of them.');
+  await expect(said).toHaveText('Due does not cover one of them.');
   expect(sent[0]).toMatchObject({ op: 'set_value', attribute: 'due', change: { date: '2027-01-04' } });
 });
 

@@ -771,8 +771,10 @@ function oneField(at, a, heading, set, clear) {
     ...(kind === 'date' ? { type: 'date' } : { maxlength: amount ? '40' : '2000' }) });
   const error = h('p', { class: 'step-error', role: 'alert', hidden: true });
   const say = (words) => { error.textContent = words; error.hidden = !words; raise(at); };
+  const none = kind === 'date' ? 'No date' : `Clear ${word}`;
   const problem = () => {
     if (input.validity.badInput) return 'Not a real date';
+    if (!input.value.trim()) return `${kind === 'date' ? 'Choose a date' : 'Type something'} first, or press ${none}.`;
     if (amount) return readAmount(input.value.trim()) === null ? 'Archive cannot read that amount' : '';
     if (kind !== 'date') return '';
     const year = Number(thisCentury(input.value).split('-')[0]);
@@ -783,7 +785,6 @@ function oneField(at, a, heading, set, clear) {
     say(wrong);
     if (wrong) return;
     const typed = kind === 'date' ? thisCentury(input.value) : input.value.trim();
-    if (!typed) return;
     const change = amount ? { amount: { figure: typed, currency: '' } } : { [kind]: typed };
     save.disabled = true;
     // Held open until the server has taken it: only it knows what every picked paper holds.
@@ -791,11 +792,8 @@ function oneField(at, a, heading, set, clear) {
     if (taken === false) save.disabled = false;
     else if (error.isConnected) closeMenu();
   } }, 'Save');
-  const filled = () => Boolean(input.value.trim() || input.validity.badInput);
-  const check = () => { save.disabled = !filled(); error.hidden = true; };
-  check();
   // A date box says what is half typed only by its keys; elsewhere leaving the box must not take the words away.
-  for (const type of kind === 'date' ? ['input', 'change', 'keyup'] : ['input']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') check(); });
+  for (const type of kind === 'date' ? ['input', 'change', 'keyup'] : ['input']) input.addEventListener(type, (e) => { if (e.key !== 'Enter') error.hidden = true; });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); save.click(); }
     // The arrows are the box's own, and Tab goes on to Save.
@@ -805,7 +803,7 @@ function oneField(at, a, heading, set, clear) {
   openAt(at, [], h('div', { class: 'l-pick-finder' }, h('div', { class: 'm-title' }, heading),
     h('div', { class: 'm-new' }, input, save), error,
     h('div', { class: 'm-sep' }),
-    h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); clear(); } }, icon('close', 's'), h('span', null, kind === 'date' ? 'No date' : `Clear ${word}`))));
+    h('button', { type: 'button', role: 'menuitem', class: 'm-item', onclick: () => { closeMenu(); clear(); } }, icon('close', 's'), h('span', null, none))));
   input.focus();
 }
 

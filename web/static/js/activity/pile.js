@@ -596,7 +596,8 @@ function turnPage(by) {
 // Shows on the page which value is meant.
 function show(value) {
   const { step } = S;
-  if (!step.data) return;
+  // Nothing is marked for a question that is not about one paper.
+  if (!step.data) return mark(V.stage, '');
   const q = S.doubt();
   const meant = step.done ? step.picks[q.field] : value ?? likeliest(step.data.doc, q);
   mark(V.stage, step.done ? '' : q.field, meant == null ? undefined : String(meant));

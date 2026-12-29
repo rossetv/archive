@@ -226,6 +226,7 @@ function gather() {
     // Its answer is now for all of them.
     begin();
     question();
+    R.view.mark();
   }
 }
 

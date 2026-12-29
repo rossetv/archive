@@ -939,6 +939,19 @@ test('papers that wait for the same key join the one on show, but not while a ke
   await expect(bar(page)).toContainText('3 papers can’t be read without one');
 });
 
+test('others that join a paper with a marked page leave no mark under their one question', async ({ page, standin }) => {
+  const ids = await papers(page, standin, 2);
+  let come = 1;
+  await rows(page, (docs) => docs.filter((d) => ids.slice(-come).includes(d.id)).map((d) => ({ ...d, cause: 'ai_refused', can_retry: true })));
+  await asks(page, ids[1], { field: 'sender', guess: { value: 'Globex Gas', page: 1, box: { x: 0.1, y: 0.1, w: 0.3, h: 0.05 } } });
+  await page.goto('/#/activity');
+  await expect(page.locator('.rv-mark.shown')).toHaveCount(1);
+  come = 2;
+  await page.evaluate(() => dispatchEvent(new Event('focus')));
+  await expect(button(bar(page), 'Retry all 2')).toBeVisible();
+  await expect(page.locator('.rv-mark.shown')).toHaveCount(0);
+});
+
 for (const [size, address] of [['on the desk', '/#/activity'], ['in the grown pile', '/#/review']]) {
   for (const [how, leaves] of [['Escape', (page) => page.keyboard.press('Escape')], ['"Cancel"', (page) => button(bar(page), 'Cancel').press('Enter')]]) {
     test(`${how} gives the keyboard back to the button that opened the box, ${size}`, async ({ page, standin }) => {

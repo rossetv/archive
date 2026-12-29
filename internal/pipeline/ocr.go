@@ -255,7 +255,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	// newPage is false for the later calls of a tall page: parking between them
 	// would lose what was read of it, to be paid for again.
 	read := func(imgs [][]byte, newPage bool) (texts []string, err error) {
-		err = p.withLimit(ctx, d.id, cfg, cfg.OCR.Provider, c, func() (err error) {
+		send := func() (err error) {
 			// Asked before each page is begun: a long scan can be trashed half way.
 			if newPage {
 				if err := p.putOffTrashed(ctx, d.id); err != nil {
@@ -274,7 +274,18 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return ok && err == nil
 			})
 			texts, _, err = c.OCR(again, cfg.OCR.Model, imgs)
+			// Pictures the provider would not take are not paid for, and waiting
+			// must not use up the paper's limit of them.
+			if _, waits := asksToWait(err); waits {
+				if _, cerr := p.countPictures(context.WithoutCancel(ctx), d.id, -len(imgs)); cerr != nil {
+					return cerr
+				}
+			}
 			return err
+		}
+		// The paper is looked at for the Trash in send, where newPage allows it.
+		err = p.reportCalls(ctx, d.id, cfg, cfg.OCR.Provider, c, func() error {
+			return p.request(ctx, cfg.OCR.Provider, 0, send)
 		})
 		switch {
 		case err == nil:

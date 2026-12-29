@@ -51,7 +51,7 @@ func cause(step, reason string, blocked int, doubt, unread bool) (string, bool) 
 			name = "ai_down"
 		case slices.ContainsFunc(ai.KeyRefusals, func(said string) bool { return strings.Contains(reason, said) }):
 			name = "key_refused"
-		case strings.Contains(reason, ai.OutOfCredit):
+		case strings.Contains(reason, ai.OutOfCredit), strings.Contains(reason, ai.SpendCapped):
 			name = "no_credit"
 		case strings.Contains(reason, "too large"):
 			name = "too_large"

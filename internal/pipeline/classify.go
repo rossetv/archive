@@ -102,15 +102,19 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	}
 	var res classify.Result
 	refusedNow := false
-	// Both calls in one slot, so that only the outcome counts towards the
-	// provider's health.
-	err = p.withLimit(ctx, d.id, cfg, cfg.Classify.Provider, c, func() (err error) {
+	ask := func() (err error) {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
+		return err
+	}
+	// Both calls in one report, so that only the outcome counts towards the
+	// provider's health.
+	err = p.reportCalls(ctx, d.id, cfg, cfg.Classify.Provider, c, func() error {
+		err := p.request(ctx, cfg.Classify.Provider, d.id, ask)
 		if !hasAdded(in.Attributes) || !badRequest(err) {
 			return err
 		}
 		in.Attributes = classify.Base(full)
-		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
+		err = p.request(ctx, cfg.Classify.Provider, d.id, ask)
 		refusedNow = err == nil
 		return err
 	})

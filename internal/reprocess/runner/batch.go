@@ -571,6 +571,19 @@ func (r *Runner) sendFailed(ctx context.Context, p *pass, c *ai.Client, run repr
 	return r.says(ctx, p, c, run, about)
 }
 
+// askedTooLong notes that the provider asked this document to wait, and reports
+// whether it has been doing so for longer than any busy spell lasts: then it may
+// be this request alone, and counts as any other failure.
+func (r *Runner) askedTooLong(run, doc int64) bool {
+	k := [2]int64{run, doc}
+	since, ok := r.asked[k]
+	if !ok {
+		r.asked[k] = r.now()
+		return false
+	}
+	return r.now().Sub(since) >= waitLimit
+}
+
 // call does one document at full price, and only while filing has nothing due.
 func (r *Runner) call(ctx context.Context, p *pass, run reprocess.Run) error {
 	docs, err := r.documents(ctx, run.ID, "waiting", 1)
@@ -613,25 +626,34 @@ func (r *Runner) call(ctx context.Context, p *pass, run reprocess.Run) error {
 	}
 	p.moved = true
 
-	within, cancel := context.WithTimeout(ctx, r.CallWait)
-	defer cancel()
+	// No deadline here: Call limits each request, and waits for a provider that asks.
 	var raw json.RawMessage
 	var u ai.Usage
 	failure := guarded(func() (err error) {
-		raw, u, err = r.Service.Filer.Call(within, run, doc, c, ask)
+		raw, u, err = r.Service.Filer.Call(ctx, run, doc, c, ask)
 		return err
 	})
+	keep := context.WithoutCancel(ctx)
+	var e *ai.Error
 	if ctx.Err() != nil && failure != nil {
+		// Stopped with nothing sent, the document only waits.
+		if errors.As(failure, &e) && e.Unsent {
+			return r.mark(keep, run.ID, doc, "waiting", time.Time{})
+		}
 		return nil
 	}
 	f, about := wait, ""
-	var e *ai.Error
 	down := errors.As(failure, &e) && e.Kind == ai.Temporary
 	if failure != nil {
 		slog.Warn("reprocessing: no answer for a document", "run", run.ID, "document", doc, "err", failure)
 		f, about = judge(failure, e == nil || !e.Unsent)
+		// A provider that only asks to wait uses no try up.
+		if down && e.Pause && !jobs.RefusedAlone(failure) && !r.askedTooLong(run.ID, doc) {
+			f = wait
+		}
+	} else {
+		delete(r.asked, [2]int64{run.ID, doc})
 	}
-	keep := context.WithoutCancel(ctx)
 	if err := r.Service.DB.Write(keep, func(tx *sql.Tx) error {
 		if err := spend(keep, tx, run, u); err != nil {
 			return err

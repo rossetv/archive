@@ -129,13 +129,9 @@ func (p *Pipeline) tryOnce(ctx context.Context, force bool) error {
 	if err != nil {
 		return err
 	}
-	if err := p.Limiter.Acquire(ctx); err != nil {
-		return err
-	}
-	answer := func() error {
-		defer p.Limiter.Release()
+	answer := p.request(ctx, cfg.Classify.Provider, 0, func() error {
 		return classify.Try(ctx, c, cfg.Classify.Model, set)
-	}()
+	})
 	message := ""
 	switch {
 	case badRequest(answer):

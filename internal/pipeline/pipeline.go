@@ -115,7 +115,7 @@ type Deps struct {
 	// Heavy is the one slot shared with every other image and PDF decode.
 	Heavy imaging.Heavy
 	Queue *jobs.Queue
-	// Limiter caps AI calls in flight; New makes one of 3 when nil.
+	// Limiter caps AI calls in flight; New makes one of 12 when nil.
 	Limiter *jobs.Limiter
 	// Client returns the client for a provider ("anthropic" or "openai"), or
 	// an error wrapping ErrNoKey when no key is set.
@@ -153,7 +153,7 @@ type Pipeline struct {
 // New returns a pipeline over d.
 func New(d Deps) *Pipeline {
 	if d.Limiter == nil {
-		d.Limiter = jobs.NewLimiter(3)
+		d.Limiter = jobs.NewLimiter(aiCalls)
 	}
 	if d.Now == nil {
 		d.Now = time.Now
@@ -221,6 +221,11 @@ func SecretClients(s *secrets.Store, opts ...ai.Option) func(context.Context, st
 // OnFailed is the jobs.Runner hook for a job that failed for good: the
 // document stays stored and shows as needing a look.
 func (p *Pipeline) OnFailed(j jobs.Job, err error) {
+	// On its last try a job is failed even by a provider that only asks to wait.
+	if wait, ok := asksToWait(err); ok && !p.waitedLongEnough(j.Payload) {
+		p.putBack(j, wait)
+		return
+	}
 	slog.Error("job failed", "kind", j.Kind, "document", j.DocumentID, "err", err)
 	ctx := context.Background()
 	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
@@ -259,6 +264,11 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 
 // OnRetry is the jobs.Runner hook for a job that will run again.
 func (p *Pipeline) OnRetry(j jobs.Job, err error, next time.Time) {
+	if wait, ok := asksToWait(err); ok && !p.waitedLongEnough(j.Payload) {
+		slog.Warn("job waits for its provider", "kind", j.Kind, "document", j.DocumentID, "err", err)
+		p.putBack(j, wait)
+		return
+	}
 	slog.Warn("job will retry", "kind", j.Kind, "document", j.DocumentID, "err", err, "next", next)
 }
 
@@ -302,6 +312,11 @@ func (p *Pipeline) client(ctx context.Context, c settings.AIChoice) (*ai.Client,
 // result: a temporary one is returned to be retried, any other puts the
 // document in needs-a-look and ends the job.
 func (p *Pipeline) aiFailure(ctx context.Context, id int64, kind string, err error) error {
+	// A provider that only asks to wait is no fault of the paper, which stays as
+	// it is while its job goes back.
+	if _, ok := asksToWait(err); ok && !p.runningWaitedLongEnough(ctx, id, kind) {
+		return err
+	}
 	var e *ai.Error
 	// A failed re-embed of a finished document must not take it back to needs-a-look.
 	if kind == KindEmbed && !p.processing(ctx, id) {
@@ -348,14 +363,10 @@ func (p *Pipeline) processing(ctx context.Context, id int64) bool {
 // over, so the job runs again with the new ones.
 var errStale = errors.New("the AI settings changed during the call")
 
-// withLimit runs an AI call to a provider while holding one slot of the shared
-// limiter, and reports the provider's health from the result. document is the one
-// the call is about; cfg and c are what the job began with.
-func (p *Pipeline) withLimit(ctx context.Context, document int64, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
-	if err := p.Limiter.Acquire(ctx); err != nil {
-		return err
-	}
-	defer p.Limiter.Release()
+// reportCalls runs the AI calls of one step and reports the provider's health
+// from the result; call makes each through request. document is the one the
+// calls are about; cfg and c are what the job began with.
+func (p *Pipeline) reportCalls(ctx context.Context, document int64, cfg settings.AI, provider string, c *ai.Client, call func() error) error {
 	err := call()
 	var e *ai.Error
 	if errors.As(err, &e) && e.Kind != ai.Temporary && p.changed(ctx, cfg, provider, c) {
@@ -584,7 +595,7 @@ func (p *Pipeline) restartBlocked(ctx context.Context, changed *steps, provider 
 // stoppedFor reports whether a document stopped at a job of kind for something
 // that a working key and account of provider put right.
 func stoppedFor(reason, kind string, cfg settings.AI, provider ai.Provider) bool {
-	for _, refusal := range append([]string{ai.OutOfCredit}, ai.KeyRefusals...) {
+	for _, refusal := range append([]string{ai.OutOfCredit, ai.SpendCapped}, ai.KeyRefusals...) {
 		if strings.HasPrefix(reason, provider.Name()+refusal) {
 			return true
 		}
@@ -601,7 +612,8 @@ func stoppedFor(reason, kind string, cfg settings.AI, provider ai.Provider) bool
 // embedded it, and the one given otherwise.
 func stoppedFiling(ctx context.Context, tx *sql.Tx, id int64, kind, step string, payload any) (string, string, any, error) {
 	var last, had string
-	err := tx.QueryRowContext(ctx, `SELECT kind, payload FROM jobs WHERE document_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&last, &had)
+	// A job started anew has not been waiting.
+	err := tx.QueryRowContext(ctx, `SELECT kind, json_remove(payload, '$.waiting_since') FROM jobs WHERE document_id = ? ORDER BY id DESC LIMIT 1`, id).Scan(&last, &had)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 	case err != nil:

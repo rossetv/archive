@@ -903,10 +903,51 @@ func TestACallWhoseAnswerIsLostIsNotSentAgain(t *testing.T) {
 
 func TestACallCutOffByItsTimeLimitIsNotSentAgain(t *testing.T) {
 	w, id, requests := lost(t, 1, func(r *http.Request) { <-r.Context().Done() })
-	w.r.CallWait = 200 * time.Millisecond
+	// The limit is the pipeline's, on each request.
+	send := w.f.send
+	w.f.send = func(ctx context.Context, c *ai.Client, ask ai.Ask) (json.RawMessage, ai.Usage, error) {
+		ctx, cancel := context.WithTimeout(ctx, 200*time.Millisecond)
+		defer cancel()
+		return send(ctx, c, ask)
+	}
 	w.finish(id)
 	if requests.Load() != 1 || w.docs(id, "unanswered") != 1 {
 		t.Errorf("%d requests: %s", requests.Load(), w.state())
+	}
+}
+
+func TestAProviderThatOnlyAsksToWaitUsesNoTryOfADocument(t *testing.T) {
+	w, id := full(t, 1)
+	w.f.call = func(int64) error { return &ai.Error{Kind: ai.Temporary, Pause: true} }
+	// More looks than a document has tries.
+	for range 5 {
+		w.r.look(context.Background())
+		w.pass(w.r.DownMax)
+	}
+	if w.docs(id, "waiting") != 1 || w.count(`SELECT tries FROM reprocess_documents`) != 0 || w.f.calls[1] < 4 {
+		t.Errorf("%d calls: %s", w.f.calls[1], w.state())
+	}
+	// Refused for hours, it may be this request alone, and tries count.
+	w.pass(7 * time.Hour)
+	for range 5 {
+		w.r.look(context.Background())
+		w.pass(w.r.DownMax)
+	}
+	if w.docs(id, "unanswered") != 1 {
+		t.Errorf("still waiting: %s", w.state())
+	}
+}
+
+func TestADocumentTheProgramStoppedBeforeSendingOnlyWaits(t *testing.T) {
+	w, id := full(t, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	w.f.send = func(context.Context, *ai.Client, ai.Ask) (json.RawMessage, ai.Usage, error) {
+		cancel()
+		return nil, ai.Usage{}, &ai.Error{Kind: ai.Temporary, Unsent: true}
+	}
+	w.r.look(ctx)
+	if w.docs(id, "waiting") != 1 {
+		t.Errorf("%s", w.state())
 	}
 }
 

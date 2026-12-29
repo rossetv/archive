@@ -510,10 +510,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   return {
     held: () => ({ version: held('rules').version, stored: held('rules').rules.length, texts: texts(), unsaved: false }),
     // An instruction the line on top has stored: the server's own list, which it put at the top.
-    added: async (now) => {
+    added: () => {
       // The keeper holds the new line already, the sheet does not.
       const before = drawn.map(([, text]) => text);
-      await post('rules', () => Promise.resolve(now));
       landed();
       check(before);
       rowOf.get(list[0])?.el.classList.add('fresh');

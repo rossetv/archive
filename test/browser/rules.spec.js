@@ -331,6 +331,24 @@ test('a press held as the twelve seconds end still undoes', async ({ page }) => 
   await expect.poll(() => texts(page)).toEqual(before);
 });
 
+test('a line moved while an add is on its way stays moved', async ({ page }) => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/rules/add', async (route) => { await gate; await route.fallback(); });
+  await open(page);
+  const before = await texts(page);
+  const ask = page.getByRole('textbox', { name: 'Tell Archive how to file, in your own words' });
+  await ask.fill('Added slowly.');
+  await press(page, 'Add as written').click();
+  await line(page, 1).click();
+  await press(page, 'Down').click();
+  release();
+  const want = ['Added slowly.', before[1], before[0], ...before.slice(2)];
+  await expect.poll(() => texts(page)).toEqual(want);
+  await expect(lines(page).first()).toContainText('Added slowly.');
+  await expect(lines(page).nth(2)).toHaveClass(/open/);
+});
+
 test('the offer to undo goes after twelve seconds', async ({ page }) => {
   await page.clock.install();
   await page.goto('/#/settings');

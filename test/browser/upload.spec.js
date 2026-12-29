@@ -463,3 +463,59 @@ test('a paper in the queue says so in the letterbox and the Library, and never s
   await page.goto('/#/library?sort=added');
   await expect(page.locator('.l-card').first()).toContainText('Waiting its turn');
 });
+
+// Sends `n` papers from the Library, the server answering that the first `reading` are being read and the rest wait.
+async function addAtTheLibrary(page, n, reading) {
+  const docs = Array.from({ length: n }, (_, i) => ({ id: 901 + i, title: '', status: 'processing', step: 1, queued: i >= reading }));
+  let posts = 0;
+  await page.route((url) => url.pathname === '/api/documents' || /^\/api\/documents\/9\d\d$/.test(url.pathname), (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'POST') return route.fulfill({ json: { results: [{ document_id: docs[posts++].id }] } });
+    const one = docs.find((d) => url.pathname.endsWith(`/${d.id}`));
+    if (one) return route.fulfill({ json: one });
+    return url.searchParams.get('limit') === '100' ? route.fulfill({ json: { documents: docs } }) : route.fallback();
+  });
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async (count) => (await window.appModule('upload.js')).uploadFiles(Array.from({ length: count }, (_, i) => new File(['x'], `paper-${i + 1}.pdf`))), n);
+}
+
+// Away from the desk, where a message says what is on its way.
+const openList = (page) => page.evaluate(() => { location.hash = '#/library?sort=added'; });
+
+test('the Library counts the papers being read apart from those that wait', async ({ page }) => {
+  await addAtTheLibrary(page, 3, 1);
+  await expect(page.locator('.l-add-cap b')).toHaveText('1 being read');
+  await expect(page.locator('.l-add-cap i')).toHaveText('2 waiting their turn');
+  await openList(page);
+  await expect(message(page)).toContainText('1 being read, 2 waiting their turn');
+});
+
+test('the Library says of a single paper in the queue that it waits its turn', async ({ page }) => {
+  await addAtTheLibrary(page, 1, 0);
+  await expect(page.locator('.l-add-slot')).toContainText('Waiting its turn');
+  await openList(page);
+  await expect(message(page)).toContainText('paper-1.pdf is waiting its turn');
+});
+
+test('the page of a paper in the queue says that it waits, also to a screen reader, until it is read', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents')).json();
+  const { id } = documents[0];
+  const real = await (await page.request.get(`/api/documents/${id}`)).json();
+  let queued = true;
+  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ json: { ...real, status: 'processing', step: 0, queued } }));
+  await page.route(`**/api/documents/${id}/pages/**`, (route) => route.fulfill({ status: 204 }));
+  await page.clock.install();
+  await page.goto(`/#/doc/${id}`);
+  const note = page.getByRole('status').filter({ hasText: 'You can leave this page' });
+  await expect(note).toContainText('Waiting its turn.');
+  await expect(note).not.toContainText('within a minute');
+  await expect(note.getByLabel('Waiting its turn')).toBeAttached();
+
+  queued = false;
+  await page.clock.runFor(3100);
+  await expect(note).toContainText('Usually ready within a minute.');
+  await expect(note.getByLabel(/^Step 1 of 4/)).toBeAttached();
+  await expect(page.getByText(/Waiting its turn/)).toHaveCount(0);
+});

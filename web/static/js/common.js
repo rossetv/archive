@@ -42,9 +42,9 @@ export const STEPS = ['Arrived', 'Reading text', 'Classifying', 'Indexing'];
 // A document still being read has no step yet; that is the reading step.
 export const stepLabel = (d) => (d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
 
-export function steps(n) {
+export function steps(n, queued) {
   const at = Math.min(Math.max(n ?? 1, 0), STEPS.length - 1);
-  return h('span', { class: 'steps', 'aria-label': `Step ${at + 1} of 4: ${STEPS[at]}` },
+  return h('span', { class: 'steps', 'aria-label': queued ? 'Waiting its turn' : `Step ${at + 1} of 4: ${STEPS[at]}` },
     STEPS.map((_, i) => h('i', { class: i < at ? 'done' : i === at ? 'now' : null })));
 }
 

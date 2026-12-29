@@ -83,3 +83,51 @@ func TestATrashEntryIsNotFoundByWhoeverCannotSeeTheTrash(t *testing.T) {
 		t.Errorf("undo of an entry in the Trash: %v", err)
 	}
 }
+
+func TestAPutBackIsInTheHistory(t *testing.T) {
+	ctx := context.Background()
+	for name, back := range map[string]func(*Store, api.BulkResponse, int64) error{
+		"from the Trash": func(s *Store, _ api.BulkResponse, _ int64) error { return s.Restore(ctx, boss, 1) },
+		"by undoing the move": func(s *Store, _ api.BulkResponse, entry int64) error {
+			_, err := s.Undo(ctx, boss, entry)
+			return err
+		},
+		"by undoing a move of many": func(s *Store, moved api.BulkResponse, _ int64) error {
+			_, err := s.UndoBatch(ctx, boss, moved.Batch)
+			return err
+		},
+	} {
+		s := newStore(t)
+		moved, err := s.Bulk(ctx, boss, api.BulkRequest{IDs: []int64{1}, Op: "trash"}, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc, err := s.Get(ctx, boss, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := back(s, moved, doc.History[0].ID); err != nil {
+			t.Fatal(err)
+		}
+		if doc, err = s.Get(ctx, boss, 1); err != nil {
+			t.Fatal(err)
+		}
+		h := doc.History
+		if len(h) < 2 || h[0].What != "Put back" || h[0].Who != "Alex" || h[0].ByClaude || h[0].At == "" || h[0].CanUndo || h[1].What != "Moved to Trash" {
+			t.Errorf("%s: %+v", name, h)
+		}
+		if n := one[int](t, s, "SELECT COUNT(*) FROM history WHERE field = 'restored'"); n != 1 {
+			t.Errorf("%s: %d entries", name, n)
+		}
+	}
+}
+
+func TestPuttingBackWhatIsNotInTheTrashWritesNothing(t *testing.T) {
+	s := newStore(t)
+	if err := s.Restore(context.Background(), boss, 1); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Restore = %v", err)
+	}
+	if n := one[int](t, s, "SELECT COUNT(*) FROM history WHERE field = 'restored'"); n != 0 {
+		t.Errorf("%d entries", n)
+	}
+}

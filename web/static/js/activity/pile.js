@@ -559,7 +559,8 @@ async function whoSettled(step) {
   // Activity may have been left meanwhile.
   if (!V || !doc) return;
   const had = new Set(step.data.doc.history.map((e) => e.id));
-  const last = doc?.history.find((e) => !had.has(e.id) && !e.undone);
+  // Whoever put it back from the Trash since did not settle it.
+  const last = doc?.history.find((e) => !had.has(e.id) && !e.undone && e.field !== 'restored');
   if (!last || last.who === V.ctx.me().user.name && !last.by_claude) return;
   const field = step.data.doubts[step.at]?.field;
   const value = field && field !== 'none' && field !== 'read' && field !== 'collection' ? current(doc, field) : null;

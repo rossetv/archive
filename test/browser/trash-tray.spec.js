@@ -273,6 +273,41 @@ test('the title of the next paper turns amber for the keyboard, not after a pres
   await expect(titleOf(8)).not.toHaveCSS('color', plain);
 });
 
+test('a second press where a paper was just put back with the mouse puts no other one back', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'A mouse’s');
+  await trashAs(page);
+  let restored = 0;
+  page.on('request', (r) => { if (r.url().endsWith('/restore')) restored++; });
+  await page.goto('/#/trash');
+  const button = paper(page, FIRST).locator('.td-back');
+  await paper(page, FIRST).hover({ position: { x: 20, y: 50 } });
+  const box = await button.boundingBox();
+  const at = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.click(...at);
+  await expect(paper(page, FIRST)).toHaveCount(0);
+  await expect(paper(page, FIRST + 1).locator('.td-back')).toHaveCSS('opacity', '0');
+  await page.mouse.click(...at);
+  expect(restored).toBe(1);
+  // The press lands on the paper instead, which grows. The button comes back once the pointer has moved.
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.mouse.move(at[0] + 4, at[1]);
+  await expect(paper(page, FIRST + 1).locator('.td-back')).toHaveCSS('opacity', '1');
+});
+
+test('a put back that fails leaves the button under the still pointer', async ({ page, isMobile, expectError }) => {
+  test.skip(isMobile, 'A mouse’s');
+  await trashAs(page, 'put-fails');
+  expectError(500, `/api/documents/${FIRST}/restore`);
+  await page.goto('/#/trash');
+  await paper(page, FIRST).hover({ position: { x: 20, y: 50 } });
+  const button = paper(page, FIRST).locator('.td-back');
+  await button.click();
+  await expect(page.locator('.toast.bad')).toBeVisible();
+  await expect(button).toHaveCSS('opacity', '1');
+});
+
 test('a paper reached by Next in a grown paper opened by its address is brought into sight on Close', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'A finger’s');
   await trashAs(page, '', { count: 20 });
@@ -284,6 +319,22 @@ test('a paper reached by Next in a grown paper opened by its address is brought 
   await expect(focused).toHaveCount(1);
   await expect(focused).toBeInViewport({ ratio: 0.6 });
 });
+
+for (const [width, height, days] of [
+  [844, 390, [30, 25, 10, 25, 8, 10, 27, 26, 26]],
+  [1000, 700, [23, 28, 23, 29, 25, 30, 30]],
+  [1100, 750, [28, 11, 3, 28, 11, 11, 11, 12, 12, 11, 3, 3, 28, 12, 9, 2, 9, 28, 28]],
+  [1280, 800, [9, 3, 1, 9, 13, 11, 5, 3, 15, 3, 9, 12, 11, 12, 21, 12]],
+]) {
+  test(`days clumped into piles keep their tabs inside the tray at ${width} wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, days);
+    await noSidewaysScroll(page);
+    const from = await left(tray(page));
+    const tabs = await page.locator('.td-tab').evaluateAll((all) => all.filter((t) => t.checkVisibility()).map((t) => t.getBoundingClientRect().left));
+    expect(Math.min(...tabs)).toBeGreaterThanOrEqual(from - 7);
+  });
+}
 
 test.describe('a tablet turned from upright to lying', () => {
   test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });

@@ -164,9 +164,12 @@ test('asking again about an agreed paper puts the question where the date was', 
   const quote = await grow(page, QUOTE);
   await expect(quote.getByText('Claude moved it, for Sam. Alex said yes on')).toBeVisible();
   const number = await quote.getByText(/^\d+ of 11$/).textContent();
-  await quote.getByRole('button', { name: 'Ask again whether this paper can go' }).click();
-  await expect(quote.getByRole('button', { name: 'No, put back' })).toBeFocused();
+  await quote.getByRole('button', { name: 'Ask again whether this paper can go' }).press('Enter');
+  const question = quote.getByRole('group', { name: 'Can this one go?' });
+  await expect(question).toBeFocused();
+  await expect(question).toHaveCSS('outline-style', 'solid');
   await expect(quote.getByText('Claude moved it')).toHaveCount(0);
+  await page.keyboard.press('Enter');
   await expect(quote.getByText(number, { exact: true })).toBeVisible();
   await expect(page.locator('.toast .msg')).toHaveText('Claude’s question is back');
 });
@@ -278,6 +281,20 @@ test('on an upright tablet both ways out of a grown paper are on the screen', as
   await expect(car.locator('.td-home > *')).toBeVisible();
   await expect(car.getByRole('button', { name: 'Put it back' })).toBeInViewport({ ratio: 1 });
   await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 1 });
+});
+
+test('Tab goes round inside a grown paper', async ({ page, browserName }) => {
+  // Safari reaches every button with Option held.
+  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
+  await open(page);
+  const car = await grow(page, CAR);
+  const last = car.getByRole('button', { name: 'Delete for good…' });
+  const first = car.getByRole('button', { name: 'Previous paper' });
+  await last.focus();
+  await page.keyboard.press(tab);
+  await expect(first).toBeFocused();
+  await page.keyboard.press(`Shift+${tab}`);
+  await expect(last).toBeFocused();
 });
 
 const ringed = (page) => page.evaluate(() => document.activeElement.matches(':focus-visible'));

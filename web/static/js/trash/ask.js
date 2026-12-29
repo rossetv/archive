@@ -95,7 +95,9 @@ export function question(papers, { size = 'page', by = false, from } = {}) {
     type: 'button', class: 'btn td-opt', 'data-answer': label, 'data-key': `${size}-${label}`,
     onclick: (e) => send(e.currentTarget, label, act),
   }, label);
-  const box = h('div', { class: ['art-note', 'td-note', `td-note-${size}`], role: 'group', 'aria-label': title, 'data-ids': ids.join(',') },
+  const box = h('div', { class: ['art-note', 'td-note', `td-note-${size}`], role: 'group', 'aria-label': title, 'data-ids': ids.join(','),
+    // Can take the focus where neither answer should.
+    tabindex: '-1', 'data-key': `${size}-note` },
     h('h3', { class: 'td-q' }, title),
     !by && h('ul', { class: 'td-whiches' },
       papers.slice(0, papers.length > 2 ? 1 : 2).map(named),

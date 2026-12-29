@@ -6,6 +6,7 @@ import { navigate } from '../router.js';
 import { st, kept, key, load, redraw, may } from './state.js';
 import * as words from './words.js';
 import { where, stepBack } from './place.js';
+import { releaseButtons } from './paper.js';
 import * as motion from './motion.js';
 import * as filed from './filed.js';
 import { going } from './going.js';
@@ -55,8 +56,8 @@ const nameOf = (el) => el?.querySelector('[data-role="name"]');
 const focus = (el) => (el || document.querySelector('.td-page h1'))?.focus({ preventScroll: true });
 
 // Takes the papers off the page: they fly home, the rest close up and the focus goes on. landed: called once nothing
-// flies any more.
-async function leave(ids, move, landed) {
+// flies any more. alsoGone: papers that have left the Trash by another hand, which get no focus.
+async function leave(ids, move, landed, alsoGone = []) {
   const mine = st;
   if (where().paper && ids.includes(where().paper)) {
     await stepBack();
@@ -88,9 +89,11 @@ async function leave(ids, move, landed) {
     mine.phase = 'loading';
     await load();
   } else redraw();
-  if (held && !where().paper && first >= 0) {
-    const stays = (id) => !ids.includes(id);
-    const next = order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays);
+  if (held && !where().paper) {
+    const stays = (id) => !ids.includes(id) && !alsoGone.includes(id);
+    // A search may have hidden all that left: then the first on screen.
+    const next = first < 0 ? papersIn().map((el) => Number(el.dataset.id)).find(stays)
+      : order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays);
     let to = placeOf(next);
     // From a swept tray to Claude's paper under it, the page would jump.
     if (swept && !to?.closest('.td-papers')) to = [...document.querySelectorAll('.td-papers .td-p[data-id]')].filter((el) => inSight(el)).pop() ?? to;
@@ -98,6 +101,35 @@ async function leave(ids, move, landed) {
   }
   // The mark is of what was listed, which has just changed; and more may have been waiting beyond it.
   await load();
+}
+
+// On a phone the messages stand where Claude's answers can be: they keep above them for as long as they would
+// cover them, the page scrolling under them as it may.
+let keeping = false;
+function keepClear() {
+  const stack = document.querySelector('.toasts');
+  if (keeping || !stack || matchMedia('(width >= 700px)').matches) return;
+  keeping = true;
+  const step = () => {
+    const box = stack.getBoundingClientRect();
+    const had = parseFloat(stack.style.marginBottom) || 0;
+    const bottom = box.bottom + had;
+    let lift = 0;
+    // The files being added stay for long, and keep their place.
+    const speaks = stack.querySelector('.toast:not(.tray)');
+    if (speaks && document.querySelector('.td-page') && !document.querySelector('.overlay')) {
+      const answers = [...document.querySelectorAll('.td-opts')].map((el) => el.getBoundingClientRect());
+      // The lowest first: clear of it, a message may still lie over one higher up.
+      for (const a of answers.sort((x, y) => y.top - x.top)) {
+        if (a.height && bottom - lift > a.top && bottom - lift - box.height < a.bottom) lift = bottom - a.top + 8;
+      }
+    }
+    const value = box.height && lift ? `${lift}px` : '';
+    if (stack.style.marginBottom !== value) stack.style.marginBottom = value;
+    if (speaks) return void requestAnimationFrame(step);
+    keeping = false;
+  };
+  step();
 }
 
 const flyHome = (els) => motion.goHome(els, (el) => {
@@ -131,6 +163,7 @@ export async function putBack(ids) {
   }
   todo.forEach((d) => busy.delete(d.id));
   if (done.length) ctx.refreshMe();
+  if (error) releaseButtons();
   const reason = error && !unanswered(error) && !error.unanswered ? error.message : '';
   const left = gone.map((d) => d.title);
   let told = false;
@@ -151,6 +184,7 @@ export async function putBack(ids) {
       const said = done.length > 1 ? words.backMany(done) : words.backOne(done[0]);
       ctx.toast(words.withGone(said, left), { kind: 'ok', ...(open && { action: open }) });
     }
+    keepClear();
   };
   gone.forEach((d) => kept.picked.delete(d.id));
   // Where nothing flies it is said at once; else once the paper has landed, also if the page has been left.
@@ -164,7 +198,7 @@ export async function putBack(ids) {
   }
   redraw();
   if (done.length) {
-    await leave(done.map((d) => d.id), flyHome, tell);
+    await leave(done.map((d) => d.id), flyHome, tell, gone.map((d) => d.id));
     tell();
   }
   // Someone else got there first: show what is really in the Trash. A grown paper that was named as gone is closed
@@ -326,8 +360,8 @@ export async function remove(id) {
   else if (st) await load();
 }
 
-// since says why the question is being asked a second time.
-export async function empty(since) {
+// since says why the question is being asked a second time; lost, that a try before it was never answered.
+export async function empty(since, lost = false) {
   const mine = st;
   const { ctx } = mine;
   if (deleting) return ctx.toast(DELETING);
@@ -337,7 +371,6 @@ export async function empty(since) {
   let deleted = n;
   let changed = false;
   let dismissed = false;
-  let lost = false;
   const done = await confirmStepUp(ctx, {
     action: 'empty_trash',
     title: words.deleteAllTitle(n),
@@ -364,7 +397,7 @@ export async function empty(since) {
     const listed = st && await load();
     // A try whose answer was lost may have deleted what was there then.
     const told = lost ? words.NOTHING_MORE : words.NOTHING_DELETED;
-    if (listed && !dismissed && st === mine && mine.total && !busy.size) await empty(told);
+    if (listed && !dismissed && st === mine && mine.total && !busy.size) await empty(told, lost);
     else ctx.toast(told, { kind: 'bad' });
   } else if (done) {
     filed.forget();

@@ -80,7 +80,10 @@ func (s *Store) Restore(ctx context.Context, p authz.Principal, id int64) error 
 		if err != nil {
 			return err
 		}
-		return e.restore(d, fieldTrash, sql.NullString{})
+		if err := e.restore(d, fieldTrash, sql.NullString{}); err != nil {
+			return err
+		}
+		return e.log(id, fieldRestored, nil, nil)
 	})
 	if err == nil {
 		s.wake()

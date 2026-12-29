@@ -227,6 +227,8 @@ test('a paper on its way is not lost when another lands', async ({ page }) => {
   await expect(page.locator('.td-flyer')).toHaveCount(1);
   // Ahead of the second, so that it lands first.
   await page.evaluate(() => { document.querySelector('.td-flyer').getAnimations()[0].currentTime = 300; });
+  // A still pointer is offered no button after a put back.
+  await page.mouse.move(0, 0);
   await backButton(page, HOUSEHOLD[1]).click();
   await expect(page.locator('.td-flyer')).toHaveCount(2);
   await page.evaluate(() => window.letFly());
@@ -369,6 +371,7 @@ test.describe('going home', () => {
     await expect(said).toBeVisible();
     await nothingLeft(page);
     await holdFlights(page);
+    await page.mouse.move(0, 0);
     await page.getByRole('button', { name: `Put back ${HOUSEHOLD[1]}` }).click();
     await expect(page.locator('.td-flyer')).toHaveCount(1);
     await page.evaluate(() => { location.hash = '#/library'; });
@@ -384,10 +387,15 @@ test.describe('going home', () => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...await response.json(), collection: [{ value: '1', name: 'Household', count: 85 }] } });
     });
+    // The edge shows for a moment only, which a slow machine may miss by looking.
+    await page.evaluate(() => {
+      new MutationObserver(() => { window.edge ||= Boolean(document.querySelector('.td-folds .td-fold[data-c="1"] .art-open')); })
+        .observe(document.body, { subtree: true, childList: true, attributeFilter: ['class'] });
+    });
     await page.getByRole('button', { name: `Put back ${HOUSEHOLD[0]}` }).click();
     const card = page.locator('.td-folds .td-fold[data-c="1"]');
     await expect(card).toHaveAttribute('aria-label', 'Household, 85 papers');
-    await expect(card.locator('.art-bigfold')).toHaveClass(/art-open/);
+    await expect.poll(() => page.evaluate(() => window.edge)).toBe(true);
     await expect(page.locator('.td-flyer')).toHaveCount(0);
     await nothingLeft(page);
   });

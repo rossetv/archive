@@ -258,6 +258,10 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 			}
 		}
 	}
+	// Claude's undo is written down, where it is, by undoEntry.
+	if field == fieldTrash && !e.p.ViaClaude {
+		return doc, e.log(doc, fieldRestored, nil, nil)
+	}
 	return doc, nil
 }
 

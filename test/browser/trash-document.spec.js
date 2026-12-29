@@ -388,7 +388,8 @@ for (const [width, height] of [[390, 844], [800, 900], [1440, 900]]) {
     const kept = await head(page);
     await kept.getByRole('button', { name: 'Ask again whether this paper can go' }).click();
     await expect(said(page, 'Claude’s question is back')).toBeVisible();
-    if (width >= 700) await expect(answers(page.locator('.td-kept')).first()).toBeFocused();
+    // Neither answer: a second Enter must not give one.
+    if (width >= 700) await expect(page.locator('.td-kept .td-note')).toBeFocused();
     const doc = await (await page.request.get(`/api/documents/${id}`)).json();
     expect(doc.trash.agreed_at).toBeUndefined();
   });

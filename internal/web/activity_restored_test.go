@@ -17,7 +17,7 @@ func TestActivityShowsARestoreOnlyToThoseWhoMayHearOfTheTrash(t *testing.T) {
 	if err := e.D.Store.MoveToTrash(ctx, claude, e.AlexDoc); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.D.Store.RestoreRecorded(ctx, claude, e.AlexDoc); err != nil {
+	if err := e.D.Store.Restore(ctx, claude, e.AlexDoc); err != nil {
 		t.Fatal(err)
 	}
 
@@ -47,7 +47,7 @@ func TestARestoreByClaudeReadsAsOneInTheConnectorActivity(t *testing.T) {
 	if err := store.New(e.f.DB).MoveToTrash(ctx, p, e.f.AlexDoc); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.New(e.f.DB).RestoreRecorded(ctx, p, e.f.AlexDoc); err != nil {
+	if err := store.New(e.f.DB).Restore(ctx, p, e.f.AlexDoc); err != nil {
 		t.Fatal(err)
 	}
 	want := "Took " + alexTitle + " out of the Trash"

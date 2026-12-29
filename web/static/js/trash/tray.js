@@ -198,20 +198,24 @@ function pileLine(list) {
   return list.some((d) => d.agreed_at) ? 'for different reasons' : movedOn(list[0]);
 }
 
+// Where a file's name may break: after an underscore and before its ending, which is no decimal.
+const wraps = (name) => name.split(/(?<=_)|(?=\.[A-Za-z]\w*$)/).flatMap((part, i) => (i ? [h('wbr'), part] : [part]));
+
 const title = (d, small) => h('button', {
   type: 'button', tabindex: '-1', 'data-for': d.id, title: d.title,
   onclick: (e) => (may('restore') && (kept.picking || e.metaKey || e.ctrlKey) ? toggleAll([d.id]) : placeOf(d.id)?.querySelector('.td-face').click()),
   onpointerenter: (e) => points(e) && placeOf(d.id)?.classList.add('td-hot'),
   onpointerleave: () => placeOf(d.id)?.classList.remove('td-hot'),
-}, small ?? d.title);
+}, small ?? wraps(d.title));
 
 const appear = (el) => {
   if (!matchMedia('(prefers-reduced-motion: reduce)').matches) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
 };
 
 // The leaf of a day, its days left and, under them, the titles. Given another place, they come up there while the
-// papers slide: sliding too, a title that breaks its lines anew would lie over the next.
-function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf, comesUp) {
+// papers slide: sliding too, a title that breaks its lines anew would lie over the next. to: the room there is for
+// the titles, which days closed up far run out of at the right end.
+function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf, comesUp, to) {
   let el = v.days.get(n);
   if (!el) v.days.set(n, el = h('div', { class: 'td-day' }));
   const dense = wide < TITLE;
@@ -224,7 +228,7 @@ function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf, comesUp) {
   Object.assign(el.dataset, now);
   el.style.left = `${x}px`;
   const each = vis === papers.length && (vis === 1 ? !dense : step >= 98);
-  const last = wide - (vis - 1) * step;
+  const last = Math.min(wide, to) - (vis - 1) * step;
   const more = papers.length > 1;
   const leafEl = withLeaf && h('span', { class: 'td-leaf', 'aria-hidden': 'true', onclick: more ? () => layOut(day) : null },
     leaf(day, { tone: n <= 7 ? 'soon' : 'quiet', size: 'small', turn: TURN[n % 3] }));
@@ -235,7 +239,7 @@ function drawDay(v, n, { day, papers }, x, step, vis, wide, withLeaf, comesUp) {
     caps = papers.map((d, i) => h('div', { class: 'td-cap', style: { width: `${i < vis - 1 ? step : last}px` } },
       title(d), h('i', null, slim ? byName(d) : words.under(d))));
   } else {
-    caps = h('div', { class: 'td-cap', style: { width: `${wide}px` } },
+    caps = h('div', { class: 'td-cap', style: { width: `${Math.min(wide, to)}px` } },
       h('button', { type: 'button', tabindex: '-1', onclick: () => layOut(day) }, words.papers(papers.length)),
       !slim && h('i', null, pileLine(papers)));
   }
@@ -379,7 +383,7 @@ function layout() {
         z += vis;
         tilt += vis;
         const withLeaf = x - leafEnd > 8;
-        dayEls.push(drawDay(v, n, day, x, step, vis, wide, withLeaf, !resized));
+        dayEls.push(drawDay(v, n, day, x, step, vis, wide, withLeaf, !resized, sweeps ? Infinity : room - x));
         usedDays.add(n);
         if (withLeaf) leafEnd = x + 44;
       }
@@ -398,6 +402,16 @@ function layout() {
     Object.assign(v.cards[si].style, { left: `${start - 6}px`, width: `${Math.max(0, right - start) + 2}px`, height: `${top + 20}px`, zIndex: String(1 + si) });
     Object.assign(v.tabs[si].style, { left: `${start - 6}px`, top: `${lip - top - 27}px`, zIndex: String(m.k < 1 ? 400 : 1 + si) });
   });
+
+  // Days closed up this far leave the last tabs short of room: they keep inside the desk, in order.
+  if (!sweeps && m.k < 1) {
+    let edge = room;
+    for (const tab of [...v.tabs].reverse()) {
+      if (parseFloat(tab.style.left) + tab.offsetWidth <= edge) break;
+      edge -= tab.offsetWidth;
+      tab.style.left = `${edge}px`;
+    }
+  }
 
   for (const [id, el] of v.shown) {
     if (drawn.has(id)) continue;

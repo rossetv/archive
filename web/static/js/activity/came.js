@@ -6,7 +6,7 @@ import { showFirstPage } from '../common.js';
 import { announce, toast } from '../toast.js';
 import { openLately } from '../activity.js';
 import { fly, rect, slide } from './motion.js';
-import { card, folder, letterbox, stepLetterbox, STEPS } from './things.js';
+import { card, folder, letterbox, stepLetterbox, stepSays } from './things.js';
 import * as trouble from './trouble.js';
 import { A, middle, narrow } from './ui.js';
 
@@ -29,9 +29,10 @@ function lying(doc, row) {
   return el;
 }
 
-// The paper furthest on; of several, the one the box shows already, else the oldest.
+// The paper furthest on, one that only waits coming behind any being read; of several, the one the box shows already,
+// else the oldest.
 function furthest(processing, shown) {
-  const at = (d) => d.step ?? 1;
+  const at = (d) => (d.queued ? -1 : d.step ?? 1);
   const most = Math.max(...processing.map(at));
   const first = processing.filter((d) => at(d) === most);
   return first.find((d) => String(d.id) === shown) ?? first.at(-1);
@@ -45,7 +46,7 @@ function box(mail) {
   if (paper) {
     const step = paper.step ?? 1;
     const more = data.processing_total - 1;
-    const says = { text: more > 0 ? `${STEPS[step]}, ${more} more` : STEPS[step], step };
+    const says = { text: more > 0 ? `${stepSays(paper)}, ${more} more` : stepSays(paper), step };
     el = letterbox(paper, { ...says, bad: Boolean(mail) });
     // Kept, so that the paper slides on to its new step.
     Object.assign(el.dataset, { key: `box-${paper.id}${mail ? '-bad' : ''}`, own: '', paper: paper.id });

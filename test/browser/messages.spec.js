@@ -361,7 +361,7 @@ test('an answer heard while a check is on its way is checked once more', async (
   await expect.poll(() => asked).toBe(3);
 });
 
-test('the app stops asking about files that are never filed', async ({ page }) => {
+test('the app asks only now and then about files that are never filed', async ({ page }) => {
   await page.clock.install();
   await trash(page);
   let id = 100;
@@ -374,9 +374,23 @@ test('the app stops asking about files that are never filed', async ({ page }) =
   await pick(page, ['a.pdf', 'b.pdf']);
   await expect(message(page)).toHaveText('Reading 2 files…');
   await comesTo(page, '2 files still being read');
-  expect(asked).toBe(6);
-  await page.clock.runFor(300_000);
-  expect(asked).toBe(6);
+  // Counted from a look that has been answered, with the clock standing still between steps.
+  const heard = async (go) => {
+    const reply = page.waitForResponse('**/api/documents?sort=added&limit=100');
+    await go();
+    await (await reply).finished();
+    await page.evaluate(() => fetch('/healthz'));
+  };
+  await stopClock(page);
+  await heard(() => page.clock.runFor(30_000));
+  for (let more = 1; more <= 3; more++) {
+    const before = asked;
+    await page.clock.runFor(29_000);
+    await page.evaluate(() => fetch('/healthz'));
+    expect(asked).toBe(before);
+    await heard(() => page.clock.runFor(1_000));
+    expect(asked).toBe(before + 1);
+  }
 });
 
 test('documents that are filed are reported while others are still being read', async ({ page }) => {

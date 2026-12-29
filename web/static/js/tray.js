@@ -32,7 +32,9 @@ function ofOne(r) {
   switch (r.state) {
     case 'wait':
     case 'send': return `Uploading ${short(r.name)}…`;
-    case 'read': return r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`;
+    case 'read':
+      if (r.queued) return `${short(r.name)} is waiting its turn`;
+      return r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`;
     case 'added': return `${short(r.name)} added`;
     case 'filed': return `Filed: ${short(r.title)}`;
     case 'same': return `${short(r.name)} is already in the archive`;
@@ -46,7 +48,9 @@ function ofRow(r) {
   switch (r.state) {
     case 'wait': return 'Waiting';
     case 'send': return 'Uploading';
-    case 'read': return r.slow ? 'Still being read' : 'Being read';
+    case 'read':
+      if (r.queued) return 'Waiting its turn';
+      return r.slow ? 'Still being read' : 'Being read';
     case 'added': return 'Added';
     case 'filed': return `Filed from ${r.name}`;
     case 'same': return 'Already in the archive';
@@ -63,8 +67,16 @@ export function words(rows) {
   const needs = count(rows, 'needs');
   if (going) return `Uploading ${files(going)}…`;
   const failed = count(rows, 'failed');
-  const slow = rows.some((r) => r.slow);
-  if (reading) return (slow ? `${files(reading)} still being read` : `Reading ${files(reading)}`) + (failed ? `, ${failed} not added` : slow ? '' : '…');
+  if (reading) {
+    // Those that only wait in the queue are counted apart: nothing is being read of them.
+    const queued = rows.filter((r) => r.state === 'read' && r.queued).length;
+    const busy = reading - queued;
+    const slow = rows.some((r) => r.slow);
+    const turns = `waiting ${queued === 1 ? 'its' : 'their'} turn`;
+    let said = `${files(queued)} ${turns}`;
+    if (busy) said = (slow ? `${files(busy)} still being read` : `Reading ${files(busy)}`) + (queued ? `, ${queued} ${turns}` : '');
+    return said + (failed ? `, ${failed} not added` : slow || queued ? '' : '…');
+  }
   return [
     [count(rows, 'filed'), 'filed'], [count(rows, 'added'), 'added'], [needs, needs === 1 ? 'needs a look' : 'need a look'],
     [failed, 'not added'], [count(rows, 'same'), 'already here'], [count(rows, 'skipped'), 'skipped'],
@@ -102,8 +114,8 @@ function button({ label, href, fn, name }, key) {
 function drawRow(row, act) {
   row.li ||= h('li');
   row.li.className = row.state;
-  fill(row.li, JSON.stringify([row.state, row.title, row.reason, row.slow, act?.label]), () => [
-    mark(row.state),
+  fill(row.li, JSON.stringify([row.state, row.title, row.reason, row.slow, row.queued, act?.label]), () => [
+    mark(row.queued ? 'wait' : row.state),
     h('div', null, h('div', { class: 't' }, row.title || row.name), h('div', { class: 'fn t2' }, ofRow(row), row.state === 'send' && h('span', { class: 'pct' }))),
     act && (act.icon ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'act', 'aria-label': act.name, onclick: act.fn }, icon(act.icon, 's')) : button(act, 'act')),
   ]);
@@ -117,7 +129,7 @@ function drawLine(rows, { main, dismiss }) {
   const reason = !many && ['failed', 'skipped'].includes(first.state) && first.reason;
   const worst = ['send', 'wait', 'read', 'failed', 'needs', 'skipped', 'filed', 'added', 'same'].find((s) => count(rows, s));
   fill(line, JSON.stringify([text, reason, worst, many, main?.label, Boolean(dismiss)]), () => {
-    const inside = [mark(worst), h('span', { class: 'msg' }, text, h('span', { class: 'pct', 'aria-hidden': 'true' }), reason && h('span', { class: 'why fn t2' }, reason))];
+    const inside = [mark(worst === 'read' && rows.every((r) => r.state !== 'read' || r.queued) ? 'wait' : worst), h('span', { class: 'msg' }, text, h('span', { class: 'pct', 'aria-hidden': 'true' }), reason && h('span', { class: 'why fn t2' }, reason))];
     return [
       many ? h('button', { type: 'button', class: 'tray-fold', 'data-key': 'fold', 'aria-controls': 'tray-list', onclick: () => fold(!open) }, inside, icon('chevron-up', 's'))
         : h('span', { class: 'tray-fold' }, inside),

@@ -177,6 +177,7 @@ const (
 	again              // asked again, at most mostTries times
 	twice              // asked once more
 	noMore             // unanswered
+	later              // asked again after the others, and no try counted
 )
 
 // judge reads why an item got no answer, and what it says of the run.
@@ -213,6 +214,8 @@ func settle(ctx context.Context, tx *sql.Tx, run, doc int64, f fate, after int64
 	switch f {
 	case wait:
 		q, after = `state = 'waiting', after = ?1`, 0
+	case later:
+		q = `state = 'waiting', after = ?1`
 	case again:
 		q = countTry + `, after = ?1`
 	case twice:

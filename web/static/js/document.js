@@ -203,7 +203,7 @@ function placeOf(el) {
 function drawReader(box) {
   const d = st.doc;
   const read = beingRead(d);
-  const of = JSON.stringify([d.file_info, d.pages, d.photo, read, read && d.step, pageless(d) && d.actions.includes('download'), st.textOnly]);
+  const of = JSON.stringify([d.file_info, d.pages, d.photo, read, read && d.step, read && d.queued, pageless(d) && d.actions.includes('download'), st.textOnly]);
   if (of !== st.shown) {
     st.shown = of;
     st.mounted = st.mode;

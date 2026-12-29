@@ -52,6 +52,14 @@ const atDesk = () => layer() === 'desk' && !S.paper;
 
 const filesOnWay = () => rows.filter((r) => SENDING.has(r.state));
 const beingRead = () => rows.filter((r) => r.state === 'read');
+// How many of these are being read, and how many only wait in the queue, in the tray's words: a line each, as both
+// on one are cut short on a phone.
+function counted(papers) {
+  const queued = papers.filter((p) => p.queued).length;
+  const busy = papers.length - queued;
+  const turns = queued && `${queued} waiting ${queued === 1 ? 'its' : 'their'} turn`;
+  return [busy && `${busy} being read`, turns].filter(Boolean);
+}
 
 // The household's one folder is left out of every line, and a paper filed out of this person's sight has none.
 function folderOf(d) {
@@ -80,8 +88,11 @@ function held() {
   const n = reading.length + others.length;
   if (n) {
     const only = reading[0]?.name ?? others[0].file;
-    const slow = reading.some((r) => r.slow);
-    return { kind: 'reading', ids: [...reading.map((r) => r.id), ...others.map((d) => d.id)], title: n > 1 ? `${n} being read` : only, step: n > 1 ? '' : slow ? 'Still being read' : 'Being read' };
+    const all = [...reading, ...others];
+    const queued = all.every((p) => p.queued);
+    const step = queued ? 'Waiting its turn' : reading.some((r) => r.slow) ? 'Still being read' : 'Being read';
+    const [title, rest = ''] = n > 1 ? counted(all) : [only, step];
+    return { kind: 'reading', queued, ids: all.map((p) => p.id), title, step: rest };
   }
   return landed && { kind: 'filed', ids: [landed.id], title: landed.title, step: folderOf(landed) ? `In ${folderOf(landed)}` : 'Filed', doc: landed };
 }
@@ -106,7 +117,7 @@ function draw(now) {
   }
   drawn = as;
   const focused = box.contains(document.activeElement) && (document.activeElement.className || 'l-add-press');
-  const picture = now.doc ? showFirstPage(h('span', { class: 'l-add-page', 'aria-hidden': 'true' }), now.doc, matchMedia('(width < 700px)').matches ? 240 : 480) : sheet(now.kind === 'reading');
+  const picture = now.doc ? showFirstPage(h('span', { class: 'l-add-page', 'aria-hidden': 'true' }), now.doc, matchMedia('(width < 700px)').matches ? 240 : 480) : sheet(now.kind === 'reading' && !now.queued);
   box.classList.toggle('l-add-going', now.kind === 'going');
   clear(box).append(
     h('button', { type: 'button', class: 'l-add-press', 'data-nav': true, 'data-id': now.ids.length === 1 && now.doc ? now.ids[0] : null, onclick: () => press(now.kind) },
@@ -239,7 +250,8 @@ function sayStepsOver(shown) {
     const pct = parseInt(sent(), 10);
     if (pending.length === 1) text = `${now.title} is on its way`;
     if (pct >= 25) text += `, ${pct - (pct % 25)}%`;
-  } else if (now.ids.length === 1) text = `${now.title} is ${slow ? 'still ' : ''}being read`;
+  } else if (now.ids.length > 1) text = [now.title, now.step].filter(Boolean).join(', ');
+  else text = `${now.title} is ${now.queued ? 'waiting its turn' : `${slow ? 'still ' : ''}being read`}`;
   const action = now.kind === 'going' ? { label: 'Cancel', fn: cancelUploads } : null;
   // A paper that takes long may be put out of sight, as the tray may.
   const dismiss = slow ? () => { steps.hidden = true; } : undefined;

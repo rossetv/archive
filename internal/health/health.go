@@ -82,7 +82,7 @@ var explanations = map[string]string{
 }
 
 var faultExplanations = map[string]string{
-	FaultBilling: "Documents wait, and start again once Test finds credit.",
+	FaultBilling: "Documents wait, and start again once the account can pay and Test is pressed.",
 	FaultKey:     "Documents wait, and start again once a new key is saved.",
 	FaultModel:   "Documents wait, and start again once another model is saved.",
 }

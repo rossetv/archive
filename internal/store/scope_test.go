@@ -352,3 +352,41 @@ func TestTypesAreTheTypesFacetsCounts(t *testing.T) {
 		t.Errorf("without View: %v", err)
 	}
 }
+
+func TestAPaperWithNoRunningJobIsSaidToBeQueued(t *testing.T) {
+	ctx := context.Background()
+	s := newStore(t)
+	job := func(doc int64, kind, state string) {
+		t.Helper()
+		if _, err := s.db.W.Exec(`INSERT INTO jobs (document_id, kind, state, created_at, updated_at) VALUES (?, ?, ?, 1, 1)`, doc, kind, state); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queued := func() bool {
+		t.Helper()
+		arr, err := s.Arrivals(ctx, alex)
+		if err != nil || len(arr.Processing) != 1 {
+			t.Fatalf("arrivals %v %v", arr.Processing, err)
+		}
+		return arr.Processing[0].Queued
+	}
+	if !queued() {
+		t.Error("no job at all: not queued")
+	}
+	job(5, "extract", "done")
+	job(5, "ocr", "queued")
+	if !queued() {
+		t.Error("next job only waits: not queued")
+	}
+	if _, err := s.db.W.Exec(`UPDATE jobs SET state = 'running' WHERE state = 'queued'`); err != nil {
+		t.Fatal(err)
+	}
+	if queued() {
+		t.Error("a job runs: still queued")
+	}
+	// Only a paper being processed waits: a filed one with no job is not queued.
+	docs, err := s.Arrivals(ctx, alex)
+	if err != nil || docs.NeedsLook[0].Queued {
+		t.Errorf("needs look %+v %v", docs.NeedsLook, err)
+	}
+}

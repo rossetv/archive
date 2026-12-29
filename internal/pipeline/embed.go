@@ -72,10 +72,12 @@ func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 		if len(texts) == 0 {
 			return nil
 		}
-		err := p.withLimit(ctx, id, cfg, cfg.Embed.Provider, c, func() error {
-			got, _, err := c.Embed(ctx, model, texts)
-			vecs = append(vecs, got...)
-			return err
+		err := p.reportCalls(ctx, id, cfg, cfg.Embed.Provider, c, func() error {
+			return p.request(ctx, cfg.Embed.Provider, id, func() error {
+				got, _, err := c.Embed(ctx, model, texts)
+				vecs = append(vecs, got...)
+				return err
+			})
 		})
 		texts = texts[:0]
 		return err

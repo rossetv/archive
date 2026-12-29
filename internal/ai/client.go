@@ -45,6 +45,10 @@ var transport = &http.Transport{
 // message for an unpaid account or a refused key.
 const OutOfCredit = " is out of credit" //nolint:gosec // words of a message, not a credential
 
+// SpendCapped follows the provider's name where a cap or a limit on spending is
+// reached, in place of OutOfCredit.
+const SpendCapped = " has reached a spend limit"
+
 // KeyRefusals ends with the wordings that stored documents may still carry.
 var KeyRefusals = []string{" refused the key", " refused this key", " key was refused", " refused access"}
 
@@ -72,7 +76,10 @@ type Error struct {
 	// kind of fix, as health.Status does.
 	Summary    string
 	Fault      string
-	RetryAfter time.Duration // set for Temporary when the provider said how long
+	RetryAfter time.Duration // how long the provider asked to wait; 0 when it did not say
+	// Pause says the provider asked to be waited for (429 or 529), which tells it
+	// from a fault on the way there.
+	Pause bool
 	// NoModel says the model itself was refused, so no request to it can work.
 	NoModel bool
 	// Unsent says no connection was made, so nothing reached the provider.
@@ -284,12 +291,13 @@ func (c *Client) open(ctx context.Context, method, path, contentType string, rd 
 	if err != nil {
 		return nil, err
 	}
-	e := c.statusError(resp.StatusCode, resp.Header.Get("Retry-After"), body)
+	e := c.statusError(resp.StatusCode, resp.Header, body)
 	e.status = resp.StatusCode
 	return nil, e
 }
 
-func (c *Client) statusError(code int, retryAfter string, body []byte) *Error {
+// statusError reads a refused request. h is nil for an item of a batch.
+func (c *Client) statusError(code int, h http.Header, body []byte) *Error {
 	why := c.reason(body)
 	// What a provider says about a key is not passed on.
 	if code == 401 {
@@ -309,9 +317,10 @@ func (c *Client) statusError(code int, retryAfter string, body []byte) *Error {
 		}
 		return &Error{Kind: kind, Fault: fault, Summary: summary, Message: msg, Code: named, why: why}
 	}
+	if summary := c.unpaid(code, h, r); summary != "" {
+		return said(Billing, health.FaultBilling, summary)
+	}
 	switch {
-	case outOfCredit(code, body):
-		return said(Billing, health.FaultBilling, c.name()+" is out of credit; add credit at "+c.name()+", then press Test in Settings, AI.")
 	case code == 401:
 		return said(Auth, health.FaultKey, c.name()+" refused the key; replace it in Settings, AI.")
 	case code == 403:
@@ -321,9 +330,8 @@ func (c *Client) statusError(code int, retryAfter string, body []byte) *Error {
 		if code == 429 {
 			e = busy(c.name() + " is limiting requests")
 		}
-		if s, err := strconv.Atoi(retryAfter); err == nil && s >= 0 {
-			e.RetryAfter = time.Duration(s) * time.Second
-		}
+		e.Pause = code == 429 || code == 529
+		e.RetryAfter = retryAfter(h)
 		e.Code, e.why = named, why
 		return e
 	case code == 413:
@@ -356,17 +364,70 @@ type providerError struct {
 		Code    any    `json:"code"`
 		Param   string `json:"param"`
 		Message string `json:"message"`
+		Details struct {
+			ErrorCode string `json:"error_code"`
+		} `json:"details"`
 	} `json:"error"`
 }
 
-// outOfCredit tells an unpaid account from the statuses it hides behind:
-// OpenAI answers as for a rate limit, Anthropic as for a bad request.
-func outOfCredit(code int, body []byte) bool {
-	var r providerError
-	_ = json.Unmarshal(body, &r)
-	return code == 402 || r.Error.Type == "billing_error" || r.Error.Type == "insufficient_quota" ||
-		r.Error.Code == "billing_hard_limit_reached" ||
-		code == 400 && strings.Contains(r.Error.Message, "credit balance is too low")
+// unpaid words a refusal that only paying, or a change to a limit on spending,
+// gets past, and is "" for any other. OpenAI answers these as it does a rate
+// limit, Anthropic as a rate limit or a bad request.
+func (c *Client) unpaid(code int, h http.Header, r providerError) string {
+	const then = ", then press Test in Settings, AI."
+	var (
+		name     = c.name()
+		tierCap  = name + SpendCapped + ", your tier’s monthly cap; ask " + name + " for a higher tier or wait until next month" + then
+		ownLimit = name + SpendCapped + " you set; raise or remove it at " + name + then
+		credit   = name + OutOfCredit + "; add credit at " + name + then
+	)
+	switch r.Error.Code {
+	case "billing_hard_limit_reached", "organization_spend_limit_exceeded",
+		"project_spend_limit_exceeded", "api_key_spend_limit_exceeded":
+		return ownLimit
+	case "organization_usage_limit_exceeded":
+		return name + SpendCapped + " it gave your account; ask " + name + " to raise it or wait until next month" + then
+	case "credit_balance_exhausted", "billing_not_active":
+		return credit
+	}
+	if r.Error.Details.ErrorCode == "enforced_spend_limit_reached" {
+		return tierCap
+	}
+	// Some of Anthropic's caps are told apart only by their words. A wait it
+	// names is a rate limit, whatever the words.
+	if c.provider == Anthropic && (code == 400 || code == 429) && h.Get("Retry-After") == "" {
+		said := r.Error.Message
+		switch {
+		case strings.HasPrefix(said, "You have reached your API usage limits"):
+			return tierCap
+		case strings.HasPrefix(said, "You have reached your specified API usage limits"),
+			strings.HasPrefix(said, "You have reached your specified workspace API usage limits"):
+			return ownLimit
+		}
+	}
+	if code == 402 || r.Error.Type == "billing_error" || r.Error.Type == "insufficient_quota" ||
+		code == 400 && strings.Contains(r.Error.Message, "credit balance is too low") {
+		return credit
+	}
+	return ""
+}
+
+// retryAfter is how long the provider asked to wait, or 0. OpenAI's reset
+// headers are not read: it says they are not for timing a retry.
+func retryAfter(h http.Header) time.Duration {
+	for _, header := range []struct {
+		name string
+		unit time.Duration
+	}{{"Retry-After-Ms", time.Millisecond}, {"Retry-After", time.Second}} {
+		// The bound keeps the product within a Duration.
+		if n, err := strconv.ParseFloat(h.Get(header.name), 64); err == nil && n >= 0 && n < 1e9 {
+			return time.Duration(n * float64(header.unit))
+		}
+	}
+	if at, err := http.ParseTime(h.Get("Retry-After")); err == nil {
+		return max(0, time.Until(at))
+	}
+	return 0
 }
 
 // maskedKey matches a key, or the part of one a provider echoes back.

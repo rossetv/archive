@@ -706,3 +706,12 @@ test('an answer in one’s own words stays while the box is typed in, and goes w
   await expect(card(page)).toBeVisible();
   await expect(box(page)).toHaveValue('something else');
 });
+
+test('a request refused for a spend limit says so, and what to do', async ({ page }) => {
+  await home(page);
+  const summary = 'OpenAI has reached a spend limit you set; raise or remove it at OpenAI, then press Test in Settings, AI.';
+  await page.route('**/api/health', (route) => route.fulfill({ json: { parts: [{ key: 'ai', title: 'AI', state: 'bad', summary, link: '#/settings/ai' }], todo: [] } }));
+  await page.route('**/api/rule-request', (route) => route.fulfill({ json: { failed: true, fault: 'billing' } }));
+  await request(page, 'Keep titles short');
+  await expect(page.getByRole('alert').filter({ hasText: 'The AI account has reached a spend limit. Get the limit raised at your provider or wait until it starts anew, then press Test in Settings, AI.' })).toBeVisible();
+});

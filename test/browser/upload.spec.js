@@ -378,3 +378,198 @@ test.describe('a document the tray says needs a look', () => {
     });
   }
 });
+
+// Papers sent here, the server answering as `server.docs` has them, which a test may change between two asks.
+async function onTheWay(page, ...docs) {
+  const server = { docs: docs.map((more, i) => ({ id: 901 + i, title: '', status: 'processing', step: 1, ...more })), asked: 0 };
+  let posts = 0;
+  await page.route((url) => /^\/api\/documents(\/\d+)?$/.test(url.pathname), (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') return route.fulfill({ json: { results: [{ document_id: server.docs[posts++].id }] } });
+    server.asked++;
+    const id = Number(new URL(request.url()).pathname.split('/')[3]);
+    return route.fulfill({ json: id ? server.docs.find((d) => d.id === id) : { documents: server.docs } });
+  });
+  await page.clock.install();
+  // A page that reads nothing of what is being filed, or its news would have the tray ask between its own times.
+  await page.goto('/#/trash');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async (n) => (await window.appModule('upload.js')).uploadFiles(Array.from({ length: n }, (_, i) => new File(['x'], `paper-${i + 1}.pdf`))), docs.length);
+  return server;
+}
+
+// Lets `ms` pass and waits for the ask that falls in it.
+async function nextAsk(page, server, ms) {
+  const before = server.asked;
+  await page.clock.runFor(ms);
+  await expect.poll(() => server.asked).toBeGreaterThan(before);
+}
+
+test('a paper that only waits in the queue is said to wait its turn, until it is read', async ({ page }) => {
+  const server = await onTheWay(page, { queued: true, step: 3 });
+  await nextAsk(page, server, 2100);
+  await expect(tray(page)).toContainText('paper-1.pdf is waiting its turn');
+  server.docs[0].queued = false;
+  await nextAsk(page, server, 4100);
+  await expect(tray(page)).toContainText('Reading paper-1.pdf');
+});
+
+test('the tray counts the papers that wait apart from those being read, and says which is which', async ({ page }) => {
+  const server = await onTheWay(page, {}, { queued: true }, { queued: true });
+  await nextAsk(page, server, 2100);
+  await expect(tray(page)).toContainText('Reading 1 file, 2 waiting their turn');
+  await tray(page).getByRole('button', { name: /Reading 1 file/ }).click();
+  const rows = tray(page).getByRole('listitem');
+  await expect(rows.filter({ hasText: 'paper-1.pdf' })).toContainText('Being read');
+  await expect(rows.filter({ hasText: 'paper-2.pdf' })).toContainText('Waiting its turn');
+});
+
+test('the tray asks every few seconds while papers move, and seldom once nothing has moved for long', async ({ page }) => {
+  const server = await onTheWay(page, {});
+  await nextAsk(page, server, 2100);
+  // Each step is waited for, and together they stay just short of two minutes of the page's time with nothing new.
+  for (let i = 0; i < 28; i++) await nextAsk(page, server, 4100);
+  await nextAsk(page, server, 20_000);
+  await expect(tray(page)).toContainText('paper-1.pdf is still being read');
+  const quiet = server.asked;
+  await page.clock.runFor(20_000);
+  expect(server.asked).toBe(quiet);
+  await nextAsk(page, server, 11_000);
+  server.docs[0].step = 2;
+  await nextAsk(page, server, 30_100);
+  await expect(tray(page)).toContainText('Reading paper-1.pdf');
+  await nextAsk(page, server, 4100);
+});
+
+test('a paper in the queue says so in the letterbox and the Library, and never stands before one being read', async ({ page }) => {
+  const paper = (id, more) => ({
+    id, file: `letter-${id}.pdf`, status: 'processing', step: 1, pages: 1, added_at: '2026-01-05T12:00:00Z',
+    collection: { id: 1, name: 'Household' }, people: [], tags: [], via: { how: 'upload', by: 'Alex' }, ...more,
+  });
+  const activity = { needs_look: [], needs_look_total: 0, held: [], warnings: [], rules_need: [], came: [], changed: [], new: false, lately: { entries: [], more: false, changes: true } };
+  let processing = [paper(12, { queued: true, step: 3 }), paper(11)];
+  await page.route('**/api/activity**', (route) => route.fulfill({ json: { ...activity, processing, processing_total: processing.length } }));
+  await page.route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+  await page.goto('/#/activity');
+  const box = page.locator('.dk-came .dk-box');
+  await expect(box).toContainText('letter-11.pdf');
+  await expect(box.locator('.dk-step')).toHaveText('Reading it, 1 more');
+
+  processing = [processing[0]];
+  await page.reload();
+  await expect(box.locator('.dk-step')).toHaveText('Waiting its turn');
+
+  await page.route((url) => url.pathname === '/api/documents', (route) => route.fulfill({ json: { documents: processing, total: 1, sort: 'added', next_cursor: '' } }));
+  await page.goto('/#/library?sort=added');
+  await expect(page.locator('.l-card').first()).toContainText('Waiting its turn');
+});
+
+// Sends `n` papers from the Library, the server answering that the first `reading` are being read and the rest wait.
+async function addAtTheLibrary(page, n, reading) {
+  const docs = Array.from({ length: n }, (_, i) => ({ id: 901 + i, title: '', status: 'processing', step: 1, queued: i >= reading }));
+  let posts = 0;
+  await page.route((url) => url.pathname === '/api/documents' || /^\/api\/documents\/9\d\d$/.test(url.pathname), (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (request.method() === 'POST') return route.fulfill({ json: { results: [{ document_id: docs[posts++].id }] } });
+    const one = docs.find((d) => url.pathname.endsWith(`/${d.id}`));
+    if (one) return route.fulfill({ json: one });
+    return url.searchParams.get('limit') === '100' ? route.fulfill({ json: { documents: docs } }) : route.fallback();
+  });
+  await page.goto('/#/library');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async (count) => (await window.appModule('upload.js')).uploadFiles(Array.from({ length: count }, (_, i) => new File(['x'], `paper-${i + 1}.pdf`))), n);
+}
+
+// Away from the desk, where a message says what is on its way.
+const openList = (page) => page.evaluate(() => { location.hash = '#/library?sort=added'; });
+
+test('the Library counts the papers being read apart from those that wait', async ({ page }) => {
+  await addAtTheLibrary(page, 3, 1);
+  await expect(page.locator('.l-add-cap b')).toHaveText('1 being read');
+  await expect(page.locator('.l-add-cap i')).toHaveText('2 waiting their turn');
+  await openList(page);
+  await expect(message(page)).toContainText('1 being read, 2 waiting their turn');
+});
+
+test('the Library says of a single paper in the queue that it waits its turn', async ({ page }) => {
+  await addAtTheLibrary(page, 1, 0);
+  await expect(page.locator('.l-add-slot')).toContainText('Waiting its turn');
+  await openList(page);
+  await expect(message(page)).toContainText('paper-1.pdf is waiting its turn');
+});
+
+test('the page of a paper in the queue says that it waits, also to a screen reader, until it is read', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents')).json();
+  const { id } = documents[0];
+  const real = await (await page.request.get(`/api/documents/${id}`)).json();
+  let queued = true;
+  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ json: { ...real, status: 'processing', step: 0, queued } }));
+  await page.route(`**/api/documents/${id}/pages/**`, (route) => route.fulfill({ status: 204 }));
+  await page.clock.install();
+  await page.goto(`/#/doc/${id}`);
+  const note = page.getByRole('status').filter({ hasText: 'You can leave this page' });
+  await expect(note).toContainText('Waiting its turn.');
+  await expect(note).not.toContainText('within a minute');
+  await expect(note.getByLabel('Waiting its turn')).toBeAttached();
+
+  queued = false;
+  await page.clock.runFor(3100);
+  await expect(note).toContainText('Usually ready within a minute.');
+  await expect(note.getByLabel(/^Step 1 of 4/)).toBeAttached();
+  await expect(page.getByText(/Waiting its turn/)).toHaveCount(0);
+});
+
+// The list holds none of them, as it holds none of those past its limit, so each is asked for by itself.
+for (const [which, statuses, filed] of [
+  ['the last added', ['processing', 'processing', 'processing', 'processing', 'processing', 'ready'], 'paper-6.pdf'],
+  ['one still being read, behind five that need a look', ['ready', 'needs', 'needs', 'needs', 'needs', 'needs'], 'paper-1.pdf'],
+]) {
+  test(`past the newest the server lists, ${which} is still asked about`, async ({ page }) => {
+    const docs = statuses.map((status, i) => ({ id: 901 + i, title: `Letter ${i + 1}`, status, step: 1 }));
+    let posts = 0;
+    await page.route((url) => /^\/api\/documents(\/9\d\d)?$/.test(url.pathname), (route) => {
+      const request = route.request();
+      if (request.method() === 'POST') return route.fulfill({ json: { results: [{ document_id: docs[posts++].id }] } });
+      const one = docs.find((d) => request.url().endsWith(`/${d.id}`));
+      return route.fulfill({ json: one || { documents: [] } });
+    });
+    await page.goto('/#/trash');
+    await expect(account(page)).toBeVisible();
+    await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles(Array.from({ length: 6 }, (_, i) => new File(['x'], `paper-${i + 1}.pdf`))));
+    await expect(tray(page).getByRole('listitem', { includeHidden: true }).filter({ hasText: filed })).toContainText('Filed', { timeout: 15_000 });
+  });
+}
+
+test('a paper that only begins to be read has no list read again, and one that is filed has', async ({ page }) => {
+  const server = await onTheWay(page, { queued: true }, { queued: true });
+  await page.evaluate(() => { window.filings = 0; addEventListener('archive:filed', () => { window.filings++; }); });
+  await nextAsk(page, server, 2100);
+  server.docs[0].queued = false;
+  await nextAsk(page, server, 4100);
+  await expect(tray(page)).toContainText('Reading 1 file, 1 waiting its turn');
+  expect(await page.evaluate(() => window.filings)).toBe(0);
+  server.docs[0].status = 'ready';
+  await nextAsk(page, server, 4100);
+  await expect.poll(() => page.evaluate(() => window.filings)).toBe(1);
+});
+
+test('papers are followed from the first one being read, though a duplicate went before it', async ({ page }) => {
+  let posts = 0;
+  let asked = false;
+  await page.route((url) => /^\/api\/documents(\/9\d\d)?$/.test(url.pathname), (route) => {
+    if (route.request().method() !== 'POST') {
+      // The page under the upload asks for lists of its own.
+      asked ||= route.request().url().endsWith('/902');
+      return route.fulfill({ json: { id: 902, status: 'processing', step: 1 } });
+    }
+    posts++;
+    // The third is never answered, so the sending does not end.
+    if (posts === 3) return undefined;
+    return route.fulfill({ json: { results: [posts === 1 ? { document_id: 901, duplicate: true } : { document_id: 902 }] } });
+  });
+  await page.goto('/#/trash');
+  await expect(account(page)).toBeVisible();
+  await page.evaluate(async () => (await window.appModule('upload.js')).uploadFiles([1, 2, 3].map((i) => new File(['x'], `paper-${i}.pdf`))));
+  await expect.poll(() => asked).toBe(true);
+});

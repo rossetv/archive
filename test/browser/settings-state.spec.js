@@ -100,3 +100,11 @@ test('a refused AI key is said without pointing elsewhere, with a way to replace
   await row.getByRole('link', { name: 'Replace the key' }).click();
   await expect(page.getByRole('dialog', { name: 'AI', exact: true }).getByLabel('OpenAI key', { exact: true })).toBeVisible();
 });
+
+test('a spend limit reached is told as one, with what to do about it', async ({ page }) => {
+  const summary = 'OpenAI has reached a spend limit you set; raise or remove it at OpenAI, then press Test in Settings, AI.';
+  await answer(page, { parts: [part('ai', 'bad', summary)] });
+  const row = items(page).first();
+  await expect(row.locator('b')).toHaveText('OpenAI has reached a spend limit');
+  await expect(row).toContainText('Get the limit raised at your provider or wait until it starts anew, then press Test.');
+});

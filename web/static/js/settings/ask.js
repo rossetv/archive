@@ -8,6 +8,7 @@ import { diff } from './diff.js';
 import * as motion from './motion.js';
 import { held, post, read } from './save.js';
 import { which, start, offer } from './reprocess.js';
+import { readUnpaid, unpaid } from './advice.js';
 
 // The chip, what it asks with, and what tells that an instruction says it already.
 const IDEAS = [
@@ -35,7 +36,7 @@ const providers = () => h('a', { href: '#/settings/ai' }, 'Settings, AI');
 const FAILED = {
   busy: () => ['Archive is busy.'],
   key: () => ['The AI key can’t be used. Replace it in ', providers(), '.'],
-  billing: () => ['The AI account is out of credit. Add credit, then press Test in ', providers(), '.'],
+  billing: () => [`The AI account ${unpaid().is}. ${unpaid().fix}, then press Test in `, providers(), '.'],
 };
 const unanswered = () => ['The AI didn’t answer.'];
 
@@ -289,6 +290,7 @@ export function askLine(el, p, { instructions, added, attributesChanged, ideasCh
       failed(e.status === 429 ? 'busy' : '');
       return;
     }
+    if (got.fault === 'billing') await readUnpaid();
     if (mine !== turn) return;
     if (got.failed) failed(got.fault);
     else if (got.question) question(got);

@@ -137,7 +137,7 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 	}
 	var res classify.Result
 	// All fills count as one document towards a provider refusing several.
-	err = p.withLimit(ctx, 0, cfg, cfg.Classify.Provider, c, func() (err error) {
+	ask := func() (err error) {
 		call, cancel := context.WithTimeout(ctx, p.fillWait)
 		defer cancel()
 		res, err = classify.Classify(call, c, cfg.Classify.Model, in)
@@ -147,6 +147,9 @@ func (p *Pipeline) fillDocument(ctx context.Context, f filling) (wait time.Durat
 			return fmt.Errorf("%w: %w", errNoAnswer, err)
 		}
 		return err
+	}
+	err = p.reportCalls(ctx, 0, cfg, cfg.Classify.Provider, c, func() error {
+		return p.request(ctx, cfg.Classify.Provider, 0, ask)
 	})
 	if !providerDown(err) {
 		p.fillPause = 0

@@ -311,3 +311,30 @@ test.describe('on the desk', () => {
     await expect(place).toHaveCount(0);
   });
 });
+
+test('an open list says a paper is being read once its turn comes, without being read again', async ({ page }) => {
+  const doc = {
+    id: 901, file: 'turn.pdf', status: 'processing', step: 1, queued: true, pages: 1, added_at: '2026-01-05T12:00:00Z',
+    collection: { id: 1, name: 'Household' }, people: [], tags: [], via: { how: 'upload', by: 'Alex' },
+  };
+  let lists = 0;
+  let asked = 0;
+  let queued = true;
+  await page.route((url) => /^\/api\/documents(\/901)?$/.test(url.pathname), (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') return route.fulfill({ json: { results: [{ document_id: doc.id }] } });
+    if (request.url().endsWith('/901')) { asked++; return route.fulfill({ json: { ...doc, queued } }); }
+    lists++;
+    return route.fulfill({ json: { documents: [doc], total: 1, sort: 'newest', next_cursor: '' } });
+  });
+  await page.route('**/api/documents/901/thumb*', (route) => route.fulfill({ status: 204 }));
+  await at(page, OPEN);
+  const words = page.locator('.l-open .l-card[data-id="901"] .l-card-step');
+  await expect(words).toHaveText('Waiting its turn');
+  await add(page, { name: doc.file, buffer: Buffer.from('%PDF turn') });
+  await expect.poll(() => asked).toBeGreaterThan(0);
+  const before = lists;
+  queued = false;
+  await expect(words).toHaveText('Reading text', { timeout: 15_000 });
+  expect(lists).toBe(before);
+});

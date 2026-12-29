@@ -40,6 +40,8 @@ const (
 	deskOwn    = 30 * lineSpan
 	// How many papers one thing lists at a time.
 	thingPapers = 50
+	// A longer sentence is cut short on a narrow note.
+	noteHolds = 48
 )
 
 // changeDetail answers GET /api/changes/{id}/{first} (perm view): the line, what
@@ -277,6 +279,7 @@ type paperEntry struct {
 	// where there is none.
 	next                 int64
 	chosen, undone, open bool
+	trashed              bool // the paper is in the Trash
 }
 
 // lineFacts is what wording the lines takes beside the changes themselves.
@@ -379,7 +382,7 @@ func (d *Docs) reasons(ctx context.Context, f *lineFacts, changes []claudeEntry)
 func (d *Docs) paperEntries(ctx context.Context, f *lineFacts, where string, args []any, batches []string, singles []int64) error {
 	//nolint:gosec // fixed text, and claudeScope's condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, COALESCE(h.batch, 'h' || h.id), h.field, COALESCE(NULLIF(u.name, ''), u.email, ''),
-		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(d.collection_id, 0), h.was_set IS 1, h.undone_at IS NOT NULL,
+		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(d.collection_id, 0), h.was_set IS 1, h.undone_at IS NOT NULL, d.trashed_at IS NOT NULL,
 		COALESCE((SELECT MIN(o.id) FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL), 0)
 		FROM history h CROSS JOIN documents d ON d.id = h.document_id LEFT JOIN users u ON u.id = h.user_id
 		WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
@@ -390,7 +393,7 @@ func (d *Docs) paperEntries(ctx context.Context, f *lineFacts, where string, arg
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var e paperEntry
-		if err := rows.Scan(&e.id, &e.doc, &e.row, &e.field, &e.who, &e.old, &e.new, &e.title, &e.folderID, &e.chosen, &e.undone, &e.next); err != nil {
+		if err := rows.Scan(&e.id, &e.doc, &e.row, &e.field, &e.who, &e.old, &e.new, &e.title, &e.folderID, &e.chosen, &e.undone, &e.trashed, &e.next); err != nil {
 			return err
 		}
 		e.open = !e.undone && e.next == 0
@@ -483,47 +486,80 @@ func (d *Docs) undoAddress(ctx context.Context, f *lineFacts, c claudeEntry) (ad
 	case s.replaced:
 		return "", whyLater, nil
 	}
-	if off, err := d.holdsOff(ctx, f, c.batch); err != nil || off {
-		return "", whyNever, err
+	if why, err = d.heldOff(ctx, f, c.batch); err != nil || why != "" {
+		return "", why, err
 	}
 	address, err = d.offered(ctx, f, c.row())
 	if err == nil && address == "" {
-		why = whyOther
+		why = f.whyNotOffered(c)
 	}
 	return address, why, err
 }
 
-// holdsOff reports whether some of a batch of changes to papers that stands is of
-// an attribute that is off or deleted, for which its undo is refused whole. One
-// the reader does not hear of is passed over.
-func (d *Docs) holdsOff(ctx context.Context, f *lineFacts, batch string) (bool, error) {
+// whyNotOffered is why nothing that stands of c, a change to papers, can be
+// undone now.
+func (f *lineFacts) whyNotOffered(c claudeEntry) string {
+	if f.folderGone(c) {
+		return whyFolder
+	}
+	why := whyNever
+	for _, e := range f.papers[c.row()] {
+		switch {
+		// Taking a paper out of the Trash has no undo.
+		case e.undone || e.field == "restored":
+		case e.field == "trash" && !f.p.Has(authz.Restore):
+			return whyOther
+		case e.field != "trash" && e.trashed:
+			why = whyTrash
+		}
+	}
+	return why
+}
+
+// folderGone reports whether c moved a paper out of a folder that has been
+// deleted since, for who sees every folder.
+func (f *lineFacts) folderGone(c claudeEntry) bool {
+	return f.p.AllCollections && slices.ContainsFunc(f.papers[c.row()], func(e paperEntry) bool {
+		_, there := f.folder[readValue(e.old.String).ID]
+		return e.field == "collection" && !e.undone && e.old.Valid && !there
+	})
+}
+
+// heldOff says that some of a batch of changes to papers that stands is of an
+// attribute that is off or deleted, for which its undo is refused whole. One the
+// reader does not hear of is passed over.
+func (d *Docs) heldOff(ctx context.Context, f *lineFacts, batch string) (why string, err error) {
 	if batch == "" {
-		return false, nil
+		return "", nil
 	}
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT DISTINCT field FROM history WHERE batch = ? AND undone_at IS NULL`, batch)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer func() { _ = rows.Close() }()
 	var off []attributes.Attribute
 	for rows.Next() {
 		var field string
 		if err := rows.Scan(&field); err != nil {
-			return false, err
+			return "", err
 		}
 		if a, ok := f.set.ByKey(attributes.KeyOfHistoryField(field)); ok && !a.On() {
 			off = append(off, a)
 		}
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-		return false, err
+		return "", err
 	}
 	for _, a := range off {
-		if heard, err := store.HearsKey(ctx, d.DB.R, f.p, a); err != nil || heard {
-			return heard, err
+		if heard, err := store.HearsKey(ctx, d.DB.R, f.p, a); err != nil {
+			return "", err
+		} else if heard && a.DeletedAt != 0 {
+			return whyDeleted, nil
+		} else if heard {
+			return whyOff, nil
 		}
 	}
-	return false, nil
+	return "", nil
 }
 
 // barred is why a change to a list or an attribute can't be undone, given what
@@ -610,6 +646,12 @@ func (f *lineFacts) units(changes []claudeEntry) []unit {
 				u.weight, u.name, u.other = weightSplit, l.NewName, l.OldName
 			default:
 				u.weight = weightRename
+				// An earlier rename of the same value: it went from that name to the last.
+				later := func(x unit) bool { return x.group == u.group && x.kind == u.kind && u.other != "" && x.name == u.other }
+				if i := slices.IndexFunc(out, later); i >= 0 {
+					out[i].name = u.name
+					continue
+				}
 			}
 			out = append(out, u)
 		case c.run == nil:
@@ -618,6 +660,11 @@ func (f *lineFacts) units(changes []claudeEntry) []unit {
 	}
 	for i, saves := range editOf {
 		out[at[i]] = editUnit(saves)
+	}
+	for i, u := range out {
+		if u.group == "list."+taxonomy.ActionRename && u.name != "" && u.name == u.other {
+			out[i].group, out[i].weight = "list.back", weightRest
+		}
 	}
 	return append(out, f.paperUnits(papers)...)
 }
@@ -713,7 +760,10 @@ func editUnit(saves []*attrchange.Change) unit {
 			}
 		}
 	case len(words) > 1:
-		u.other = join(words)
+		// "The on of" an attribute says nothing: only these read as parts of it.
+		if !slices.ContainsFunc(words, func(w string) bool { return w != "name" && w != "rule" && w != "collections" }) {
+			u.other = join(words)
+		}
 		if slices.Contains(words, "rule") {
 			u.weight = weightRule
 		}
@@ -737,7 +787,7 @@ func join(words []string) string {
 }
 
 // sentence says what the changes, newest first, did: the heaviest of it, and how
-// many other things.
+// many other things, as many as the sheet has rows for them.
 func (f *lineFacts) sentence(changes []claudeEntry) string {
 	if changes[0].run != nil {
 		return changes[0].run.What
@@ -746,19 +796,32 @@ func (f *lineFacts) sentence(changes []claudeEntry) string {
 	if len(units) == 0 {
 		return "Changed something"
 	}
-	heaviest := units[0]
-	for _, u := range units[1:] {
-		if u.weight < heaviest.weight {
-			heaviest = u
+	same := heaviest(units)
+	if _, alike := f.besides(same); alike && len(same) == len(units) {
+		return f.say(same, true)
+	}
+	things := f.lineThings(changes)
+	group := heaviest(f.units(things[0].changes))[0].group
+	told := map[string]bool{}
+	rest := 0
+	for _, t := range things {
+		if heaviest(f.units(t.changes))[0].group != group {
+			rest++
+			continue
+		}
+		for _, c := range t.changes {
+			told[c.row()] = true
 		}
 	}
-	var same []unit
-	for _, u := range units {
-		if u.group == heaviest.group {
-			same = append(same, u)
+	units = f.units(slices.DeleteFunc(slices.Clone(changes), func(c claudeEntry) bool { return !told[c.row()] }))
+	same = heaviest(units)
+	rest += btoi(len(units) > len(same))
+	if _, alike := f.besides(same); !alike {
+		for i := range same {
+			more, _ := f.besides(same[i : i+1])
+			rest += btoi(more != "")
 		}
 	}
-	rest := len(units) - len(same)
 	out := f.say(same, rest == 0)
 	if rest == 1 {
 		out += ", and 1 more change"
@@ -766,6 +829,37 @@ func (f *lineFacts) sentence(changes []claudeEntry) string {
 		out += fmt.Sprintf(", and %d more changes", rest)
 	}
 	return out
+}
+
+// heaviest are the units that are of one group with the heaviest, the first of
+// its weight.
+func heaviest(units []unit) (same []unit) {
+	first := slices.MinFunc(units, func(a, b unit) int { return cmp.Compare(a.weight, b.weight) })
+	for _, u := range units {
+		if u.group == first.group {
+			same = append(same, u)
+		}
+	}
+	return same
+}
+
+// besides names what else was changed on papers that went to the Trash or came
+// out of it, where that is alike on all of them.
+func (f *lineFacts) besides(units []unit) (details string, alike bool) {
+	for i, u := range units {
+		var names string
+		if u.group == "trash" || u.group == "restored" {
+			names = f.detailNames(u.paper)
+			if names == "" && u.paper.net["collection"] != nil {
+				names = "folder"
+			}
+		}
+		if i > 0 && names != details {
+			return "", false
+		}
+		details = names
+	}
+	return details, true
 }
 
 // claudeSays is a sentence of what Claude did; a run keeps its own words.
@@ -946,6 +1040,11 @@ func (f *lineFacts) sayList(units []unit, listed bool) string {
 			return "Renamed " + one(u.name) + to(" to ", u.other)
 		}
 		return "Renamed " + names(n)
+	case "list.back":
+		if n == 1 {
+			return "Renamed " + one(u.name) + " and put it back"
+		}
+		return "Renamed " + names(n) + " and put them back"
 	case "list." + taxonomy.ActionMerge:
 		switch {
 		case n == 1:
@@ -997,11 +1096,15 @@ type fieldNet struct {
 	last int64
 }
 
-// paperNets is the papers the changes, newest first, wrote on, newest first.
+// paperNets is the papers the changes, newest first, wrote on, newest first. What
+// was undone is left out where some of it stands.
 func (f *lineFacts) paperNets(changes []claudeEntry) []*paperNet {
 	var entries []paperEntry
 	for _, c := range changes {
 		entries = append(entries, f.papers[c.row()]...)
+	}
+	if slices.ContainsFunc(entries, func(e paperEntry) bool { return e.open }) {
+		entries = slices.DeleteFunc(entries, func(e paperEntry) bool { return e.undone })
 	}
 	slices.SortStableFunc(entries, func(a, b paperEntry) int { return cmp.Compare(a.id, b.id) })
 	byDoc := map[int64]*paperNet{}
@@ -1119,11 +1222,15 @@ func (f *lineFacts) sayPapers(units []unit) string {
 	target := func(p *paperNet) string {
 		return collectionWords(f.p, readValue(p.net["collection"].new.String))
 	}
+	besides := ""
+	if details, _ := f.besides(units); details != "" {
+		besides = " and changed " + their + " " + details
+	}
 	switch group, detail, _ := strings.Cut(u.group, ":"); group {
 	case "trash":
-		return "Moved " + them + " to Trash"
+		return "Moved " + them + " to Trash" + besides
 	case "restored":
-		return "Took " + them + " out of the Trash"
+		return "Took " + them + " out of the Trash" + besides
 	case "back":
 		return "Changed " + them + " and put " + its + " back"
 	case "tookback":
@@ -1283,9 +1390,9 @@ func (f *lineFacts) quoted(field, value string) string {
 // wholeLine is the line as the API gives it. Several changes are taken back from
 // the sheet, which alone says how to.
 func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.ChangeLine, error) {
-	newest, oldest := l.newest(), l.oldest()
+	newest, oldest, told := l.newest(), l.oldest(), f.told(l.changes)
 	out := api.ChangeLine{ID: newest.row(), First: oldest.row(), At: settingsTime(newest.at), From: settingsTime(oldest.at),
-		Claude: newest.claude, Changes: len(l.changes), What: f.sentence(l.changes)}
+		Claude: newest.claude, Changes: len(l.changes), What: f.sentence(told)}
 	if newest.claude && newest.run == nil {
 		out.What = claudeSays(out.What)
 	}
@@ -1304,9 +1411,8 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 	out.Undone = out.TakenBack > 0 && !standing
 	out.Replaced = replaced == len(l.changes)
 
-	docs := f.lineDocuments(l.changes)
-	out.Documents = len(docs)
-	out.Trash = slices.ContainsFunc(f.paperNets(l.changes), func(p *paperNet) bool { return p.net["trash"] != nil })
+	out.Documents = len(f.lineDocuments(told))
+	out.Trash = slices.ContainsFunc(f.paperNets(told), func(p *paperNet) bool { return p.net["trash"] != nil })
 	if r := newest.run; r != nil {
 		out.Run, out.Again, out.Documents = r.Run, r.Again, r.Documents
 		if r.Documents > 0 {
@@ -1321,8 +1427,8 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 	}
 	address, why, err := d.undoAddress(ctx, f, newest)
 	out.Undo = address
-	// Its sheet says why.
-	out.See = out.See || why != "" && newest.run == nil
+	// Its sheet says why, and a sentence in full that a note cuts short.
+	out.See = out.See || newest.run == nil && (why != "" || utf8.RuneCountInString(out.What) > noteHolds)
 	return out, err
 }
 
@@ -1343,10 +1449,11 @@ func (f *lineFacts) who(c claudeEntry) string {
 
 // lineDocuments are the papers the reader is told of, each once. A change the
 // history does not record, as a rename of a list's name, is counted by its
-// record only for whoever sees every paper.
+// record only for whoever sees every paper, and none are given where such a count
+// may hold papers that another change has too.
 func (f *lineFacts) lineDocuments(changes []claudeEntry) map[int64]bool {
 	out := map[int64]bool{}
-	unrecorded := 0
+	unrecorded, counts := 0, 0
 	sees := f.p.AllCollections && attrchange.SeesTrash(f.p)
 	for _, c := range changes {
 		var n int
@@ -1363,10 +1470,14 @@ func (f *lineFacts) lineDocuments(changes []claudeEntry) map[int64]bool {
 		}
 		if len(f.listed[c.batch]) == 0 && sees {
 			unrecorded += n
+			counts += btoi(n > 0)
 		}
 		for _, id := range f.listed[c.batch] {
 			out[id] = true
 		}
+	}
+	if counts > 1 || counts == 1 && len(out) > 0 {
+		return nil
 	}
 	// Under ids no paper has.
 	for i := range unrecorded {
@@ -1410,7 +1521,18 @@ func (f *lineFacts) see(changes []claudeEntry, documents int) bool {
 		return len(words) > 1 || a.New.Rule != nil || a.New.Everywhere != nil || a.New.Collections != nil
 	}
 	papers := f.paperNets(changes)
-	return documents > 1 || len(papers) == 1 && len(papers[0].fields) > 1
+	return documents > 1 || len(papers) == 1 && (len(papers[0].fields) > 1 || f.untold(papers[0], papers[0].fields[0]))
+}
+
+// untold reports whether the sentence of a change to one field of p leaves out
+// what the field held: a note, and names where several came or went.
+func (f *lineFacts) untold(p *paperNet, field string) bool {
+	a, _ := f.set.ByKey(attributes.KeyOfHistoryField(field))
+	if field == "note" || a.Builtin == "note" {
+		return true
+	}
+	added, removed := nameDiff(p.net[field].old.String, p.net[field].new.String)
+	return a.Kind == attributes.Several && len(added)+len(removed) != 1
 }
 
 // lineThing is one thing of a line: the saves of one attribute's settings, one
@@ -1420,10 +1542,10 @@ type lineThing struct {
 }
 
 // things takes the line apart, heaviest first and then newest first.
-func (f *lineFacts) lineThings(l *changeLine) []lineThing {
+func (f *lineFacts) lineThings(changes []claudeEntry) []lineThing {
 	var out []lineThing
 	at := map[string]int{}
-	for _, c := range l.changes {
+	for _, c := range changes {
 		key := c.row()
 		if a := c.attr; a != nil && a.Action == "edit" {
 			words, _ := patched(a.Old, a.New)
@@ -1452,7 +1574,7 @@ func (f *lineFacts) lineThings(l *changeLine) []lineThing {
 // and of each of its saves.
 func (d *Docs) thing(ctx context.Context, f *lineFacts, t lineThing) (changedThing, error) {
 	newest := t.changes[0]
-	out := changedThing{ID: newest.row(), What: f.sentence(t.changes), Undone: true}
+	out := changedThing{ID: newest.row(), What: f.sentence(f.told(t.changes)), Undone: true}
 	var standing []claudeEntry
 	for _, c := range t.changes {
 		if s := f.state(c); !s.undone {
@@ -1628,10 +1750,15 @@ type standing struct {
 	papers  []int64
 	trashed bool
 	asks    bool
+	// called is what several names of its list are called, "" for no name.
+	called string
 }
 
 func (f *lineFacts) standingThing(t lineThing, thing changedThing, why string) standing {
 	out := standing{changedThing: thing, why: why, trashed: true}
+	if l := t.changes[0].list; l != nil {
+		out.called = f.plural(l.Kind)
+	}
 	changes := f.standing(t.changes)
 	stands := map[int64]bool{}
 	for _, c := range changes {
@@ -1653,6 +1780,24 @@ func (f *lineFacts) standingThing(t lineThing, thing changedThing, why string) s
 // standing are the changes that are not undone.
 func (f *lineFacts) standing(changes []claudeEntry) []claudeEntry {
 	return slices.DeleteFunc(slices.Clone(changes), func(c claudeEntry) bool { return f.state(c).undone })
+}
+
+// told are the changes a sentence speaks of: those not undone, or all where later
+// changes stand over what is left.
+func (f *lineFacts) told(changes []claudeEntry) []claudeEntry {
+	standing := f.standing(changes)
+	if slices.ContainsFunc(standing, func(c claudeEntry) bool { return !f.state(c).replaced }) {
+		return standing
+	}
+	return changes
+}
+
+// idle reports whether the changes together left everything as it was.
+func (f *lineFacts) idle(changes []claudeEntry) bool {
+	units := f.units(changes)
+	return len(units) > 0 && !slices.ContainsFunc(units, func(u unit) bool {
+		return u.group != "edit.back" && u.group != "list.back" && u.group != "back"
+	})
 }
 
 // sortOf reports what all of these are: rules, papers moved to the Trash, or
@@ -1718,7 +1863,11 @@ func does(things []standing, got takenBack, partly bool) (words string, timed bo
 	case names && len(able) == 1:
 		words = "Brings the name back on the papers that had it."
 	case names:
-		words = fmt.Sprintf("Brings the %d names back on the papers that had them.", len(able))
+		called := able[0].called
+		if slices.ContainsFunc(able, func(t standing) bool { return t.called != called }) {
+			called = "names"
+		}
+		words = fmt.Sprintf("Brings the %d %s back on the papers that had them.", len(able), called)
 	case len(able) == 1:
 		words, timed = "Puts it back as it was.", true
 	default:
@@ -1742,7 +1891,7 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 			return out, err
 		}
 	}
-	things := f.lineThings(l)
+	things := f.lineThings(l.changes)
 	for _, t := range things {
 		thing, err := d.thing(ctx, f, t)
 		if err != nil {
@@ -1762,7 +1911,10 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 			continue
 		}
 		if len(t.changes) > 1 {
-			if thing.Why = tried[i].alone; thing.Why == "" {
+			if thing.Why = tried[i].alone; thing.Why == "" && f.idle(f.standing(t.changes)) {
+				thing.Why = whyIdle
+			}
+			if thing.Why == "" {
 				thing.Undo = "/api/changes/" + thing.ID + "/undo?all"
 			}
 		} else if len(things) == 1 && thing.Undo != "" && tried[i].why != "" {
@@ -1779,6 +1931,10 @@ func (d *Docs) lineDetail(ctx context.Context, f *lineFacts, l *changeLine) (cha
 		if len(stand) > 0 {
 			out.Stays = stand[0].why
 		}
+		return out, nil
+	}
+	if f.idle(f.standing(l.changes)) {
+		out.Stays = whyIdle
 		return out, nil
 	}
 	words, timed := does(stand, got, line.TakenBack > 0)

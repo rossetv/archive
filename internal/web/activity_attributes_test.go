@@ -54,7 +54,7 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	says("PATCH", at, `{"on_rows":true}`, 200, "Put ‘Colour’ on the rows")
 	says("PATCH", at, `{"ask":true}`, 200, "Set ‘Colour’ to ask when unsure")
 	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed where ‘Colour’ is used")
-	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the rule, collections and answer when unsure of ‘Colour’")
+	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the attribute ‘Colour’")
 	// Taking a change back is answered with what that did.
 	undone := func(want string) {
 		t.Helper()

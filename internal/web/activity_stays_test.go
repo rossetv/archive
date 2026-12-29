@@ -102,12 +102,15 @@ func TestAChangeWithADetailTurnedOffSinceStaysAndTheRestGoes(t *testing.T) {
 	}
 	turnOff(off)
 	alone := e.claudeLine(t)
-	if thing := e.detail(t, e.Alex, alone).Things[0]; alone.Undo != "" || thing.Undo != "" || thing.Why != "Can't be undone" {
+	if thing := e.detail(t, e.Alex, alone).Things[0]; alone.Undo != "" || thing.Undo != "" || thing.Why != "One of its attributes is off" {
 		t.Errorf("alone: %q %+v", alone.Undo, thing)
 	}
 	turnOff(true)
 	e.claudePatch(t, other, api.PatchRequest{Title: &title})
 	turnOff(off)
+	if got := e.detail(t, e.Alex, e.claudeLine(t)); got.Undo == nil || !strings.HasSuffix(got.Undo.Does, " stays: one of its attributes is off.") {
+		t.Errorf("does: %+v", got.Undo)
+	}
 	e.pressAll(t, 1, 2)
 	e.titled(t, other, "Other")
 	e.titled(t, e.AlexDoc, title)

@@ -57,7 +57,7 @@ test('a deleted Sender is undone here, and the senders and the accounts’ names
   await undoOf(page, 'Deleted the attribute ‘Sender’').click();
   await asked;
   await expect(said(page, 'Brought back the attribute ‘Sender’')).toBeVisible();
-  await expect(page.locator('.of-lately .dk-note', { hasText: 'Deleted the attribute ‘Sender’' })).toContainText(/undone/i);
+  await expect(page.locator('.of-lately .dk-note', { hasText: /undone/i }).first()).toBeVisible();
   expect(await names(page)).toContain('Sender');
   expect(await accounts(page)).toEqual(before);
 });

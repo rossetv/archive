@@ -48,7 +48,8 @@ test.describe('on an Archive of its own', () => {
     await expect(sheet.getByRole('heading', { level: 2 })).toBeFocused();
     expect((await (await page.request.get(`/api/documents/${trashed.id}`)).json()).in_trash).toBeFalsy();
     await page.keyboard.press('Escape');
-    await expect(page.locator('.of-lately .dk-note', { hasText: 'Claude moved' })).toContainText('1 undone');
+    // The line speaks of what still stands.
+    await expect(page.locator('.of-lately .dk-note', { hasText: `Claude changed the sender of ‘${kept.title}’` })).toContainText('1 undone');
   });
 
   test('a change made again meanwhile stops the Undo of both, and then says what stays and takes back the rest', async ({ page, standin, expectError }) => {

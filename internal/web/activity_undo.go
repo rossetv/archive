@@ -29,14 +29,25 @@ var errMoved = errors.New("web: the line has changed")
 
 // Why something can't be undone, as the reader is told.
 const (
-	whyLater = "Changed again later"
-	whyNever = "Can't be undone"
-	whyOther = "Not yours to change"
-	whyTaken = taxonomy.WhyTaken
+	whyLater  = "Changed again later"
+	whyNever  = "Can't be undone"
+	whyOther  = "Not yours to change"
+	whyTaken  = taxonomy.WhyTaken
+	whyTrash  = "Now in the Trash"
+	whyFolder = "The old folder is deleted"
+	whyIdle   = "Already as it was"
+	// Of a change to papers, which may hold several.
+	whyOff     = "One of its attributes is off"
+	whyDeleted = "One of its attributes is deleted"
 )
 
-// replacedSince is how the store says of a paper that its change was made again.
-const replacedSince = "a later change replaced this one"
+// How the store says of a paper why its change can't be undone.
+const (
+	replacedSince = "a later change replaced this one"
+	offSince      = "is off. Turn it on in Settings first."
+	deletedSince  = "is deleted. Bring it back in Activity first."
+	valueGone     = "unknown value"
+)
 
 // staying refuses the undo of a change to papers that would put none back.
 type staying string
@@ -74,7 +85,7 @@ func (d *Docs) undoLine(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return picked{}, err
 		}
-		return picked{f, line.changes, f.lineThings(line)}, nil
+		return picked{f, line.changes, f.lineThings(line.changes)}, nil
 	})
 }
 
@@ -99,7 +110,7 @@ func (d *Docs) undoThing(w http.ResponseWriter, r *http.Request, id string, conf
 		if err != nil {
 			return picked{}, err
 		}
-		things := f.lineThings(line)
+		things := f.lineThings(line.changes)
 		i := slices.IndexFunc(things, func(t lineThing) bool { return t.changes[0].row() == id })
 		if i < 0 {
 			// It was changed again: its newest save is another.
@@ -451,7 +462,7 @@ func (d *Docs) undoOne(ctx context.Context, tx *sql.Tx, f *lineFacts, got *taken
 			return err
 		}
 		if put.Count == 0 {
-			return staying(whyPapersStay(left))
+			return staying(f.whyPapersStay(c, left))
 		}
 		for _, l := range left {
 			if l.Why != "already restored" {
@@ -533,6 +544,7 @@ func (f *lineFacts) whyStays(c claudeEntry, err error) string {
 	var taken *taxonomy.NameTakenError
 	var deleted *taxonomy.DeletedError
 	status, _ := listRefusal(f.set, err)
+	ofPapers := c.list == nil && c.attr == nil
 	switch {
 	case errors.As(err, &refusal):
 		return refusal.Why()
@@ -544,6 +556,14 @@ func (f *lineFacts) whyStays(c claudeEntry, err error) string {
 		return whyTaken
 	case errors.As(err, &deleted):
 		return taxonomy.WhyGone
+	case ofPapers && errors.Is(err, store.ErrInvalid) && strings.HasSuffix(err.Error(), offSince):
+		return whyOff
+	case ofPapers && errors.Is(err, store.ErrInvalid) && strings.HasSuffix(err.Error(), deletedSince):
+		return whyDeleted
+	case ofPapers && errors.Is(err, store.ErrInvalid) && strings.HasSuffix(err.Error(), valueGone) && f.folderGone(c):
+		return whyFolder
+	case ofPapers && errors.Is(err, store.ErrNotFound):
+		return f.whyNotOffered(c)
 	case errors.Is(err, store.ErrForbidden), errors.Is(err, taxonomy.ErrForbidden),
 		errors.Is(err, store.ErrNotFound) && c.list == nil:
 		return whyOther
@@ -555,18 +575,23 @@ func (f *lineFacts) whyStays(c claudeEntry, err error) string {
 
 // whyPapersStay is why a change to papers put none back, given what it says of
 // those the reader may hear of.
-func whyPapersStay(left []store.Skipped) string {
-	why := whyOther
+func (f *lineFacts) whyPapersStay(c claudeEntry, left []store.Skipped) string {
+	why := ""
 	for _, l := range left {
 		switch l.Why {
 		case replacedSince:
 			return whyLater
-		case "in the Trash", "no longer in the Trash", "not found":
-		default:
-			why = whyNever
+		case "in the Trash":
+			why = cmp.Or(why, whyTrash)
+		case "not found":
+			why = cmp.Or(why, whyOther)
+		case valueGone:
+			if f.folderGone(c) {
+				why = whyFolder
+			}
 		}
 	}
-	return why
+	return cmp.Or(why, whyNever)
 }
 
 // addImpact is what two deletes take together, with three of their papers.

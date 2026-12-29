@@ -298,7 +298,7 @@ func TestDeletedNamesComeBackTogether(t *testing.T) {
 		}
 	}
 	got := e.detail(t, e.Alex, e.lines(t, e.Alex)[0])
-	if got.Undo == nil || got.Undo.Can != 2 {
+	if got.Undo == nil || got.Undo.Can != 2 || got.Undo.Does != "Brings the 2 tags back on the papers that had them." {
 		t.Fatalf("offered: %+v %+v", got.Undo, got.Things)
 	}
 	code, said := e.press(e.Alex, got.Undo.At, `{"can":2}`)

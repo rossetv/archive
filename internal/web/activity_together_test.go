@@ -437,7 +437,7 @@ func (h *history) check(line api.ChangeLine) bool {
 		for range 1 + len(got.Things) {
 			buttons = append(buttons, button{got.Undo.At, got.Undo.Can})
 		}
-	} else if code, said := e.press(e.Alex, line.Undo, `{"can":1}`); code == 200 {
+	} else if code, said := e.press(e.Alex, line.Undo, `{"can":1}`); code == 200 && got.Stays != whyIdle {
 		t.Errorf("%s was not offered: %s", line.Undo, said)
 	}
 	for _, c := range got.Things {
@@ -447,10 +447,10 @@ func (h *history) check(line api.ChangeLine) bool {
 		}
 		if c.Undo != "" {
 			buttons = append(buttons, button{c.Undo, 0})
-			if got.Undo == nil {
+			if got.Undo == nil && got.Stays != whyIdle {
 				t.Errorf("%s is offered on a sheet without an Undo of all", c.What)
 			}
-		} else if code, said := e.press(e.Alex, at, `{"confirm":true}`); !c.Undone && code == 200 {
+		} else if code, said := e.press(e.Alex, at, `{"confirm":true}`); !c.Undone && code == 200 && c.Why != whyIdle {
 			t.Errorf("%q was not offered (%s): %s", c.What, c.Why, said)
 		}
 		for _, s := range c.Steps {

@@ -74,6 +74,8 @@ async function leave(ids, move, landed) {
   // The reader is at a single paper in sight. Under Claude's question, or with picked papers, they may have swept the
   // tray elsewhere.
   const there = gone.length === 1 && inSight(gone[0], true);
+  const run = gone[0]?.closest('.td-papers') && gone[0].closest('.td-run');
+  const swept = run && run.scrollWidth > run.clientWidth;
   if (move) await move(gone);
   landed?.();
   if (st !== mine) return;
@@ -81,17 +83,20 @@ async function leave(ids, move, landed) {
   mine.rows = mine.rows.filter((d) => !ids.includes(d.id));
   mine.total = Math.max(mine.total - ids.length, mine.rows.length);
   ids.forEach((id) => kept.picked.delete(id));
-  // More were waiting beyond the listed ones.
-  if (mine.total > mine.rows.length) {
+  // With none of the listed ones left, there is nothing to show until those beyond them come.
+  if (!mine.rows.length && mine.total) {
     mine.phase = 'loading';
     await load();
   } else redraw();
   if (held && !where().paper && first >= 0) {
     const stays = (id) => !ids.includes(id);
     const next = order.slice(first).find(stays) ?? order.slice(0, first).reverse().find(stays);
-    focus(nameOf(there ? placeOf(next) : unmoved(placeOf(next))));
+    let to = placeOf(next);
+    // From a swept tray to Claude's paper under it, the page would jump.
+    if (swept && !to?.closest('.td-papers')) to = [...document.querySelectorAll('.td-papers .td-p[data-id]')].filter((el) => inSight(el)).pop() ?? to;
+    focus(nameOf(there ? to : unmoved(to)));
   }
-  // The mark is of what was listed, which has just changed.
+  // The mark is of what was listed, which has just changed; and more may have been waiting beyond it.
   await load();
 }
 
@@ -162,8 +167,12 @@ export async function putBack(ids) {
     await leave(done.map((d) => d.id), flyHome, tell);
     tell();
   }
-  // Someone else got there first: show what is really in the Trash.
-  if (st === mine && gone.length) await load();
+  // Someone else got there first: show what is really in the Trash. A grown paper that was named as gone is closed
+  // first, or the page would say a second time that it is not there.
+  if (st === mine && gone.length) {
+    if (gone.some((d) => d.id === where().paper)) await stepBack();
+    await load();
+  }
 }
 
 // from: what the answer is given from, where no Trash is on screen: { ctx, papers }.
@@ -225,7 +234,8 @@ export async function agree(ids, from = here()) {
       return;
     }
     const now = rows.filter((d) => todo.includes(d.id) && d.agreed_at);
-    if (now.length) ctx.toast(words.goesOn(now, now[0].goes_at), { kind: 'ok' });
+    const undo = may('trash', ctx) && { undo: () => askAgain(now.map((d) => d.id), from) };
+    if (now.length) ctx.toast(words.goesOn(now, now[0].goes_at), { kind: 'ok', ...undo });
     else if (rows.some((d) => todo.includes(d.id))) ctx.toast(words.STILL_ASKS, { kind: 'bad' });
     else ctx.toast(words.wasGone(named(todo).map((d) => d.title)), { kind: '' });
     return;

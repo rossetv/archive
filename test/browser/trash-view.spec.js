@@ -237,3 +237,64 @@ test('a sweep turns to the next paper on a phone', async ({ page, isMobile }) =>
   });
   await expect(view(page, BOILER)).toBeVisible();
 });
+
+// Where the shrinking page ends up against its place as that stands when it is aimed: 0 when it lands on it.
+const landing = (page, id) => page.evaluate((paperId) => new Promise((resolve) => {
+  const layer = document.querySelector('.td-view');
+  new MutationObserver((_, watch) => {
+    if (!layer.classList.contains('td-closing')) return;
+    watch.disconnect();
+    const full = layer.querySelector('.td-full');
+    const shrink = full.getAnimations().at(-1);
+    shrink.pause();
+    shrink.currentTime = shrink.effect.getTiming().duration - 0.01;
+    const a = full.getBoundingClientRect();
+    const place = document.querySelector(`.td-tray .td-p[data-id="${paperId}"]`);
+    const b = place.querySelector('.thumb').getBoundingClientRect();
+    resolve({ off: Math.round(Math.abs(a.x - b.x) + Math.abs(a.y - b.y)), inside: a.left >= -20 && a.right <= innerWidth + 20 });
+  }).observe(layer, { attributes: true, attributeFilter: ['class'] });
+  layer.querySelector('[aria-label="Close"]').click();
+}), id);
+
+test('a paper turned to far along a swept tray shrinks to its place in sight', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'the tray of this list sweeps on a phone only');
+  await open(page);
+  await grow(page, CAR);
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog').getByText('9 of 11', { exact: true })).toBeVisible();
+  const end = await landing(page, Number(new URL(page.url()).hash.split('paper=')[1]));
+  expect(end).toEqual({ off: 0, inside: true });
+});
+
+test('on an upright tablet both ways out of a grown paper are on the screen', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has them at its foot');
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await trashAs(page, 'long');
+  // A page as long as a scan of A4, under a title of several lines.
+  await page.route(`**/api/documents/${CAR.id}/pages/**`, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="297"/>' }));
+  await page.goto(`/#/trash?paper=${CAR.id}`);
+  const car = page.getByRole('dialog');
+  await expect(car.locator('.td-home > *')).toBeVisible();
+  await expect(car.locator('.td-home > *')).toBeVisible();
+  await expect(car.getByRole('button', { name: 'Put it back' })).toBeInViewport({ ratio: 1 });
+  await expect(car.getByRole('button', { name: 'Open' })).toBeInViewport({ ratio: 1 });
+});
+
+const ringed = (page) => page.evaluate(() => document.activeElement.matches(':focus-visible'));
+
+test('a name pressed on Claude’s note opens its paper with no keyboard ring', async ({ page }) => {
+  await open(page);
+  await page.locator('.td-ask').getByText(QUOTE.title).click();
+  await expect(view(page, QUOTE).getByRole('button', { name: 'No, put back' })).toBeFocused();
+  expect(await ringed(page)).toBe(false);
+});
+
+test('a No pressed on a paper grown from its name on the note leaves no keyboard ring', async ({ page }) => {
+  await open(page);
+  await page.locator('.td-ask').getByText(QUOTE.title).click();
+  await view(page, QUOTE).getByRole('button', { name: 'No, put back' }).click();
+  await expect(page.locator('.toast .msg')).toContainText('is back');
+  await expect(paper(page, QUOTE.id)).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator(':focus-visible')).toHaveCount(0);
+});

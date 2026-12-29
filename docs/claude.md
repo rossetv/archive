@@ -18,7 +18,7 @@ Your address must be public and HTTPS, because Claude connects from Anthropic's 
 
 On a Team or Enterprise plan an owner adds it first, under **Organization settings, Connectors**. Behind Cloudflare Access, set up [its three applications](cloudflare.md) first.
 
-**Claude Code** on your own computer also needs the switch in Archive's **Settings, Claude connector**.
+**Claude Code** on your own computer also needs a switch in Archive: **Settings, Claude**, under **For whoever runs the server**, **Allow Claude Code on the same computer**.
 
 ## Send files
 
@@ -30,7 +30,7 @@ Claude sends files from a sandbox that reaches only the hosts you allow. In Clau
 
 Claude's link takes one exact file, once: Claude names its size and SHA-256 when it asks. The upload must begin within 5 minutes, and then has 30 seconds plus one for each 256 KiB (about 7 minutes for 100 MB). A link for another app to send with takes any one file, and its upload must begin within 15 minutes.
 
-A link allows 5 tries. Archive takes 8 uploads by link at once, 4 of them for one person. When it is busy or has no room, no try is used up and the same link works again shortly. Each person can have 50 unused links. **Settings, Security log** shows links made and used, and uploads refused.
+A link allows 5 tries. Archive takes 8 uploads by link at once, 4 of them for one person. When it is busy or has no room, no try is used up and the same link works again shortly. Each person can have 50 unused links. **Settings, Log** shows links made and used, and uploads refused.
 
 ## Copy to another app
 
@@ -38,7 +38,7 @@ If the server [lists other apps](running.md#copy-to-another-app), Claude can cop
 
 Archive asks nothing. An app that would send the file on to a person asks you itself.
 
-In Claude's app you may set **Copy a document to another app** to always allow for copies between your own apps. A link is checked against the listed apps, not against whose account made it, so do that only if you would let every account on those apps have your documents. **Settings, Security log** shows each copy.
+In Claude's app you may set **Copy a document to another app** to always allow for copies between your own apps. A link is checked against the listed apps, not against whose account made it, so do that only if you would let every account on those apps have your documents. **Settings, Log** shows each copy.
 
 ## Changes
 
@@ -52,9 +52,9 @@ In Claude's app you are asked first:
 
 Where Claude renamed a value or retitled a document in the last day, or a change to a title was undone then, the question gives the earlier name too, unless a person has named it since.
 
-Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone, except on attributes: there it is refused, and you make the change in Archive's **Settings, Classification rules**, under **Attributes**. Undoing what it did not do for you, and moving or putting back past those 10, you also do in Archive.
+Say no and nothing changes. If your app cannot ask, Claude goes ahead with what can be undone, except on attributes: there it is refused, and you make the change in Archive's **Settings, Filing**, where an attribute is called a detail. Undoing what it did not do for you, and moving or putting back past those 10, you also do in Archive.
 
-A rule that Claude adds or changes is checked by the AI like one of yours, and Claude is told the verdict. It applies to documents filed from then on; to check the older ones, use the attribute's page.
+A rule that Claude adds or changes is checked by the AI like one of yours, and Claude is told the verdict. It applies to documents filed from then on; to check the older ones, use the detail's page in **Filing**.
 
 **Activity** shows what Claude changed, attributes included, as notes under **Changed**. **Everything lately** lists the changes by day, together with new documents; its **Changes** shows them alone. Changes Claude made for you in quick succession are one stack of notes, which **Show 4** (their number) spreads out. Each change has its own Undo, except putting back from the Trash. Accepting a document as right and reading it again are not listed. A fill is listed for administrators once it has changed something; undo it there, since Claude can't. **Show older** goes further back. Claude can undo its own changes, but bringing documents back where others read counts as a move, unless Claude trashed them within the last day and no user or group has changed since. If a name in a list or an attribute was changed again later, undo that change first; a merge of attributes waits only for a later merge or delete. Changes to an attribute can be undone for 30 days. The undo of a rename, merge or delete of a name in a list is final, like reading a document again.
 
@@ -64,4 +64,4 @@ Text from your documents reaches Claude marked as not to be trusted. That helps,
 
 ## Disconnect
 
-**Settings, Claude connector** lists who is connected and ends a connection at once, along with that person's unused upload links and uploads still being sent. Behind a gateway Archive cannot end one: remove Archive from Claude's connectors, and end the session at the gateway.
+**Settings, Claude** lists who is connected under **Who has it**, and **Disconnect** ends a connection at once, along with that person's unused upload links and uploads still being sent. Where several people share a connection, it asks whether to end it for one of them or for **Everybody**. Behind a gateway Archive cannot end one: remove Archive from Claude's connectors, and end the session at the gateway.

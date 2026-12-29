@@ -272,3 +272,48 @@ test('the title of the next paper turns amber for the keyboard, not after a pres
   await page.keyboard.press('ArrowRight');
   await expect(titleOf(8)).not.toHaveCSS('color', plain);
 });
+
+test('a paper reached by Next in a grown paper opened by its address is brought into sight on Close', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'A finger’s');
+  await trashAs(page, '', { count: 20 });
+  await page.goto(`/#/trash?paper=${FIRST}`);
+  const next = page.getByRole('button', { name: 'Next paper' });
+  for (let i = 0; i < 9; i++) await next.tap();
+  await page.getByRole('button', { name: 'Close' }).tap();
+  const focused = tray(page).locator('[data-role="name"]:focus');
+  await expect(focused).toHaveCount(1);
+  await expect(focused).toBeInViewport({ ratio: 0.6 });
+});
+
+test.describe('a tablet turned from upright to lying', () => {
+  test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
+
+  test('keeps the focus on its paper', async ({ page }) => {
+    await trashAs(page);
+    await page.goto('/#/trash');
+    // Three papers of a day are a pile while upright.
+    await expect(paper(page, FIRST + 2)).toHaveClass(/td-pile/);
+    await paper(page, FIRST + 2).locator('[data-role="name"]').focus();
+    const on = () => page.evaluate(() => document.activeElement.closest('.td-p')?.dataset.id);
+    const was = await on();
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await expect(page.locator('.td-pile')).toHaveCount(0);
+    expect(await on()).toBe(was);
+    await paper(page, FIRST).locator('[data-role="name"]').focus();
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await expect(paper(page, FIRST + 2)).toHaveClass(/td-pile/);
+    await expect(paper(page, FIRST + 2).locator('[data-role="name"]')).toBeFocused();
+  });
+});
+
+test.describe('a screen that cannot hover', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('turns no title amber for a pointer the engine makes up', async ({ page }) => {
+    await trashAs(page);
+    await page.goto('/#/trash');
+    await expect(paper(page, FIRST)).toBeVisible();
+    await paper(page, FIRST).locator('.td-face').dispatchEvent('pointerover', { pointerType: 'mouse' });
+    await expect(tray(page).locator(`.td-cap button[data-for="${FIRST}"]`)).not.toHaveClass(/td-hot/);
+  });
+});

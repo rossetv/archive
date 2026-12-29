@@ -155,6 +155,9 @@ type LinkResponse struct {
 type AIStep struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model"`
+	// Name is what the provider called the model when last listed, to show it by.
+	// It is in answers alone: a request's is ignored.
+	Name string `json:"name,omitempty"`
 }
 
 // Reindex reports the background rebuild of the meaning-search index.

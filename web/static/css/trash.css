@@ -14,6 +14,8 @@
 
 /* A paper on its way into a folder lies behind the folder's front, and the folder above its neighbours. */
 .td-flyer { position: absolute; z-index: 2; max-width: none; object-fit: cover; border-radius: 3px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); transform-origin: 0 0; pointer-events: none; }
+/* As a paper's picture is dimmed in the dark theme, so that it is no brighter in flight. */
+:root[data-theme='dark'] img.td-flyer { filter: brightness(.9); }
 .td-fold:has(.td-flyer) { position: relative; z-index: 60; }
 
 @media (width >= 700px) {

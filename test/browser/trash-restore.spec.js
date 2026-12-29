@@ -1,6 +1,7 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, openPage, SOON } = require('./support/helpers');
-const { headers, addTrashed, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
+const { noSidewaysScroll, openDetails, openPage, SOON } = require('./support/helpers');
+const { addDocument } = require('./support/documents');
+const { headers, addTrashed, clearTrash, paper, grow, sheet, startPicking, trashAs } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -137,6 +138,8 @@ async function closeWhileDeleting(page, button) {
 }
 
 const said = (page, text) => page.locator('.toast .msg', { hasText: text });
+// The last message as a screen reader hears it. It stays, where the one on screen closes by a clock.
+const lastSaid = (page) => page.locator('body > [role="status"]');
 const putBack = (page, title) => page.getByRole('button', { name: `Put back ${title}` });
 const tick = (page, title) => page.getByRole('checkbox', { name: `Select ${title}` });
 const emptyButton = (page) => page.getByRole('button', { name: 'Empty Trash…' });
@@ -546,4 +549,74 @@ test('a long name with no spaces wraps inside the question about deleting it for
       return [...el.querySelectorAll('h2, .td-going')].every((n) => n.getBoundingClientRect().right <= right && n.scrollWidth <= n.clientWidth);
     }), `${width}x${height}`).toBe(true);
   }
+});
+
+test('a yes whose answer was lost can still be undone', async ({ page, expectError }) => {
+  const made = await trashAs(page);
+  // The yes counts, and its answer never arrives.
+  await page.route('**/api/trash/agree', (route) => {
+    const at = new Date(Date.now() + 30 * 86_400_000).toISOString();
+    for (const d of made.papers().filter((x) => route.request().postDataJSON().ids.includes(x.id))) Object.assign(d, { agreed_at: new Date().toISOString(), goes_at: at, days_left: 30 });
+    return route.abort();
+  });
+  expectError(0, '/api/trash/agree');
+  await page.goto('/#/trash');
+  await page.getByRole('button', { name: /^Yes, let/ }).click();
+  await page.locator('.toast', { hasText: 'go on' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(said(page, 'Claude’s question is back')).toBeVisible();
+});
+
+test('a list that cannot be read after a put back leaves a very full Trash on the page', async ({ page, expectError }) => {
+  await trashAs(page, 'over');
+  await page.goto('/#/trash');
+  await expect(paper(page, 90001)).toBeVisible();
+  await page.route('**/api/trash', (route) => route.fulfill({ status: 500, json: { error: 'Archive couldn’t be reached.' } }));
+  expectError(500, '/api/trash');
+  await putBack(page, 'Car service receipt Jan 2023').click();
+  await expect(page.locator('.toast.bad')).toBeVisible();
+  await expect(paper(page, 90000)).toHaveCount(0);
+  await expect(paper(page, 90001)).toBeVisible();
+});
+
+test('a grown paper that had already left is named by one message', async ({ page, expectError }) => {
+  await trashAs(page, 'gone');
+  expectError(404, '/api/documents/90000/restore');
+  await page.goto('/#/trash');
+  const view = await grow(page, { id: 90000, title: 'Car service receipt Jan 2023' });
+  await view.getByRole('button', { name: 'Put it back' }).click();
+  await expect(view).toHaveCount(0);
+  await expect(paper(page, 90000)).toHaveCount(0);
+  await quiet(page);
+  await expect(lastSaid(page)).toHaveText('“Car service receipt Jan 2023” was no longer in the Trash');
+});
+
+test('a throwing away undone while its paper is grown says only that it is back', async ({ page, standin }) => {
+  // Alone in the Trash, so that it stands by itself and not in a pile.
+  await clearTrash(page, standin);
+  const doc = await addDocument(page, standin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/#/doc/${doc.id}`);
+  await openDetails(page);
+  await page.getByRole('button', { name: 'Move to Trash' }).click();
+  await expect(said(page, 'is in the Trash until')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Trash' }).click();
+  const view = await grow(page, doc);
+  await page.keyboard.press('Control+z');
+  await expect(view).toHaveCount(0);
+  await expect(paper(page, doc.id)).toHaveCount(0);
+  await quiet(page);
+  await expect(lastSaid(page)).toContainText('is back');
+});
+
+test('putting back the last paper of a swept tray keeps the focus in the tray and the page still', async ({ page }) => {
+  await trashAs(page);
+  await page.goto('/#/trash');
+  const run = page.locator('.td-run');
+  await expect(paper(page, 90010)).toBeVisible();
+  test.skip(!await run.evaluate((el) => el.scrollWidth > el.clientWidth), 'Only a swept tray');
+  await run.evaluate((el) => { el.scrollLeft = el.scrollWidth; });
+  await putBack(page, 'Mobile phone invoice Oct 2022').click();
+  await expect(paper(page, 90010)).toHaveCount(0);
+  await expect(paper(page, 90009).locator('[data-role="name"]')).toBeFocused();
+  expect(await page.evaluate(() => scrollY)).toBe(0);
 });

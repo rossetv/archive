@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ const (
 	KeySignIn         = "signin"
 	KeyTrustedProxies = "trusted_proxies"
 	KeyAI             = "ai"
+	KeyAIModelNames   = "ai_model_names"
 	KeyMail           = "mail"
 	KeyConfirmations  = "confirmations"
 )
@@ -218,6 +220,38 @@ func (s *Store) AI(ctx context.Context) (AI, error) {
 	var v AI
 	_, err := s.Get(ctx, KeyAI, &v)
 	return v, err
+}
+
+// AIModelNames are what providers called their models when last listed, by
+// "provider/model". They are only for showing a model by.
+type AIModelNames map[string]string
+
+// AIModelNames returns the names kept.
+func (s *Store) AIModelNames(ctx context.Context) (AIModelNames, error) {
+	v := AIModelNames{}
+	_, err := s.Get(ctx, KeyAIModelNames, &v)
+	return v, err
+}
+
+// KeepAIModelNames adds names to those kept, and writes nothing when all are
+// there already.
+func (s *Store) KeepAIModelNames(ctx context.Context, names AIModelNames) error {
+	have, err := s.AIModelNames(ctx)
+	if err != nil {
+		return err
+	}
+	news := false
+	for model, name := range names {
+		news = news || have[model] != name
+	}
+	if !news {
+		return nil
+	}
+	return s.Change(ctx, func() (map[string]any, error) {
+		now, err := s.AIModelNames(ctx)
+		maps.Copy(now, names)
+		return map[string]any{KeyAIModelNames: now}, err
+	})
 }
 
 // Mail returns the mail settings as the inbox in use goes by them. Settings

@@ -40,19 +40,17 @@ test('after an update, moving to another page loads the new version, once', asyn
 });
 
 test('after an update, what is typed and not saved stays until it is saved or given up', async ({ page }) => {
-  await open(page, '/#/settings/rules');
-  await page.getByRole('button', { name: /^Edit instruction 1: / }).click();
-  // Only the open instruction is a field.
-  const rule = page.getByRole('textbox', { name: /^Instruction \d+$/ });
-  await rule.fill('Not saved yet');
+  await open(page, '/#/settings/users/invite');
+  const name = page.getByRole('textbox', { name: 'Their name' });
+  await name.fill('Not saved yet');
   await mark(page);
   await update(page);
   await page.evaluate(async () => (await window.appModule('api.js')).api.get('/api/me'));
   await page.getByRole('button', { name: 'Reload', exact: true }).click();
   await expect(said(page).filter({ hasText: 'Save or finish' })).toBeVisible();
   await go(page, '#/trash');
-  await page.getByRole('dialog', { name: 'Leave without saving?' }).getByRole('button', { name: 'Keep editing' }).click();
-  await expect(rule).toHaveValue('Not saved yet');
+  await page.getByRole('group', { name: 'Leave without saving?' }).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(name).toHaveValue('Not saved yet');
   expect(await samePage(page)).toBe(true);
 });
 

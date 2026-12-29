@@ -1,58 +1,52 @@
 const { test, expect } = require('./support/fixtures');
 
-// A verdict shows under a rule once it is saved, so each test needs rules of its own.
+// A verdict shows under a line once it is saved, so this needs instructions of its own.
 test.use({ ownStandin: true });
 
-const RULES = {
-  'Can’t work': 'Bills: Email me a reminder when one is due.',
-  'Could be better': 'Keepsakes: Tag the important stuff.',
-  'This instruction looks good': 'Garden: Tag garden club papers.',
-};
+const mark = (line) => line.locator('.adv').evaluate((el) => getComputedStyle(el).borderLeftColor);
 
-// The icon's colour and middle, against those of the words beside it.
-const compare = (line) => line.evaluate((el) => {
-  const icon = el.querySelector('svg');
-  const next = icon.nextSibling;
-  const words = next.nodeType === Node.TEXT_NODE ? el : next;
-  const range = document.createRange();
-  range.selectNodeContents(next);
-  const middle = (box) => box.top + box.height / 2;
-  return {
-    icon: getComputedStyle(icon).color,
-    words: getComputedStyle(words).color,
-    off: Math.abs(middle(icon.getBoundingClientRect()) - middle(range.getBoundingClientRect())),
-  };
+test('a verdict is marked by how bad it is, and a good line says nothing', async ({ page }) => {
+  await page.goto('/#/settings/rules');
+  const lines = page.locator('.p-filing .sb-line');
+  await expect(lines.first()).toBeVisible();
+  const written = ['Email me a reminder when a bill is due.', 'Tag the important stuff.', 'Tag garden club papers.'];
+  for (const [i, text] of written.entries()) {
+    await page.getByRole('button', { name: new RegExp(`^Change line ${i + 1}:`) }).click();
+    await expect(lines.nth(i)).toHaveClass(/open/);
+    await page.getByRole('textbox', { name: 'Instruction', exact: true }).fill(text);
+    await page.locator('.p-filing').getByRole('button', { name: 'Done' }).click();
+  }
+  await expect(lines.nth(0)).toContainText('Can’t work.');
+  await expect(lines.nth(1)).toContainText('Could be better.');
+  expect(await mark(lines.nth(0))).not.toBe(await mark(lines.nth(1)));
+  await expect(lines.nth(2).locator('.adv')).toHaveCount(0);
+  await expect(lines.nth(2).getByText(/checking/i)).toHaveCount(0);
 });
 
-async function expectBeside(line) {
-  await expect(async () => {
-    const { icon, words, off } = await compare(line);
-    expect(icon).toBe(words);
-    expect(off).toBeLessThanOrEqual(1);
-  }).toPass({ timeout: 5_000 });
-}
-
-test('the icon beside each verdict has the colour of its words and stands level with them', async ({ page }) => {
+test('one press on a line opens it, though the verdict on the line above comes before it is let go', async ({ page }) => {
+  let come;
+  const gate = new Promise((resolve) => { come = resolve; });
+  await page.route('**/api/rule-advice/check', async (route) => {
+    const { text } = route.request().postDataJSON();
+    if (!text.includes('Tag the important stuff.')) return route.fallback();
+    await gate;
+    return route.fulfill({ json: { text, verdict: 'improve', reason: 'It doesn’t say what is important.', rewrite: 'Tag every bill and contract as important.' } });
+  });
+  const checked = page.waitForResponse((r) => r.url().endsWith('/api/rule-advice/check') && r.request().postData().includes('Tag the important stuff.'));
   await page.goto('/#/settings/rules');
-  const rows = page.locator('.rules-list .rule');
-  await expect(rows.first()).toBeVisible();
-  for (const [i, text] of Object.values(RULES).entries()) {
-    await page.getByRole('button', { name: new RegExp(`^Edit instruction ${i + 1}: `) }).click();
-    const field = page.getByRole('textbox', { name: `Instruction ${i + 1}`, exact: true });
-    await field.fill(text);
-    await field.press('Enter');
-  }
-  await page.getByRole('region', { name: 'Unsaved changes' }).getByRole('button', { name: 'Save' }).click();
-
-  for (const [i, verdict] of Object.keys(RULES).entries()) {
-    const line = rows.nth(i).locator('.adv-line', { hasText: verdict });
-    await expect(line).toBeVisible();
-    await test.step(verdict, () => expectBeside(line));
-    // A good verdict has nothing to open.
-    if (await line.getAttribute('aria-expanded') === null) continue;
-    const was = await line.getAttribute('aria-expanded');
-    await line.click();
-    await expect(line).not.toHaveAttribute('aria-expanded', was);
-    await test.step(`${verdict}, the other way`, () => expectBeside(line));
-  }
+  const words = page.getByRole('textbox', { name: 'Instruction', exact: true });
+  const second = page.getByRole('button', { name: /^Change line 2:/ });
+  await page.getByRole('button', { name: /^Change line 1:/ }).click();
+  await words.fill('Tag the important stuff.');
+  await words.press('Enter');
+  await expect(page.getByRole('group', { name: 'Saved for new documents' })).toBeVisible();
+  const wanted = await second.locator('span').last().textContent();
+  await second.hover();
+  await page.mouse.down();
+  come();
+  await (await checked).finished();
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await expect(words).toHaveValue(wanted);
+  await expect(page.locator('.p-filing .sb-line').first()).toContainText('Could be better.');
 });

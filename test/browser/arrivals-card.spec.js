@@ -164,7 +164,7 @@ test('coming back to what needs a look since shows the card, as one line', async
   await page.goto('/#/library');
   await expect(page.locator('#results .entry').first()).toBeVisible();
   await page.evaluate(() => { location.hash = '#/settings/account'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'You' })).toBeVisible();
   now.needs = 3;
   await page.goBack();
   const card = page.locator('#results .arrivals');
@@ -184,7 +184,7 @@ test('a file added in another tab brings the card to a Library already open', as
   await other.route('**/api/documents', (route) => (route.request().method() === 'POST'
     ? route.fulfill({ json: { results: [{ document_id: own.id }] } }) : route.fallback()));
   await other.goto('/#/settings/account');
-  await expect(other.getByRole('heading', { level: 1, name: 'Your account' })).toBeVisible();
+  await expect(other.getByRole('dialog', { name: 'You' })).toBeVisible();
   now.processing = [own];
   await other.evaluate(() => dispatchEvent(new CustomEvent('archive:upload', { detail: { files: [new File(['%PDF'], 'own.pdf')] } })));
   await expect(card).toContainText('1 arriving');

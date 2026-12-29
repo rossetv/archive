@@ -32,6 +32,10 @@
 @media (700px <= width < 1288px) {
   .td-view .td-mid { align-self: stretch; grid-template-columns: 44px minmax(0, 1fr) 44px 300px; gap: var(--space-16); margin-inline: 0; padding-inline: var(--space-16); }
 }
+/* Upright, the page is cut short so that what can be done with it stays on the screen. */
+@media (700px <= width < 1000px) and (orientation: portrait) {
+  .td-view .td-full { max-height: max(330px, 100dvh - 640px); }
+}
 @media (700px <= width < 1000px) {
   .td-view { background: var(--colour-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
   .td-view .td-mid { grid-template-columns: 44px minmax(0, 480px) 44px; justify-content: center; }

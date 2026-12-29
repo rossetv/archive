@@ -51,7 +51,11 @@
 /* A phone has less room: a tick stands where Put back stands, so the two are never there at once. */
 @media (width < 700px) {
   .td-p:not(.td-on).td-hot .td-turn { transform: rotate(var(--td-r, 0deg)); }
-  .td-p .td-ck { top: 6px; left: 6px; width: 28px; height: 28px; }
+  .td-p .td-ck { top: 6px; left: 6px; }
+}
+/* A tick under a finger, or on a phone, is larger. */
+@media (width < 700px), (hover: none) {
+  .td-p .td-ck { width: 28px; height: 28px; }
 }
 
 @media (prefers-reduced-motion: no-preference) {

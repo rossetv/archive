@@ -928,6 +928,11 @@ test('"Skip" comes and goes on the desk with the other papers, and leaves the ke
   expect(await place()).toEqual(lay);
   await settleElsewhere(page, standin, ids[1]);
   await expect(count(page)).toHaveText('1 left');
+  // It stays where it was, switched off: gone, it would bring the answers under a finger on its way to it.
+  await expect(skip).toBeDisabled();
+  expect(await place()).toEqual(lay);
+  await readIt(page);
+  await button(bar(page), 'Something else…').click();
   await expect(skip).toBeHidden();
 });
 

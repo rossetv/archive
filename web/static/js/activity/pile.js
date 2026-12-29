@@ -237,6 +237,7 @@ function layout() {
   foot.hidden = !grown || Boolean(S?.step?.done && !S.ended);
   head.hidden = under.hidden = grown;
   skip.hidden = grown || !V.skips;
+  skip.disabled = false;
   V.look.hidden = grown || !V.looks;
 }
 
@@ -688,7 +689,10 @@ function progress() {
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
   keeping(() => {
     ways();
-    V.skip.hidden = V.grown || !V.skips;
+    // Gone at once, "Skip" would bring the answers under a finger on its way to it: it is switched off where it
+    // stands, and goes with the next question.
+    V.skip.disabled = !V.skips && !V.skip.hidden;
+    if (V.skips) V.skip.hidden = V.grown;
     small(next);
   });
   // "Skip" that comes or goes in a full row moves the answers from under the pointer.

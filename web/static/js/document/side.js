@@ -137,10 +137,10 @@ function grow(box) {
 export const fitBoxes = (within) => within.querySelectorAll('textarea').forEach((box) => box.fit?.());
 
 // Silent while the sheet is open: its own says the same.
+// It stands beside the way back, where it covers nothing and moves nothing.
 export const savepill = () => h('span', { id: 'savepill', role: 'status', 'aria-hidden': st.sheet && 'true' }, pill());
 
-// status is null where the save pill stands elsewhere.
-export function head(status = savepill()) {
+export function head() {
   const d = st.doc;
   let title;
   if (canEdit()) {
@@ -155,7 +155,7 @@ export function head(status = savepill()) {
   } else {
     title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
   }
-  return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'), status);
+  return h('div', { class: 'doc-head', 'data-key': 'head' }, canEdit() && h('h1', { class: 'vh' }, d.title || d.file), title, unsaved('title'));
 }
 
 const collections = () => (st.ctx.me() || {}).collections || [];

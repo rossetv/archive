@@ -111,8 +111,7 @@ export function mountHead({ st, wide, els, onDraw }) {
     const card = callout();
     // On a phone what asks something is a line on the tabs, so that nothing stands above the page.
     const asks = phone.matches ? kindOf(card) : null;
-    // Its pill stands beside the way back: under the title it would cover the line of details.
-    const next = h('div', null, along(savepill()), head(null), summary(openDetails), !asks && card);
+    const next = h('div', null, along(savepill()), head(), summary(openDetails), !asks && card);
     if (els.head.firstChild) refresh(els.head.firstChild, next);
     else {
       els.head.append(next);

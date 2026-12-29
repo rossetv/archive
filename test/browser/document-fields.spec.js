@@ -1007,6 +1007,24 @@ test('a name that is offered only with another apostrophe is sent as typed, for 
   await expect.poll(() => sent).toEqual({ sender: { name: "Jo's" } });
 });
 
+test('what says a change is saved covers nothing there is to press or read', async ({ page, standin }) => {
+  const { panel } = await open(page, standin).then(async (doc) => ({ ...doc, panel: await openDetails(page) }));
+  await panel.getByRole('button', { name: /^Date/ }).click();
+  await panel.getByLabel('Date', { exact: true }).fill('2024-05-02');
+  await expect(await saveSaid(page, 'Saved')).toBeVisible();
+  await panel.getByRole('button', { name: /^Date/ }).click();
+  await expect(panel.getByLabel('Date', { exact: true })).toBeVisible();
+  const covered = await (await saveSaid(page, 'Saved')).evaluate((pill) => {
+    const p = pill.getBoundingClientRect();
+    const all = pill.closest('.doc-side, .panel').querySelectorAll('a, button, input, textarea, h2, .k, .v');
+    return [...all].filter((el) => {
+      const r = el.getBoundingClientRect();
+      return r.width && r.left < p.right - 1 && r.right > p.left + 1 && r.top < p.bottom - 1 && r.bottom > p.top + 1;
+    }).map((el) => el.ariaLabel || el.textContent);
+  });
+  expect(covered).toEqual([]);
+});
+
 test('a move to another collection is said once, with an Undo', async ({ page, standin }) => {
   const { id } = await addDocument(page, standin);
   const { collection } = await saved(page, id);

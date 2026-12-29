@@ -1,9 +1,5 @@
 /* The document's details column. */
 .doc-title.readonly { cursor: default; }
-/* The save pill hangs at the title's foot, in the gap below, so that it takes no room and moves nothing. */
-.doc-head { position: relative; }
-#savepill { position: absolute; top: 100%; right: 0; pointer-events: none; }
-.along #savepill { position: static; }
 /* In the sheet its room is kept under the title, so that it covers nothing and moves nothing. */
 /* The head stays, so that "Saving" and "Saved" are seen wherever the sheet is read. */
 .doc-sheet { --head-top: var(--pad); --head-side: var(--pad); }

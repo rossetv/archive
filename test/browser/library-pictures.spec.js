@@ -12,7 +12,8 @@ const patch = (page, doc) => page.evaluate(async (d) => (await window.appModule(
 async function pictures(page, answer = { contentType: 'image/png', body: PNG }) {
   const asked = [];
   await page.route(/\/api\/documents\/\d+\/(thumb|pages\/)/, (route) => {
-    asked.push(route.request().url().split('/api/documents/')[1]);
+    // Not where the page only asks whether there is one.
+    if (route.request().method() === 'GET') asked.push(route.request().url().split('/api/documents/')[1]);
     return route.fulfill(answer);
   });
   return asked;
@@ -75,6 +76,9 @@ test('a paper with no picture is asked for once, however often its card is drawn
   const [first] = await madeUp(page, 3);
   await page.goto('/#/library?sort=newest');
   await expect.poll(() => asked.filter((u) => u.startsWith('1000/')).length).toBe(1);
+  // Answered, and not only asked for.
+  await expect(card(page, 1000).locator('img')).toHaveCount(0);
+  await expect(card(page, 1000).locator('.l-card-page')).not.toHaveAttribute('data-lost');
   await patch(page, { ...first, title: 'Renamed letter' });
   await expect(card(page, 1000)).toContainText('Renamed letter');
   await expect(card(page, 1000).locator('img')).toHaveCount(0);

@@ -2,7 +2,7 @@
 // only ever set as text.
 import { busy } from '../api.js';
 import { h, clear } from '../dom.js';
-import { showFirstPage, viaText } from '../common.js';
+import { showFirstPage, viaText, when } from '../common.js';
 import { load } from '../activity.js';
 import { days, noteOf, stack } from './changed.js';
 import { card } from './things.js';
@@ -37,8 +37,8 @@ function paper(doc, key, press) {
   Object.assign(el.dataset, { key, k: key, f: key, box: '' });
   Object.assign(el.querySelector('.dk-pg').dataset, { key: 'pg', own: '' });
   const caption = el.querySelector('.dk-cap');
-  // A paper on its way says how it came: its card has no folder or time to say yet.
-  const via = doc.status === 'processing' && viaText(doc.via);
+  // A paper on its way says how it came and when: its card has no folder or time to say yet.
+  const via = doc.status === 'processing' && [viaText(doc.via), when(doc.added_at)].filter(Boolean).join(' · ');
   if (via) caption.append(h('small', { class: 'dk-via', title: via }, h('bdi', null, via)));
   Object.assign(caption.dataset, { key: 'cap', as: JSON.stringify([caption.textContent, caption.querySelector('.dk-tab')?.className]) });
   return el;
@@ -81,7 +81,7 @@ async function choose(show) {
   const mine = A.st;
   if (show === mine.show) return;
   // Another list: there is no reading place in it to hold.
-  Object.assign(mine, { show, count: PAGE, plain: true });
+  Object.assign(mine, { show, count: PAGE, from: null, plain: true });
   await load();
 }
 

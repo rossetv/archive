@@ -621,3 +621,55 @@ for (const { change, lost, start } of [
     await expect(you(page).getByRole('alert')).toContainText('Can’t reach the archive');
   });
 }
+
+for (const what of ['a password', 'an authenticator code', 'a passkey’s removal']) {
+  test(`${what} saved after You was closed has the tile read again`, async ({ page }) => {
+    await code(page);
+    await holding(page, { passkeys: [passkey()], has_password: true, has_code: true });
+    const url = what === 'a password' ? '**/api/password' : what === 'an authenticator code' ? '**/api/totp/confirm' : '**/api/passkeys/1';
+    const save = await held(page, url, { status: 204 });
+    await open(page);
+    if (what === 'a password') {
+      await password(page).click();
+      await page.getByLabel('New password').fill('a long enough password');
+      await you(page).getByRole('button', { name: 'Save it' }).click();
+    } else if (what === 'an authenticator code') {
+      await codeButton(page).click();
+      await you(page).locator('input[autocomplete="one-time-code"]').fill('123456');
+      await you(page).getByRole('button', { name: 'Confirm' }).click();
+    } else {
+      await you(page).getByRole('button', { name: 'Remove Old laptop' }).click();
+      await asked(page, 'Remove “Old laptop”?').getByRole('button', { name: 'Remove', exact: true }).click();
+    }
+    await expect.poll(() => save.asked).toBe(1);
+    await you(page).getByRole('button', { name: 'Close', exact: true }).click();
+    const leave = asked(page, 'Leave without saving?').getByRole('button', { name: 'Leave' });
+    await expect.poll(async () => await leave.isVisible() || !await you(page).count()).toBe(true);
+    if (await leave.isVisible()) await leave.click();
+    await expect(you(page)).toHaveCount(0);
+    await quiet(page);
+    const read = page.waitForRequest('**/api/sessions');
+    save.let();
+    await read;
+  });
+}
+
+test('the theme tile listens once, however often the board is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const add = window.addEventListener.bind(window);
+    window.themeListeners = 0;
+    window.addEventListener = (type, ...rest) => {
+      if (type === 'archive-theme') window.themeListeners += 1;
+      add(type, ...rest);
+    };
+  });
+  const board = page.getByRole('group', { name: 'Theme' });
+  await page.goto('/#/settings');
+  await expect(board).toBeVisible();
+  const first = await page.evaluate(() => window.themeListeners);
+  await page.goto('/#/library');
+  await expect(board).toHaveCount(0);
+  await page.goto('/#/settings');
+  await expect(board).toBeVisible();
+  expect(await page.evaluate(() => window.themeListeners)).toBe(first);
+});

@@ -13,6 +13,7 @@ import { icon } from '../icons.js';
 import { loadStyles, signOut } from '../shell.js';
 import { say } from './ui.js';
 import * as reads from './reads.js';
+import { released } from './save.js';
 import { quiet, tileHead } from './parts.js';
 
 export const NAMES = {
@@ -144,6 +145,8 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
           if (full && !PRIVATE.includes(area)) await standingKnown;
           await first(area);
         }
+        // Drawn under a press, a tile moves what is pressed from under it.
+        await released();
         // A later answer is newer.
         if (mine !== it.turn) return;
         it.failed = false;
@@ -151,6 +154,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
         it.draw(data);
       } catch (e) {
         await first(area);
+        await released();
         if (mine !== it.turn) return;
         console.warn(e);
         it.failed = true;
@@ -200,6 +204,7 @@ export function makeBoard(ctx, { shown, kind, module, open }) {
     const mine = ++asked;
     let told;
     try { told = await reads.health(); } catch { known(); return; } // what was said stays, and the next look tries again
+    await released();
     if (mine !== asked) return;
     const { tone, text, by } = standing(told, (area) => area !== 'users' || ctx.can('manage_users'));
     line.hidden = false;

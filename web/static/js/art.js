@@ -23,9 +23,9 @@ import { icon } from './icons.js';
 export const colour = (id) => (id > 0 ? `art-c${1 + ((id - 1) % 6)}` : '');
 
 function initials(name) {
-  const words = String(name || '?').trim().split(/\s+/);
-  const letters = [words[0], ...(words.length > 1 ? [words[words.length - 1]] : [])].map((w) => Array.from(w)[0] || '');
-  return letters.join('').toUpperCase();
+  // The first two words, as the server does for the faces it names itself.
+  const words = String(name || '?').trim().split(/\s+/).slice(0, 2);
+  return words.map((w) => Array.from(w)[0] || '').join('').toUpperCase();
 }
 
 export function face(p, size = 'm', { fly = true, removed = false } = {}) {

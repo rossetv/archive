@@ -50,7 +50,7 @@ function aiFault({ summary }) {
   if (/^Add the/.test(summary)) return is(pageless(summary), 'Documents wait until there is one.', 'Add the key');
   if (/model/.test(summary)) return is(pageless(summary), 'Documents wait, and start again once another model is saved.', 'Choose a model', '#/settings/ai');
   if (/refused the key|refused this key|key was refused|refused access/.test(summary)) return is(pageless(summary), 'Documents wait until there is a new one.', 'Replace the key');
-  if (/out of credit/.test(summary)) return is(`${provider} is out of credit`, 'Documents wait, and start again once Test finds credit.', undefined, '#/settings/ai');
+  if (/out of credit/.test(summary)) return is(`${provider} is out of credit`, 'Documents wait, and start again once there is credit and you press Test.', undefined, '#/settings/ai');
   return is(pageless(summary), 'Nothing is lost; documents waiting for the AI are tried again.', undefined, '#/settings/ai');
 }
 

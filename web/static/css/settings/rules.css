@@ -11,6 +11,8 @@
 /* The offer stays in sight however far down the changed line is, and a line brought into view stops below it. */
 .p-filing .sheet-box > .rp-offer { position: sticky; top: var(--space-8); z-index: 3; background: linear-gradient(var(--colour-accent-wash) 0 0), var(--panel); }
 .p-filing .rp-offer { scroll-margin-bottom: var(--space-16); }
+/* The question stands in its place, so that pressing a line far down does not leave the line. */
+.p-filing .sheet-box > .asked { position: sticky; top: var(--space-8); z-index: 3; background: var(--panel); }
 .p-filing .sheet-box:has(> .rp-offer:not([hidden])) .sheet-of * { scroll-margin-top: 150px; }
 
 .p-filing .sb-line { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); padding-right: 26px; border-top: 1px solid var(--colour-ink-line); }
@@ -77,8 +79,11 @@
   .p-filing .grip .i { stroke-width: 2.4; }
   .p-filing .sb-line.dragged .grip { color: var(--ink-link); }
 }
-@media (width < 700px) {
+/* Stacked, the columns are padded again, which would leave the sheet narrower than drawn. */
+@media (width < 900px) {
   .spanel.p-filing .two.filing > .thing { padding: 0; }
+}
+@media (width < 700px) {
   .p-filing .sheet-of { margin: var(--space-16) var(--space-16) var(--space-8); }
   .p-filing .offer-slot { margin: var(--space-16) var(--space-16) 0; }
   .p-filing .sb-line { grid-template-columns: 40px minmax(0, 1fr); padding-right: var(--space-16); }

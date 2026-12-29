@@ -157,8 +157,8 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
   const fresh = radio('new');
   const again = h('button', { type: 'button', class: 'btn small when-again', hidden: true, onclick: () => { old.input.focus(); again.hidden = true; look(); paint(); } }, 'Try again');
   const old = radio('old');
-  fresh.title.textContent = 'New ones from now on';
-  fresh.words.textContent = 'The documents already filed stay as they are.';
+  fresh.title.textContent = 'New ones';
+  fresh.words.textContent = 'Used from the next document on.';
   const el = h('fieldset', { class: 'rp whens' }, h('legend', { class: 'label' }, 'Which documents?'), fresh.el, old.el, again);
 
   const unaskable = () => byInstruction(subs);
@@ -174,7 +174,7 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     el.hidden = none();
     const n = est && !est.nothing ? est.documents : total;
     const unseen = !full;
-    old.title.textContent = unseen ? 'Also those already filed' : `Also the ${n === undefined ? 'documents' : count(n)} already filed`;
+    old.title.textContent = unseen ? 'Also those filed' : `Also the ${n === undefined ? 'documents' : count(n)} filed`;
     const lead = unseen && n !== undefined ? `${seenWords(n)} ` : '';
     old.words.replaceChildren(...[lead,
       est?.nothing ? NOTHING
@@ -606,7 +606,13 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
       // The screen may not have read its instructions yet, and says so with undefined.
       if (subject === undefined && onEdit) unread.push(run);
       // The question stands under the rows as a whole, which a later look draws anew.
-      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', () => { ask(ctx, subject, { name: run.name, at: el }); }));
+      // Read again at the press: the instruction may have been changed since the row was drawn.
+      const press = () => {
+        const now = subjectOf(run);
+        if (now) ask(ctx, now, { name: run.name, at: el });
+        else ctx.toast('That instruction has been changed or taken off since.');
+      };
+      if (subject) acts.push(button('check', seesAll(ctx) ? `Check the ${count(run.documents)} filed ones too` : 'Check filed ones too', press));
       // The attribute's page goes on offering what can still be taken up, so its row has nothing to close.
       const who = ctx.me().user.id;
       if (!key || !takeable(run)) close = h('button', { type: 'button', class: 'round rp-close', 'data-k': `${run.id}-close`, 'aria-label': `Close: ${w.title}`, title: 'Close', onclick: () => { keep(who, closed(who).add(run.id)); draw(); onChange?.(runs); } }, icon('close', 's'));

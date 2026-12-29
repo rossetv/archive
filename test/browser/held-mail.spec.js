@@ -172,6 +172,23 @@ test('a discard answered after Activity was left and opened again shows no error
   await expect(toast(page)).toHaveCount(1);
 });
 
+test('a discarded letter that is brought back lies on top again', async ({ page }) => {
+  const gone = new Set();
+  await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
+  await page.route(/\/api\/held\/\d+\/(un)?drop$/, (route) => {
+    const [id, op] = route.request().url().split('/').slice(-2);
+    if (op === 'drop') gone.add(Number(id));
+    else gone.delete(Number(id));
+    return route.fulfill(op === 'drop' ? { json: { undo: true } } : { status: 204 });
+  });
+  await page.goto('/#/activity');
+  const top = post(page).locator('.dk-envs button').first();
+  await press(page, button(post(page), 'Discard'));
+  await expect(top).toHaveAccessibleName(/Second/);
+  await button(toast(page), 'Undo').click();
+  await expect(top).toHaveAccessibleName(/First/);
+});
+
 test('a second drop keeps the first one’s Undo, by keyboard too', async ({ page }) => {
   const gone = new Set();
   await holds(page, () => [{ id: 9000, subject: 'First' }, { id: 9001, subject: 'Second' }].filter((m) => !gone.has(m.id)));
@@ -595,6 +612,37 @@ test('the next email starts at the first person, whoever the one before was file
   await expect(panel(page).getByRole('heading', { name: 'Two' })).toBeVisible();
   expect(as).toBe(2);
   await expect(radio(panel(page), 'Alex')).toBeChecked();
+});
+
+test('an email still being filed says as whom, though another has been sent off since', async ({ page }) => {
+  await holds(page, () => [{ id: 9000, subject: 'One' }, { id: 9001, subject: 'Two' }]);
+  await page.route('**/api/users', (route) => route.fulfill({ json: { users: ['Alex', 'Sam'].map((name, i) => ({ id: i + 1, name, may_upload: true })) } }));
+  const sent = [];
+  let release;
+  const held = new Promise((done) => { release = done; });
+  await page.route('**/api/held/*/accept', async (route) => {
+    sent.push(route.request().postDataJSON().user_id);
+    await held;
+    await route.fulfill({ json: { documents_filed: 0 } });
+  });
+  const open = async (id) => {
+    await page.evaluate((to) => { location.hash = `#/activity/${to}`; }, id);
+    await expect(panel(page).getByRole('heading', { name: id === 9000 ? 'One' : 'Two' })).toBeVisible();
+  };
+  await page.goto('/#/activity');
+  await open(9000);
+  await press(page, radio(panel(page), 'Sam'));
+  await press(page, button(panel(page), 'File once'));
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await open(9001);
+  await press(page, button(panel(page), 'File once'));
+  await page.keyboard.press('Escape');
+  await expect(panel(page)).toHaveCount(0);
+  await open(9000);
+  await expect(radio(panel(page), 'Sam')).toBeChecked();
+  expect(sent).toEqual([2, 1]);
+  release();
 });
 
 test('a press on a face just as the next email takes the place does not choose as whom that one is filed', async ({ page }) => {

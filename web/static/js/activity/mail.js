@@ -15,8 +15,8 @@ const FACES = 4;
 
 // What is open: null once closed.
 let view = null;
-// The last filing sent: which email, as whom, and whether its sender was allowed too.
-let sent;
+// The filings sent, by email: as whom, and whether its sender was allowed too.
+const sent = new Map();
 
 const found = (id) => lettersOf(A.st).find((m) => m.id === id);
 
@@ -72,7 +72,7 @@ export const part = {
 };
 
 function show(id) {
-  Object.assign(view, { id, m: found(id), way: 'once', as: undefined, error: '', painted: undefined }, sent?.id === id && deciding(id) && sent);
+  Object.assign(view, { id, m: found(id), way: 'once', as: undefined, error: '', painted: undefined }, deciding(id) && sent.get(id));
   const { m } = view;
   const words = h('div', { class: 'dk-words' });
   const letter = h('article', { class: 'dk-letter', 'aria-label': 'The email' },
@@ -308,7 +308,8 @@ function sendIt(e) {
   const { m, letter } = view;
   const { who, way } = choice();
   return decide(e, async () => {
-    sent = { id: m.id, as: who.id, way };
+    // One already on its way keeps what it was sent with.
+    if (!deciding(m.id)) sent.set(m.id, { as: who.id, way });
     const left = await file(m, who.id, way === 'always');
     if (left) fly(letter, document.querySelector('#page .dk-desk .dk-letters'));
     return left;

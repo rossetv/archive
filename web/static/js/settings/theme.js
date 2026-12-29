@@ -5,6 +5,10 @@ import { moon } from '../art.js';
 
 const CHOICES = [['dark', 'Dark', moon], ['light', 'Light', () => icon('sun')], ['system', 'Like my device', () => icon('device')]];
 
+// The account menu and another tab change it too. One listener for the tile last drawn.
+let repaint = () => {};
+addEventListener('archive-theme', () => repaint());
+
 export const tile = {
   draw: (data, { ctx }) => {
     const words = h('p', { class: 'sb-quiet' });
@@ -16,9 +20,7 @@ export const tile = {
       sky.style.setProperty('--at', at);
       buttons.forEach((b, i) => b.setAttribute('aria-pressed', String(i === at)));
     };
-    // The account menu and another tab change it too.
-    const heard = () => { if (sky.isConnected) paint(); else removeEventListener('archive-theme', heard); };
-    addEventListener('archive-theme', heard);
+    repaint = paint;
     paint();
     return [h('div', { class: 'say' }, h('h2', null, 'Theme'), words), sky];
   },

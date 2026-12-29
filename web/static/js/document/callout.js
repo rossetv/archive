@@ -1,5 +1,5 @@
 // The notice above the details: trashed, needs a look or still processing.
-import { h } from '../dom.js';
+import { h, onceSeen } from '../dom.js';
 import { icon } from '../icons.js';
 import { pageSrc, pageWidth, reasonText, sameName, stepLabel, steps } from '../common.js';
 import { attributes } from '../attributes.js';
@@ -81,7 +81,7 @@ function asked(d) {
     if (mine.ask !== ask || ask.about !== about || (!data && ask.data)) return;
     // A page nobody could read is no question about a field; the notice then offers what it can by itself.
     const next = data && data.doubts.every((q) => q.field !== 'none' && q.field !== 'read') ? data : null;
-    if (JSON.stringify(next?.doubts) !== JSON.stringify(ask.data?.doubts)) ask.since = performance.now();
+    if (JSON.stringify(next?.doubts) !== JSON.stringify(ask.data?.doubts)) newlyAsked(ask);
     renew(mine, ask, next);
     if (st === mine) draw();
   });
@@ -298,6 +298,14 @@ function press(e) {
   }), { once: true });
 }
 
+// A question counts from when it is seen: until then every press is meant for what stood there before.
+export function newlyAsked(ask) {
+  // Of two calls before a paint, only the later one says when.
+  const call = ask.newly = {};
+  ask.since = Infinity;
+  onceSeen(() => { if (ask.newly === call) ask.since = performance.now(); });
+}
+
 // A press this soon after a question appears was meant for the one before it, as was the second of a double click.
 function early(e) {
   if (!st.ask?.data) return true;
@@ -335,7 +343,7 @@ function take(field, value, byHand) {
   if (phone() && left.length) {
     const from = doubts.findIndex((q) => q.field === field);
     ask.at = doubts.indexOf(left.find((q) => doubts.indexOf(q) > from) ?? left[0]);
-    ask.since = performance.now();
+    newlyAsked(ask);
   }
   draw();
   return undefined;
@@ -509,7 +517,7 @@ function turn(by) {
   const { ask } = st;
   ask.at = (ask.at + by + ask.data.doubts.length) % ask.data.doubts.length;
   ask.pointed = null;
-  ask.since = performance.now();
+  newlyAsked(ask);
   draw();
 }
 

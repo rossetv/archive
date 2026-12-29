@@ -763,3 +763,108 @@ test('“Added by” offers somebody who has not signed in yet', async ({ page }
   await form.getByRole('button', { name: 'Add' }).click();
   await expect(rows(page).first()).toContainText('Anything Not Yet adds');
 });
+
+test('where a new rule goes stays as picked through another save, and is asked again once that folder is deleted', async ({ page }) => {
+  const id = await household(page);
+  await open(page);
+  const panel = panelOf(page);
+  const form = panel.locator('form.route-add');
+  const goesTo = form.getByRole('combobox', { name: 'Goes to' });
+  await form.getByRole('textbox', { name: 'What it is' }).fill('Wine lists');
+  await goesTo.selectOption({ label: 'Cellar' });
+  const reread = page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith('/api/collection-rules'));
+  await panel.getByRole('combobox', { name: 'Everything else goes to' }).selectOption({ label: 'Garden' });
+  await reread;
+  await expect(panel.locator('.stand').first()).toContainText('Garden');
+  await expect(goesTo).toHaveValue(String(id('Cellar')));
+
+  await panel.getByRole('button', { name: /^Cellar/ }).click();
+  await panel.getByRole('button', { name: 'Delete', exact: true }).click();
+  await panel.getByRole('button', { name: 'Delete it' }).click();
+  await expect(panel.getByRole('button', { name: /^Cellar/ })).toHaveCount(0);
+  await expect(goesTo).toHaveValue('');
+  await expect(form.getByRole('textbox', { name: 'What it is' })).toHaveValue('Wine lists');
+});
+
+test('a new collection made although its answer was lost is found by Try again', async ({ page, expectError }) => {
+  await household(page, []);
+  await open(page);
+  expectError(0, '/api/collections');
+  expectError(400, '/api/collections');
+  let first = true;
+  await page.route('**/api/collections', async (route) => {
+    if (route.request().method() !== 'PUT' || !first) return route.fallback();
+    first = false;
+    await route.fetch();
+    return route.abort('connectionreset');
+  });
+  await press(page, 'New collection');
+  await newName(page).fill('Attic');
+  await newName(page).press('Enter');
+  await press(page, 'Try again');
+
+  await expect(panelOf(page).getByRole('button', { name: /^Attic/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(newName(page)).toHaveCount(0);
+  await expect(panelOf(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('the chosen folder pressed again with its new name refused, and left, shows the name it has', async ({ page, expectError }) => {
+  await household(page);
+  expectError(400, '/api/collections');
+  await open(page);
+  const panel = panelOf(page);
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  const name = panel.getByRole('textbox', { name: 'Name of the collection' });
+  await name.fill('Cellar');
+  await name.press('Enter');
+  await expect(panel.getByRole('alert')).toContainText('its own name');
+  await panel.getByRole('button', { name: /^Garden/ }).click();
+  await leaving(page).getByRole('button', { name: 'Leave' }).click();
+  await expect(name).toHaveValue('Garden');
+});
+
+test('“Use this” pressed again once saved, before the lists are read, says nothing', async ({ page }) => {
+  await household(page, [['ai', 'Alpha', 'Garden']]);
+  await alphaFails(page);
+  await open(page, 'collections/1');
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/collection-rules', async (route) => {
+    if (route.request().method() === 'GET') await held;
+    return route.fallback();
+  });
+  const saved = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith('/api/collection-rules'));
+  const reread = page.waitForRequest((r) => r.method() === 'GET' && r.url().endsWith('/api/collection-rules'));
+  await press(page, 'Use this');
+  await saved;
+  await reread;
+  await press(page, 'Use this');
+  await expect(page.locator('.toast').filter({ hasText: 'Not saved' })).toHaveCount(0);
+  release();
+  await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden']);
+});
+
+test('a Save pressed while the suggestion is tried again does not undo it', async ({ page, expectError }) => {
+  await household(page, [['ai', 'Alpha', 'Garden']]);
+  await alphaFails(page);
+  await open(page);
+  expectError(0, '/api/collection-rules');
+  let puts = 0;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/collection-rules', async (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    puts += 1;
+    if (puts === 1) return route.abort('connectionreset');
+    await held;
+    return route.fallback();
+  });
+  await press(page, 'Use this');
+  await press(page, 'Try again');
+  await expect.poll(() => puts).toBe(2);
+  await press(page, 'Change: Alpha');
+  await press(page, 'Save');
+  await expect(page.locator('.toast')).toContainText('Not saved');
+  release();
+  await expect.poll(() => stored(page)).toEqual(['Letters about alpha > Garden']);
+});

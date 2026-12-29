@@ -203,7 +203,13 @@ async function request(method, path, body, opts, again) {
   if (change) touch(path, body);
   if (res.status === 204) return null;
   const type = res.headers.get('Content-Type') || '';
-  return type.includes('json') ? res.json() : res.text();
+  try {
+    return await (type.includes('json') ? res.json() : res.text());
+  } catch {
+    // The time limit or the network can cut off a reply that has begun.
+    if (method === 'GET') losses++;
+    throw Object.assign(new ApiError(0, UNREACHABLE), { unanswered: Boolean(change) || Boolean(init.signal?.aborted) });
+  }
 }
 
 // Has the browser empty its cache of what this person saw. Never waited for: Chrome can take minutes over it.

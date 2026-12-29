@@ -1,6 +1,6 @@
 // The Library's addresses and history: what each address shows, and what Back, Esc and "Put away" do.
 const { test, expect } = require('./support/fixtures');
-const { endsSession, signOutFromMenu } = require('./support/session');
+const { answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 const DOCUMENTS = /\/api\/documents\?/;
 const PILES = /\/api\/piles/;
@@ -367,6 +367,7 @@ test('back from a document, the paper stands over the list where it was', async 
 
 test('signing out forgets what was open', async ({ page, expectError }) => {
   expectError(401, '/api/me');
+  await answerFirstPages(page);
   await goto(page, 'sort=oldest');
   // A phone has its account button on the desk alone.
   if (page.viewportSize().width < 700) {

@@ -405,7 +405,8 @@ async function unsavedInvite(page) {
 }
 
 const leaveQuestion = (page) => page.getByRole('group', { name: 'Leave without saving?' });
-const closePanel = (page) => page.getByRole('button', { name: 'Close', exact: true }).click();
+// By its title: an open line of the Filing panel has a Close of its own.
+const closePanel = (page) => page.getByTitle('Close', { exact: true }).click();
 // A panel fills a phone's screen, over the account menu: there it is closed first, and closing asks the question.
 const startLeaving = (page, isMobile) => (isMobile ? closePanel(page) : signOutFromMenu(page));
 async function leave(page, isMobile) {

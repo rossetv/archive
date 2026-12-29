@@ -686,6 +686,7 @@ const strays = {
   '"Back" over a filed paper': { waits: 2, go: async (page, ids) => {
     await enter(page);
     await at(page, `#/review/${ids[1]}`);
+    await readIt(page);
     await button(grown(page), 'Back').press('Enter');
     await expect(count(page)).toHaveText('2 left');
     return [ids[0]];

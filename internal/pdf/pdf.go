@@ -40,6 +40,9 @@ var (
 	// ErrTooSlow is the ErrFailed of a page that ran past its time, or that
 	// rests because it did so lately.
 	ErrTooSlow = fmt.Errorf("%w: the page takes too long", ErrFailed)
+	// errNotes is the ErrFailed of adding a page's notes, without which the page
+	// may still be read.
+	errNotes = fmt.Errorf("%w: adding notes", ErrFailed)
 )
 
 // Engine runs pdfium in a child process, started lazily and ended when idle.
@@ -315,7 +318,8 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 			e.drop()
 		}
 		long := took > limits.PdfiumCallTime/2
-		if c.broken && long {
+		// A page is read again without the notes that broke it, so it does not rest.
+		if c.broken && long && !errors.Is(err, errNotes) {
 			e.rests[w] = e.rests[w].After(1)
 			e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
 		}
@@ -358,6 +362,7 @@ type Doc struct {
 	shut   atomic.Bool
 	worked atomic.Int64 // nanoseconds
 	Pages  int
+	plain  map[int]bool // pages read without their notes, guarded by the engine's sem
 }
 
 // Worked is how long the engine has worked on the document since it was opened,
@@ -401,6 +406,14 @@ func (d *Doc) use(ctx context.Context, q request) (a answer, err error) {
 	q.Path = d.path
 	before := d.e.worked
 	defer func() { d.worked.Add(int64(d.e.worked - before)) }()
+	q.Plain = d.plain[q.Page]
+	if a, err = d.e.ask(ctx, q); !errors.Is(err, errNotes) {
+		return a, err
+	}
+	if d.plain == nil {
+		d.plain = map[int]bool{}
+	}
+	d.plain[q.Page], q.Plain = true, true
 	return d.e.ask(ctx, q)
 }
 

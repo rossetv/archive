@@ -46,6 +46,8 @@ type request struct {
 	Path string
 	Page int
 	Find string
+	// Plain leaves what was added to the page out of it.
+	Plain bool
 	// Width, on a page for the screen, is how wide it is to be drawn.
 	Width int
 }
@@ -65,7 +67,7 @@ type answer struct {
 }
 
 // kinds are the errors that keep their identity on the way out of the child.
-var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrUnread, ErrFailed}
+var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrUnread, ErrFailed, errNotes}
 
 func (a answer) image() []byte {
 	if len(a.images) == 0 {

@@ -231,7 +231,7 @@ func pruneOldCaches(cacheDir string) {
 // allocation the instance's memory cannot be trusted and every later call on it
 // fails or draws nothing, so the child ends itself on an ErrFailed.
 func check(err error) error {
-	if err == nil || !broke(err) {
+	if err == nil || errors.Is(err, ErrFailed) || !broke(err) {
 		return err
 	}
 	// The first line only: the rest is a stack trace.
@@ -282,14 +282,16 @@ func (w *worker) do(q request) (a answer, err error) {
 	}()
 	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: q.Page - 1}}
 	// A page that cannot be flattened is taken as it stands.
-	if q.Op != opCount && q.Op != opSizes && q.Op != opNotes {
+	if !q.Plain && q.Op != opCount && q.Op != opSizes && q.Op != opNotes {
 		if err = check(addNotes(w.inst, pg)); errors.Is(err, ErrFailed) {
 			return a, err
 		}
 	}
 	switch q.Op {
 	case opNotes:
-		a.Notes, err = notesShow(w.inst, pg)
+		if !q.Plain {
+			a.Notes, err = notesShow(w.inst, pg)
+		}
 	case opCount:
 		a.Pages, err = w.pageCount(doc)
 	case opText:

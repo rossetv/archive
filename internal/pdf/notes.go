@@ -32,6 +32,12 @@ func addNotes(p pdfium.Pdfium, pg requests.Page) (err error) {
 	if err != nil || count.Count == 0 {
 		return err
 	}
+	// A trap from here on is the notes' doing.
+	defer func() {
+		if err != nil && broke(err) {
+			err = fmt.Errorf("%w (%w)", errNotes, check(err))
+		}
+	}()
 	done, err := fillFields(p, pg)
 	if err != nil {
 		return err

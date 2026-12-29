@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"image"
 	"image/jpeg"
@@ -13,9 +14,14 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
+
+	"github.com/rossetv/archive/internal/limits"
 )
 
 // annot is an annotation on notedPDF's page. Its appearance, if it has one,
@@ -387,4 +393,106 @@ func TestAPageWithNothingToShowIsNotFlattened(t *testing.T) {
 	if err != nil || left.Count != 2 {
 		t.Errorf("annotations left = %v, %v; flattening takes them off the page", left, err)
 	}
+}
+
+// trapping counts the calls of the two steps it makes trap.
+type trapping struct {
+	pdfium.Pdfium
+	flatten, draw   error
+	flattens, draws int
+}
+
+func (p *trapping) FPDFPage_Flatten(r *requests.FPDFPage_Flatten) (*responses.FPDFPage_Flatten, error) {
+	p.flattens++
+	if p.flatten != nil {
+		return nil, p.flatten
+	}
+	return p.Pdfium.FPDFPage_Flatten(r)
+}
+
+func (p *trapping) RenderPageInPixels(r *requests.RenderPageInPixels) (*responses.RenderPageInPixels, error) {
+	p.draws++
+	if p.draw != nil {
+		return nil, p.draw
+	}
+	return p.Pdfium.RenderPageInPixels(r)
+}
+
+// trappingEngine does pdfium's work in this process, through inst.
+func trappingEngine(t *testing.T, inst *trapping) *Engine {
+	t.Helper()
+	w := &worker{open: os.Open}
+	if err := w.start(New().cacheDir); err != nil {
+		t.Fatal(err)
+	}
+	inst.Pdfium, w.inst = w.inst, inst
+	e := newEngine(t, time.Minute)
+	e.start = func(string) (*child, error) {
+		return fakeChild(func(q request) (answer, bool) {
+			a, err := w.do(q)
+			if err != nil {
+				a = answer{}
+				a.setErr(err)
+			}
+			return a, true
+		}), nil
+	}
+	e.slow.Store(true) // no spares: they would share the one instance
+	return e
+}
+
+func TestAPageWhoseNotesTrapTheEngineIsReadWithoutThem(t *testing.T) {
+	ctx := context.Background()
+	inst := &trapping{flatten: errTrap}
+	d := open(t, trappingEngine(t, inst), notedPDF(noted{content: line}, freeText("added", 300, 400)))
+	if got := pageText(t, d); got != "Water bill" {
+		t.Errorf("text = %q", got)
+	}
+	picture(t, d)
+	if _, _, _, _, ok, err := d.Find(ctx, 1, "Water bill"); err != nil || !ok {
+		t.Errorf("find = %v, %v", ok, err)
+	}
+	if reportsNotes(t, d) {
+		t.Error("notes reported")
+	}
+	if inst.flattens != 1 {
+		t.Errorf("flattened %d times", inst.flattens)
+	}
+}
+
+func TestATrapElsewhereIsNotAskedAgain(t *testing.T) {
+	inst := &trapping{draw: errTrap}
+	d := open(t, trappingEngine(t, inst), notedPDF(noted{content: line}, freeText("added", 300, 400)))
+	if _, _, _, err := d.RenderPage(context.Background(), 1); !errors.Is(err, ErrFailed) {
+		t.Errorf("err = %v", err)
+	}
+	if inst.draws != 1 {
+		t.Errorf("drawn %d times", inst.draws)
+	}
+}
+
+// A trap that was long in coming must not rest the page it is then read from.
+func TestASlowTrapInTheNotesStillLetsThePageBeRead(t *testing.T) {
+	path := write(t, textPDF("hello"))
+	synctest.Test(t, func(t *testing.T) {
+		e := New()
+		defer func() { _ = e.Close() }()
+		e.start = func(string) (*child, error) {
+			return fakeChild(func(q request) (a answer, ok bool) {
+				a = answer{Pages: 1, Text: Text{Kept: "hello"}}
+				if q.Op == opText && !q.Plain {
+					time.Sleep(limits.PdfiumCallTime - time.Second)
+					a.setErr(errNotes)
+				}
+				return a, true
+			}), nil
+		}
+		d, err := e.Open(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := d.PageText(t.Context(), 1); err != nil || got.Kept != "hello" {
+			t.Errorf("text = %q, %v", got.Kept, err)
+		}
+	})
 }

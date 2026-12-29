@@ -181,12 +181,12 @@ test('a change older than today says its clock time in the list, spread out too,
   await expect(said).toHaveText([/^Alex\s*11:20$/, /^Alex\s*11:12$/, /^Alex\s*11:11$/]);
 });
 
-test('a paper on its way says how it came', async ({ page }) => {
+test('a paper on its way says how it came and when', async ({ page }) => {
   const server = await answer(page, []);
   const coming = (id, via) => ({ id, file: `scan-${id}.pdf`, status: 'processing', step: 1, added_at: new Date().toISOString(), via });
   server.more = { processing: [coming(1, { how: 'upload', by: 'Sam' }), coming(2, { how: 'email' })], processing_total: 2 };
   await openList(page);
-  await expect(cards(page)).toContainText(['Uploaded by Sam', 'By email']);
+  await expect(cards(page)).toContainText([/Uploaded by Sam · just now/, /By email · just now/]);
 });
 
 test('"Show older" adds below what was there, which stays where it stood', async ({ page }) => {

@@ -856,6 +856,18 @@ test.describe('saving', () => {
     expect(sent.at(-1).read_folder).toBe('Mine');
   });
 
+  test('a reply cut off half way is told as a server that can’t be reached', async ({ page }) => {
+    await board(page);
+    const told = await page.evaluate(async () => {
+      const { api } = await window.appModule('api.js');
+      const real = window.fetch;
+      window.fetch = async () => new Response(new ReadableStream({ start: (c) => c.error(new DOMException('Fetch is aborted', 'AbortError')) }),
+        { headers: { 'Content-Type': 'application/json' } });
+      try { await api.put('/api/settings/mail', {}); return ''; } catch (e) { return `${e.message} ${e.unanswered}`; } finally { window.fetch = real; }
+    });
+    expect(told).toBe('Can’t reach the archive. Check your connection and try again. true');
+  });
+
   test('a request that gets no answer does not hold up the saves after it for ever', async ({ page, expectError }) => {
     expectError(0, '/api/settings/mail');
     await page.clock.install();

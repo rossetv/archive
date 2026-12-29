@@ -1,36 +1,118 @@
-/* Mail held for an admin. */
-.held-hint { margin-top: var(--space-8); }
-/* A row opens its email: the subject's link is stretched over it, and the buttons lie above the link. */
-.held-row { position: relative; }
-.held-row .grow { flex-basis: 0; }
-.held-row .t::after { content: ''; position: absolute; inset: 0; }
-.held-row .acts { position: relative; z-index: 1; flex-wrap: nowrap; margin-left: auto; }
-@media (hover: hover) { .held-row:hover { background-color: var(--colour-fill-hover); } }
-@media (width < 700px) {
-  .held-row .avatar { display: none; }
-  .li.held-row { row-gap: var(--space-10); }
-  .li.col.held-row .acts { flex: none; width: 100%; margin: 0; }
-  .held-row .acts > .btn { flex: 1; }
+/* Held mail on the desk, as envelopes, and one opened. */
+.dk-waiting-n { flex: none; font-size: var(--font-size-body); color: var(--colour-text-secondary); font-variant-numeric: tabular-nums; }
+.dk-envs { position: relative; height: 214px; }
+.dk-envs > button { position: absolute; left: 0; width: 292px; max-width: 100%; transform-origin: 0 0; border-radius: 6px; }
+@media (hover: hover) { .dk-envs > button:hover .dk-env { filter: brightness(1.05); } }
+.dk-envs > button:focus-visible { outline-offset: 2px; }
+.dk-envs .dk-turn { display: block; }
+.dk-under { margin-top: 12px; overflow: hidden; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.dk-pair { display: flex; gap: 6px; margin-top: 10px; }
+:is(.dk-under, .dk-why, .dk-hint).dk-bad { color: var(--colour-bad); }
+
+/* Under the sender, so that a subject of three lines is not under the stamp. */
+.dk-env > span.fg { right: auto; bottom: auto; left: calc(var(--cq) * 5); top: calc(var(--cq) * 15); }
+
+/* In the pile's place. */
+.dk-post-large { position: absolute; inset: 0; }
+.dk-post-large .dk-envs { position: absolute; left: 14px; top: 60px; width: 460px; height: 370px; }
+.dk-post-large .dk-envs > button { width: 460px; }
+.dk-post-large .dk-ask-top .dk-waiting-n { font-size: var(--font-size-callout); }
+
+/* ---- one opened: the email and what came with it on the left, what to do at the right ---- */
+.dk-open.of-mail .dk-body { grid-template-rows: minmax(0, 1fr); }
+.dk-mail { position: relative; display: flex; justify-content: center; align-items: flex-start; gap: 28px; min-height: 100%; padding: 0 36px; }
+.dk-letter { flex: none; width: 370px; min-height: 430px; padding: 34px 34px 30px; border-radius: 3px; background: var(--colour-paper); color: var(--colour-ink); box-shadow: var(--elevation-page); rotate: -.8deg; }
+.dk-letter h3 { color: var(--colour-ink); font-size: 20px; line-height: 1.25; letter-spacing: -.015em; }
+.dk-letter small { display: block; margin: 8px 0 22px; padding-bottom: 16px; border-bottom: 1px solid var(--colour-ink-line); font-size: 13px; line-height: 1.5; color: var(--colour-ink-secondary); }
+.dk-letter :is(h3, small, p) { overflow-wrap: anywhere; }
+.dk-letter p { font-size: 16px; line-height: 1.6; white-space: pre-wrap; }
+.dk-letter .dk-note-under { margin-top: var(--space-8); font-size: var(--font-size-footnote); color: var(--colour-ink-secondary); }
+.dk-with { display: grid; align-content: start; gap: 24px; width: 290px; margin-top: 46px; }
+.dk-with figure { min-width: 0; rotate: 1.2deg; }
+.dk-att { display: block; isolation: isolate; overflow: hidden; border-radius: 3px; background: var(--colour-paper); box-shadow: var(--elevation-thumb); }
+.dk-with img { display: block; width: 100%; height: auto; aspect-ratio: auto 210 / 297; mix-blend-mode: multiply; }
+.dk-with figcaption { margin-top: 10px; overflow-wrap: anywhere; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-align: center; }
+.dk-with figcaption span { color: var(--colour-text-tertiary); }
+.dk-with > .dk-note-under { color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+.dk-with > .btn { justify-self: start; }
+.dk-with.many { grid-template-columns: 1fr 1fr; gap: 22px 18px; margin-top: 30px; }
+.dk-none { display: grid; place-content: center; justify-items: center; gap: 10px; aspect-ratio: 1.5; border-radius: 3px; background: #dcd6c9; color: #5e584e; font-size: 13px; box-shadow: var(--elevation-thumb); }
+.dk-with.many .dk-none { aspect-ratio: 210 / 297; padding: 8px; text-align: center; }
+.dk-empty { display: grid; grid-column: 1 / -1; place-content: center; height: 190px; padding: 20px; border: 2px dashed var(--colour-line-strong); border-radius: 6px; text-align: center; font-size: var(--font-size-callout); color: var(--colour-text-secondary); }
+
+/* The small envelopes that wait, beside the cross. */
+.dk-minis { position: absolute; top: 20px; right: 80px; z-index: 3; display: flex; align-items: center; gap: 8px; width: 288px; height: 48px; padding: 0 4px; overflow-x: auto; scrollbar-width: none; }
+.dk-minis > .dk-mini { flex: none; width: 52px; border-radius: 3px; opacity: .55; transition: opacity var(--duration-quick), translate var(--duration-quick); }
+@media (hover: hover) { .dk-minis > .dk-mini:hover { opacity: 1; translate: 0 -2px; } }
+.dk-minis > .dk-mini[aria-current] { opacity: 1; box-shadow: 0 0 0 2px var(--dk-wood-up), 0 0 0 4px var(--colour-accent); }
+
+.dk-open.of-mail .dk-col > * { flex: none; }
+.dk-set { margin: 24px 0 10px; font-size: var(--font-size-body); font-weight: 600; }
+.dk-who { display: flex; flex-wrap: wrap; gap: 8px; }
+.dk-who button { display: flex; flex: 1 1 140px; align-items: center; gap: 10px; min-height: 48px; min-width: 0; padding: 6px 12px 6px 8px; border-radius: 24px; box-shadow: var(--edge-outline); font-weight: 500; text-align: left; overflow-wrap: anywhere; transition: background-color var(--duration-quick); }
+.dk-who bdi { min-width: 0; }
+.dk-who .art-face { width: 32px; height: 32px; font-size: 12px; }
+.dk-way { display: grid; gap: 8px; }
+.dk-way button { padding: 12px 16px; border-radius: 16px; box-shadow: var(--edge-outline); text-align: left; font-weight: 500; line-height: 1.35; transition: background-color var(--duration-quick); }
+.dk-way small { display: block; margin-top: 2px; font-size: var(--font-size-footnote); font-weight: 400; color: var(--colour-text-secondary); }
+@media (hover: hover) { :is(.dk-who, .dk-way) button:hover { background: var(--colour-fill-hover); } }
+:is(.dk-who, .dk-way) [aria-checked='true'] { box-shadow: inset 0 0 0 2px var(--colour-accent); background: var(--colour-accent-wash); }
+.dk-hint { margin-top: 12px; font-size: var(--font-size-footnote); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
+.dk-col > .dk-set + .btn, .dk-col > .dk-hint + .btn { align-self: flex-start; margin-top: 8px; }
+.dk-mail-foot { margin-top: auto; padding-top: 24px; }
+.dk-will { display: none; }
+.dk-error { margin-bottom: 12px; font-size: var(--font-size-callout); line-height: 1.4; color: var(--colour-bad); overflow-wrap: anywhere; }
+.dk-open.of-mail .dk-col .dk-mailacts { margin-top: 0; }
+
+/* WebKit counts cqw, which an envelope is drawn in, in screen pixels where the page is zoomed. Each is bounded by the
+   width it is drawn at. */
+@media (width > 1680px) and (height > 940px) {
+  .dk-post .dk-envs > button { --cq-max: 2.92px; }
+  .dk-post-large .dk-envs > button { --cq-max: 4.6px; }
+  .dk-minis > .dk-mini { --cq-max: .52px; }
 }
-.held-row .s, .held-text { overflow-wrap: anywhere; }
-/* The subject is what tells junk from post, so it gets two lines. */
-.li.held-row .t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
-.held-row .nowrap { white-space: nowrap; }
-.panel p.strong { margin-top: var(--space-10); font-weight: var(--font-weight-semibold); }
-.held-row .s.held-why.auth { color: var(--colour-bad); }
-/* The sheet that asks how to file one. */
-.held-ways { display: grid; gap: var(--space-8); }
-.held-ways .choice { padding: var(--space-12) var(--space-14); }
-.held-ways .choice > span:last-child, .held-ways .choice :is(.t, .s) { display: block; }
-.held-as { margin-top: var(--space-6); }
-/* One held email as a page, laid out as a document is; on a phone what decides comes before the pages. */
-@media (width < 1100px) { .letter .doc-side { order: -1; } }
-.letter-back { align-self: flex-start; margin-left: calc(var(--space-14) * -1); }
-.letter-pages figcaption { margin-bottom: var(--space-8); font-size: var(--font-size-callout); overflow-wrap: anywhere; }
-.letter-page { display: block; width: 100%; height: auto; border-radius: var(--radius-page); background-color: var(--colour-paper); box-shadow: var(--elevation-page); }
-.letter .drow .v { overflow-wrap: anywhere; }
-/* A stranger's words: line breaks kept, nothing wider than the column. */
-.letter-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-callout); line-height: var(--line-height-body); }
-.letter-words > * + * { margin-top: var(--space-8); }
-/* Where the words sit above the pages, a long email must not push them out of reach. */
-@media (width < 1100px) { .letter-text { max-height: 50vh; overflow-y: auto; } }
+
+/* ---- a lower window, 900 to 1179, and one column ---- */
+@media (width >= 900px) and (height < 862px) {
+  .dk-post .dk-envs { height: 184px; }
+  .dk-post .dk-envs > button { width: 240px; }
+  .dk-under { margin-top: 10px; }
+  .dk-pair { margin-top: 6px; }
+}
+@media (900px <= width < 1180px) {
+  .dk-post .dk-envs { height: 166px; }
+  .dk-post .dk-envs > button { width: 212px; }
+  .dk-post-large .dk-envs { left: 0; width: 100%; }
+  .dk-post-large .dk-envs > button { width: 100%; }
+  .dk-mail { flex-direction: column; align-items: center; }
+  .dk-with { margin-top: 0; }
+  .dk-minis { right: 72px; width: 264px; }
+}
+@media (width < 900px) {
+  .dk-envs { height: auto; aspect-ratio: 1.43; }
+  .dk-envs > button { width: 100%; }
+  .dk-post-large .dk-envs { left: 14px; top: auto; bottom: 236px; width: calc(100% - 28px); height: 310px; aspect-ratio: auto; }
+  .dk-pair { gap: 10px; }
+  .dk-pair .btn { flex: 1; height: 44px; font-size: var(--font-size-callout); }
+
+  /* One page that scrolls: the strip and the cross stay at the top, the two buttons at the foot. */
+  .dk-open.of-mail .dk-body { display: block; overflow-y: auto; overscroll-behavior: contain; scroll-padding: 84px 0 calc(var(--safe-bottom) + 128px); }
+  .dk-open.of-mail::before { content: ''; position: absolute; inset: 0 0 auto; z-index: 2; height: 76px; background: var(--dk-wood-up); box-shadow: 0 1px 0 var(--colour-line); }
+  .dk-open.of-mail .dk-well { overflow: visible; padding: 96px 0 28px; }
+  .dk-open.of-mail .dk-col { overflow: visible; max-height: none; padding: 24px 16px 0; box-shadow: none; }
+  .dk-mail { display: block; min-height: 0; padding: 0 16px; }
+  .dk-letter { width: auto; min-height: 0; padding: 24px 22px; }
+  .dk-with { grid-template-columns: 1fr 1fr; gap: 20px 16px; width: 100%; margin-top: 24px; padding: 0 6px; }
+  .dk-empty { height: 96px; }
+  .dk-will { display: block; width: 100%; min-height: var(--size-touch); margin-top: -8px; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); text-decoration: underline 1px var(--colour-text-tertiary); text-underline-offset: 3px; overflow-wrap: anywhere; }
+  .dk-minis { top: 14px; left: 12px; right: 72px; width: auto; gap: 16px; }
+  .dk-mail-foot { position: absolute; bottom: 0; left: 0; right: 0; z-index: 2; margin: 0; padding: 12px 16px calc(var(--safe-bottom) + 12px); background: var(--dk-wood-up); box-shadow: 0 -1px 0 var(--colour-line); }
+  .dk-open.of-mail .dk-final { margin: 20px 0 calc(var(--safe-bottom) + 136px); }
+  .dk-error { margin-bottom: 8px; }
+}
+@media (pointer: coarse) {
+  .dk-minis > .dk-mini { position: relative; }
+  .dk-minis > .dk-mini::after { content: ''; position: absolute; inset: -6px -8px; }
+  .dk-pair .btn { height: var(--size-touch); }
+}
+@media (prefers-reduced-motion: reduce) { .dk-minis > .dk-mini, :is(.dk-who, .dk-way) button { transition: none; } }

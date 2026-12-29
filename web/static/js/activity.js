@@ -1,19 +1,30 @@
-// What needs a person, and what happened lately: documents and changes.
+// Activity is a desk: the papers that need an answer on a pile, and around it what came in, held mail and what has
+// changed. What is pressed grows open over the desk and goes back to its place. This reads, refreshes and hears the
+// address; what lies where is desk.js's, how things grow grow.js's, and each thing's own module says what is in it.
 import { h, clear } from './dom.js';
 import { icon } from './icons.js';
-import { addStylesheet, showFirstPage } from './common.js';
-import { health } from './activity/health.js';
-import { held } from './activity/held.js';
-import { choose, lately, PAGE } from './activity/lately.js';
-import { letter } from './activity/letter.js';
-import { needsLook } from './activity/needs.js';
-import { arrive, goTo, keepPlace, nameOf, onPopstate, wayBack } from './activity/place.js';
-import { A, hold, patch } from './activity/ui.js';
+import { addStylesheet } from './common.js';
+import { parse, replace, waiting } from './router.js';
+import { uncovered } from './steps.js';
+import { cameFrom } from './review/pile.js';
+import { drawDesk, emptyDesk } from './activity/desk.js';
+import * as everything from './activity/everything.js';
+import { grow, growInPlace, panel, shrink, shrinkInPlace } from './activity/grow.js';
+import * as mail from './activity/mail.js';
+import { flip } from './activity/motion.js';
+import * as paper from './activity/paper.js';
+import * as pile from './activity/pile.js';
+import { arrive, goTo, keepPlace, mark, nameOf, onPopstate, ours } from './activity/place.js';
+import { A, hold, lettersOf, middle, narrow, newlyThere, PAGE, patch, REACHABLE } from './activity/ui.js';
 
 // How long until the next look: soon while something is being read, seldom when idle.
 const BUSY_MS = 4000;
 const IDLE_MS = 30000;
 const SLOWEST_MS = 60000;
+
+const DESK = '#/activity';
+// What opens in a panel of its own. The pile grows where it lies.
+const PARTS = { mail: mail.part, lately: everything.part, paper: paper.part };
 
 const reload = () => { if (A.st) load(); };
 // Coming back fires both events; one look is enough.
@@ -22,6 +33,10 @@ function back() {
   if (document.hidden) clearTimeout(A.st.timer);
   else if (!A.st.loading) load();
 }
+const redraw = () => { if (A.st?.data) draw(); };
+const leaving = () => onPopstate(keepPlaces);
+
+/* ---------- the screen ---------- */
 
 export async function render(root, params, ctx) {
   if (!ctx.can('view')) {
@@ -31,55 +46,341 @@ export async function render(root, params, ctx) {
   }
   // The question before an undo that deletes is drawn as Settings draws it.
   addStylesheet('/css/settings/taxonomy.css');
-  const place = params.mail ? null : arrive();
-  const [show, count] = [place?.show ?? 'all', place?.count ?? PAGE];
-  A.st = { root, ctx, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0, warned: warned(ctx.me()?.warnings), waiting: null, reach: new Set(),
-    // The chip and how many entries are asked for, those of what is shown, and what a person has opened or closed.
-    show, count, shown: { show, count }, plain: false, open: new Map(place?.open), keys: new Map(), mail: params.mail && { id: params.mail },
-    // The place to go back to once the list is drawn, and the row last pressed.
-    place, pressed: null };
+  const place = arrive();
+  const { settled, ...kept } = place ?? {};
+  if (parse().name === 'review') cameFrom();
+  A.st = { ctx, root: h('div', { class: 'dk' }), desk: null, own: null, pile: null, data: null, timer: null, asked: 0, loading: false, stale: false, pause: 0,
+    warned: warned(ctx.me()?.warnings), waiting: null,
+    // What "Everything lately" shows and how many entries are asked for, those of what is shown, and what a person has opened or closed.
+    show: 'all', count: PAGE, from: null, shown: { show: 'all', count: PAGE }, open: new Map(),
+    // The pile, and what holds it with its scrim; what has grown open, the topmost last; what stands in the pile's place, and since when.
+    grown: [], stands: null, since: 0,
+    // The held email on top.
+    letter: undefined,
+    // How much this person has settled; the place as last kept, the thing last pressed and what was last clicked.
+    settled: settled || 0, kept, pressed: null, clicked: null };
+  const mine = A.st;
+  mine.desk = emptyDesk(waiting());
+  mine.root.append(mine.desk);
+  root.append(mine.root);
   root.addEventListener('click', (e) => {
     if (!A.st) return;
     A.st.pressed = nameOf(e.target) ?? A.st.pressed;
-    // Only the email's own page links to the list from within.
-    if (toList(e)) wayBack();
+    A.st.clicked = { el: e.target.closest(REACHABLE), at: e.timeStamp };
   }, true);
   document.addEventListener('click', onActivityLink);
-  addEventListener('popstate', onPopstate);
-  addEventListener('pagehide', keepPlace);
+  document.addEventListener('keydown', onEscape);
+  addEventListener('popstate', leaving);
+  addEventListener('pagehide', keepPlaces);
   addEventListener('archive:uploaded', reload);
   addEventListener('focus', back);
   document.addEventListener('visibilitychange', back);
+  for (const width of [narrow, middle]) width.addEventListener('change', redraw);
+  if (target().kind === 'lately') listAsKept();
   await load();
 }
 
-// A plain press on a link to the list.
-const toList = (e) => !(e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) && !!e.target.closest('a[href="#/activity"]');
-
-// A link to Activity, followed while on it: the whole list again, from the top.
-function onActivityLink(e) {
-  if (!toList(e) || !A.st || A.st.mail) return;
-  e.preventDefault();
-  scrollTo(0, 0);
-  choose('all');
-}
-
 export function destroy() {
-  keepPlace();
+  const mine = A.st;
+  if (!mine) return;
+  keepPlaces();
   document.removeEventListener('click', onActivityLink);
-  removeEventListener('popstate', onPopstate);
-  removeEventListener('pagehide', keepPlace);
+  document.removeEventListener('keydown', onEscape);
+  removeEventListener('popstate', leaving);
+  removeEventListener('pagehide', keepPlaces);
   removeEventListener('archive:uploaded', reload);
   removeEventListener('focus', back);
   document.removeEventListener('visibilitychange', back);
-  if (A.st) clearTimeout(A.st.timer);
+  for (const width of [narrow, middle]) width.removeEventListener('change', redraw);
+  clearTimeout(mine.timer);
+  for (const view of mine.grown) view.part?.closed();
+  if (mine.own) pile.unmount();
   A.st = null;
 }
+
+// Leaving Activity loses what is typed on the pile; nothing within it does.
+export async function canLeave(next) {
+  if (!A.st || (next && ours(next))) return true;
+  const ok = await pile.mayLeave();
+  // Stayed: the address goes back to what is open, which can then be closed again.
+  if (!ok && A.st) Object.assign(A.st, { left: false, closing: false });
+  return ok;
+}
+
+function keepPlaces() {
+  keepPlace();
+  const list = viewOf('lately');
+  if (list) keepPlace(list.part.scroller());
+}
+
+/* ---------- what is open ---------- */
+
+const viewOf = (kind) => A.st.grown.find((v) => v.kind === kind);
+
+// What the address names: the desk, or what is open on it.
+function target() {
+  const { name, params: { what, id } } = parse();
+  const number = (text) => (/^\d+$/.test(text ?? '') ? Number(text) : undefined);
+  if (name === 'review') return { kind: 'pile', params: { id: number(id) } };
+  if (what === 'lately') return { kind: 'lately', params: {} };
+  if (what === 'paper' && number(id)) return { kind: 'paper', params: { id: number(id) } };
+  if (number(what)) return { kind: 'mail', params: { id: number(what) } };
+  return { kind: 'desk', params: {} };
+}
+
+// The address changed within Activity.
+export function move(params, fresh) {
+  const mine = A.st;
+  if (!mine) return;
+  mine.closing = false;
+  const to = target();
+  // A step of its own over the desk, which closing takes back. Kept in the entry, for a reload to know.
+  mark(fresh && to.kind !== 'desk' && { desk: true });
+  if (fresh && to.kind === 'pile') cameFrom();
+  if (mine.data) show(to, fresh);
+}
+
+// Brings what is open in line with the address.
+function show(to, fresh = false, quiet = false) {
+  const mine = A.st;
+  if (to.kind === 'desk') {
+    if (location.hash !== DESK) replace(DESK);
+    shutTo(0);
+    mine.home = false;
+    return;
+  }
+  const at = mine.grown.findIndex((v) => v.kind === to.kind);
+  if (at >= 0) {
+    shutTo(at + 1);
+    const view = mine.grown[at];
+    if (view.params.id !== to.params.id) {
+      // One that is gone has been told of: what is open stays, and the step made for that address is taken back.
+      if (view.part?.opens?.(to.params) === false) {
+        if (fresh) history.back();
+        else replace(`${DESK}/${view.params.id}`);
+        return;
+      }
+      view.params = to.params;
+      (view.part ?? pile).move(to.params);
+    }
+  } else {
+    // Only a paper opened from the list lies over what is open; anything else takes its place.
+    const over = fresh && to.kind === 'paper' && mine.grown.at(-1)?.kind === 'lately';
+    const swap = !over && mine.grown.length > 0;
+    if (swap) shutTo(0, true);
+    if (mine.home) { close(); return; }
+    open(to, { over, fresh, quiet: quiet || swap });
+  }
+  if (mine.home) close();
+}
+
+function open({ kind, params }, { over, fresh, quiet }) {
+  const mine = A.st;
+  const { ctx } = mine;
+  const part = PARTS[kind];
+  // Not for this person, or gone, which the part has then said.
+  if (kind === 'pile' ? !ctx.can('edit') : part.opens?.(params) === false) {
+    // A step made for it is taken back.
+    if (history.state?.desk) history.back();
+    else home();
+    return;
+  }
+  // "Everything lately" asked for from a group of notes grows out of it, and goes back to it.
+  if (kind === 'lately' && fresh) params = { group: mine.wish?.group };
+  // Safari gives a clicked button no focus, so a click just made says what was pressed.
+  const { clicked } = mine;
+  const at = clicked?.el && performance.now() - clicked.at < 1000 ? clicked.el : document.activeElement;
+  const view = { kind, params, part, over, opener: mine.root.contains(at) ? at : null, name: at?.dataset.f };
+  newlyThere();
+  if (kind === 'pile') {
+    mine.grown.push(view);
+    mine.own.hidden = false;
+    const from = mine.stands === 'pile' ? mine.pile : null;
+    view.pile = growInPlace(mine.pile, { label: 'Papers that need you', shut: close, still: quiet || !from }, () => pile.grow(params, from));
+    rest();
+    enterPile();
+    return;
+  }
+  Object.assign(view, panel({ kind, label: part.label, shut: close }));
+  const within = over ? mine.grown.at(-1).box : mine.desk;
+  const from = part.from(params, within);
+  mine.grown.push(view);
+  mine.root.append(view.layer);
+  if (kind === 'lately') fresh ? listAnew() : listAsKept();
+  part.draw(view.body, params);
+  rest();
+  if (!quiet) grow(view, from, { over });
+  if (!view.box.contains(document.activeElement)) view.box.focus({ preventScroll: true });
+  if (kind !== 'lately') return;
+  const { shown } = mine;
+  if (mine.show !== shown.show || mine.count !== shown.count || (mine.from && mine.from !== shown.from)) { load(); return; }
+  mine.from = null;
+  backInList();
+}
+
+// The keyboard goes to the field where one is open, else to the main answer.
+function enterPile() {
+  const box = A.st.pile;
+  const at = document.activeElement;
+  if (box.contains(at) && at.matches('input, select, textarea')) return;
+  const to = [...box.querySelectorAll('input:not([type=hidden]), [data-main]')].find((el) => el.getClientRects().length);
+  (to ?? box).focus({ preventScroll: true });
+}
+
+// Out of sight and reach where something else has its place, but never taken out.
+const hidePile = () => { A.st.own.hidden = A.st.stands !== 'pile' && !viewOf('pile'); };
+
+// Closes what is open until n are left.
+function shutTo(n, atOnce = false) {
+  const mine = A.st;
+  while (mine.grown.length > n) {
+    const view = mine.grown.at(-1);
+    const { kind, part, params, over } = view;
+    const at = document.activeElement;
+    if (kind === 'lately') keepPlace(part.scroller());
+    mine.grown.pop();
+    newlyThere();
+    if (kind === 'pile') {
+      shrinkInPlace(view.pile, () => pile.shrink(), { atOnce });
+      hidePile();
+    } else {
+      const within = mine.grown.at(-1)?.box ?? mine.desk;
+      shrink(view, part.from(params, within), { over, atOnce });
+      part.closed();
+    }
+    if (kind === 'lately') Object.assign(mine, { show: 'all', count: PAGE, from: null });
+    rest();
+    // Not from under somebody who has gone on elsewhere.
+    const lost = !at || at === document.body || at.id === 'page' || !at.isConnected || !at.getClientRects().length || at === mine.pile || view.box?.contains(at);
+    // Nor is it left on an answer of the pile's, which Enter would give.
+    const onAnswer = kind === 'pile' && mine.pile.contains(at) && !at.matches('input, select, textarea');
+    if ((lost || onAnswer) && !atOnce) giveBack(view);
+  }
+}
+
+// The keyboard returns to what was opened, or where that has gone to what stands for it.
+function giveBack({ kind, part, params, opener, name }) {
+  const mine = A.st;
+  const top = mine.grown.at(-1);
+  const within = top?.box ?? mine.desk;
+  const can = (el) => el?.isConnected && el.getClientRects().length > 0 && !el.closest('[inert]') && el;
+  if (kind === 'pile' && can(mine.pile)) {
+    const field = [...mine.pile.querySelectorAll('input:not([type=hidden])')].find(can);
+    if (field) { field.focus({ preventScroll: true }); return; }
+  }
+  const from = part?.from(params, within);
+  const to = can(opener) || (name && can(within.querySelector(`[data-f="${CSS.escape(name)}"]`)))
+    || (from && (from.matches(REACHABLE) ? can(from) : [...from.querySelectorAll(REACHABLE)].find(can)))
+    || (kind === 'pile' && can(mine.pile.querySelector('.rv-look'))) || top?.box || heading();
+  to.focus({ preventScroll: true });
+}
+
+// Where the keyboard goes when nothing that opened or held it is left: never to an answer, which an Enter meant
+// for something else would give.
+function heading() {
+  const h1 = A.st.desk.querySelector('h1');
+  h1.tabIndex = -1;
+  return h1;
+}
+
+// What lies under what is open can be neither pressed nor read. The pile stays free of it, as it grows in the desk.
+function rest() {
+  const { root, desk, own, grown } = A.st;
+  root.toggleAttribute('data-open', grown.length > 0);
+  const top = grown.at(-1);
+  const inPlace = top?.kind === 'pile';
+  desk.inert = Boolean(top) && !inPlace;
+  for (const el of desk.querySelectorAll(':scope > .dk-head, .dk-side, .dk-main > :not([data-own])')) el.inert = inPlace;
+  for (const view of grown) if (view.box) view.box.inert = view !== top;
+}
+
+/* ---------- closing ---------- */
+
+// Without a step beneath, as on an old link, the desk takes the address.
+function home() {
+  replace(DESK);
+  show({ kind: 'desk' });
+}
+
+// The one way what is open closes, whoever asks: the address moves, and the rest follows from that. Where the step
+// was made over the desk, the list, the Library or a document, that is gone back to.
+export async function close() {
+  const mine = A.st;
+  // On the way to the desk, the address may still name what has closed, or has yet to open. One outside Activity
+  // is a move the pile is still asking about.
+  if (!mine || mine.closing || !ours(parse()) || !(mine.grown.length || mine.home)) return;
+  mine.closing = true;
+  // Should the step never come.
+  setTimeout(() => { mine.closing = false; }, 1000);
+  await uncovered();
+  if (A.st !== mine) return;
+  // From the Library or a document: back there, unless the desk was asked for.
+  if (history.state?.desk || (history.state?.from && !mine.home)) { history.back(); return; }
+  mine.closing = false;
+  home();
+}
+
+// Opens another of what is open on the same step of history, such as the next envelope.
+export function turnTo(hash) {
+  replace(hash);
+  show(target());
+}
+
+// Opens "Everything lately", with what it shows and the group spread out in it.
+// from: the list holds everything since then, so that a group of old changes is in it.
+export function openLately({ show: what = 'all', group, from = null } = {}) {
+  if (!A.st) return;
+  A.st.wish = { show: what, from, group, open: group ? [[group, true]] : [] };
+  A.st.ctx.navigate('#/activity/lately');
+}
+
+function listAnew() {
+  const { show: what = 'all', from = null, open: groups } = A.st.wish ?? {};
+  Object.assign(A.st, { wish: null, show: what, count: PAGE, from, open: new Map(groups), spot: null });
+}
+// As it was left, for Back, Forward and a reload.
+function listAsKept() {
+  const { show: what = 'all', count = PAGE, from = null, open: groups, lately = null } = A.st.kept;
+  Object.assign(A.st, { show: what, count, from, open: new Map(groups), spot: lately });
+}
+function backInList() {
+  const { spot } = A.st;
+  const list = viewOf('lately');
+  if (!spot || !list) return;
+  A.st.spot = null;
+  goTo(list.body, spot, list.part.scroller());
+}
+
+// The tab Activity, pressed on Activity: the desk, from the top.
+function onActivityLink(e) {
+  if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/activity"]') || !A.st) return;
+  e.preventDefault();
+  // The pile is asking about a move elsewhere, which is answered first.
+  if (!ours(parse())) return;
+  A.st.settled = 0;
+  if (A.st.grown.length || target().kind !== 'desk') {
+    // Through everything that is open, or still to open.
+    A.st.home = true;
+    close();
+  } else redraw();
+  scrollTo(0, 0);
+}
+
+// What uses the key itself, such as an open box on the pile, prevents its default first.
+function onEscape(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || e.repeat || e.isComposing || !A.st?.grown.length || document.querySelector('.menu, .overlay')) return;
+  e.preventDefault();
+  close();
+}
+
+/* ---------- reading ---------- */
 
 export async function load() {
   const mine = A.st;
   if (!mine) return;
   const asked = ++mine.asked;
+  // What a person settles after this moment, the answer may not know of.
+  const at = performance.now();
   const outdated = () => A.st !== mine || asked !== mine.asked;
   clearTimeout(mine.timer);
   mine.loading = true;
@@ -89,7 +390,8 @@ export async function load() {
   // for has room enough without.
   const had = mine.data?.lately.entries;
   // Coming back, the end is the one the list had when it was left.
-  const from = had ? mine.shown.show === wanted.show && had.length > mine.shown.count - PAGE / 2 && had.at(-1)?.at : mine.place?.from;
+  const same = had && mine.shown.show === wanted.show && had.length > mine.shown.count - PAGE / 2;
+  const from = mine.from ?? (viewOf('lately') && same ? had.at(-1)?.at : null);
   try {
     // The server's own defaults are not sent.
     const asks = new URLSearchParams(Object.entries(wanted).filter(([k, v]) => v !== (k === 'show' ? 'all' : PAGE)));
@@ -100,19 +402,23 @@ export async function load() {
     mine.loading = false;
     mine.stale = true;
     Object.assign(mine, mine.shown);
-    if (mine.data) draw();
+    if (mine.data) draw(at);
     else unreadable(e);
     mine.pause = Math.min(SLOWEST_MS, mine.pause ? mine.pause * 2 : wait(mine.data) * 2);
     later(mine.pause);
     return;
   }
   if (outdated()) return;
-  Object.assign(mine, { data, shown: wanted, loading: false, stale: false, pause: 0 });
-  draw();
-  if (mine.place) {
-    goTo(mine.root, mine.place);
-    mine.place = null;
+  const first = !mine.data;
+  Object.assign(mine, { data, shown: { ...wanted, from }, from: null, loading: false, stale: false, pause: 0 });
+  draw(at);
+  if (first) {
+    if (mine.kept.desk) goTo(mine.desk, mine.kept.desk);
+    show(target(), false, true);
+    if (A.st !== mine) return;
   }
+  // Not before the list is the one it was.
+  if (wanted.show === mine.show && wanted.count === mine.count) backInList();
   later(wait(data));
   if (A.st === mine) await tellShell(mine, data);
 }
@@ -147,9 +453,14 @@ async function tellShell(mine, data) {
 }
 
 function unreadable(e) {
-  clear(A.st.root).append(h('div', { class: 'column' }, h('div', { class: 'empty' }, icon('warning', 'xl'),
+  const mine = A.st;
+  const again = mine.root.contains(document.activeElement);
+  const failed = emptyDesk(h('div', { class: 'dk-fail', role: 'alert' }, icon('warning', 'xl'),
     h('h2', null, 'Activity can’t be shown'), h('p', null, e.message),
-    h('div', { class: 'actions' }, h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again')))));
+    h('button', { type: 'button', class: 'btn', onclick: load }, 'Try again')), true);
+  clear(mine.root).append(failed);
+  mine.desk = failed;
+  if (again) failed.querySelector('.btn').focus({ preventScroll: true });
 }
 
 // True when it worked; the screen is then read again, if the person is still on it.
@@ -166,66 +477,39 @@ export async function act(promise, message) {
   }
 }
 
-// Names a section and its rows, so that a refresh can tell which is which.
-function keyed(section, name, rows) {
-  if (!section) return section;
-  section.dataset.key = name;
-  section.dataset.box = '';
-  const list = section.querySelector(':scope > div');
-  if (list && rows) {
-    list.dataset.box = '';
-    [...list.children].forEach((row, i) => { row.dataset.key = rows[i].id; });
+// asked: when the data was asked for. Without it only the drawing is new.
+function draw(asked) {
+  const mine = A.st;
+  const { data, root, stands } = mine;
+  if (mine.own && asked !== undefined && !mine.stale) pile.feed(data, asked);
+  if (!mine.own) {
+    mine.pile = h('div', { class: 'dk-pile' });
+    mine.own = h('div', { class: 'dk-own', 'data-own': '', 'data-key': 'pile' }, mine.pile);
+    pile.mount(mine.pile, mine.ctx);
+    pile.feed(data, asked);
   }
-  return section;
+  const fresh = drawDesk(mine.own);
+  // Another thing in the pile's place, another envelope on top, or a new note pushing the others along.
+  const top = `${mine.stands} ${lettersOf(mine)[0]?.id ?? ''} ${data.changed?.[0]?.first.id ?? ''}`;
+  if (top !== mine.top) newlyThere();
+  mine.top = top;
+  const main = mine.desk.querySelector('.dk-main');
+  const inMain = main?.contains(document.activeElement);
+  const retried = stands === null && root.contains(document.activeElement);
+  if (stands === null) {
+    clear(root).append(fresh);
+    mine.desk = fresh;
+  } else {
+    // The pile itself stays where it is: what the new drawing holds in its place is thrown away.
+    flip(() => hold(mine.desk, () => { patch(mine.desk, fresh); hidePile(); }));
+  }
+  hidePile();
+  rest();
+  if (retried) heading().focus({ preventScroll: true });
+  // What the keyboard was on has gone, such as an envelope somebody else has settled.
+  if (inMain && !mine.grown.length && (document.activeElement === document.body || !document.activeElement?.getClientRects().length)) heading().focus({ preventScroll: true });
+  for (const view of [...mine.grown]) view.part?.refresh(data);
 }
 
-// A row about to be built anew takes over the picture it had, which is then not asked for again.
-function keepPictures(shown, fresh) {
-  for (const row of fresh.querySelectorAll('.entry')) {
-    const had = shown.querySelector(`.entry[data-key="${row.dataset.key}"]`);
-    const picture = had && had.dataset.as !== row.dataset.as && had.querySelector('.thumb:has(img)');
-    if (picture && !row.querySelector('.thumb.processing')) row.querySelector('.thumb').replaceWith(picture);
-  }
-}
-
-function draw() {
-  if (A.st.mail) { letter(); return; }
-  const { ctx, data, root, stale, plain } = A.st;
-  A.st.plain = false;
-  // The change the keyboard is on, and what it is on there.
-  const focused = document.activeElement?.closest('[data-change]')?.dataset.change;
-  const on = document.activeElement?.dataset.act;
-  const needs = keyed(needsLook(), 'needs');
-  // Held mail is in no collection yet, so only someone who sees them all is shown it.
-  const mail = ctx.isAdmin() && ctx.me().all_collections !== false && keyed(held(), 'held', data.held);
-  const broken = health();
-  const sections = [
-    broken,
-    needs,
-    mail,
-    // An old answer cannot say that nothing has come up since.
-    !stale && !broken && !needs && !data.processing_total && !mail && h('div', { class: 'sect card pad quiet', 'data-key': 'quiet' },
-      icon('check'), h('span', { class: 't2' }, 'Nothing needs you. New documents file themselves.')),
-    lately(focused, draw),
-  ];
-  const column = h('div', { class: 'column wide', 'data-box': true },
-    h('div', { class: 'page-head' },
-      h('div', null, h('h1', { class: 'title-1' }, 'Activity'), h('p', { class: 'sub' }, 'What needs you, and what happened lately'))),
-    stale && h('p', { class: 'fn t2 stale', role: 'status' }, 'Couldn’t refresh. This may be out of date.',
-      h('button', { type: 'button', class: 'btn ghost small', onclick: load }, 'Try again')),
-    sections);
-  const shown = root.querySelector(':scope > [data-box]');
-  if (shown) {
-    const change = () => { keepPictures(shown, column); patch(shown, column); };
-    if (plain) change();
-    else hold(shown, change);
-  } else clear(root).append(column);
-  // A change that has moved, into a group or out of one, keeps the keyboard.
-  if (focused && document.activeElement?.closest('[data-change]')?.dataset.change !== focused) {
-    root.querySelector(`[data-change="${CSS.escape(focused)}"] [data-act="${on}"]`)?.focus({ preventScroll: true });
-  }
-  for (const { document: d } of data.lately.entries) {
-    const picture = d && root.querySelector(`.entry[data-key="d-${d.id}"] .thumb`);
-    if (picture && !picture.querySelector('img')) showFirstPage(picture, d, 240);
-  }
-}
+// For what changes by itself what the desk is drawn from, such as the pile once its last paper is settled.
+export { redraw };

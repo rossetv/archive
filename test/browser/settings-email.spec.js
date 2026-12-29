@@ -205,6 +205,18 @@ test('a password that can no longer be read says so, on the panel and the tile',
   await expect(panel(page)).toContainText('it needs to be entered again');
 });
 
+test('“Enter it again” pressed with the keyboard, or its address, puts it in the password’s field', async ({ page }) => {
+  await inbox(page, (body) => { body.password = { ...body.password, needs_reentry: true }; });
+  const password = panel(page).getByLabel('App password', { exact: true });
+  await page.goto('/#/settings');
+  await tile(page).getByRole('button', { name: 'Enter it again' }).press('Enter');
+  await expect(password).toBeFocused();
+  await expect(password).toBeInViewport();
+  await page.goto('about:blank');
+  await open(page, '/#/settings/email/password');
+  await expect(password).toBeFocused();
+});
+
 test('the tile waits for the letter rather than saying there is none', async ({ page }) => {
   let release;
   const held = new Promise((resolve) => { release = resolve; });

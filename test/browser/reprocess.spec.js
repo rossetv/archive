@@ -481,11 +481,6 @@ test('a start refused because an attribute went says nothing about instructions'
 });
 
 test('an estimate that gets no answer in time lets the next one go', async ({ page, expectError }) => {
-  // The page's minute is made a moment.
-  await page.addInitScript(() => {
-    const real = AbortSignal.timeout.bind(AbortSignal);
-    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
-  });
   let first = true;
   await page.route('**/api/reprocess/estimate', (r) => {
     if (!first) return r.fulfill({ json: { documents: 5, agreed: 'x' } });
@@ -497,6 +492,9 @@ test('an estimate that gets no answer in time lets the next one go', async ({ pa
   await mount(page);
   const got = await page.evaluate(async () => {
     const { m } = window.rp;
+    // An estimate's minute is made a moment, only now: what the page reads as it loads is given a minute too.
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    AbortSignal.timeout = (ms) => real(ms === 60_000 ? 300 : ms);
     m.estimate([{ key: 'amount', way: 'fill' }]).catch(() => {});
     return (await m.estimate([{ key: 'due', way: 'fill' }])).documents;
   });
@@ -772,8 +770,9 @@ test('new words saved on the sheet are offered for the filed ones in the page, a
   const offer = page.getByRole('group', { name: 'Saved for new documents' });
   await expect(offer.getByRole('button', { name: /^Check the \d+ filed ones too$/ })).toBeVisible();
   expect(await messages(page).count()).toBe(0);
-  const [box, paper] = await Promise.all([offer.boundingBox(), panel(page).locator('.sheet-of').boundingBox()]);
-  expect(box.y + box.height).toBeLessThanOrEqual(paper.y);
+  // Both are read in one frame: the panel may still be scrolling to the offer, which moves them together.
+  const sheet = await panel(page).locator('.sheet-of').elementHandle();
+  expect(await offer.evaluate((o, s) => s.getBoundingClientRect().top - o.getBoundingClientRect().bottom, sheet)).toBeGreaterThanOrEqual(0);
 });
 
 test('with nothing filed, new words saved on the sheet bring up no message over the panel', async ({ page }) => {

@@ -24,6 +24,14 @@ const (
 	latelyMost  = 1 << 20
 )
 
+// What the answer holds of the newest papers, of the newest lines of changes,
+// and of the changes of each such line.
+const (
+	cameCount    = 10
+	changedLines = 4
+	changedMost  = 50
+)
+
 // Changes one maker made this close together are one line of the page.
 const latelyTogether = 10 * 60
 
@@ -82,47 +90,75 @@ func (d *Docs) activityGet(w http.ResponseWriter, r *http.Request) {
 	if t, err := time.Parse(time.RFC3339, r.URL.Query().Get("from")); err == nil {
 		from = t.Unix()
 	}
-	if out.Lately, err = d.lately(ctx, p, r.URL.Query().Get("show"), count, from); err != nil {
+	latest, err := d.newest(ctx, p, r.URL.Query().Get("show"), count, from)
+	if err != nil {
 		docsFail(w, err)
 		return
+	}
+	out.Lately, out.Came, out.Changed = latest.lately, latest.came, latest.changed
+	// Only whoever may see all of it is told that there is nothing: anybody else would learn that there is.
+	if p.Admin() && seesEverything(p) {
+		if out.New, err = d.holdsNothing(ctx); err != nil {
+			docsFail(w, err)
+			return
+		}
 	}
 	JSON(w, http.StatusOK, out)
 }
 
-// lately merges the newest documents and the newest changes p may see, count
+// holdsNothing reports whether the archive has no document, change or held mail.
+func (d *Docs) holdsNothing(ctx context.Context) (bool, error) {
+	var nothing bool
+	err := d.DB.R.QueryRowContext(ctx, `SELECT NOT (EXISTS (SELECT 1 FROM documents) OR EXISTS (SELECT 1 FROM held_mail)
+		OR EXISTS (SELECT 1 FROM value_changes) OR EXISTS (SELECT 1 FROM attribute_changes) OR EXISTS (SELECT 1 FROM reprocess_runs))`).Scan(&nothing)
+	return nothing, err
+}
+
+// newest is what the answer takes from the newest documents and changes.
+type newest struct {
+	lately  api.Lately
+	came    []api.DocumentRow
+	changed []api.ChangedLine
+}
+
+// newest is the newest documents and changes p may see, merged as lately, count
 // of them or, where from is set, all of them since that second if those are more.
 // The older changes that belong to the last group of changes among those follow.
-// show keeps one kind where it is "documents" or "changes".
-func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count int, from int64) (api.Lately, error) {
+// show keeps one kind of lately where it is "documents" or "changes"; came and
+// changed, the newest documents and lines of changes, are whatever it and count
+// and from say.
+func (d *Docs) newest(ctx context.Context, p authz.Principal, show string, count int, from int64) (newest, error) {
 	if count <= 0 {
 		count = latelyCount
 	}
 	count = min(count, latelyMost)
 	out := api.Lately{Entries: []api.LatelyEntry{}}
+	all := newest{lately: out, came: []api.DocumentRow{}, changed: []api.ChangedLine{}}
 	set, err := attributes.Load(ctx, d.DB.R)
 	if err != nil {
-		return out, err
+		return all, err
 	}
 	where, args := claudeScope(p, set)
 	out.Changes = where != "" || p.Admin()
 	var merged latelyMerged
 	// One past the count, of each kind, tells whether there is an older one. A
 	// group or from may reach past what was read: more is read until neither does.
-	for limit := count + 1; ; limit *= 2 {
-		var documents []api.DocumentRow
+	var documents []api.DocumentRow
+	var changes []claudeEntry
+	limit := count + 1
+	for ; ; limit *= 2 {
 		if show != "changes" {
 			if documents, err = d.newestDocuments(ctx, p, limit); err != nil {
-				return out, err
+				return all, err
 			}
 		}
-		var changes []claudeEntry
 		if show != "documents" {
 			if changes, err = d.newestChanges(ctx, p, where, args, limit); err != nil {
-				return out, err
+				return all, err
 			}
 		}
 		if merged, err = mergeLately(documents, changes, count, from); err != nil {
-			return out, err
+			return all, err
 		}
 		if (len(changes) < limit || len(merged.shown) < limit) &&
 			(len(documents) < limit || len(merged.entries)-len(merged.shown) < limit) {
@@ -131,32 +167,164 @@ func (d *Docs) lately(ctx context.Context, p authz.Principal, show string, count
 	}
 	out.Entries, out.More = merged.entries, merged.more
 	shown, at := merged.shown, merged.at
-	rows, err := d.claudeRows(ctx, p, set, where, args, shown)
+
+	// Fewer documents than were asked for are all there are.
+	if show == "changes" || len(documents) < cameCount && len(documents) == limit {
+		if documents, err = d.newestDocuments(ctx, p, cameCount); err != nil {
+			return all, err
+		}
+	}
+	all.came = append(all.came, documents[:min(len(documents), cameCount)]...)
+
+	// What was read for lately serves where it holds the lines whole: only the
+	// first limit changes are sure to have none missing between them.
+	if show == "documents" {
+		limit = latelyCount
+		if changes, err = d.newestChanges(ctx, p, where, args, limit); err != nil {
+			return all, err
+		}
+	}
+	lines, further := firstLines(changes[:min(len(changes), limit)], changedLines)
+	for !further && len(changes) >= limit {
+		limit *= 2
+		if changes, err = d.newestChanges(ctx, p, where, args, limit); err != nil {
+			return all, err
+		}
+		lines, further = firstLines(changes[:min(len(changes), limit)], changedLines)
+	}
+	// Of a long line the newest are worded, and any run, which may wait to be
+	// carried on. The rest are only counted.
+	var listed, rest []claudeEntry
+	sent := make([][]claudeEntry, len(lines))
+	for i, line := range lines {
+		for n, c := range line {
+			if n < changedMost || c.run != nil {
+				sent[i] = append(sent[i], c)
+			} else {
+				rest = append(rest, c)
+			}
+		}
+		listed = append(listed, sent[i]...)
+	}
+	undone, err := d.undoneAmong(ctx, where, args, rest)
 	if err != nil {
-		return out, err
+		return all, err
+	}
+
+	rows, err := d.claudeRows(ctx, p, set, where, args, slices.Concat(shown, listed))
+	if err != nil {
+		return all, err
 	}
 	worded := map[string]claudeChange{}
 	for _, row := range rows {
 		worded[row.ID] = row
 	}
 	for i, c := range shown {
-		row, ok := worded[c.row()]
-		if !ok {
-			continue
+		if row, ok := worded[c.row()]; ok {
+			change := latelyChange(c, row)
+			out.Entries[at[i]] = api.LatelyEntry{At: change.At, Change: &change}
 		}
-		maker := c.user
-		if c.nameless {
-			row.Who, maker = "", 0
+	}
+	for i, line := range lines {
+		first := line[len(line)-1]
+		out := api.ChangedLine{Total: len(line), First: api.ChangedFirst{ID: first.row(), At: settingsTime(first.at)}}
+		for _, c := range sent[i] {
+			if row, ok := worded[c.row()]; ok {
+				out.Changes = append(out.Changes, latelyChange(c, row))
+				if row.Undone {
+					out.Undone++
+				}
+			}
 		}
-		change := &api.LatelyChange{ChangeRow: changeRow(row), Trash: row.Trash, Claude: c.claude, Maker: maker}
-		if a := c.attr; a != nil && a.Action == "edit" && a.New.Rule != nil && a.New == (attrchange.Patch{Rule: a.New.Rule}) {
-			change.Rule = a.Key
+		for _, c := range line {
+			if undone[c.row()] {
+				out.Undone++
+			}
 		}
-		out.Entries[at[i]] = api.LatelyEntry{At: row.At, Change: change}
+		if out.Changes != nil {
+			all.changed = append(all.changed, out)
+		}
 	}
 	// A change that went while it was being read leaves no gap.
 	out.Entries = slices.DeleteFunc(out.Entries, func(e api.LatelyEntry) bool { return e.Document == nil && e.Change == nil })
-	return out, nil
+	all.lately = out
+	return all, nil
+}
+
+// latelyChange is the change c, worded as row, as the reader is told of it.
+func latelyChange(c claudeEntry, row claudeChange) api.LatelyChange {
+	maker := c.user
+	if c.nameless {
+		row.Who, maker = "", 0
+	}
+	out := api.LatelyChange{ChangeRow: changeRow(row), Trash: row.Trash, Claude: c.claude, Maker: maker}
+	if a := c.attr; a != nil && a.Action == "edit" && a.New.Rule != nil && a.New == (attrchange.Patch{Rule: a.New.Rule}) {
+		out.Rule = a.Key
+	}
+	return out
+}
+
+// firstLines splits the changes, newest first, into the first most lines of the
+// page, and reports whether a further line follows them.
+func firstLines(changes []claudeEntry, most int) ([][]claudeEntry, bool) {
+	var lines [][]claudeEntry
+	start := 0
+	for i := 1; i <= len(changes); i++ {
+		if i < len(changes) && together(changes[i-1], changes[i]) {
+			continue
+		}
+		lines, start = append(lines, changes[start:i]), i
+		if len(lines) == most {
+			return lines, i < len(changes)
+		}
+	}
+	return lines, false
+}
+
+// stillOpen holds of a history entry h that is neither undone nor replaced.
+const stillOpen = `h.undone_at IS NULL AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL)`
+
+// undoneAmong names those of the changes that are undone, as claudeRows would
+// say it, without wording them. where and args are claudeScope's.
+func (d *Docs) undoneAmong(ctx context.Context, where string, args []any, entries []claudeEntry) (map[string]bool, error) {
+	out := map[string]bool{}
+	var batches []string
+	var singles []int64
+	for _, c := range entries {
+		switch {
+		case c.list != nil:
+			out[c.row()] = c.list.Undone
+		case c.attr != nil:
+			out[c.row()] = c.attr.Undone
+		case c.batch == "":
+			singles = append(singles, c.id)
+		default:
+			batches = append(batches, c.batch)
+		}
+	}
+	if len(batches)+len(singles) == 0 {
+		return out, nil
+	}
+	//nolint:gosec // fixed text, and claudeScope's condition, which binds its values
+	rows, err := d.DB.R.QueryContext(ctx, `SELECT COALESCE(h.batch, 'h' || h.id)
+		FROM history h CROSS JOIN documents d ON d.id = h.document_id
+		WHERE h.id IN (SELECT value FROM json_each(?) UNION ALL SELECT id FROM history WHERE batch IN (SELECT value FROM json_each(?)))
+			AND `+where+`
+		GROUP BY COALESCE(h.batch, h.id)
+		HAVING SUM(h.undone_at IS NOT NULL) > 0 AND COUNT(CASE WHEN `+stillOpen+` THEN 1 END) = 0`,
+		append([]any{jsonList(singles), jsonList(batches)}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // latelyMerged is documents and changes as one list, newest first. A change's

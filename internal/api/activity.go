@@ -48,7 +48,8 @@ type DropHeldResponse struct {
 // callers with manage_settings only; Warnings as in MeResponse. RulesNeed is
 // filled for callers with manage_settings, collection rules only for those of
 // them who see every collection: clashes first, then filing, collection and
-// attribute rules that can't work, each by place.
+// attribute rules that can't work, each by place. Came and Changed are read
+// apart from Lately, so that neither papers nor changes push the other out.
 type ActivityResponse struct {
 	Processing []DocumentRow `json:"processing"`
 	NeedsLook  []DocumentRow `json:"needs_look"`
@@ -63,6 +64,30 @@ type ActivityResponse struct {
 	Warnings  []HealthPart `json:"warnings"`
 	RulesNeed []RuleNeed   `json:"rules_need"`
 	Lately    Lately       `json:"lately"`
+	// Came are the newest ready documents.
+	Came []DocumentRow `json:"came"`
+	// Changed are the four newest lines of changes, newest first.
+	Changed []ChangedLine `json:"changed"`
+	// New is set only for an admin who sees every collection, and only while the archive
+	// holds no document, change or held mail.
+	New bool `json:"new"`
+}
+
+// ChangedLine is a line of changes by one maker, close in time. Changes are its
+// 50 newest, newest first, and after them any older run, which may wait to be
+// carried on. Total, Undone and First, its oldest change, are of the whole line
+// as far as the reader may hear of it.
+type ChangedLine struct {
+	Changes []LatelyChange `json:"changes"`
+	Total   int            `json:"total"`
+	Undone  int            `json:"undone"`
+	First   ChangedFirst   `json:"first"`
+}
+
+// ChangedFirst names a change and says when it was made.
+type ChangedFirst struct {
+	ID string `json:"id"`
+	At string `json:"at"`
 }
 
 // Lately is what happened, newest first: the newest ?count= documents and

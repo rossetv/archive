@@ -558,7 +558,7 @@ test.describe('someone who may only view', () => {
     await expect(order(page)).toHaveAccessibleName('Order: Title, A to Z');
     await away(page, 'activity');
     await page.reload();
-    await page.getByRole('button', { name: 'Show in the Library' }).click();
+    await page.getByRole('link', { name: 'Show in the Library' }).click();
     // The address says the order.
     await expect(page).toHaveURL(/sort=title/);
     await goto(page, '#/library?year=2025');

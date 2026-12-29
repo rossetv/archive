@@ -32,7 +32,7 @@ export function when(iso) {
 
 export function viaText(v) {
   if (!v) return '';
-  if (v.how === 'email') return `Email from ${v.from}`;
+  if (v.how === 'email') return v.from ? `Email from ${v.from}` : 'By email';
   if (v.how === 'upload') return `Uploaded by ${v.by}`;
   return `Claude, for ${v.for}`;
 }

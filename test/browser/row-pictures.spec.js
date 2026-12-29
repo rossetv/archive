@@ -3,8 +3,8 @@ const { addDocument } = require('./support/documents');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUQAAAABJRU5ErkJggg==', 'base64');
 
-// The documents of `recent` as Activity's one list holds them.
-const answer = (data) => ({ ...data, lately: { entries: data.recent.map((d) => ({ at: d.added_at, document: d })), more: false, changes: false } });
+// The documents of `recent` as Activity's newest papers.
+const answer = (data) => ({ ...data, came: data.recent, changed: [], new: false, lately: { entries: [], more: false, changes: true } });
 
 test('Activity shows each first page, and a refresh keeps them without asking again', async ({ page }) => {
   const asked = [];
@@ -19,15 +19,15 @@ test('Activity shows each first page, and a refresh keeps them without asking ag
   };
   await page.route('**/api/activity', (route) => route.fulfill({ json: answer(data) }));
   await page.goto('/#/activity');
-  const picture = page.locator('.entry .thumb.has-image img');
+  const picture = page.locator('.dk-came .dk-doc .dk-pg.has-image img');
   await expect(picture).toHaveCount(1);
   await picture.evaluate((img) => { img.dataset.first = 'yes'; });
 
-  // One row changes and another arrives above it.
+  // One card changes and another arrives before it.
   data.recent = [doc(4), doc(2, { title: 'Renamed' }), data.recent[1]];
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(picture).toHaveCount(2);
-  await expect(page.locator('.entry', { hasText: 'Renamed' }).locator('.thumb.has-image img')).toHaveAttribute('data-first', 'yes');
+  await expect(page.locator('.dk-came .dk-doc', { hasText: 'Renamed' }).locator('.dk-pg.has-image img')).toHaveAttribute('data-first', 'yes');
   expect(asked).toEqual(['2/thumb?w=240', '4/thumb?w=240']);
 });
 
@@ -37,10 +37,10 @@ test('a refresh keeps the keyboard on the same document, and on no other once it
   const data = { processing: [], processing_total: 0, needs_look: [], needs_look_total: 0, recent: [doc(1), doc(2), doc(3)], held: [], warnings: [], rules_need: [] };
   await page.route('**/api/activity', (route) => route.fulfill({ json: answer(data) }));
   await page.goto('/#/activity');
-  const row = (title) => page.getByRole('link', { name: title });
+  const row = (title) => page.locator('.dk-came').getByRole('button', { name: title });
   await row('Letter 2').focus();
 
-  // Its own text changes as two others arrive above it.
+  // Its own text changes as two others arrive before it.
   data.recent = [doc(4), doc(5), doc(1), doc(2, '2025-03-04T12:00:00Z'), doc(3)];
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(row('Letter 4')).toBeVisible();
@@ -49,7 +49,7 @@ test('a refresh keeps the keyboard on the same document, and on no other once it
   data.recent = [doc(4), doc(5), doc(1), doc(3)];
   await page.evaluate(() => dispatchEvent(new Event('focus')));
   await expect(row('Letter 2')).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Lately' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Came in' })).toBeFocused();
 });
 
 test.describe('the Trash', () => {

@@ -163,6 +163,9 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
   const blocked = () => Boolean(est && (est.nothing || (est.no_key && !free())));
   const none = () => full && (est ? !est.nothing && !est.documents : total === 0);
   const chosen = () => !none() && !blocked() && (picked === 'old' || (picked === null && free()));
+  // What Archive tells from the files alone costs nothing, which makes the filed ones the choice once that is
+  // known: a press before then would leave them out.
+  const undecided = () => picked === null && asking && !none() && subs.every((s) => s.key === 'origin');
 
   function paint() {
     el.hidden = none();
@@ -221,7 +224,7 @@ export function which(ctx, { subjects, touched, onchange, filed: known }) {
     el,
     chosen,
     // Whether a press may go ahead: with the filed ones chosen, only once their cost is on the screen.
-    ready: () => !chosen() || Boolean(est),
+    ready: () => (chosen() ? Boolean(est) : !undecided()),
     agreed: () => (chosen() && est ? est.agreed : ''),
     label: (verb) => (chosen() ? `${verb} and start${figure(est)}` : verb),
     // What is shown no longer holds, while the words are still being typed.

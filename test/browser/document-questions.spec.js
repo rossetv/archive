@@ -462,7 +462,7 @@ test.describe('answering', () => {
     await open(page, samples.certificate);
     expectError(400, `/api/documents/${samples.certificate}`);
     const asked = card(page).locator('[data-q="1"]');
-    await asked.getByRole('button', { name: 'Something else…' }).click();
+    await asked.getByRole('button', { name: 'Another date…' }).click();
     await asked.locator('input').fill('2090-01-01');
     await button(page, 'Keep it as it is').click();
     await expect(card(page).getByRole('alert')).toContainText('Not saved');

@@ -1,5 +1,5 @@
 // How papers move. Each function returns a promise, settled at once where the reader asked for less motion.
-import { h } from '../dom.js';
+import { h, zoomOf } from '../dom.js';
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const token = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const spring = () => token('--easing-spring') || 'ease-out';
@@ -7,12 +7,7 @@ const spring = () => token('--easing-spring') || 'ease-out';
 const run = (el, frames, opts) => (still() || !el?.animate ? Promise.resolve() : el.animate(frames, opts).finished.then(() => {}, () => {}));
 const rectOf = (x) => (x instanceof Element ? x.getBoundingClientRect() : x);
 
-// How many times larger an element shows than its own lengths say. Not by currentCSSZoom, which some WebKit lacks.
-export function zoomOf(el) {
-  let zoom = 1;
-  for (let n = el; n; n = n.parentElement) zoom *= Number(getComputedStyle(n).zoom) || 1;
-  return zoom;
-}
+export { zoomOf };
 
 // The move that puts el over the box of other. A distance measured on screen is too long inside what a large window
 // has grown.

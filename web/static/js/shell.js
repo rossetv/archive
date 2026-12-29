@@ -150,8 +150,8 @@ function initials(u) {
 }
 
 function healthPill() {
-  // Settings says the same itself, at the head of the page.
-  if (state.route.name === 'settings') return null;
+  // Activity and Settings say it themselves, at the head of the page.
+  if (['activity', 'review', 'settings'].includes(state.route.name)) return null;
   const w = state.me.warnings || [];
   if (!w.length) return null;
   const one = w.length === 1;
@@ -183,7 +183,8 @@ function openSearch() {
       Promise.resolve().then(canLeave).then((ok) => {
         asking = false;
         if (ok) return hold.focus({ preventScroll: true });
-        parts.page.focus({ preventScroll: true });
+        // Whoever asked may have put the keyboard back where it was typing.
+        if ([hold, document.body].includes(document.activeElement)) parts.page.focus({ preventScroll: true });
         state.searching = null;
         hold.remove();
       });
@@ -229,7 +230,6 @@ function renderChrome() {
   const route = state.route.name;
   const entryMode = !state.me || route === 'login' || route === 'setup' || route === 'invite' || route === 'recover';
   document.body.classList.toggle('on-doc', route === 'doc');
-  document.body.classList.toggle('on-review', route === 'review');
   entry.hidden = !entryMode;
   parts.page.hidden = entryMode;
   chrome.hidden = entryMode;
@@ -261,7 +261,7 @@ function renderChrome() {
 // for whoever may open the Trash. A phone's bar has no Trash.
 function tabOn() {
   const route = state.route.name;
-  if (route !== 'doc') return route;
+  if (route !== 'doc') return route === 'review' ? 'activity' : route;
   if (phone.matches) return 'library';
   const back = parts.page.querySelector('.along .back');
   if (back) return back.getAttribute('href').startsWith('#/trash') ? 'trash' : 'library';

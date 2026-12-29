@@ -49,7 +49,7 @@ async function asked(page, standin, count, { ask = true } = {}) {
 }
 
 async function answer(page, title) {
-  await expect(bar(page)).toBeVisible();
+  await expect(button(bar(page), 'Something else…')).toBeVisible();
   // A press this soon after a question appears is ignored.
   await page.waitForTimeout(400);
   await button(bar(page), 'Something else…').click();
@@ -143,7 +143,7 @@ for (const [name, path] of [['the Library', () => '/library'], ['a document', (i
       await page.waitForTimeout(400);
       await button(page, 'Review').click();
     } else await page.getByRole('button', { name: /^Review \d+$/ }).click();
-    await expect(bar(page)).toBeVisible();
+    await expect(button(bar(page), 'Something else…')).toBeVisible();
     await page.waitForTimeout(400);
     await button(bar(page), 'Something else…').click();
     const field = bar(page).getByRole('textbox', { name: 'Title' });

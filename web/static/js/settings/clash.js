@@ -6,6 +6,7 @@ import { loadStyles } from '../shell.js';
 import { toast } from '../toast.js';
 import { say } from './ui.js';
 import { tellCount } from './advice.js';
+import { heading } from './subject.js';
 import { zoomOf } from '../library/fly.js';
 
 // Longer than the server gives the AI.
@@ -20,24 +21,6 @@ const FAILED = {
   noai: () => ['no AI is set up. Set one up in ', providers(), '. '],
 };
 const unanswered = () => ['the AI didn’t answer. '];
-const words = (s) => s.match(/\S+\s*/g) || [];
-// What a new wording changes, word by word: runs of words that stay (''), go ('del') or come ('ins').
-export function diff(from, to) {
-  const a = words(from);
-  const b = words(to);
-  const same = (i, j) => a[i].trim() === b[j].trim();
-  const len = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
-  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) len[i][j] = same(i, j) ? len[i + 1][j + 1] + 1 : Math.max(len[i + 1][j], len[i][j + 1]);
-  const runs = [];
-  const put = (tag, w) => { if (runs.at(-1)?.tag === tag) runs.at(-1).text += w; else runs.push({ tag, text: w }); };
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    if (i < a.length && j < b.length && same(i, j)) { put('', b[j]); i++; j++; } else if (j >= b.length || (i < a.length && len[i + 1][j] >= len[i][j + 1])) put('del', a[i++]);
-    else put('ins', b[j++]);
-  }
-  return runs;
-}
 
 let parts = 0;
 
@@ -79,6 +62,8 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
 
   const at = (key) => rules().findIndex((r) => r.key === key);
   const number = (key) => at(key) + 1;
+  // A line is called by its number and, where it has one, its heading.
+  const called = (key) => { const head = heading(rules()[at(key)].text); return `line ${number(key)}${head ? `, ${head}` : ''}`; };
   const textOf = (key) => rules()[at(key)]?.text.trim();
   const other = (p, key) => p.keys.find((k) => k !== key);
   // The two in the order they stand in, so the first is the one that wins.
@@ -246,7 +231,7 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
   };
 
   const quoted = (text) => `“${text}”`;
-  const ink = (label, k, press, attrs) => h('button', { type: 'button', 'data-k': k, onclick: press, ...attrs }, label);
+  const ink = (label, k, press, attrs) => h('button', { type: 'button', class: k === 'use' && 'ink-main', 'data-k': k, onclick: press, ...attrs }, label);
   const keepBoth = (p, key) => !p.kept && ink('Keep both as they are', 'keep', (e) => busy(e.currentTarget, () => keep(p, key)), { disabled: p.working });
 
   const question = (p, key) => {
@@ -272,7 +257,7 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
       p.note && h('p', { class: 'clash-note' }, p.note)];
     return [p.said && h('p', { class: 'clash-note' }, `You said ${quoted(p.said)}.`), would,
       h('div', { class: 'clash-acts' },
-        ink(p.merged ? 'Merge into one' : 'Use this', 'use', () => use(p, key)),
+        ink(p.merged ? 'Merge into one' : p.keys.filter((k) => newText(p, k)).length > 1 ? 'Use both' : 'Use this', 'use', () => use(p, key)),
         p.said && p.first && ink('Answer again', 'again', () => askAgain(p)),
         keepBoth(p, key))];
   };
@@ -292,7 +277,7 @@ export function pairAdvice({ rules, change, shown = () => {} }) {
     const n = number(other(p, key));
     const id = `clash-${part}-${p.id}-${p.keys.indexOf(key)}`;
     const quiet = p.kept && !mine;
-    let label = p.same ? `Says the same as line ${n}` : `Clashes with line ${n}`;
+    let label = p.same ? `Says the same as ${called(other(p, key))}` : `Clashes with ${called(other(p, key))}`;
     if (quiet) label = `You kept this and line ${n} as they are.${p.same ? '' : ` Line ${number(inOrder(p)[0])} wins.`}`;
     return [h('button', { type: 'button', class: ['clash-mark', quiet && 'kept'], 'data-k': p.id, 'aria-expanded': String(mine), 'aria-controls': id, onclick: () => toggle(p, key) }, label),
       mine ? panel(p, key, id) : h('div', { id, hidden: true })];

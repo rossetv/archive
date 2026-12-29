@@ -1,19 +1,18 @@
 /* Filing's sheet of instructions: paper in both themes, so its ink is its own. */
 .p-filing .sheet-box { display: flex; flex: 1 0 auto; flex-direction: column; }
-.p-filing .sheet-of { --ink-link: #7a4b00; --ink-out: #a82a1e; --ink-clash: #9a3412; --ink-marker: #c8820f; flex: 1; margin: 18px var(--space-12) var(--space-28) 36px; padding: 22px 0 26px; border-radius: var(--radius-thumb); background: var(--colour-paper); box-shadow: var(--elevation-page); color: var(--colour-ink); }
+.p-filing .sheet-of { --ink-link: #7a4b00; --ink-out: #a82a1e; --ink-clash: #9a3412; --ink-marker: #c8820f; flex: 1; margin: var(--space-14) var(--space-12) var(--space-28) 36px; padding: 18px 0 var(--space-20); border-radius: var(--radius-thumb); background: var(--colour-paper); box-shadow: var(--elevation-page); color: var(--colour-ink); }
 .p-filing .sheet-of ol { margin: 0; padding: 0; list-style: none; }
-.p-filing .sheet-top { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-12); padding: 0 26px var(--space-10) 54px; }
-.p-filing .sheet-top h3 { color: var(--colour-ink); font-size: var(--font-size-title-3); letter-spacing: var(--letter-spacing-title-2); }
-.p-filing .sheet-top span { color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
+.p-filing .sheet-top { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 0 var(--space-16); padding: 0 26px var(--space-12) 54px; }
+.p-filing .sheet-top h3 { white-space: nowrap; color: var(--colour-ink); font-size: var(--font-size-title-3); letter-spacing: var(--letter-spacing-title-2); }
+.p-filing .sheet-top p { grid-column: 1 / -1; margin-top: var(--space-2); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.p-filing .sheet-acts { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-2) var(--space-14); }
+.p-filing .sheet-acts button { min-height: var(--space-24); border-radius: 3px; color: var(--ink-link); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
+.p-filing .sheet-acts .to-look { color: var(--ink-clash); }
 .p-filing .sheet-of :focus-visible { outline-color: #a86a00; outline-offset: -2px; }
-.p-filing .offer-slot:empty { display: none; }
-.p-filing .offer-slot { margin: 18px var(--space-12) 0 36px; }
-/* The offer stays in sight however far down the changed line is, and a line brought into view stops below it. */
-.p-filing .sheet-box > .rp-offer { position: sticky; top: var(--space-8); z-index: 3; background: linear-gradient(var(--colour-accent-wash) 0 0), var(--panel); }
-.p-filing .rp-offer { scroll-margin-bottom: var(--space-16); }
-/* The question stands in its place, so that pressing a line far down does not leave the line. */
-.p-filing .sheet-box > .asked { position: sticky; top: var(--space-8); z-index: 3; background: var(--panel); }
-.p-filing .sheet-box:has(> .rp-offer:not([hidden])) .sheet-of * { scroll-margin-top: 150px; }
+/* What goes through the documents already filed: over both columns, so that it is in sight whatever is open below. */
+.p-filing .filed-box { display: grid; flex: none; gap: var(--space-8); max-height: 40%; padding: var(--space-14) 36px 0; overflow-y: auto; }
+.p-filing .filed-box:not(:has(> .rp-offer:not([hidden]), > .asked, > .runs > :not([hidden]))) { display: none; }
+.p-filing .filed-box > .offer-slot, .p-filing .filed-box > .runs:not(:has(> :not([hidden]))) { display: none; }
 
 .p-filing .sb-line { position: relative; display: grid; grid-template-columns: 54px minmax(0, 1fr); padding-right: 26px; border-top: 1px solid var(--colour-ink-line); }
 .p-filing .sb-line > .num { padding-top: var(--space-14); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); font-variant-numeric: tabular-nums; text-align: center; }
@@ -23,9 +22,35 @@
 .p-filing .grip { display: none; }
 .p-filing .ink { display: block; width: 100%; padding: 11px 0 var(--space-12); color: inherit; text-align: left; overflow-wrap: anywhere; }
 .p-filing .ink b { display: block; font-family: var(--hand); font-synthesis: weight; font-size: 21px; line-height: 26px; }
-.p-filing .ink > span:last-child { display: block; color: var(--colour-ink-secondary); font-size: var(--font-size-callout); line-height: 20px; }
+.p-filing .ink > span:last-child { display: -webkit-box; overflow: hidden; color: var(--colour-ink-secondary); font-size: var(--font-size-callout); line-height: 20px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.p-filing .ink b.whole { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.p-filing .tight .ink > span:last-child { -webkit-line-clamp: 1; }
+.p-filing .tight .sb-line:not(.open) > .num { padding-top: var(--space-10); }
+.p-filing .tight .sb-line:not(.open) .ink { padding: var(--space-6) 0; }
+.p-filing .tight .sb-line:not(.open) .ink b { font-size: 20px; line-height: 23px; }
+/* All words, and always those of the lines of a clash that is open: its words are marked in them. */
+.p-filing .full .ink > span:last-child, .p-filing .in-pair .ink > span:last-child, .p-filing :is(.full, .in-pair) .ink b.whole { display: block; }
 .p-filing .ink mark { border-radius: var(--radius-thumb); background: var(--colour-mark); color: var(--colour-ink); }
 .p-filing .ink:has(+ .under-line:not(:empty)) { padding-bottom: var(--space-4); }
+.p-filing .ink-hint { margin-top: var(--space-6); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.p-filing .ink-hint:empty, .p-filing .ink-about:empty { display: none; }
+.p-filing .ink-about { margin-top: var(--space-10); padding-top: var(--space-8); border-top: 1px solid var(--colour-ink-line); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+.p-filing .ink-about button { color: var(--ink-link); font-size: inherit; font-weight: var(--font-weight-semibold); }
+.p-filing .ink-about button:hover { text-decoration: underline; }
+/* The one press that takes words into force, among the plain ones. */
+.p-filing .sheet-of .ink-main, .p-filing .sheet-of .adv-acts .btn.primary { min-height: 28px; padding: 0 var(--space-14); border-radius: var(--radius-pill); background: var(--colour-ink); color: var(--colour-paper); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
+.p-filing .sheet-of .ink-main:disabled { opacity: 0.4; }
+.p-filing .sheet-of :is(.ink-main, .adv-acts .btn.primary):hover:not(:disabled) { background: #000; text-decoration: none; }
+.p-filing .sheet-of .warn-line { padding-bottom: var(--space-12); color: var(--ink-out); }
+/* Where a line stood that was taken off. */
+.p-filing .sb-gone { padding: var(--space-10) 26px var(--space-10) 54px; border-top: 1px solid var(--colour-ink-line); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
+.p-filing .sb-gone button { min-height: var(--space-24); color: var(--ink-link); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
+.p-filing .own { margin: var(--space-8) 0 0; padding: 0; list-style: none; }
+.p-filing .own li { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-16); padding: var(--space-8) 0; border-top: 1px solid var(--colour-ink-line); }
+.p-filing .own li > div { min-width: 0; }
+.p-filing .own b { color: var(--colour-ink); font-weight: var(--font-weight-semibold); }
+.p-filing .own p { display: -webkit-box; overflow: hidden; line-height: 18px; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.p-filing .own button { flex: none; }
 .p-filing .ink-name, .p-filing .ink-text { display: block; width: 100%; padding: 0; border: 0; outline: none; background: none; color: var(--colour-ink); resize: none; }
 .p-filing .ink-name { font: var(--font-weight-semibold) 21px/26px var(--hand); }
 .p-filing .ink-text { overflow: hidden; font-size: var(--font-size-callout); line-height: 20px; }
@@ -38,7 +63,8 @@
 .p-filing .sb-line.dragged { z-index: 2; border-radius: var(--radius-item); background: var(--colour-paper); box-shadow: var(--elevation-lifted); }
 .p-filing .sorting, .p-filing .sorting * { cursor: grabbing; }
 
-.p-filing .ink-acts { display: flex; flex-wrap: wrap; gap: var(--space-4) var(--space-14); margin-top: var(--space-8); padding-bottom: var(--space-12); }
+.p-filing .ink-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-14); margin-top: var(--space-8); padding-bottom: var(--space-12); }
+.p-filing .ink-acts[hidden], .p-filing .ink-acts [hidden] { display: none; }
 .p-filing .ink-acts button, .p-filing .struck button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-height: var(--space-24); border-radius: 3px; color: var(--ink-link); font-size: var(--font-size-footnote); font-weight: var(--font-weight-semibold); }
 .p-filing .ink-acts button[aria-disabled='true'] { opacity: 0.4; }
 .p-filing .ink-acts .out { margin-left: auto; color: var(--ink-out); }
@@ -50,10 +76,12 @@
 .p-filing .sheet-of .adv-line { min-height: var(--space-24); color: var(--colour-ink-secondary); font-size: var(--font-size-footnote); }
 .p-filing .sheet-of .adv-line :is(b, svg) { color: inherit; }
 .p-filing .sheet-of .adv-line.warn :is(b, svg:first-child) { color: var(--ink-clash); }
+.p-filing .sheet-of .adv-line.bad :is(b, svg:first-child) { color: var(--ink-out); }
 .p-filing .sheet-of .adv-line.good { color: var(--colour-ink-secondary); }
 .p-filing .sheet-of .adv { margin-top: var(--space-8); padding: var(--space-10) 0 var(--space-2) var(--space-14); border-left: 3px solid var(--ink-marker); color: var(--colour-ink); font-size: var(--font-size-callout); line-height: 20px; }
 .p-filing .sheet-of .adv.bad { border-color: var(--ink-out); }
 .p-filing .sheet-of .adv > * + * { margin-top: var(--space-8); }
+.p-filing .sheet-of .adv-fix mark { border-radius: 2px; background: var(--colour-mark); color: inherit; }
 .p-filing .sheet-of .adv-fix { padding: var(--space-8) var(--space-12); border-radius: 6px; background: rgb(240 176 74 / 24%); box-shadow: none; }
 .p-filing .sheet-of .adv :is(.adv-more, .adv-k, .t2) { color: var(--colour-ink-secondary); }
 .p-filing .sheet-of .adv .badge { background: var(--colour-mark); color: var(--colour-ink); }
@@ -66,11 +94,19 @@
   @keyframes sb-fresh { from { background: rgb(240 176 74 / 60%); } }
 }
 @media (hover: hover) {
+  .p-filing .sheet-acts button:hover, .p-filing .sb-gone button:hover { text-decoration: underline; }
   .p-filing .sb-line:not(.open, .dragged):hover { background: rgb(240 176 74 / 14%); }
   .p-filing .sheet-of :is(.ink-acts, .struck, .adv-acts) button:hover, .p-filing .sheet-of .adv-retry:hover { text-decoration: underline; }
 }
+@media (hover: hover) and (pointer: fine) {
+  /* Under the pointer the number becomes what a line is moved by. */
+  .p-filing .sb-line:not(.open) > .grip { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 54px; height: 44px; color: var(--colour-ink-secondary); opacity: 0; cursor: grab; }
+  .p-filing .sb-line:not(.open):is(:hover, .dragged) > .grip { opacity: 1; }
+  .p-filing .sb-line:not(.open):is(:hover, .dragged) > .num { opacity: 0; }
+  .p-filing .grip .i { stroke-width: 2.4; }
+}
 @media (pointer: coarse) {
-  .p-filing .ink-acts button, .p-filing .struck button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
+  .p-filing .ink-acts button, .p-filing .struck button, .p-filing .sb-gone button, .p-filing .sheet-acts button, .p-filing .sheet-of .adv-acts button, .p-filing .sheet-of .adv-retry { min-width: var(--size-touch); min-height: var(--size-touch); }
   .p-filing .ink-name { min-height: var(--size-touch); }
   /* What a finger drags a closed line by. It alone holds the page still. */
   .p-filing .sb-line:not(.open) { grid-template-columns: 54px minmax(0, 1fr) var(--size-touch); padding-right: var(--space-8); }
@@ -83,9 +119,15 @@
 @media (width < 900px) {
   .spanel.p-filing .two.filing > .thing { padding: 0; }
 }
+@media (width < 900px) {
+  /* The whole panel scrolls there, and a question asked from a line far down has to be in sight. */
+  .p-filing .filed-box { position: sticky; top: 0; z-index: 3; max-height: none; padding: var(--space-12) var(--space-16) 0; overflow: visible; }
+  .p-filing .filed-box > :is(.rp-offer, .asked) { background: linear-gradient(var(--colour-accent-wash) 0 0), var(--panel); }
+  .p-filing .filed-box:not(:has(> .rp-offer:not([hidden]), > .asked)) { position: static; }
+}
 @media (width < 700px) {
   .p-filing .sheet-of { margin: var(--space-16) var(--space-16) var(--space-8); }
-  .p-filing .offer-slot { margin: var(--space-16) var(--space-16) 0; }
+  .p-filing .sb-gone { padding-inline: 40px var(--space-16); }
   .p-filing .sb-line { grid-template-columns: 40px minmax(0, 1fr); padding-right: var(--space-16); }
   .p-filing .sheet-top { padding: 0 var(--space-16) var(--space-10) 40px; }
   .p-filing .struck { padding-right: var(--space-16); padding-left: 40px; }

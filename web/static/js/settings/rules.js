@@ -1,18 +1,22 @@
-// The sheet of filing instructions: every change saves by itself, the whole list with its version.
+// The sheet of filing instructions, saved as a whole list with its version: what is pressed at once, what is
+// typed when Save is.
 import { h, svg } from '../dom.js';
 import { sheet as overlaySheet } from '../sheet.js';
 import { say } from './ui.js';
 import * as reads from './reads.js';
-import { held, post, saveNow } from './save.js';
+import { held, saveNow } from './save.js';
 import { advice, noteSaved, tellCount } from './advice.js';
 import { pairAdvice } from './clash.js';
 import { firstLook } from './ask.js';
+import { called, detailsIn } from './subject.js';
 import { reorder } from './reorder.js';
 import { ask as askFiled, offer } from './reprocess.js';
 
 // A short name and a colon at the start, such as "Money: When a title …".
 const NAMED = /^([^.!?:\n]{1,40}):\s+(.+)$/s;
 const WARNED_FROM = 30;
+// Up to here a line shows two rows of its words, and beyond it one, so that the whole sheet is in sight.
+const ROOMY = 5;
 
 // A run keeps the words it started with, so what stands in their place now is found by the heading. Without
 // one, no other instruction is taken for it.
@@ -37,7 +41,7 @@ function marked(text, quote, at) {
   return a >= b ? [at.text] : [at.text.slice(0, a), h('mark', null, at.text.slice(a, b)), at.text.slice(b)];
 }
 
-export async function sheet(el, p, { arg, changed, askBox } = {}) {
+export async function sheet(el, p, { arg, changed, askBox, slot, ideas, idea, details, openDetail } = {}) {
   // What is asked about after the panel has closed, which takes its own questions with it, is asked over the page.
   const asking = { ...p.ctx, sheet: (content, options) => (p.open ? p.ctx.sheet(content, options) : overlaySheet(content, options)) };
   // The line on top says at once whether an AI works, or it would push the sheet down as that came.
@@ -54,11 +58,32 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   const rowOf = new Map();
 
   const ol = h('ol');
-  const headCount = h('span');
+  const headCount = h('p');
   const foot = h('div');
-  const slot = h('div', { class: 'offer-slot' });
-  const paper = h('div', { class: 'sheet-of' }, h('div', { class: 'sheet-top' }, h('h3', null, 'How to file'), headCount), ol, foot);
-  el.replaceChildren(slot, paper);
+  let full = false;
+  const toLook = h('button', { type: 'button', class: 'to-look', hidden: true, onclick: () => lookAt() });
+  const more = h('button', { type: 'button', 'aria-pressed': 'false', onclick: () => { full = !full; draw(); } }, 'Show all words');
+  const paper = h('div', { class: 'sheet-of' }, h('div', { class: 'sheet-top' }, h('h3', null, 'How to file'), h('div', { class: 'sheet-acts' }, toLook, more), headCount), ol, foot);
+  el.replaceChildren(paper);
+  // The lines the AI has something to say of, also below what is in sight.
+  const flagged = () => [...ol.children].filter((li) => li.matches('.has-clash, :has(.has-bad, .has-warn)'));
+  // Pressed again it goes on to the next.
+  let looked = null;
+  const lookAt = () => {
+    const all = flagged();
+    const li = looked = all[all.indexOf(looked) + 1] || all[0];
+    const mark = li?.querySelector('.clash-mark, .adv-line');
+    if (mark?.getAttribute('aria-expanded') === 'false') mark.click();
+    li?.scrollIntoView({ block: 'nearest' });
+    mark?.focus({ preventScroll: true });
+  };
+  const watch = new MutationObserver(() => {
+    const n = flagged().length;
+    toLook.hidden = !n;
+    toLook.textContent = n === 1 ? '1 line to look at' : `${n} lines to look at`;
+  });
+  watch.observe(ol, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  p.onClose(() => watch.disconnect());
   // Where a settled clash leaves its way back, under the list.
   const settled = h('div', { class: ['struck', 'settled'] });
   foot.before(settled);
@@ -124,7 +149,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     waiting = waiting.filter((x) => x.sending);
     adopt();
     holdGone();
-    if (open && !list.includes(open)) open = openNode = null;
+    if (open && !list.includes(open) && !openNode?.dirty()) open = openNode = null;
     changed?.();
     // Drawn anew only for what differs, or it would take the keyboard, or a line being dragged, from the person.
     if (list.length !== drawn.length || list.some((r, i) => r !== drawn[i][0] || r.text !== drawn[i][1])) draw();
@@ -152,20 +177,11 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     advised.load();
     return made;
   };
-  // The offer stays at the top of what is in sight, so the line in hand is brought out from under it.
-  const uncover = () => {
-    const box = slot.nextElementSibling;
-    const line = openNode || document.activeElement.closest('.sb-line');
-    if (!line || !box.matches('.rp-offer')) return;
-    const { top, bottom } = line.getBoundingClientRect();
-    const over = box.getBoundingClientRect();
-    if (top < over.bottom && bottom > over.top) line.scrollIntoView({ block: 'nearest', behavior: 'instant' });
-  };
   // And offered for the documents already filed; a move or a delete is neither.
   const written = (before) => {
     tellCount();
     const made = check(before);
-    if (made.length) offer(asking, { subject: { rules: made }, at: p.open ? slot : undefined }).then(uncover);
+    if (made.length) offer(asking, { subject: { rules: made }, text: made.length === 1 ? `“${called(made[0])}” is saved for new documents` : undefined, at: p.open ? slot : undefined });
   };
 
   const save = async (change) => {
@@ -207,8 +223,13 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     if (say_) say(`Line ${from + 1} is now number ${to + 1}`);
   };
 
+  // Closes the open line before the sheet is written under it, unless that would drop what is typed in it.
+  const shut = () => { if (!openNode?.dirty()) open = openNode = null; };
+
   const remove = (rule, text) => {
     const at = list.indexOf(rule);
+    // Taken off by somebody else already.
+    if (at < 0) { closeLine(); return; }
     const gone = { line: rule, text, ...around(rule) };
     deleted = [...deleted.filter((g) => g.line !== rule), gone];
     open = openNode = null;
@@ -222,9 +243,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       return true;
     });
     say(`Line ${at + 1} deleted`);
-    const undo = [...foot.querySelectorAll('.put-it-back')].pop();
+    // Its way back stands where the line stood.
+    const undo = rowOf.get(gone)?.querySelector('button');
     undo?.focus({ preventScroll: true });
-    // Under the last line, which a long sheet has off screen.
     undo?.scrollIntoView({ block: 'nearest' });
   };
 
@@ -248,7 +269,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   // What the AI thinks should change in a line, and what two lines that clash say in its place.
   const changeWords = (edits) => {
     const earlier = edits.map(({ key }) => ({ line: key, text: key.text, ...around(key) }));
-    open = openNode = null;
+    shut();
     save((rules) => {
       for (const { key, text, remove: goes } of edits) {
         const i = indexOf(rules, key);
@@ -286,8 +307,9 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       row.el.classList.toggle('in-pair', inPair);
       if (!row.words) return;
       const { name, rest } = split(rule.text);
-      row.words[0].replaceChildren(...(name ? marked(rule.text, quote, { text: name, start: 0 }) : ['Note']));
-      row.words[1].replaceChildren(...marked(rule.text, quote, { text: rest, start: rule.text.length - rest.length }));
+      const [first, second] = row.words;
+      first.replaceChildren(...marked(rule.text, quote, { text: name || rest, start: 0 }));
+      second?.replaceChildren(...marked(rule.text, quote, { text: rest, start: rule.text.length - rest.length }));
     },
   });
   const back = pairs.foot?.();
@@ -297,7 +319,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     // A line saved on its own has its clash opened under it.
     const rule = lone && list.find((x) => x.text.trim() === lone);
     if (rule && pairs.show(null, rule)) lone = null;
-  }, 'line', { flat: true });
+  }, 'line', { silent: true });
   p.onClose(() => advised.stop());
 
   /* ---------- the lines ---------- */
@@ -309,7 +331,7 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     const under = li.querySelector('.under-line');
     const line = advised.attach(under, rule.text, (rewrite) => {
       const text = oneLine(rewrite);
-      open = openNode = null;
+      shut();
       save((rules) => {
         const i = indexOf(rules, rule);
         if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
@@ -335,16 +357,20 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     openNode.scrollIntoView({ block: 'nearest' });
   };
 
-  // Words that are not saved yet are saved before their line is closed; refused, the line stays open with them.
+  // What is typed counts only once Save is pressed. Another line pressed meanwhile asks first, on this one.
   const leaveOpen = async () => {
-    const wrap = openNode?.querySelector('.ink');
-    if (!wrap || wrap.value === open.text || wrap.untouched()) return true;
-    const answer = await wrap.settle();
-    return Boolean(answer?.rules.some((x) => x.text === wrap.value));
+    const node = openNode;
+    if (!node?.dirty()) return true;
+    const answer = await node.question();
+    if (answer === 'save') return node.save();
+    if (answer === 'drop') { p.clean(node); return true; }
+    node.querySelector('textarea').focus({ preventScroll: true });
+    return false;
   };
-  const closeLine = async () => {
+  const closeLine = () => {
     const rule = open;
-    if (!rule || !(await leaveOpen()) || open !== rule) return;
+    if (!rule) return;
+    p.clean(openNode);
     open = openNode = null;
     p.at('#/settings/rules');
     draw();
@@ -353,67 +379,104 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
 
   const fit = (area) => { area.style.height = 'auto'; area.style.height = `${area.scrollHeight}px`; };
 
-  // One field to save, made of the heading and the words under it, so that writing in both saves once.
-  const editor = (rule) => {
+  // The heading and the words under it, saved together by one press.
+  const openRow = (rule) => {
     const { name, rest } = split(rule.text);
-    const heading = h('input', { class: 'ink-name', value: name, maxlength: 40, placeholder: 'Heading', 'aria-label': 'Heading', autocomplete: 'off' });
+    const heading = h('input', { class: 'ink-name', value: name, maxlength: 40, placeholder: 'Short name, if you like', 'aria-label': 'Heading', autocomplete: 'off' });
     const words = h('textarea', { class: 'ink-text', rows: '2', 'aria-label': 'Instruction' }, rest);
-    const wrap = h('div', { class: 'ink', 'data-now': true }, heading, words);
+    const wrap = h('div', { class: 'ink' }, heading, words);
     const joined = () => {
       const text = oneLine(words.value);
       const head = oneLine(heading.value).replace(/[:.!?]+$/, '').trim();
-      // Emptied, it keeps what it said: Delete is how a line goes.
-      return !text ? rule.text : head ? `${head}: ${text}` : text;
+      return !text ? '' : head ? `${head}: ${text}` : text;
     };
-    const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
-    Object.defineProperty(wrap, 'value', { get: joined });
     // A heading written otherwise than "Name: words" is joined back differently from how it is stored.
     const [began, beganAs] = [joined(), rule.text];
-    wrap.untouched = () => joined() === began && rule.text === beganAs;
-    wrap.focus = (o) => words.focus(o);
-    let before;
-    p.words(wrap, 'rules', (copy, text) => {
-      adopt();
-      before = copy.rules.map((x) => x.text);
-      const i = indexOf(copy.rules, rule);
-      if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
-      if (!text || copy.rules[i].text === text) return false;
-      copy.rules[i].text = text;
-      return true;
-    }, () => { landed(); written(before); });
-    // Behind the save just asked for, so it resolves once that is done with.
-    wrap.settle = () => post('rules', (copy) => Promise.resolve(copy)).catch(() => null);
-    wrap.addEventListener('focusout', (e) => {
-      if (wrap.contains(e.relatedTarget)) return;
-      // What p.words listens for, which a box of two fields never gets by itself.
-      wrap.dispatchEvent(new FocusEvent('blur'));
+    const dirty = () => joined() !== rule.text && !(joined() === began && rule.text === beganAs);
+    const room = () => { words.maxLength = Math.max(1, most - (heading.value ? heading.value.length + 2 : 0)); };
+
+    const up = inkButton('Up', () => move(rule, list.indexOf(rule) - 1));
+    const down = inkButton('Down', () => move(rule, list.indexOf(rule) + 1));
+    const check = inkButton('Check filed ones too', () => askFiled(asking, { rules: [rule.text] }, { at: slot }), 'check-filed');
+    const close = inkButton('Close', closeLine);
+    const keep = inkButton('Save', () => save_(), 'ink-main');
+    const cancel = inkButton('Cancel', closeLine);
+    const pending = h('p', { class: 'ink-hint', role: 'status' });
+    const acts = h('div', { class: 'ink-acts' }, keep, cancel, close, up, down, check, inkButton('Delete', () => remove(rule, rule.text), 'out'));
+    const about = h('div', { class: 'ink-about' });
+    const num = h('span', { class: 'num' });
+    const li = h('li', { class: ['sb-line', 'open'] }, num, h('div', { class: 'ink-box' }, wrap, h('div', { class: 'under-line' }), about, pending, acts));
+
+    let saving = false;
+    const paint = () => {
+      const now = dirty();
+      const at = document.activeElement;
+      keep.hidden = cancel.hidden = !now;
+      close.hidden = now;
+      check.hidden = now || !canCheck(rule);
+      keep.disabled = saving || !joined();
+      pending.textContent = !now ? '' : !joined() ? 'An instruction needs words. To be rid of it, press Delete.' : 'Not saved yet: the old words hold until you press Save.';
+      li.classList.toggle('typed', now);
+      if (at?.hidden && li.contains(at)) (now ? keep : close).focus({ preventScroll: true });
+    };
+    const drawAbout = () => {
+      const [detail] = detailsIn(rule.text, details?.() || []);
+      about.replaceChildren(...(detail ? [h('p', null, `The detail ${detail.name} has a rule of its own. Where the two disagree, this line wins. `, inkButton(`Open ${detail.name}`, () => openDetail(detail.key)))] : []));
+    };
+    // Resolves to whether the words are saved. Refused or unanswered, the line stays open with them.
+    const save_ = async () => {
+      const text = joined();
+      if (!dirty()) { closeLine(); return true; }
+      if (!text || saving) return false;
+      saving = true;
+      paint();
+      let before;
+      const answer = await saveNow(p, 'rules', (copy) => {
+        adopt();
+        before = copy.rules.map((x) => x.text);
+        const i = indexOf(copy.rules, rule);
+        if (i < 0) throw new Error('This line is gone. Someone else may have deleted it.');
+        copy.rules[i].text = text;
+        return true;
+      }, { at: acts, done: () => {
+        // Typed on while this was on its way, the line stays open with that.
+        if (open === rule && joined() === text) closeLine();
+        landed();
+        rowOf.get(rule)?.el.classList.add('fresh');
+        written(before);
+      } });
+      saving = false;
+      if (open === rule) paint();
+      return Boolean(answer) && open !== rule;
+    };
+    li.save = save_;
+    li.dirty = dirty;
+    // Asked where the buttons stand, by whatever would close the line with words in it that are not saved.
+    li.question = () => new Promise((resolve) => {
+      li.querySelector('.ink-ask')?.answer('');
+      const box = h('div', { class: 'ink-acts ink-ask', role: 'group', 'aria-label': 'Save this line first?' }, h('b', null, 'Save this line first?'),
+        inkButton('Save', () => box.answer('save'), 'ink-main'), inkButton('Don’t save', () => box.answer('drop')), inkButton('Keep writing', () => box.answer('')));
+      box.answer = (how) => { box.remove(); acts.hidden = false; resolve(how); };
+      acts.hidden = true;
+      acts.before(box);
+      li.scrollIntoView({ block: 'nearest' });
+      box.querySelector('button').focus({ preventScroll: true });
     });
+    li.place = (i) => {
+      num.textContent = i < 0 ? '' : i + 1;
+      // Disabled under the keyboard it would drop the focus.
+      for (const [b, off] of [[up, i === 0], [down, i === list.length - 1]]) b.setAttribute('aria-disabled', String(off));
+      paint();
+      drawAbout();
+    };
+    const line = attachAdvice(li, rule);
     wrap.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
       e.preventDefault();
-      closeLine();
+      save_();
     });
-    wrap.addEventListener('input', () => { room(); fit(words); });
+    wrap.addEventListener('input', () => { room(); fit(words); paint(); line.words(joined() || rule.text); pairs.refresh(); });
     room();
-    return wrap;
-  };
-
-  const openRow = (rule) => {
-    const wrap = editor(rule);
-    const up = inkButton('Up', () => move(rule, list.indexOf(rule) - 1));
-    const down = inkButton('Down', () => move(rule, list.indexOf(rule) + 1));
-    const check = inkButton('Check filed ones too', () => askFiled(asking, { rules: [wrap.value] }, { at: slot }), 'check-filed');
-    const num = h('span', { class: 'num' });
-    const li = h('li', { class: ['sb-line', 'open'] }, num, h('div', { class: 'ink-box' }, wrap, h('div', { class: 'under-line' }),
-      h('div', { class: 'ink-acts' }, inkButton('Done', closeLine), up, down, check, inkButton('Delete', () => remove(rule, wrap.value), 'out'))));
-    li.place = (i) => {
-      num.textContent = i + 1;
-      // Disabled under the keyboard it would drop the focus.
-      for (const [b, off] of [[up, i === 0], [down, i === list.length - 1]]) b.setAttribute('aria-disabled', String(off));
-      check.hidden = !canCheck(rule);
-    };
-    const line = attachAdvice(li, rule);
-    wrap.addEventListener('input', () => { line.words(wrap.value); pairs.refresh(); });
     li.line = line;
     return li;
   };
@@ -428,13 +491,14 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
       return openNode;
     }
     const { name, rest } = split(rule.text);
-    const b = h('b', null, name || 'Note');
-    const span = h('span', null, rest);
+    // Without a heading its own words are what is written large.
+    const b = h('b', { class: !name && 'whole' }, name || rest);
+    const span = name && h('span', null, rest);
     const li = h('li', { class: 'sb-line' }, h('span', { class: 'num' }, i + 1), h('div', { class: 'ink-box' },
       h('button', { type: 'button', class: 'ink', onclick: () => openLine(rule) }, h('span', { class: 'vh' }, `Change line ${i + 1}: `), b, span),
       h('div', { class: 'under-line' })),
       h('span', { class: 'grip', 'aria-hidden': 'true', title: 'Drag to move' }, gripDots()));
-    rowOf.set(rule, { el: li, words: [b, span], line: attachAdvice(li, rule) });
+    rowOf.set(rule, { el: li, words: [b, span].filter(Boolean), line: attachAdvice(li, rule) });
     return li;
   };
 
@@ -443,25 +507,38 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   const drawFoot = () => {
     const room = max - list.length;
     const lost = missing();
+    const suggested = ideas?.().includes('British English');
     const at = foot.contains(document.activeElement) && document.activeElement.textContent;
     foot.replaceChildren(
       ...(!list.length ? [h('p', { class: 'struck' }, 'None yet. The AI files documents by its own judgement.')] : []),
-      ...deleted.filter((g) => !list.includes(g.line)).map((g) => h('p', { class: 'struck' }, `“${split(g.text).name || 'Note'}” is off the sheet. `, inkButton('Put it back', () => putBack([g]), 'put-it-back'))),
+      ...(suggested && room ? [h('p', { class: 'struck' }, 'An idea: always write in British English. ', inkButton('Add this', () => idea('British English')))] : []),
       ...(lost.length ? [h('div', { class: 'struck' }, puttingBack
-        ? [h('p', null, 'Archive’s own that are not on your sheet:'), h('div', { class: 'ink-acts' },
-          lost.map((d) => inkButton(`+ ${split(d).name || d}`, () => putBack([{ line: {}, text: d }]))),
-          lost.length > 1 && lost.length <= room && inkButton(`All ${lost.length}`, () => putBack(lost.map((d) => ({ line: {}, text: d }))))),
-        room < 1 && h('p', null, `You have all ${max}. Delete one to put one back.`)]
-        : inkButton('Put back one of Archive’s own', () => { puttingBack = true; drawFoot(); foot.querySelector('.ink-acts button')?.focus({ preventScroll: true }); }))] : []));
+        ? [h('p', null, room < 1 ? `You have all ${max}. Delete one to put one back.` : 'Archive’s own wording. One you put back goes to the bottom, so your lines win over it.'),
+          h('ul', { class: 'own' }, lost.map((d) => h('li', null, h('div', null, h('b', null, split(d).name || called(d)), h('p', { title: split(d).rest }, split(d).rest)),
+            room > 0 && h('button', { type: 'button', 'aria-label': `Put back ${split(d).name || d}`, onclick: () => putBack([{ line: {}, text: d }]) }, 'Put back')))),
+          h('div', { class: 'ink-acts' }, lost.length > 1 && lost.length <= room && inkButton(`Put back all ${lost.length}`, () => putBack(lost.map((d) => ({ line: {}, text: d })))), inkButton('Hide these', () => { puttingBack = false; drawFoot(); }))]
+        : [`Archive came with ${defaults.length} instructions. ${lost.length === 1 ? 'One of them is' : `${lost.length} of them are`} not here, or reworded. `,
+          inkButton(lost.length === 1 ? 'Show it' : 'Show them', () => { puttingBack = true; drawFoot(); foot.querySelector('.own button')?.focus({ preventScroll: true }); })])] : []));
     if (at) [...foot.querySelectorAll('button')].find((x) => x.textContent === at)?.focus({ preventScroll: true });
   };
 
   function draw() {
     const active = document.activeElement;
-    const [near] = active?.matches('button.ink') ? [...rowOf].find(([, x]) => x.el.contains(active)) || [] : [];
+    const [near] = active?.matches('button.ink') ? [...rowOf].find(([, x]) => x.el?.contains(active)) || [] : [];
+    // A line somebody else has taken off keeps its row while it holds typed words.
+    const orphan = open && !list.includes(open) ? drawn.findIndex(([line]) => line === open) : -1;
     const nodes = list.map((r, i) => row(r, i));
+    // Each line taken off leaves its way back in its place.
+    const gone = deleted.filter((g) => !list.includes(g.line)).map((g) => [placeOf(list, g), h('li', { class: 'sb-gone' }, h('span', null, `“${called(g.text)}” is off the sheet. `, inkButton('Put it back', () => putBack([g]), 'put-it-back'))), g]);
+    for (const [, node, g] of gone) rowOf.set(g, node);
+    for (const [at, node] of [...gone].sort((a, b) => b[0] - a[0])) nodes.splice(at, 0, node);
     drawn = list.map((r) => [r, r.text]);
-    for (const [key] of rowOf) if (!list.includes(key)) rowOf.delete(key);
+    if (orphan >= 0) {
+      nodes.splice(orphan, 0, openNode);
+      drawn.splice(orphan, 0, [open, open.text]);
+      openNode.place(-1);
+    }
+    for (const [key] of rowOf) if (key !== open && !list.includes(key) && !gone.some(([, , g]) => g === key)) rowOf.delete(key);
     // The line being written is never taken off the page, which would take the keyboard from it.
     const kept = openNode && openNode.parentNode === ol && nodes.includes(openNode) ? openNode : null;
     if (kept) {
@@ -472,7 +549,12 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     } else ol.replaceChildren(...nodes);
     if (kept?.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
     else if (near && near !== open) rowOf.get(near)?.el.querySelector('.ink').focus({ preventScroll: true });
-    headCount.textContent = list.length > WARNED_FROM ? `${list.length} of ${max} · the higher line wins` : 'The higher line wins';
+    headCount.textContent = `Where two disagree, the higher line wins.${list.length > WARNED_FROM ? ` ${list.length} of ${max} used.` : ''}`;
+    ol.classList.toggle('tight', list.length > ROOMY);
+    ol.classList.toggle('full', full);
+    more.setAttribute('aria-pressed', String(full));
+    more.textContent = full ? 'Show less' : 'Show all words';
+    more.hidden = !list.length;
     openNode?.querySelectorAll('textarea').forEach(fit);
     pairs.refresh();
     drawFoot();
@@ -508,6 +590,10 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
   if (wanted) openLine(wanted, false).then(() => queueMicrotask(() => { sized(); openNode?.scrollIntoView({ block: 'center' }); }));
 
   return {
+    open: (id) => { const rule = list.find((x) => x.id === id); if (rule && rule !== open) openLine(rule); },
+    // The details have been read, or read anew: the open line may be about one.
+    detailsChanged: () => openNode?.place(list.indexOf(open)),
+    foot: () => drawFoot(),
     held: () => ({ version: held('rules').version, stored: held('rules').rules.length, texts: texts(), unsaved: false }),
     // An instruction the line on top has stored: the server's own list, which it put at the top.
     added: () => {

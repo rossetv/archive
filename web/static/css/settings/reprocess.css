@@ -81,10 +81,27 @@
 .rp-page .rp-foot > .undo-all { order: -1; margin-right: 0; }
 .rp-page .rp-sure.asked.offer { display: grid; padding: 0; border-radius: 0; background: none; flex-basis: 100%; gap: var(--space-10); font-size: var(--font-size-callout); line-height: 20px; }
 
-/* What is asked from a line of the sheet stands above the paper, in line with it. */
-.rp.rp-offer:is(:where(.p-filing .sheet-box) > *), .rp-q.asked:is(:where(.p-filing .sheet-box) > *) { margin: 18px var(--space-12) 0 36px; }
-@media (width < 900px) {
-  .rp.rp-offer:is(:where(.p-filing .sheet-box) > *), .rp-q.asked:is(:where(.p-filing .sheet-box) > *) { margin: var(--space-16) var(--space-16) 0; }
+/* In the band over Filing's two columns: words on the left, what can be pressed on the right, in as few rows as fit. */
+.p-filing .filed-box .rp-jobs { gap: var(--space-8); }
+.p-filing .filed-box :is(.rp-job, .rp-offer):not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-6) var(--space-16); padding: var(--space-8) var(--space-16); }
+/* What is over is news, not a question: no wash. */
+.p-filing .filed-box .rp-job.done { background: var(--colour-fill); }
+/* While something is asked, what was over before it waits. */
+.p-filing .filed-box:has(> .rp-offer:not([hidden]), > .asked) .rp-job.done, .p-filing .tell-box:has(.proposal-host:not(:empty)) + .filed-box .rp-job.done { display: none; }
+.p-filing .filed-box .rp-head { display: contents; }
+.p-filing .filed-box .rp-head b { display: inline; }
+.p-filing .filed-box .rp-head b::after { content: '.'; }
+.p-filing .filed-box :is(.rp-head p, .rp-offer > p) { flex: 1 1 320px; padding-block: var(--space-6); }
+.p-filing .filed-box .rp-job > .acts { order: 1; }
+.p-filing .filed-box .rp-close { order: 2; margin: 0 -10px 0 -8px; }
+.p-filing .filed-box .bar-line { order: 3; flex: 1 0 100%; }
+.p-filing .filed-box .rp-more { order: 4; flex: 1 0 100%; padding-bottom: var(--space-4); }
+.p-filing .filed-box .rp-offer .rp-cost { order: 3; flex: 1 0 100%; }
+.p-filing .filed-box .rp-offer .rp-none { display: none; }
+@media (width < 700px) {
+  .p-filing .filed-box .rp-head p { flex: 1 1 70%; }
+  .p-filing .filed-box .rp-close { order: 1; align-self: flex-start; }
+  .p-filing .filed-box .rp-job > .acts { order: 2; }
 }
 
 /* The drawing's small buttons and capital on the list of what changed. */

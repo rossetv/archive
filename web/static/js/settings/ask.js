@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { api, busy, session, PERSON, SAVE_LIMIT } from '../api.js';
 import { KINDS, kindWords } from '../attributes.js';
 import { say } from './ui.js';
-import { diff } from './clash.js';
+import { diff } from './diff.js';
 import { held, post, read } from './save.js';
 import { which, start, offer } from './reprocess.js';
 
@@ -12,7 +12,6 @@ import { which, start, offer } from './reprocess.js';
 const IDEAS = [
   ['British English', 'Always write in British English', /british english/i],
   ['Country of issue', 'I want all documents to have an attribute with their country of issue', /country of issue/i],
-  ['Scanned or digital', 'I want all documents to be classified whether they’re a digital born document, or scanned document', /scanned or digital|digital[- ]born/i],
 ];
 const MOST_INSTRUCTIONS = 40;
 // Longer than the server gives the AI.
@@ -22,6 +21,8 @@ const LIMIT = { timeout: SAVE_LIMIT };
 // What was typed outlives the page, for the person who typed it.
 const KEPT = 'archive-ask';
 const WORDS = 'Tell Archive how to file, in your own words';
+// An example says more than the name of the field does.
+const EXAMPLE = 'Tell Archive how to file, such as “School letters start with the school year”';
 const WORKING = 'Working out what to add…';
 const ALL_FULL = 'You have all 40 instructions. Delete one to add this.';
 const CHANGED = 'Your instructions changed while you were here, so this press added nothing. Press again to add it.';
@@ -84,7 +85,7 @@ export function firstLook(el) {
   return looks.get(el);
 }
 
-export function askLine(el, p, { instructions, added, attributesChanged }) {
+export function askLine(el, p, { instructions, added, attributesChanged, ideasChanged }) {
   const ctx = p.ctx;
   let turn = 0;
   // What stands under the line: '', 'working', 'question', 'card', 'cant', 'failed' or 'refused'.
@@ -102,7 +103,7 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
   let fromIdea = false;
 
   const field = h('input', {
-    class: 'field', type: 'text', maxlength: 1000, autocomplete: 'off', 'aria-label': WORDS, placeholder: WORDS,
+    class: 'field', type: 'text', maxlength: 1000, autocomplete: 'off', 'aria-label': WORDS, placeholder: matchMedia('(width < 700px)').matches ? 'Tell Archive how to file' : EXAMPLE,
     oninput: () => { fromIdea = false; keep(field.value); moved(); },
     onkeydown: (e) => { if (e.key === 'Enter' && e.isComposing) e.preventDefault(); },
   });
@@ -137,7 +138,7 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
     paint();
   }
   const clear = () => { keep(''); field.value = ''; drop(); paint(); p.clean(el); };
-  const back = () => { drop(); paint(); field.focus(); };
+  const back = () => { if (fromIdea && !touchedCard) { keep(''); field.value = ''; } drop(); paint(); field.focus(); };
   const show = (now, ...nodes) => {
     const at = el.contains(document.activeElement);
     state = now;
@@ -149,18 +150,17 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
 
   const button = (label, press, kind = 'small ghost') => h('button', { type: 'button', class: `btn ${kind}`, onclick: press }, label);
   const writtenButton = (label = 'Add it as written', kind) => button(label, (e) => busy(e.currentTarget, asWritten), kind);
-  const idea = ([label, words]) => h('button', {
-    type: 'button', class: 'chip small',
-    onclick: () => {
-      field.value = words;
-      fromIdea = true;
-      keep(words);
-      // A card that was typed into stays, and says how to be rid of it.
-      if (touchedCard) { paint(); field.focus(); return; }
-      drop();
-      request();
-    },
-  }, label);
+  const idea = (label) => {
+    const [, words] = IDEAS.find(([name]) => name === label);
+    field.value = words;
+    fromIdea = true;
+    keep(words);
+    field.focus({ preventScroll: true });
+    // A card that was typed into stays, and says how to be rid of it.
+    if (touchedCard) { paint(); return; }
+    drop();
+    request();
+  };
 
   // The ideas the sheet has not got, as it is now.
   const spare = () => {
@@ -168,18 +168,20 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
     return IDEAS.filter(([, , said]) => !texts.some((t) => said.test(t)));
   };
   let offered = '';
+  // An idea takes the field, so none is given out while words somebody typed are in it.
+  const free = () => (noAI || (field.value.trim() && !fromIdea) ? [] : spare().map(([label]) => label));
 
   function paint() {
     const text = field.value.trim();
-    const ideas = spare();
-    offered = String(ideas);
+    const was = offered;
+    offered = String([noAI, ...free()]);
+    if (was !== offered) ideasChanged?.();
     go.setAttribute('aria-label', noAI ? 'Add this instruction' : 'Suggest');
     go.replaceChildren(icon(noAI ? 'plus' : 'sparkle', 's'));
     // Where nothing under the line offers it already.
     const idle = !state || state === 'refused';
-    // With nothing typed, ideas to start from; with something typed and nothing standing for it, the way to add it as it is.
     let beside = [];
-    if (!noAI) beside = text && idle ? [writtenButton('Add as written', 'small')] : ideas.map(idea);
+    if (!noAI) beside = text && idle ? [writtenButton('Add as written', 'small')] : [];
     side.replaceChildren(...beside);
     side.hidden = !beside.length;
     let said = [];
@@ -641,10 +643,13 @@ export function askLine(el, p, { instructions, added, attributesChanged }) {
 
   // Called when the instructions change, and with the new list when the details do.
   return {
+    // Ideas stand where what they add will stand: a detail's among the details, an instruction's under the sheet.
+    ideas: free,
+    idea,
     listsChanged: (attributes) => {
       recheck?.(attributes);
       // Drawn anew only for another choice of ideas, or one the keyboard rests on would drop it.
-      if (String(spare()) !== offered) paint();
+      if (String([noAI, ...free()]) !== offered) paint();
     },
   };
 }

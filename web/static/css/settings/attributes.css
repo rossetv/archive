@@ -1,25 +1,40 @@
 /* Filing's card: what the AI notes on each document. */
-.p-filing .card-of, .p-filing .sb-noted, .p-filing .sb-could { display: flex; flex-direction: column; gap: 22px; }
-/* No runs, no gap. */
-.p-filing .card-of > .runs:not(:has(> :not([hidden]))) { display: none; }
-.p-filing .sb-offers { display: grid; gap: 22px; }
+.p-filing .card-of { display: flex; flex-direction: column; gap: var(--space-32); }
+.p-filing .sb-noted, .p-filing .sb-could { display: flex; flex-direction: column; gap: var(--space-14); }
+.p-filing .side-head + .hint { margin-top: -10px; }
 .p-filing .sb-offers:not(:has(> :not([hidden]))) { display: none; }
-.p-filing .index-card > div { position: relative; display: flex; align-items: center; gap: var(--space-12); height: 46px; border-top: 1px solid var(--colour-line); }
-.p-filing .index-card > div:first-child { border-top: 0; }
+.p-filing .index-cap { display: flex; gap: var(--space-12); padding-bottom: var(--space-6); color: var(--colour-text-tertiary); font-size: var(--font-size-caption); line-height: 16px; }
+.p-filing .index-cap span:first-child { flex: none; width: 112px; }
+.p-filing .index-card > div { position: relative; display: flex; align-items: center; gap: var(--space-12); height: 40px; border-top: 1px solid var(--colour-line); }
 .p-filing .index-card .sb-open { position: absolute; inset: 1px calc(var(--space-12) * -1); border-radius: 10px; pointer-events: auto; }
 .p-filing .index-card .sb-open:hover { background: var(--colour-fill-hover); }
-.p-filing .index-card dt { display: flex; flex: none; align-items: center; gap: var(--space-8); width: 112px; color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
-.p-filing .index-card dt .cut { max-width: 88px; }
-.p-filing .index-card dt .dot { flex: none; }
-.p-filing .index-card dd { flex: 1; min-width: 0; font-weight: var(--font-weight-medium); }
-.p-filing .index-card dd.sb-none { color: var(--colour-text-tertiary); font-weight: var(--font-weight-regular); }
-.p-filing .index-card small { max-width: 40%; color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); }
+.p-filing .index-card dt { flex: none; width: 112px; font-weight: var(--font-weight-medium); }
+.p-filing .index-card dd { flex: 1; min-width: 0; color: var(--colour-text-secondary); font-size: var(--font-size-callout); }
+.p-filing .index-card dd.sb-none { color: var(--colour-text-tertiary); }
+.p-filing .index-card small { flex: none; max-width: 45%; color: var(--colour-text-tertiary); font-size: var(--font-size-footnote); }
+.p-filing .index-card .sb-verdict { display: inline-flex; align-items: center; gap: var(--space-6); color: var(--colour-accent); }
+.p-filing .index-card .sb-verdict.bad { color: var(--colour-bad); }
+/* What can be turned on, each with what it is for. */
+.p-filing .sb-options { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); }
+.p-filing .sb-option { display: flex; align-items: flex-start; gap: var(--space-8); min-width: 0; padding: var(--space-10) var(--space-12); border-radius: var(--radius-row); background: var(--colour-fill); text-align: left; transition: background-color var(--duration-quick) var(--easing-out); }
+.p-filing .sb-option .i { flex: none; margin-top: var(--space-2); color: var(--colour-accent); }
+.p-filing .sb-option > span { min-width: 0; }
+.p-filing .sb-option b { display: block; font-size: var(--font-size-callout); font-weight: var(--font-weight-medium); line-height: 20px; }
+.p-filing .sb-option small { display: block; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 17px; }
+.p-filing .sb-option:disabled { opacity: var(--opacity-disabled); }
+@media (hover: hover) { .p-filing .sb-option:not(:disabled):hover { background: var(--colour-fill-pressed); } }
 .p-filing .index-card .i { flex: none; color: var(--colour-text-tertiary); }
 /* The row is one button: what stands on it lets the press through. */
-.p-filing .index-card :is(dt, dd, small, .i) { pointer-events: none; }
+.p-filing .index-card :is(dt, dd, small, .i) { position: relative; pointer-events: none; }
 .p-filing .sb-off .sb-words { margin-right: var(--space-12); }
 /* What the AI thinks of a new one's rule; it takes no room while there is nothing to say. */
 .p-filing .sb-make-check { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-8); justify-items: start; }
 .p-filing .sb-make-check:not(:has(.adv-line, .btn:not([hidden]))) { display: none; }
 .p-filing .sb-make-check > div:first-child { justify-self: stretch; min-width: 0; }
 @media (pointer: coarse) { .p-filing .index-card > div { height: 50px; } }
+@media (width < 700px) {
+  .p-filing .sb-options { grid-template-columns: 1fr; }
+  /* Beside a verdict there is no room for where it applies, which its own page says. */
+  .p-filing .index-card small:has(+ .sb-verdict) { display: none; }
+  .p-filing .index-card dt, .p-filing .index-cap span:first-child { width: 92px; }
+}

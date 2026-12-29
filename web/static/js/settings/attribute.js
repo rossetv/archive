@@ -9,6 +9,7 @@ import { ask, dismiss, offer, strips } from './reprocess.js';
 import { advice, attributeRule, noteSaved } from './advice.js';
 import { deleteAttribute, seesTrash, senderWord, unnamed } from './attribute-delete.js';
 import { values } from './values.js';
+import { lineAbout, unheaded } from './subject.js';
 import { dialog, submitter, notice } from './ui.js';
 
 const LISTED = ['one', 'several', 'id'];
@@ -18,7 +19,7 @@ const NO_ROWS = ['sender', 'type', 'person', 'tag', 'note'];
 const count = (n) => n.toLocaleString('en-GB');
 const docs = (n) => `${count(n)} ${n === 1 ? 'document' : 'documents'}`;
 
-export async function detailPage(side, p, key, { changed }) {
+export async function detailPage(side, p, key, { changed, openLine }) {
   const resource = `attribute/${key}`;
   const [all, cols] = await Promise.all([read('attributes'), read('collections')
     // As on the board: the usual one first, then those with most documents.
@@ -90,24 +91,6 @@ export async function detailPage(side, p, key, { changed }) {
     used.disabled = !a.on && all.on >= all.most;
     off.hidden = a.on;
   };
-  // What each field held when it was last saved, and what is on its way there.
-  let named = name.value;
-  let naming;
-  p.words(name, resource, (copy, text) => { naming = text; copy.name = text; }, (now) => {
-    named = naming;
-    if (!here() || now.name === a.name) return;
-    take(now);
-    name.title = now.name;
-    paintHead();
-    list?.renamed();
-    // Its name is part of what the AI checks, so the rule is checked again.
-    if (!a.by_archive) {
-      noteSaved(attributeRule(a), [], [a.rule]);
-      draw();
-    }
-    ctx.refreshMe().then(changed, () => {});
-  });
-
   const turn = (on) => {
     const show = () => used.set(a.on);
     return choose({ on }, (copy) => { copy.on = on; }, {
@@ -139,37 +122,97 @@ export async function detailPage(side, p, key, { changed }) {
     advisor = advice(attributeRule(a), undefined, 'rule', { flat: true });
     line = advisor.attach(advised, rule.value, (rewrite) => {
       rule.value = rewrite;
-      rule.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      paintTyped();
+      keepTyped();
     });
     const held = a.advice;
     if (held?.verdict === 'works' && !held.due && !held.failed) advisor.accept(a.rule.trim());
     advisor.load();
   };
-  rule.addEventListener('input', () => { line.words(rule.value); paintFoot(); });
-  let typed = rule.value;
-  let typing;
 
-  if (!a.by_archive) {
-    p.words(rule, resource, (copy, text) => {
-      if (copy.rule !== seen) throw Object.assign(new Error('The rule changed.'), { stale: true });
-      typing = text;
-      copy.rule = text.replace(/\s*\n\s*/g, ' ');
-    }, (now) => {
-      if (!here()) return;
-      const was = seen;
-      typed = typing;
-      seen = now.rule;
-      take(now);
-      paintFoot();
-      if (now.rule === was) return;
-      noteSaved(attributeRule(a), [was], [a.rule]);
-      draw();
-      ctx.refreshMe().then(changed, () => {});
-      // A run over this attribute stops with the save, and its row makes the offer.
-      if (running) dismiss(key);
-      else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
+  // What is typed, the name and the rule, holds only once Save is pressed. What is pressed is saved at once.
+  const oneLine = (text) => text.replace(/\s*\n\s*/g, ' ').trim();
+  const changedName = () => name.value.trim() !== a.name;
+  const changedRule = () => !a.by_archive && oneLine(rule.value) !== oneLine(seen);
+  let saving = false;
+  const keepIt = button('Save', () => keepTyped(), 'primary small');
+  const dropIt = button('Cancel', () => {
+    name.value = a.name;
+    rule.value = seen;
+    p.clean(side);
+    paintTyped();
+    line?.words(rule.value);
+    (a.by_archive ? name : rule).focus({ preventScroll: true });
+  }, 'ghost small');
+  const pending = h('p', { class: 'hint', role: 'status' });
+  const typedBar = h('div', { class: 'sb-typed', hidden: true }, pending, h('div', { class: 'acts' }, keepIt, dropIt));
+  const paintTyped = () => {
+    const [n, r] = [changedName(), changedRule()];
+    const empty = !name.value.trim() ? 'It needs a name.' : r && !rule.value.trim() ? 'It needs a rule, so that the AI knows what to look for.' : '';
+    typedBar.hidden = !n && !r;
+    keepIt.disabled = saving || Boolean(empty);
+    pending.textContent = typedBar.hidden ? '' : empty || `Not saved yet: the old ${n && r ? 'name and rule hold' : n ? 'name holds' : 'rule holds'} until you press Save.`;
+    paintFoot();
+  };
+  const keepTyped = () => busy(keepIt, async () => {
+    const [n, r] = [changedName(), changedRule()];
+    if ((!n && !r) || keepIt.disabled) return;
+    const was = seen;
+    const sent = [name.value, rule.value];
+    saving = true;
+    await saveNow(p, resource, (copy) => {
+      if (r && copy.rule !== seen) throw Object.assign(new Error('The rule changed.'), { stale: true });
+      if (n) copy.name = name.value.trim();
+      if (r) copy.rule = oneLine(rule.value);
+    }, {
+      at: typedBar,
+      done: async (now) => {
+        if (!here()) { await changed(); return; }
+        seen = now.rule;
+        take(now);
+        name.title = now.name;
+        // What was typed on while this was on its way stays, and is not saved yet.
+        if (name.value === sent[0]) { name.value = now.name; p.clean(name); }
+        if (!a.by_archive && rule.value === sent[1]) { rule.value = now.rule; p.clean(rule); }
+        saving = false;
+        paintHead();
+        paintTyped();
+        if (n) { list?.renamed(); paintAbove(); }
+        // Its name is part of what the AI checks, so either is checked again, once.
+        if (!a.by_archive) { noteSaved(attributeRule(a), [], [a.rule]); draw(); }
+        ctx.refreshMe().then(changed, () => {});
+        if (now.rule === was) return;
+        // A run over this attribute stops with the save, and its row makes the offer.
+        if (running) dismiss(key);
+        else if (a.on) offer(ctx, { subject: { key, way: 'redo' }, documents: all.filed, name: a.name, at: anchor });
+      },
+    });
+    saving = false;
+    if (here()) paintTyped();
+  });
+  for (const f of [name, rule]) {
+    f.addEventListener('input', paintTyped);
+    f.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing || (f === rule && e.shiftKey)) return;
+      e.preventDefault();
+      if (!e.repeat) keepTyped();
     });
   }
+  rule.addEventListener('input', () => line.words(rule.value));
+
+  // An instruction about the same thing stands with the rule it wins over, or nobody would know why the rule is not followed.
+  const above = h('div', { class: 'sb-above' });
+  const paintAbove = () => {
+    const sheet = held('rules')?.rules || [];
+    const at = a.by_archive ? -1 : lineAbout(sheet, a.name);
+    above.hidden = at < 0;
+    above.replaceChildren(...(at < 0 ? [] : [
+      h('p', null, h('b', null, `Line ${at + 1} on your sheet is about ${a.name} too.`), ' Where it says otherwise, it wins over this rule.'),
+      h('blockquote', null, unheaded(sheet[at].text)),
+      button(`Open line ${at + 1}`, async () => { if (!matchMedia('(width < 900px)').matches || await p.back()) openLine(sheet[at].id); }, 'small ghost')]));
+  };
+  side.sheetChanged = paintAbove;
+  paintAbove();
 
   /* ---------- the settings under it ---------- */
 
@@ -263,7 +306,7 @@ export async function detailPage(side, p, key, { changed }) {
     fill.textContent = !a.rule_edited ? 'Fill in older documents'
       : !counted ? 'Check filed ones too' : `Check the ${count(all.filed)} filed ${all.filed === 1 ? 'one' : 'ones'} too`;
     // A stopped run's row may offer the same, and one such button is enough.
-    fill.hidden = !a.on || running || (counted && !all.filed) || rule.value.trim() !== typed.trim() || Boolean(jobs.querySelector('[data-k$="-check"]'));
+    fill.hidden = !a.on || running || (counted && !all.filed) || changedRule() || Boolean(jobs.querySelector('[data-k$="-check"]'));
     older.hidden = !a.rule_edited || !a.on || running || (counted && !all.filed);
     merge.hidden = !(full && !a.by_archive && targets().length);
     remove.hidden = !full;
@@ -283,8 +326,7 @@ export async function detailPage(side, p, key, { changed }) {
     dismiss(key);
     p.changed('filing');
     // What is typed is dropped with it, so that leaving asks nothing and saves nothing.
-    name.value = named;
-    rule.value = typed;
+    p.clean(side);
     await p.back();
     await changed();
   };
@@ -374,7 +416,7 @@ export async function detailPage(side, p, key, { changed }) {
     h('div', { class: 'side-head' }, h('div', null, name, sub), used),
     off,
     jobs,
-    a.by_archive ? own() : h('div', { class: 'sb-rule-box' }, labelled('What to write here', rule), advised),
+    a.by_archive ? h('div', { class: 'sb-rule-box' }, typedBar, own()) : h('div', { class: 'sb-rule-box' }, labelled('What to write here', rule), typedBar, advised, above),
     offers,
     h('div', { class: 'sb-pairs' },
       !a.by_archive && h('div', { class: 'sb-pair' }, h('span', null, 'When it isn’t sure'), unsure),

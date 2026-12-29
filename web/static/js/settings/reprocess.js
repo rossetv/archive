@@ -560,7 +560,7 @@ function words(run, extra) {
 
 // The live rows, newest first, for one attribute or for all. onEdit(run) names what to check after an
 // instruction was changed under a run; onChange(runs) follows every look.
-export function strips(ctx, { key, onEdit, onChange } = {}) {
+export function strips(ctx, { key, except, onEdit, onChange } = {}) {
   styles();
   const el = h('div', { class: 'rp rp-jobs', hidden: true });
   let runs = [];
@@ -638,7 +638,7 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     // With all attributes' runs together, of the ended ones only the press that ended last: the rest are in Activity.
     const newest = !key && live.filter((r) => !going(r)).sort((a, b) => b.ended_at.localeCompare(a.ended_at))[0];
     const listed = key ? live : live.filter((r) => going(r) || r.id === newest.id || newest.together.includes(r.id));
-    const shown = listed.filter((r) => !hidden.has(r.id) || (key && takeable(r)));
+    const shown = listed.filter((r) => !(r.key && r.key === except?.())).filter((r) => !hidden.has(r.id) || (key && takeable(r)));
     const next = JSON.stringify([shown, [...undone]]);
     if (next === drawn) return;
     drawn = next;
@@ -711,6 +711,8 @@ export function strips(ctx, { key, onEdit, onChange } = {}) {
     document.removeEventListener('visibilitychange', seen);
   });
   load();
+  // Drawn anew once a detail's own page, which shows its runs itself, is turned to or away from.
+  el.look = () => { drawn = ''; draw(); };
   return el;
 }
 

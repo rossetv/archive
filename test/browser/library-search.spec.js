@@ -167,6 +167,25 @@ test('an answer to older words that comes late does not take the place of the ne
   await expect(page).toHaveURL(/q=insurance/);
 });
 
+test('a name nothing has is said, whether what is shown was read as a kind of paper or comes close in meaning', async ({ page }) => {
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents: [] } }));
+  const box = await open(page);
+  await box.fill('Priyanka insurance');
+  await expect(heading(page)).toHaveText('Insurance');
+  await expect(line(page)).toContainText('No page says “Priyanka”. Showing Insurance.');
+  await page.reload();
+  await expect(line(page)).toContainText('No page says “Priyanka”.');
+  await chip(page, 'Insurance').click();
+  await expect(page.locator('.l-open')).toBeHidden();
+
+  const { documents } = await (await page.request.get('/api/documents?limit=1')).json();
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents } }));
+  await (await searchBox(page)).fill('Priyanka policy');
+  await expect(line(page)).toContainText('No page says “Priyanka”. These come close in meaning');
+  await (await searchBox(page)).fill('"Priyanka Example"');
+  await expect(line(page)).toContainText('No page says “Priyanka Example”. These come close in meaning');
+});
+
 test('words in quotes are looked for as a phrase, and shown in one pair', async ({ page }) => {
   await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents: [] } }));
   const box = await open(page);
@@ -176,6 +195,8 @@ test('words in quotes are looked for as a phrase, and shown in one pair', async 
   expect(narrow).toBeLessThan(await total(page, 'boiler service'));
   await expect(count(page)).toHaveText(new RegExp(`^found in ${narrow} papers?$`));
   await expect(finds(page).locator('mark').first()).toHaveText(/^boiler service$/i);
+  await box.fill('“boiler service” 2025x');
+  await expect(line(page)).toContainText('No page says “2025x”. Showing “boiler service”.');
 });
 
 test.describe('for somebody who sees one collection', () => {

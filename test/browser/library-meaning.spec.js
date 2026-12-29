@@ -60,7 +60,7 @@ test('words no page has together come close in meaning, quoted, and are kept for
   await expect(close(page).first()).toContainText('Home insurance renewal');
   await expect(close(page).first()).toContainText('“Home emergency cover includes the boiler, plumbing and drains');
   await expect(page.locator('.l-find-lab')).toContainText(/^Close in meaning\d+$/);
-  await expect(line(page)).toContainText('No page has all of these words. These come close in meaning, with the passage that does.');
+  await expect(line(page)).toContainText('No page says “breaks”. These come close in meaning, with the passage that does.');
   await expect(page).toHaveURL(/close=1/);
 
   await toDocument(page, (await ids(close(page)))[0]);

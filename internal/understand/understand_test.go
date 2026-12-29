@@ -483,3 +483,34 @@ func TestWordsInQuotesAreReadAsOneThingToLookFor(t *testing.T) {
 	check(t, s, `Sam “terms of service 2025”`, `filters "“terms of service 2025”" person=Sam`)
 	check(t, s, `Sam and "Acme Energy letter"`, `filters "\"Acme Energy letter\"" person=Sam`)
 }
+
+func TestAWordThatNothingHasIsNamed(t *testing.T) {
+	for _, tt := range []struct {
+		typed, first string
+		missing      []string
+	}{
+		{"Priya payslip", `filters "" type=Payslip`, []string{"Priya"}},
+		{"Xu's payslip", `filters "" type=Payslip`, []string{"Xu"}},
+		{"Priya boiler", `words "boiler"`, []string{"Priya"}},
+		{"Priya payslip 2024", `filters "" type=Payslip year=2024`, []string{"Priya"}},
+		// Each is on some paper, only not together.
+		{"dishwasher payslip", `filters "" type=Payslip`, []string{}},
+		{"dishwasher salary 2024", `words "salary" year=2024`, []string{}},
+		{"payslip", `words "payslip"`, []string{}},
+		{`"net gain"`, "", []string{`"net gain"`}},
+	} {
+		s := home
+		s.docs = append(slices.Clone(home.docs), doc{"Soylent Foods Ltd", "Payslip", "Alex", "2024", "Net pay", ""})
+		got, err := Read(context.Background(), s, tt.typed, now, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first := ""
+		if len(got.Choices) > 0 {
+			first = show(got.Choices[0])
+		}
+		if first != tt.first || !slices.Equal(got.Missing, tt.missing) {
+			t.Errorf("%s: got %v, missing %q, want %s, %q", tt.typed, got.Choices, got.Missing, tt.first, tt.missing)
+		}
+	}
+}

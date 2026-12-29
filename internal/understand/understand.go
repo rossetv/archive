@@ -76,6 +76,8 @@ type Reading struct {
 	Choices []Choice `json:"readings"` // three at most, the likeliest first
 	Mended  []Mend   `json:"mended"`
 	Whole   bool     `json:"whole"` // false where no document has all the words
+	// Missing are the words typed that no document has, where none has them all.
+	Missing []string `json:"missing"`
 	// Ask is the text to ask by meaning: as typed, without the parts the first
 	// choice made filters. Empty where there is nothing to ask.
 	Ask string `json:"ask"`
@@ -110,7 +112,7 @@ func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning b
 	}
 	names, err := a.Names(ctx)
 	if err != nil {
-		return Reading{Choices: []Choice{}, Mended: []Mend{}, Whole: true}, err
+		return Reading{Choices: []Choice{}, Mended: []Mend{}, Missing: []string{}, Whole: true}, err
 	}
 	n := newNamer(slices.DeleteFunc(names, func(f Name) bool { return !r.leaves(f) }))
 	plain := r.fresh()
@@ -139,7 +141,7 @@ func finds(out Reading) bool {
 // read reads with value as the year, said by the words from to to.
 func (r *reader) read(n namer, value string, from, to int, meaning bool) (Reading, error) {
 	a, typed := r.a, r.typed
-	out := Reading{Choices: []Choice{}, Mended: []Mend{}, Whole: true}
+	out := Reading{Choices: []Choice{}, Mended: []Mend{}, Missing: []string{}, Whole: true}
 	if value != "" {
 		r.year = []Name{{Key: "year", Value: value, Name: value}}
 		r.said = [2]int{from, to}
@@ -298,7 +300,7 @@ func (r *reader) read(n namer, value string, from, to int, meaning bool) (Readin
 		err = r.others(n, filters, rest)
 	case len(r.kept) > 0:
 		out.Whole = false
-		err = r.apart(n, filters, sentence)
+		out.Missing, err = r.apart(n, filters, rest, sentence)
 	}
 	if err != nil {
 		return out, err
@@ -592,40 +594,56 @@ func (r *reader) others(n namer, filters []Name, rest []int) error {
 
 // apart are what can be offered where no document has all the words: the
 // filters alone, then each word on its own, the rarest first; of a single word,
-// the collections called so.
-func (r *reader) apart(n namer, filters []Name, sentence bool) error {
+// the collections called so. It gives the words of rest that no document has.
+func (r *reader) apart(n namer, filters []Name, rest []int, sentence bool) ([]string, error) {
+	missing := []string{}
 	if len(filters) > 0 {
 		if _, err := r.add(Filters, nil, slices.Concat(filters, r.year)); err != nil {
-			return err
+			return missing, err
 		}
 	}
 	if len(r.kept) == 1 {
 		// The other names a word could be are among the filters already.
 		names, err := r.matching(n, r.kept[0])
 		if err != nil {
-			return err
+			return missing, err
 		}
 		for _, name := range names {
 			if name.Key != "collection" || r.full() {
 				continue
 			}
 			if _, err := r.add(Filters, nil, append([]Name{name}, r.year...)); err != nil {
-				return err
+				return missing, err
 			}
 		}
-	}
-	if len(r.kept) < 2 {
-		return nil
 	}
 	total := map[int]int{}
 	var each []int
 	for _, i := range r.kept[:min(len(r.kept), maxWords)] {
-		if len([]rune(r.all[i].text)) < 3 || sentence && r.maybe[i] {
+		if sentence && r.maybe[i] {
 			continue
 		}
 		_, t, err := r.a.Find(r.ctx, r.as[i], r.year)
 		if err != nil {
-			return err
+			return missing, err
+		}
+		if t == 0 && r.year != nil {
+			// A word that other years have is not missing.
+			if _, t, err = r.a.Find(r.ctx, r.as[i], nil); err != nil {
+				return missing, err
+			}
+			if t > 0 {
+				continue
+			}
+		}
+		if t == 0 {
+			if slices.Contains(rest, i) {
+				missing = append(missing, strings.TrimSuffix(strings.TrimSuffix(r.as[i], "'s"), "’s"))
+			}
+			continue
+		}
+		if len([]rune(r.all[i].text)) < 3 {
+			continue
 		}
 		total[i] = t
 		each = append(each, i)
@@ -636,10 +654,10 @@ func (r *reader) apart(n namer, filters []Name, sentence bool) error {
 			break
 		}
 		if _, err := r.add(Words, []int{i}, r.year); err != nil {
-			return err
+			return missing, err
 		}
 	}
-	return nil
+	return missing, nil
 }
 
 // ask is what was typed without the parts c made filters, cut out by their

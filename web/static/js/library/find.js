@@ -150,7 +150,7 @@ function apply(choice, unheard = false) {
   S.q = choice ? choice.words : q;
   const mended = choice && choice.kind !== 'meaning' ? data.mended : null;
   S.note = mended?.length ? { mended: mended.map((m) => ({ ...m, as: became(m.to, filters) })) }
-    : choice?.kind === 'words' && !data.whole ? { only: S.q } : null;
+    : choice && !data.whole ? { missing: data.missing, only: choice.kind === 'meaning' ? null : { q: S.q, made: S.made } } : null;
   if (!S.q) leaveBest();
   if (T.read) T.read.at = scope();
   if (filterParams().toString() === before) {
@@ -324,7 +324,13 @@ export function found() {
 
 const joined = (parts, word) => parts.flatMap((part, i) => (i ? [i === parts.length - 1 ? ` ${word} ` : ', ', part] : [part]));
 
-// What was done to the words: one put right, one looked for where no page has them all, or all of them heard by
+// Said of the words that no page has together, naming up to three that none has at all.
+function lacking(missing) {
+  if (!missing?.length || missing.length > 3) return 'No page has all of these words.';
+  return `No page ${placed().length ? 'here ' : ''}says ${joined(missing.map(inQuotes), 'or').join('')}.`;
+}
+
+// What was done to the words: one put right, some looked for where no page has them all, or all of them heard by
 // meaning.
 function note() {
   const n = S.note;
@@ -332,16 +338,17 @@ function note() {
   const words = S.q.toLowerCase();
   const stands = ([k, v]) => S.made.some(([key, value]) => key === k && value === v);
   const mended = n?.mended?.filter((m) => words.includes(m.to.toLowerCase()) || m.as.some(stands)) || [];
-  const only = S.q && n?.only;
+  // Said until what was made of the words is changed by hand.
+  const only = n?.only && n.only.q === S.q && n.only.made.every(stands);
   if (!(only || mended.length || (near && !near.waiting))) return null;
   let said;
-  if (only) said = ['No page has all of these words. Showing ', h('strong', null, inQuotes(only)), '.'];
+  if (only) said = [`${lacking(n.missing)} Showing `, h('strong', null, S.q ? inQuotes(S.q) : understood()), '.'];
   else if (mended.length) {
     const from = mended.map((m) => `“${m.from}”`);
     said = ['No page says ', ...joined(from, 'or'), '. Showing ', ...joined(mended.map((m) => h('strong', null, `“${m.to}”`)), 'and'), '.'];
   } else {
     const quoted = near.documents.some((d) => d.match?.quote) ? ', with the passage that does' : '';
-    said = `${/\s/.test(S.q) ? 'No page has all of these words.' : `No page says ${inQuotes(S.q)}.`} These come close in meaning${quoted}.`;
+    said = `${n?.missing?.length || /\s/.test(S.q) ? lacking(n?.missing) : `No page says ${inQuotes(S.q)}.`} These come close in meaning${quoted}.`;
   }
   return h('p', { class: 'l-find-note' }, said);
 }

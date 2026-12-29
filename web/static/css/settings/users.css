@@ -30,6 +30,8 @@
 .p-users .big { overflow-wrap: anywhere; }
 /* An invited person's name cannot be changed, and stands as large as one that can. */
 .p-users .about .big.named { padding-block: 5px; font-size: var(--font-size-title-2); line-height: 30px; }
+.p-users .chip:disabled { pointer-events: none; }
+.p-users .chip:disabled:not(.on) { opacity: var(--opacity-disabled); }
 .p-users .sb-spot:empty { display: none; }
 .p-users .sb-what { display: grid; gap: var(--space-12); }
 

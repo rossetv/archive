@@ -144,6 +144,17 @@ test('an invite that opens nothing goes out only once that is agreed to', async 
   expect(invites.find((i) => i.email === 'bare@example.com').groups).toEqual([]);
 });
 
+test('what an invite gives cannot be pressed, and says why and what to do', async ({ page, standin, playwright }) => {
+  await as(playwright, standin, 'alex', async (api) => {
+    const g = await group(api, 'Waiting room');
+    await made(await api.post('/api/invites', { data: { name: 'Wendy', email: 'wendy@example.com', group_ids: [g.id] } }));
+  });
+  await page.goto('/#/settings/users');
+  await faceOf(page, 'Wendy').click();
+  await expect(chip(page, 'Waiting room')).toBeDisabled();
+  await expect(panel(page).locator('.about')).toContainText(/cancel it and invite them again/i);
+});
+
 test.describe('leaving a half-typed invite', () => {
   const asked = (page) => panel(page).getByRole('group', { name: 'Leave without saving?' });
   test.beforeEach(async ({ page }) => {
@@ -392,6 +403,10 @@ test.describe('for someone who may manage people and nothing else', () => {
     await expect(chip(page, admins.name)).toBeDisabled();
     await expect(panel(page).getByRole('button', { name: 'Remove' })).toHaveCount(0);
     await expect(panel(page).getByRole('textbox', { name: 'Name' })).toHaveCount(0);
+
+    await faceOf(page, 'Robin[^,]*').click();
+    await expect(chip(page, admins.name)).toBeDisabled();
+    await expect(panel(page).locator('.about')).toContainText('give more than you have');
 
     await faceOf(page, 'Dana').click();
     await expect(panel(page).locator('.about')).toContainText('only someone who has as much can renew or cancel it');

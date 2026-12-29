@@ -574,6 +574,10 @@ async function fill(p, arg) {
     type: 'button', class: ['chip', on && 'on'], 'aria-pressed': String(on), 'aria-label': g.name, disabled, onclick: press,
   }, on && icon('check', 's'), h('span', { class: 'cut' }, g.name));
 
+  // Why some of the chips cannot be pressed.
+  const tooMuch = (some) => some && h('p', { class: 'hint' }, 'The faded groups give more than you have, so only someone who has as much can give them.');
+  const notYours = () => Object.keys(CAN).some((k) => !ctx.can(k)) && h('p', { class: 'hint' }, 'You can’t give or take away what you aren’t allowed to do yourself.');
+
   // The list with x in it, or without.
   const withOne = (list, x, on) => (on ? (list.some((y) => y.id === x.id) ? list : [...list, x]) : list.filter((y) => y.id !== x.id));
 
@@ -656,6 +660,7 @@ async function fill(p, arg) {
           return chip(g, on, locked || (!on && beyond(g)), () => press(`user/${u.id}`, (copy) => { copy.groups = withOne(copy.groups, { id: g.id, name: g.name }, !on); }));
         })),
         PLACES.user,
+        !locked && tooMuch(state.groups.some(beyond)),
         locked && h('p', { class: 'hint' }, 'They have more than you do, so only someone who has as much can change or remove them.'),
         told && h('p', { class: 'hint', role: 'status' }, told),
         !locked && h('div', { class: 'foot' },
@@ -717,6 +722,7 @@ async function fill(p, arg) {
           : `Hasn’t used the invite yet. It ends ${midSentence(i.expires_at)}.`),
         h('h4', null, 'Belongs to'),
         h('div', { class: 'chips' }, state.groups.map((g) => chip(g, ids.includes(g.id), true))),
+        h('p', { class: 'hint' }, `What an invite gives can’t be changed.${locked ? '' : ' Cancel it and invite them again, or change it once they have joined.'}`),
         spot,
         locked && h('p', { class: 'hint' }, 'It gives more than you have, so only someone who has as much can renew or cancel it.'),
         told && h('p', { class: 'hint', role: 'status' }, told),
@@ -757,7 +763,7 @@ async function fill(p, arg) {
         if (!picked.delete(g.id)) picked.add(g.id);
         what.draw();
         weigh();
-      })))]
+      }))), tooMuch(state.groups.some(beyond))]
       : [folderPicker(state.collections, (id) => only.has(id), (id) => { if (!only.delete(id)) only.add(id); weigh(); }),
         h('p', { class: 'hint' }, 'They can read the documents in these, and nothing else.')]));
     // Its button comes after the choice, outside the form, so that Enter in the choice's own search sends nothing.
@@ -977,7 +983,7 @@ async function fill(p, arg) {
     }, h('h3', { class: 'big' }, 'New group'), h('label', { class: 'labelled' }, h('span', null, 'Name'), name),
     h('h4', null, 'Can open'),
     choice('Can open', scopes(), 'some', (v) => { all = v === 'all'; folders.hidden = all; }, { form: true }), folders,
-    h('h4', null, 'Is allowed to'), allowed, bad,
+    h('h4', null, 'Is allowed to'), allowed, notYours(), bad,
     h('div', { class: 'foot' }, make, button('Cancel', () => choose(chosen), 'ghost')));
     const start = [...perms].join();
     form = { el, typed: () => Boolean(name.value.trim() || picks.size || all || [...perms].join() !== start) };
@@ -1046,6 +1052,7 @@ async function fill(p, arg) {
         const on = !g.perms.includes(k);
         press(resource, (copy) => { copy.perms = on ? [...new Set([...copy.perms, k])] : copy.perms.filter((x) => x !== k); });
       }),
+      !locked && notYours(),
       PLACES.group,
       !locked && h('div', { class: 'foot' }, g.members ? h('p', { class: 'hint' }, 'To delete this group, move its people to another one first.')
         : sure('Delete group', {

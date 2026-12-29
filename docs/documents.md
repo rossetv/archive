@@ -30,11 +30,13 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 When Archive is not sure, can hardly read a scan or finds no date, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
 
+In **Activity**, point at an answer to see the page it was read on, marked where Archive knows the place; on a touch screen, press the page number beside it (**Show** on a one-page paper). **Back** asks the question before again, and takes back a paper already filed.
+
 Or open the document: its questions are with its details, and where Archive knows where it read an answer, a frame on the page shows it. On a phone a question is one line above the tabs; press **Answer** for the answers, one question at a time.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
-  <img alt="A paper grown large in Activity: its page with the sender marked, and beside it the question who it is from, the answers as buttons and the paper’s details" src="images/review-light.webp">
+  <img alt="A paper grown large in Activity: the pointer rests on the answer Form, so the paper shows page 3 with the words Booking form marked; beside it the question what kind of paper it is, the answers as buttons, the paper’s details, Back and Skip" src="images/review-light.webp">
 </picture>
 
 ## Filing

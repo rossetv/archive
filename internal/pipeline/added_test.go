@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strings"
 	"testing"
@@ -40,6 +41,14 @@ func TestAPageSomebodyWroteOnIsReadFromItsPicture(t *testing.T) {
 			}
 			if got := e.origin(t, id); got != c.origin {
 				t.Errorf("origin %q, want %q", got, c.origin)
+			}
+			// As judged for a paper already filed, when Origin is turned on.
+			d, ok, err := e.p.load(context.Background(), id)
+			if err != nil || !ok {
+				t.Fatal(ok, err)
+			}
+			if digital, _, err := e.p.digital(context.Background(), d); err != nil || digital != (c.origin == "Digital-born") {
+				t.Errorf("looked at again: digital %v, %v", digital, err)
 			}
 		})
 	}

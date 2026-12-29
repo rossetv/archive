@@ -176,8 +176,7 @@ test('in a very large window the paper on the desk slides up just clear of the c
 });
 
 test('between a phone and a large window a note keeps its width, and the desk does not scroll when the keyboard enters the pile', async ({ page }) => {
-  const change = (id) => ({ id: `c${id}`, at: '2026-01-05T12:00:00Z', what: 'Renamed tag', documents: 0, who: 'Alex', maker: 1, claude: false });
-  const line = (id) => ({ changes: [change(id)], total: 1, undone: 0, first: change(id) });
+  const line = (id) => ({ id: `c${id}`, first: `c${id}`, at: '2026-01-05T12:00:00Z', from: '2026-01-05T12:00:00Z', what: 'Renamed tag', tally: '', documents: 0, who: 'Alex', maker: 1, claude: false, changes: 1, undo: '' });
   let held = [{ id: 1, from: 'office@school.example', subject: 'Class photos', files: 1, received_at: '2026-01-05T12:00:00Z', reason: 'unknown', can_allow: true }];
   await page.route(/\/api\/activity(\?|$)/, async (route) => {
     const response = await route.fetch();

@@ -26,13 +26,6 @@ async function asAdmin(playwright, standin, fn) {
   }
 }
 
-// Changes made close together are one line: each is opened, so that every change is in the page.
-async function openGroups(page) {
-  await expect(page.locator('.lately-head')).toBeVisible();
-  const shut = page.locator('button.chg-line[aria-expanded="false"]');
-  while (await shut.count()) await shut.first().click();
-}
-
 // One press that fills two new attributes on the documents already filed; answers once both runs are over.
 async function press(call) {
   const keys = [];
@@ -59,7 +52,6 @@ test('the runs of one press are one row, which lists every change and has one Un
   await asAdmin(playwright, standin, async (call) => {
     const { keys, documents } = await press(call);
     await openList(page);
-    await openGroups(page);
     await expect(change(page, 'Filled in')).toHaveCount(1);
     await expect(row(page)).toContainText(`${documents.length} papers`);
     await expect(row(page).getByRole('button', { name: 'Undo' })).toHaveCount(1);
@@ -91,7 +83,6 @@ test('the row’s Undo leaves a value changed since, and says so', async ({ page
     const both = documents.find((d) => d.changes.length === 2);
     await call('PATCH', `/api/documents/${both.id}`, { attributes: { [keys[0]]: { id: 'BY-HAND-1' } } });
     await openList(page);
-    await openGroups(page);
     await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     // The document put back in part is counted and named, and both are true of it.
@@ -115,11 +106,10 @@ test('somebody with limited sight is told only of what they see, and nothing unt
     await call('PATCH', `/api/users/${sam.id}`, { name: sam.name, group_ids: [group.id], version: sam.version });
 
     await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
-    const mine = (await (await page.request.get('/api/activity')).json()).lately.entries.find((e) => e.change?.run).change;
+    const mine = (await (await page.request.get('/api/activity')).json()).lately.entries.find((e) => e.line?.run).line;
     expect(mine.documents).toBeGreaterThan(0);
     expect(mine.documents).toBeLessThan(documents.length);
     await openList(page);
-    await openGroups(page);
     await expect(row(page)).toContainText(mine.documents === 1 ? 'Filled in' : `${mine.documents} papers`);
     await row(page).getByRole('button', { name: 'See what changed' }).click();
     const dialog = page.getByRole('dialog', { name: /changed$/ });
@@ -158,7 +148,6 @@ test('a closed row leaves the rules page only: the attribute and Activity still 
 
     // It changed nothing, and is still in Activity, where it can be taken up.
     await openList(page);
-    await openGroups(page);
     const line = change(page, `Stopped filling in ${NAMES[0]}`);
     await expect(line.getByRole('button', { name: 'See what changed' })).toHaveCount(0);
     await noSidewaysScroll(page);
@@ -182,7 +171,6 @@ test('each document that changed is a link to it, and Back returns', async ({ pa
   await asAdmin(playwright, standin, async (call) => {
     const { documents } = await press(call);
     await openList(page);
-    await openGroups(page);
     const see = row(page).getByRole('button', { name: 'See what changed' });
     await see.evaluate((el) => el.closest('.dk-days').scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.3));
     const stood = await see.evaluate((el) => el.getBoundingClientRect().top);
@@ -214,10 +202,10 @@ for (const [what, answer] of [['takes the press', null], ['refuses it', { status
         await route.fulfill({ response: res, body: (await res.text()).replaceAll('"do":"carry_on"', '"do":"retry"') });
       });
       await openList(page);
-      await openGroups(page);
-      // The change next to the run’s, whose Undo would delete the attribute.
-      await expect(change(page, `Added the attribute ‘${NAMES[0]}’`).getByRole('button', { name: 'Undo' })).toBeVisible();
-      const again = page.getByRole('button', { name: /^Try those again/ });
+      // The line next to the run’s, which holds the attribute that was added with those of the stand-in.
+      await expect(change(page, /Added \d+ attributes/).getByRole('button')).toHaveText(['See changes']);
+      // The desk behind the list has the run's note too.
+      const again = page.locator('.of-lately').getByRole('button', { name: /^Try those again/ });
       // A refused press leaves the row and its button, or finds them gone.
       if (answer) expectError(409, `/api/reprocess/${run.id}/retry`);
       await page.route('**/api/reprocess/*/retry', (route) => (answer ? route.fulfill(answer) : route.continue({ url: route.request().url().replace(/retry$/, 'carry-on') })));
@@ -243,42 +231,28 @@ test('an undo from Activity by somebody with limited sight says that more may be
     await press(call);
     await page.route('**/api/reprocess/*/undo', (r) => r.fulfill({ json: { count: 46, unseen: true, skipped: [] } }));
     await openList(page);
-    await openGroups(page);
     await ready(page);
     await row(page).getByRole('button', { name: 'Undo' }).click();
     await expect(toast(page, 'Put back 46 documents, and any in collections you can’t see')).toBeVisible();
   });
 });
 
-test('a group closed by hand says that a run in it is stopped, or got no answer', async ({ page }) => {
-  const at = '2026-01-05T12:00:00Z';
-  const made = (id, more) => ({ at, change: { id, at, what: `Filled in ${id}`, documents: 1, who: 'Sam', maker: 1, ...more } });
-  const again = (id, what) => ({ run: id, again: [{ id, do: what, name: NAMES[0], rest: '$0.10', known: true }] });
-  const entries = [made('r1', again(1, 'carry_on')), made('r2', again(2, 'retry')), made('p1')];
-  await page.route('**/api/activity**', (route) => route.fulfill({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [],
-    processing_total: 0, needs_look_total: 0, lately: { entries, more: false, changes: true } } }));
-  await openList(page);
-  const line = page.locator('button.chg-line');
-  // Open by itself, where the rows inside say it.
-  await expect(line).toHaveAttribute('aria-expanded', 'true');
-  await expect(line).not.toContainText('Stopped');
-  await line.click();
-  await expect(line).toHaveAttribute('aria-expanded', 'false');
-  await expect(page.locator('.of-lately .dk-pack .dk-by')).toContainText('Stopped, Some got no answer');
-});
+// A line of one change, as the server sends it.
+const entry = (id, at, more) => ({ at, line: { id, first: id, at, from: at, what: `Set sender on ${id}`, tally: '', documents: 1, claude: true, trash: false, changes: 1,
+  taken_back: 0, undone: false, see: false, undo: '', ...more } });
 
 const answer = (entries, more = false) => ({ json: { processing: [], needs_look: [], held: [], warnings: [], rules_need: [], came: [], changed: [], processing_total: 0, needs_look_total: 0,
   lately: { entries, more, changes: true } } });
 
-test('every button of a run in an opened group is within its row, and can be pressed', async ({ page }) => {
+test('every button of a run’s note in the list is within it, and can be pressed', async ({ page }) => {
   const at = '2026-01-05T12:00:00Z';
-  const run = (id, what, again) => ({ at, change: { id, at, what, documents: 46, who: 'Sam', maker: 1, run: 1, undo: `/api/reprocess/1/undo`,
-    again: again.map(([n, how, name]) => ({ run: n, id: n, do: how, name, rest: '$0.02', known: true })) } });
+  const run = (id, what, again) => entry(id, at, { what, documents: 46, claude: false, who: 'Sam', maker: 1, run: 1, undo: `/api/reprocess/1/undo`,
+    again: again.map(([n, how, name]) => ({ run: n, id: n, do: how, name, rest: '$0.02', known: true })) });
   const entries = [run('r1', 'Filled in Meter number', [[1, 'carry_on', 'Meter number']]),
     run('r2', 'Filled in Invoice number and Account number', [[2, 'retry', NAMES[0]], [3, 'retry', NAMES[1]]])];
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries)));
   await openList(page);
-  const rows = page.locator('.chg-row');
+  const rows = page.locator('.of-lately .dk-note');
   await expect(rows).toHaveCount(2);
   await noSidewaysScroll(page);
   const outside = await rows.evaluateAll((all) => all.flatMap((row) => [...row.querySelectorAll('button')]
@@ -289,29 +263,26 @@ test('every button of a run in an opened group is within its row, and can be pre
 
 test('Show older goes on for as long as there is something older', async ({ page }) => {
   const at = '2026-01-05T12:00:00Z';
-  // One line holds them all, so a long list costs the page little.
-  const entries = Array.from({ length: 1000 }, (_, n) => ({ at, change: { id: `c${n}`, at, what: `Set sender on ${n}`, documents: 1, claude: true } }));
+  // More than were asked for can be given, those since the oldest shown.
+  const entries = Array.from({ length: 40 }, (_, n) => entry(`c${n}`, at));
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries, true)));
   await openList(page);
   const older = page.getByRole('button', { name: 'Show older' });
-  // More than the line already holds is asked for, so that pressing brings something.
-  const asked = page.waitForRequest((r) => new URL(r.url()).searchParams.get('count') === '1030');
+  // More than the list already holds is asked for, so that pressing brings something.
+  const asked = page.waitForRequest((r) => new URL(r.url()).searchParams.get('count') === '70');
   await older.click();
   await asked;
   await expect(older).toBeEnabled();
 });
 
 test('a list read again says how far back it goes, so that nothing shown drops off its end', async ({ page }) => {
-  const entries = Array.from({ length: 30 }, (_, n) => {
-    const at = `2026-01-05T12:00:${String(59 - n).padStart(2, '0')}Z`;
-    return { at, change: { id: `c${n}`, at, what: `Set sender on ${n}`, documents: 1, claude: true } };
-  });
+  const entries = Array.from({ length: 30 }, (_, n) => entry(`c${n}`, `2026-01-05T12:00:${String(59 - n).padStart(2, '0')}Z`));
   await page.route('**/api/activity**', (route) => route.fulfill(answer(entries, true)));
   const read = () => page.waitForRequest('**/api/activity**').then((r) => Object.fromEntries(new URL(r.url()).searchParams));
   let asked = read();
   await openList(page);
   expect(await asked).toEqual({});
-  await expect(page.locator('button.chg-line')).toBeVisible();
+  await expect(page.locator('.of-lately .dk-note')).toHaveCount(30);
   asked = read();
   await page.evaluate(() => dispatchEvent(new Event('archive:uploaded')));
   expect(await asked).toEqual({ from: entries.at(-1).at });

@@ -62,6 +62,8 @@ type DateOrder struct {
 	DayFirst bool   `json:"day_first"`
 	Others   int    `json:"others"`
 	Batch    string `json:"batch"`
+	// Against is set while the document's own date reads the other way.
+	Against bool `json:"against,omitempty"`
 }
 
 // TextResponse answers GET /api/documents/{id}/text?page&q (perm view).

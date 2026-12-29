@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { newPDF, filed } = require('./support/documents');
-const { openQuestion, pastMoment, ready } = require('./support/helpers');
+const { openDetails, openQuestion, pastMoment, ready } = require('./support/helpers');
 const { bar, rows, leave } = require('./support/pile');
 
 // Every test settles documents, so each has an Archive of its own.
@@ -217,4 +217,21 @@ test('on the Library’s desk, the note says what Undo did with the others', asy
   await button(toast(page), 'Undo').click();
   await expect(note.locator('.l-note-why')).toHaveText('2 other papers wait again too.');
   expect(await stand(page, [permit, card, garden])).toEqual([WAITS, WAITS, WAITS]);
+});
+
+test('put right later on its own page, the date offers to take back those it filed the other way', async ({ page, standin }) => {
+  const { permit, card, garden } = await waiting(page, standin, ['permit', 'card', 'garden']);
+  const answer = await page.request.patch(`/api/documents/${permit}`, { headers: headers(standin), data: { date: '2022-04-12', confirm: true } });
+  expect(answer.ok(), await answer.text()).toBe(true);
+  expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
+  await page.goto(`/#/doc/${permit}`);
+  await openDetails(page);
+  await page.getByRole('button', { name: /^Date:/ }).click();
+  // As picked from the calendar, which saves at once.
+  await page.getByLabel('Date', { exact: true }).fill('2022-12-04');
+  await expect(toast(page)).toContainText('Date saved');
+  await expect(toast(page)).toContainText('2 other papers were filed the other way, day first.');
+  await button(toast(page), 'Take them back').click();
+  await expect(toast(page)).toContainText('2 other papers wait again.');
+  expect(await stand(page, [permit, card, garden])).toEqual(['ready 2022-12-04', WAITS, WAITS]);
 });

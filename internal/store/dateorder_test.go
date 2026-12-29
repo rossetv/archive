@@ -496,6 +496,9 @@ func TestTheOthersCanBeTakenBackAfterTheAnsweredPaperChanged(t *testing.T) {
 			if err != nil || doc.DateOrder == nil || doc.DateOrder.Others != want || !doc.DateOrder.DayFirst {
 				t.Fatalf("date_order = %+v, %v, want %d others", doc.DateOrder, err, want)
 			}
+			if against := doc.Date == april; doc.DateOrder.Against != against {
+				t.Errorf("dated %s, against = %v", doc.Date, doc.DateOrder.Against)
+			}
 			s.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
 			if _, err := s.UndoBatch(ctx, boss, doc.DateOrder.Batch); err != nil {
 				t.Fatal(err)
@@ -513,6 +516,24 @@ func TestTheOthersCanBeTakenBackAfterTheAnsweredPaperChanged(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAnAcceptedDateReadTheOtherWaySinceIsAgainstWhatItFiledUntilPutBack(t *testing.T) {
+	ctx, s := context.Background(), dated(t)
+	stamped(t, s, 101, april, stampLine)
+	stamped(t, s, 102, april, stampLine)
+	doc := answer(t, s, boss, 101, april)
+	for i, date := range []string{april, february, april} {
+		if i > 0 {
+			var err error
+			if doc, err = s.Edit(ctx, boss, 101, api.PatchRequest{Date: &date}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if o := doc.DateOrder; o == nil || o.Others != 1 || o.Against != (date == february) {
+			t.Errorf("dated %s, date_order = %+v", date, o)
+		}
 	}
 }
 

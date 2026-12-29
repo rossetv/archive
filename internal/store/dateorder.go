@@ -510,5 +510,19 @@ func (s *Store) dateOrder(ctx context.Context, p authz.Principal, id int64) (*ap
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
-	return &out, err
+	if err != nil {
+		return nil, err
+	}
+	// The date it was given, or, where that was only accepted, what a later change found there.
+	var given, now string
+	if err := s.db.R.QueryRowContext(ctx, `SELECT COALESCE(
+			(SELECT json_extract(new, '$') FROM history WHERE batch = ?1 AND document_id = ?2 AND field = 'date'),
+			(SELECT json_extract(old, '$') FROM history WHERE document_id = ?2 AND field = 'date'
+				AND id > (SELECT MIN(id) FROM history WHERE batch = ?1 AND document_id = ?2) ORDER BY id LIMIT 1), ''), COALESCE(doc_date, '')
+		FROM documents WHERE id = ?2`, out.Batch, id).Scan(&given, &now); err != nil {
+		return nil, err
+	}
+	other, ok := swapped(given)
+	out.Against = ok && other == now
+	return &out, nil
 }

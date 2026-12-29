@@ -159,6 +159,9 @@ export function saidWithOthers(text, picks, { others, sender, day_first: dayFirs
   return `${filed ? `${filed}. ` : ''}${plural(others, 'other paper')} from ${sender} filed${filed ? ' too' : ''}, ${dayFirst ? 'day' : 'month'} first.`;
 }
 
+// Of those papers, once the date they were filed by was put right the other way.
+export const othersAgainst = (order) => `${plural(order.others, 'other paper')} ${order.others === 1 ? 'was' : 'were'} filed the other way, ${order.day_first ? 'day' : 'month'} first.`;
+
 // What became of those papers as the answer was taken back. too: the paper it was given on waits again as well. Empty
 // where there were none.
 export function othersBack(along, too) {

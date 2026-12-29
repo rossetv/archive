@@ -33,6 +33,8 @@
 .p-users .chip:disabled { pointer-events: none; }
 .p-users .chip:disabled:not(.on) { opacity: var(--opacity-disabled); }
 .p-users .sb-spot:empty { display: none; }
+/* A question brought into sight keeps the panel's own space under it. */
+.p-users .about .asked { scroll-margin-bottom: var(--space-32); }
 .p-users .sb-what { display: grid; gap: var(--space-12); }
 
 .p-users .keyed { display: grid; justify-items: center; gap: var(--space-8); width: 82px; padding: var(--space-10) 0 var(--space-8); font-size: var(--font-size-footnote); line-height: 16px; text-align: center; }
@@ -84,6 +86,7 @@
   .p-users .about .col + .col, .p-users .one-group { border-top: 1px solid var(--colour-line); }
   .p-users .foot { margin-top: 0; }
   .p-users .about > .foot { padding: 0 var(--space-20) var(--space-24); }
+  .p-users .about .asked { scroll-margin-bottom: var(--space-24); }
   .p-users .spage > .finish-area { bottom: calc(-40px - var(--safe-bottom)); padding: var(--space-14) var(--space-20) var(--space-24); }
   .p-users .group-list { display: grid; padding: var(--space-16) var(--space-20); }
   .p-users .one-group { padding: var(--space-16) var(--space-20) var(--space-24); }

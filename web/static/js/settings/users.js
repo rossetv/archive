@@ -763,7 +763,25 @@ async function fill(p, arg) {
     // Its button comes after the choice, outside the form, so that Enter in the choice's own search sends nothing.
     const send = h('button', { type: 'submit', form: 'sb-invite', class: 'btn primary', 'aria-describedby': 'sb-invite-nothing' }, 'Make their link');
     const nothing = h('p', { class: 'hint', id: 'sb-invite-nothing' });
-    const weigh = () => { nothing.textContent = (how === 'groups' ? picked : only).size ? '' : 'They can’t open anything yet.'; };
+    let bare = null; // the question about an invite that opens nothing
+    const opens = () => (how === 'groups' ? picked : only).size > 0;
+    const weigh = () => {
+      if (opens()) bare?.close();
+      nothing.textContent = opens() || bare ? '' : 'They can’t open anything yet.';
+    };
+    // Enter in a field sends the form too, perhaps before the choice was ever seen.
+    function askBare(name) {
+      asking = bare = dialog(p.ctx, {
+        title: `Invite ${name} with access to nothing?`,
+        desc: 'They can join, but can’t open or do anything until you give them something.',
+        at: send, onClose: () => { asking = bare = null; weigh(); drawAll(); queueMicrotask(askNext); },
+      }, (close) => ({
+        body: [],
+        foot: [button('Choose what they may see', () => { close(); what.querySelector('button:enabled, input')?.focus(); }),
+          button('Invite with no access', () => { close(); busy(send, () => invite(true)); }, 'primary')],
+      }));
+      weigh();
+    }
     weigh();
     const el = h('form', {
       id: 'sb-invite', class: 'col', novalidate: true, onsubmit: (e) => {
@@ -778,7 +796,7 @@ async function fill(p, arg) {
 
     form = { el, typed: () => Boolean(nameBox.value.trim() || emailBox.value.trim() || picked.size || only.size) };
 
-    async function invite() {
+    async function invite(agreed) {
       bad.textContent = '';
       const missing = [nameBox, emailBox].find((x) => !x.value.trim());
       for (const x of [nameBox, emailBox]) x.setAttribute('aria-invalid', String(x === missing));
@@ -788,6 +806,7 @@ async function fill(p, arg) {
         return;
       }
       const name = nameBox.value.trim();
+      if (!opens() && !agreed) { askBare(name); return; }
       const to = emailBox.value.trim();
       const chosenOnly = how === 'only' ? [...only] : [];
       const groups = how === 'groups' ? [...picked] : [];

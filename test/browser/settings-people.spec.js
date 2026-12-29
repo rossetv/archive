@@ -115,6 +115,35 @@ test('an invite says that it opens nothing for as long as nothing is chosen', as
   await expect(nothing).toBeHidden();
 });
 
+test('an invite that opens nothing goes out only once that is agreed to', async ({ page }) => {
+  await page.goto('/#/settings/users/invite');
+  const sent = writes(page);
+  const email = panel(page).getByRole('textbox', { name: 'Their email' });
+  const asked = panel(page).getByRole('group', { name: 'Invite Bare with access to nothing?' });
+  await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Bare');
+  await email.fill('bare@example.com');
+  await email.press('Enter');
+  await expect(asked).toBeVisible();
+  // A second Enter, by habit, leads to the choice.
+  await page.keyboard.press('Enter');
+  await expect(asked).toHaveCount(0);
+  await expect(panel(page).locator('.about .chips .chip:enabled').first()).toBeFocused();
+
+  // Chosen while it is asked, there is nothing left to ask.
+  await panel(page).getByRole('button', { name: 'Make their link' }).click();
+  await expect(asked).toBeVisible();
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  await expect(asked).toHaveCount(0);
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
+  expect(sent).toEqual([]);
+
+  await email.press('Enter');
+  await asked.getByRole('button', { name: 'Invite with no access' }).click();
+  await expect(panel(page).locator('.link-once')).toBeVisible();
+  const { invites } = await read(page.request, '/api/invites');
+  expect(invites.find((i) => i.email === 'bare@example.com').groups).toEqual([]);
+});
+
 test.describe('leaving a half-typed invite', () => {
   const asked = (page) => panel(page).getByRole('group', { name: 'Leave without saving?' });
   test.beforeEach(async ({ page }) => {
@@ -482,6 +511,7 @@ test('an invite whose answer was lost says its link may be waiting, and lists it
   await page.goto('/#/settings/users/invite');
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Robin Lost');
   await panel(page).getByRole('textbox', { name: 'Their email' }).fill('lost@example.com');
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
   await panel(page).getByRole('button', { name: 'Make their link' }).click();
   await expect(panel(page).locator('form [role="alert"]')).toContainText('may or may not have been saved');
   await expect(panel(page).locator('form [role="alert"]')).toContainText('New invite link');
@@ -603,6 +633,7 @@ for (const { what, link, start } of [
       await panel(page).getByRole('button', { name: 'Invite someone' }).click();
       await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Gone Meanwhile');
       await panel(page).getByRole('textbox', { name: 'Their email' }).fill('gone.meanwhile@example.com');
+      await panel(page).locator('.about .chips .chip:enabled').first().click();
       await panel(page).getByRole('button', { name: 'Make their link' }).click();
     },
   },
@@ -1079,6 +1110,7 @@ test('a link that comes while leaving its form is asked about does not stop the 
   await page.goto('/#/settings/users/invite');
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Slow Link');
   await panel(page).getByRole('textbox', { name: 'Their email' }).fill('slow.link@example.com');
+  await panel(page).locator('.about .chips .chip:enabled').first().click();
   await panel(page).getByRole('button', { name: 'Make their link' }).click();
   await faceOf(page, 'Alex[^,]*').click();
   const asked = panel(page).locator('.asked');

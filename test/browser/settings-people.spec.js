@@ -1292,6 +1292,18 @@ test('the face chosen is in sight in the row of faces', async ({ page }) => {
   await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 1 });
 });
 
+test('the face chosen is in sight though the faces came while the panel still grew', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings');
+  await page.evaluate(() => {
+    const growing = new CSSStyleSheet();
+    growing.replaceSync('[role="dialog"] { scale: 0.8; }');
+    document.adoptedStyleSheets.push(growing);
+    location.hash = '#/settings/users/invite';
+  });
+  await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 1 });
+});
+
 test('“People” pressed again while leaving a half-typed invite is asked about keeps the invite', async ({ page }) => {
   await page.goto('/#/settings/users/invite');
   await panel(page).getByRole('textbox', { name: 'Their name' }).fill('Half Typed');

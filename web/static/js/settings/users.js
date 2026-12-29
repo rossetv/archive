@@ -512,8 +512,12 @@ async function fill(p, arg) {
     if (!on || !row.width) return;
     shownWho = who;
     const at = on.getBoundingClientRect();
-    crowd.scrollLeft += Math.max(0, at.right - row.right) + Math.min(0, at.left - row.left);
-    crowd.scrollTop += Math.max(0, at.bottom - row.bottom) + Math.min(0, at.top - row.top);
+    // The panel may still be growing open: measured on the screen, the way to go is as much too short. Rounded away
+    // from where it is, since a scroll may drop the fraction.
+    const drawn = row.width / crowd.offsetWidth;
+    const way = (past, before) => Math.ceil(Math.max(0, past) / drawn) + Math.floor(Math.min(0, before) / drawn);
+    crowd.scrollLeft += way(at.right - row.right, at.left - row.left);
+    crowd.scrollTop += way(at.bottom - row.bottom, at.top - row.top);
   }
 
   async function pick(key) {

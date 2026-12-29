@@ -149,6 +149,13 @@ const test = base.test.extend({
     context.on('console', (m) => {
       if (m.type() === 'error') problems.push({ text: m.text(), url: m.location().url, page: m.page(), at: Date.now() });
     });
+    // Where WebKit does not say what became of a picture, the page asks once more whether there is one (common.js). The
+    // same refusal then comes twice, of which a test is to expect the picture's own.
+    const askedAgain = [];
+    context.on('response', (r) => {
+      const { pathname } = new URL(r.url());
+      if (r.request().method() === 'HEAD' && r.status() === 404 && /^\/api\/documents\/\d+\/thumb$/.test(pathname)) askedAgain.push(pathname);
+    });
     context.on('request', (r) => {
       const url = new URL(r.url());
       if (!['data:', 'blob:'].includes(url.protocol) && url.hostname !== hostname) problems.push({ text: `request to another host: ${r.url()}` });
@@ -164,8 +171,13 @@ const test = base.test.extend({
         if (x.status) return path === x.path && p.text.startsWith(`Failed to load resource: the server responded with a status of ${x.status} (`);
         return (path === x.path || p.url.startsWith(x.path)) && p.text.startsWith('Failed to load resource');
       });
-      if (at < 0) return true;
-      expectedErrors.splice(at, 1);
+      if (at >= 0) {
+        expectedErrors.splice(at, 1);
+        return false;
+      }
+      const again = p.url && p.text.includes('status of 404') ? askedAgain.indexOf(new URL(p.url).pathname) : -1;
+      if (again < 0) return true;
+      askedAgain.splice(again, 1);
       return false;
     });
     base.expect(unexpected.map((p) => (p.url ? `${p.text} (${p.url})` : p.text))).toEqual([]);

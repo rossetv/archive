@@ -24,7 +24,7 @@ import { composed, joinable, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
-import { arrived, asAsked, attributeOf, current, file, isMany, isOn, isOwn, namesIn, onScreen, plural, read, said, settled, shown, takeBack, undoable } from './step.js';
+import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, onScreen, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -214,7 +214,7 @@ async function start(mine, { rows, total, asked } = {}) {
   await visit(first || R.steps[0]);
 }
 
-const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, was: {}, answered: {}, back: false, refused: '', old: false, typed: new Set(), skips: 0, done: null, turned: 0, undo: [], ...more });
+const newStep = (docs, more) => ({ docs, key: needsKey(docs[0]), group: '', others: false, at: 0, picks: {}, seen: {}, kept: {}, how: {}, was: {}, answered: {}, back: false, refused: '', old: false, typed: new Set(), skips: 0, done: null, turned: 0, undo: [], order: null, along: null, ...more });
 
 // Someone who cannot change settings cannot give the AI its key, so those documents are not theirs to review.
 const notTheirs = (d) => needsKey(d) && !R.ctx.can('manage_settings');
@@ -403,6 +403,8 @@ async function recognised(step, stillHere) {
   }
   const sent = arrived(doc, step.lost);
   if (!sent) return false;
+  const left = await listAfter(filedAlong(doc, step.lost.batch, []), R);
+  if (!stillHere() || step.done) return true;
   if (holding(sent)) { notSent(step, sent); return true; }
   // Trashed, or no longer theirs, with more still to ask: there is no question to show.
   if (doc.status === 'needs') {
@@ -412,6 +414,7 @@ async function recognised(step, stillHere) {
   }
   const title = nameOf(step);
   asHeld(step, doc, sent);
+  if (left) feed(left);
   const words = filing(step, title, sent);
   draw();
   toastFiled(step, R.ctx, words);
@@ -421,6 +424,7 @@ async function recognised(step, stillHere) {
 // Shows a step as the server has it, after a lost answer of the person's reached it. Nothing is sent from here.
 function asHeld(step, doc, sent) {
   step.undo = undoable(step.lost.had, [...step.undo, ...(step.lost.undo || [])], doc);
+  alongWith(step, filedAlong(doc, step.lost.batch, step.undo));
   step.typed.clear();
   step.lost = null;
   if (doc.status === 'needs') {
@@ -626,6 +630,21 @@ function stepBack() {
 }
 
 /* ---------- what a later list brings ---------- */
+
+// What still waits once an answer has filed other papers along, for feed(): they leave the pile before the next one is
+// turned to. null where it filed none, or where nobody knows.
+async function listAfter(order, mine) {
+  if (!order || R !== mine || !mine.ready) return null;
+  const asked = performance.now();
+  const rows = await everything(mine.ctx).catch(() => null);
+  return rows && R === mine ? { rows, total: rows.length, asked } : null;
+}
+
+// What an answer on step filed along. Nothing is told any more of what an earlier one had.
+function alongWith(step, order) {
+  step.order = order ?? step.order;
+  step.along = null;
+}
 
 // Takes in a list read since. asked is when its request was sent, by performance.now(). What is on show stays there.
 function feed({ rows, total, asked }) {
@@ -911,6 +930,8 @@ function submit(step) {
         return;
       }
     }
+    const left = await listAfter(result?.order, mine);
+    if (left && R === mine) feed(left);
     const here = stillHere();
     if (!result) {
       step.lost = null;
@@ -924,6 +945,7 @@ function submit(step) {
     step.typed.clear();
     step.lost = null;
     step.undo.push(...result.undo);
+    alongWith(step, result.order);
     if (!result.done) {
       ctx.refreshMe();
       // One more thing to ask, such as which collection it goes to.
@@ -931,6 +953,7 @@ function submit(step) {
       fresh(step);
       step.data = null;
       if (here) await visit(step, 'filed');
+      if (result.order) toastFiled(step, ctx, { text: saidWithOthers('', {}, result.order) });
       return;
     }
     const picks = { ...step.picks };
@@ -939,7 +962,7 @@ function submit(step) {
     // Only now: a desk read at once tells what still waits by what counts as filed here.
     ctx.refreshMe();
     if (R !== mine && mine.groups) keepFiled(step, ctx);
-    const words = R === mine ? filing(step, title, picks) : { text: said(title, picks) };
+    const words = R === mine ? filing(step, title, picks) : withOthers(step, { text: said(title, picks) }, picks);
     if (here) forward('filed');
     toastFiled(step, ctx, words);
   }).finally(() => { mine.answering = null; });
@@ -978,6 +1001,8 @@ function settleLater(step) {
       failed(mine, step, `Not saved: “${nameOf(step)}”`);
       return;
     }
+    const left = await listAfter(filedAlong(doc, step.lost.batch, []), mine);
+    if (!stillAsked() || mine.saving || mine.loading) return;
     if (holding(sent)) {
       // No longer in doubt.
       if (cur() === step) mine.view.wrong?.('');
@@ -986,6 +1011,7 @@ function settleLater(step) {
     }
     const title = nameOf(step);
     asHeld(step, doc, sent);
+    if (left) feed(left);
     if (step.done) {
       const words = filing(step, title, sent);
       // Somebody who has gone to it since is looking at it, and is not moved on.
@@ -996,13 +1022,19 @@ function settleLater(step) {
     }
     // One more thing to ask, so not filed yet.
     await visit(step);
-    if (!step.done) mine.ctx.toast(`Your answer for “${title}” was saved`, { kind: 'ok' });
+    if (step.done) return;
+    const text = `Your answer for “${title}” was saved`;
+    if (step.order) toastFiled(step, mine.ctx, { text: saidWithOthers(text, {}, step.order) });
+    else mine.ctx.toast(text, { kind: 'ok' });
   });
 }
 
+// Its one Undo takes back all that the message tells of.
+const withOthers = (step, words, picks) => (step.order ? { ...words, text: saidWithOthers(words.text, picks, step.order) } : words);
+
 // The view hears of a filing first, and may word it.
 function filing(step, title, picks) {
-  const words = { text: said(title, picks), ...R.view.filed?.(step, step.data.doc, picks) };
+  const words = withOthers(step, { text: said(title, picks), ...R.view.filed?.(step, step.data.doc, picks) }, picks);
   step.undone = words.undone;
   step.refused = '';
   return words;
@@ -1014,7 +1046,7 @@ function backAgain(step, own = true) {
   step.waiting?.();
   if (own) step.undone?.();
   // What they had answered stays in sight while it is asked again.
-  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [], was: own ? { ...step.answered, ...step.picks } : {}, answered: {}, back: own, old: false });
+  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [], order: own ? step.order : null, along: own ? step.along : null, was: own ? { ...step.answered, ...step.picks } : {}, answered: {}, back: own, old: false });
   fresh(step, typedOn(step));
 }
 
@@ -1031,12 +1063,46 @@ function toastFiled(step, ctx, words, kind = 'ok') {
   ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
 }
 
+// An answer about a date is taken back in one with the papers it filed along and what was learnt of it: neither may be
+// left behind. Its own paper, where that was changed since, is left to takeAll, which hears why.
+async function takeOrder(step, ctx) {
+  const { order, undo: entries } = step;
+  const { id } = step.docs[0];
+  const open = async () => {
+    const doc = await ctx.api.get(`/api/documents/${id}`);
+    const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+    return entries.filter((entry) => !undone.has(entry));
+  };
+  await takeBack(entries, order.last);
+  order.open = null;
+  const before = await open();
+  order.open = before;
+  const { count, skipped = [] } = await ctx.api.post(`/api/bulk/${order.batch}/undo`);
+  Object.assign(step, { order: null, along: { unsure: true } });
+  const after = await open();
+  const stay = new Set(skipped.map((s) => s.id));
+  stay.delete(id);
+  step.along = { others: count - (after.length < before.length ? 1 : 0), stay: stay.size };
+  entries.splice(0, entries.length, ...after);
+}
+
+// Whether an answer about a date whose taking back got no reply has been taken back after all: all of it is or nothing.
+function orderGone(step, doc) {
+  const { order } = step;
+  if (!order?.open) return false;
+  const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
+  if (doc.date_order?.batch === order.batch && !order.open.some((id) => undone.has(id))) return false;
+  Object.assign(step, { order: null, along: { unsure: true } });
+  return true;
+}
+
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
 // words that say so and the document as it now is.
 async function takeAll(step, ctx) {
   const had = step.undo.length;
   for (;;) {
     try {
+      if (step.order) await takeOrder(step, ctx);
       await takeBack(step.undo);
       return {};
     } catch (e) {
@@ -1047,7 +1113,7 @@ async function takeAll(step, ctx) {
       // An undo whose answer was lost has still been done: the rest is sent without it.
       const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
       const left = step.undo.filter((id) => !undone.has(id));
-      if (left.length < step.undo.length) {
+      if (e.unanswered && orderGone(step, doc) || left.length < step.undo.length) {
         step.partly = true;
         step.undo.splice(0, step.undo.length, ...left);
         continue;
@@ -1068,7 +1134,7 @@ async function takeAll(step, ctx) {
 function undoLater(step, ctx, name, total, slow) {
   const mine = R;
   step.waiting?.();
-  const stillFiled = () => R === mine && step.done === 'filed';
+  const stillFiled = () => R === mine && (step.done === 'filed' || !step.done && Boolean(step.order));
   step.waiting = whenBack(async () => {
     if (!stillFiled()) return;
     const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
@@ -1076,7 +1142,8 @@ function undoLater(step, ctx, name, total, slow) {
     if (mine.saving || mine.loading) throw new Error('busy');
     const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
     const left = step.undo.filter((id) => !undone.has(id));
-    if (left.length === step.undo.length && slow) throw new Error('still in doubt');
+    const over = orderGone(step, doc);
+    if (left.length === step.undo.length && !over && slow) throw new Error('still in doubt');
     if (left.length < step.undo.length) step.partly = true;
     step.undo.splice(0, step.undo.length, ...left);
     const count = total - left.length;
@@ -1087,7 +1154,8 @@ function undoLater(step, ctx, name, total, slow) {
       question();
     }
     const text = !left.length ? `Undone: ${name}` : count ? `${name}: ${count} of ${total} changes undone, ${left.length} left.` : `Not undone: ${name}`;
-    toastFiled(step, mine.ctx, { text }, left.length ? 'bad' : 'ok');
+    const others = othersBack(step.along, !left.length);
+    toastFiled(step, mine.ctx, { text: others ? `${text}. ${others}` : text }, left.length ? 'bad' : 'ok');
   });
 }
 
@@ -1120,7 +1188,8 @@ async function undo(step, ctx, refuse) {
     throw e;
   }
   if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused, refuse);
-  const tell = () => ctx.toast(refused || 'Undone', { kind: refused && 'bad' });
+  const others = othersBack(step.along, !refused);
+  const tell = () => ctx.toast(refused ? `${refused} ${others}`.trim() : others ? `Undone. ${others}` : 'Undone', { kind: refused && 'bad' });
   if (R?.steps.includes(step)) stow();
   backAgain(step);
   ctx.refreshMe();
@@ -1148,7 +1217,9 @@ async function undo(step, ctx, refuse) {
 function showLatest(step, ctx, doc, text, refuse) {
   // Nothing of an earlier try is looked for any more.
   step.waiting?.();
-  if (!refuse) ctx.toast(text, { kind: 'bad' });
+  const others = othersBack(step.along, false);
+  const also = (words) => `${words} ${others}`.trim();
+  if (!refuse) ctx.toast(also(text), { kind: 'bad' });
   const had = new Set(step.data.doc.history.map((e) => e.id));
   const last = doc.history.find((e) => !had.has(e.id) && !e.undone);
   ctx.refreshMe();
@@ -1161,8 +1232,8 @@ function showLatest(step, ctx, doc, text, refuse) {
   if (refuse) {
     const who = last && (last.by_claude ? 'Claude' : isOwn(last) ? 'You' : last.who);
     const kept = step.partly ? 'only part of your answer could be taken back' : 'your answer can’t be taken back';
-    if (doc.in_trash) return refuse(`It’s in the Trash now, so ${kept}.`);
-    return refuse(`${who ? `${who} changed it since` : 'It was changed since'}, so ${kept}. This is how it stands now.`);
+    if (doc.in_trash) return refuse(also(`It’s in the Trash now, so ${kept}.`));
+    return refuse(also(`${who ? `${who} changed it since` : 'It was changed since'}, so ${kept}. This is how it stands now.`));
   }
   if (cur() === step && !R.ended) {
     question();

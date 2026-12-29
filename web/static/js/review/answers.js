@@ -48,6 +48,11 @@ export function placeOfValue(q, value) {
   return read.find((c) => c.box) ?? read[0] ?? null;
 }
 
+// Whether an answer was worked out from the whole paper, which need not print it. One that Archive was not asked about,
+// such as a name much used here, is not said to be.
+export const notPrinted = (q, value) => String(value ?? '').split('\n').every((name) => [q.guess, ...(q.people ?? []), ...(q.others ?? [])]
+  .some((c) => c?.place === 'not_printed' && String(valueOf(c)) === name));
+
 const candidates = (q) => [q.guess, ...(q.others ?? [])].filter(Boolean);
 
 // What the document has, else, of an attribute, what was read on it.

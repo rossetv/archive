@@ -5,8 +5,8 @@ import { reasonText } from '../common.js';
 import { looksRightButton } from '../document/callout.js';
 import { S as library } from '../library/state.js';
 import { folder } from '../activity/things.js';
-import { answerButtons, askOf, labelOf, likeliest, placeOfValue, valueOf } from './answers.js';
-import { attributeOf, current, isAdded, labelFor, plural, said, shown } from './step.js';
+import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, valueOf } from './answers.js';
+import { attributeOf, current, isAdded, labelFor, othersBack, plural, said, saidWithOthers, shown } from './step.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
 const HEADLINE = {
@@ -90,7 +90,7 @@ function before({ step, me }, q) {
   const value = step.was[q.field];
   if (value === undefined && !(step.back && q.field === 'none')) return null;
   const what = value === undefined ? '' : q.field === 'collection' ? me.collections?.find((c) => c.id === value)?.name : shown(q.field, value);
-  const words = [step.back && 'Taken back, so it waits again.', what && `You had answered “${what}”.`].filter(Boolean).join(' ');
+  const words = [step.back && 'Taken back, so it waits again.', step.back && othersBack(step.along, true), what && `You had answered “${what}”.`].filter(Boolean).join(' ');
   return h('div', { class: 'rv-given was' }, icon('undo', 's'), h('span', null, words));
 }
 
@@ -103,7 +103,7 @@ function settledParts({ step, data, on, by }) {
       answers: [next, !step.group && !step.key && link('Open the document', '#/doc/' + id)] };
   }
   const title = step.group || step.key ? plural(step.docs.length, 'paper') : nameOf(data?.doc ?? step.docs[0]);
-  const why = step.done === 'again' ? 'This can’t be taken back. It comes back here if it still needs you.' : step.refused || title;
+  const why = step.done === 'again' ? 'This can’t be taken back. It comes back here if it still needs you.' : step.refused || (step.order ? saidWithOthers('', {}, step.order) : title);
   return { title, label: 'Done', ask: step.done === 'again' ? 'Being read again' : filedAs(title, step.picks, data.doc), why, told: Boolean(step.refused),
     answers: [next, step.undo.length > 0 && !step.refused && h('button', { type: 'button', class: 'btn', onclick: on.undo }, icon('undo', 's'), 'Undo'),
       step.refused && !step.group && link('Open the document', '#/doc/' + id)] };
@@ -157,11 +157,24 @@ function parts(data, q, me, on, step) {
 
 const was = (step, q) => (step.was[q.field] === null ? null : String(step.was[q.field]));
 
+const NOT_PRINTED = 'Not printed on the paper: worked out from the whole of it.';
+
+// Said once under the answers, of those it is true of. Each says so itself to whoever can't see that.
+function unprinted(answers, q) {
+  const all = answers.filter((b) => b.dataset.value !== undefined);
+  const some = all.filter((b) => notPrinted(q, b.dataset.value));
+  if (!some.length) return '';
+  if (some.length === all.length) return NOT_PRINTED;
+  const names = some.map((b) => `“${b.querySelector('.t')?.textContent ?? b.textContent}”`);
+  const last = names.pop();
+  return `${names.length ? `${names.join(', ')} and ${last} are` : `${last} is`} not printed on the paper: worked out from the whole of it.`;
+}
+
 let told = 0;
 
 // An answer with where it was read: hovered or focused it shows that on the paper (pile.js), and says so to whoever
 // can't see it. A finger, which answers with a tap, has a button of its own for that beside it. Nothing is said of one
-// that was read nowhere.
+// that was read nowhere but that it need not be printed.
 function placed(b, data, q, on) {
   const value = b.dataset.value;
   if (value === undefined) return b;
@@ -171,7 +184,7 @@ function placed(b, data, q, on) {
   const { pages } = data.doc;
   const best = value === String(likeliest(data.doc, q));
   const id = `rv-t${told = (told + 1) % 1000}`;
-  const words = [best && 'Archive’s suggestion.', place && (place.box ? `Read on page ${place.page}.` : `Read on page ${place.page}, the exact place isn’t known.`)].filter(Boolean).join(' ');
+  const words = [best && 'Archive’s suggestion.', place && (place.box ? `Read on page ${place.page}.` : `Read on page ${place.page}, the exact place isn’t known.`), !place && notPrinted(q, value) && NOT_PRINTED].filter(Boolean).join(' ');
   if (words) b.setAttribute('aria-describedby', id);
   const note = words && h('span', { class: 'vh', id, 'aria-hidden': 'true' }, words);
   if (!place || !pages) return note ? h('span', { class: 'rv-ans' }, b, note) : b;
@@ -242,7 +255,7 @@ function asked({ step, data, edit, on, me }, q) {
   }
   const { answers } = parts(data, q, me, on, step);
   for (const b of answers) if (b.matches('.chip')) b.className = 'btn';
-  if (field !== 'collection') return { label, ask: askOf(field), answers: answers.map((b) => placed(b, data, q, on)) };
+  if (field !== 'collection') return { label, ask: askOf(field), now: unprinted(answers, q), answers: answers.map((b) => placed(b, data, q, on)) };
   const [keep, folders] = [answers.filter((b) => 'main' in b.dataset), answers.filter((b) => !('main' in b.dataset))];
   const said = keep.map((b) => placed(b, data, q, on));
   // One that may read better a second time is not left with a folder as its only way on.

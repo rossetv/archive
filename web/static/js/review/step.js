@@ -153,6 +153,22 @@ export function said(title, picks) {
   return named;
 }
 
+// How a paper was filed, with what its answer about a date filed along.
+export function saidWithOthers(text, picks, { others, sender, day_first: dayFirst }) {
+  const filed = Object.keys(picks).join() === 'date' ? `Filed as ${longDate(picks.date)}` : text;
+  return `${filed ? `${filed}. ` : ''}${plural(others, 'other paper')} from ${sender} filed${filed ? ' too' : ''}, ${dayFirst ? 'day' : 'month'} first.`;
+}
+
+// What became of those papers as the answer was taken back. too: the paper it was given on waits again as well. Empty
+// where there were none.
+export function othersBack(along, too) {
+  if (!along) return '';
+  if (along.unsure) return `The papers filed with it wait again${too ? ' too' : ''}, but for any changed since.`;
+  const { others, stay } = along;
+  return [others && `${plural(others, 'other paper')} ${others === 1 ? 'waits' : 'wait'} again${too ? ' too' : ''}.`,
+    stay && `${others ? stay : plural(stay, 'other paper')} ${stay === 1 ? 'was changed since, so it stays as it is' : 'were changed since, so they stay as they are'}.`].filter(Boolean).join(' ');
+}
+
 // An answer about an added attribute, as a change of it.
 function change(kind, value) {
   if (!value) return { clear: true };
@@ -254,6 +270,13 @@ export const undoable = (had, earlier, doc) => [...new Set([...(earlier || []), 
 // Which try, among those whose answers were lost, has reached the document.
 export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had, lost.strict));
 
+// What an answer about a date filed along with its document, to be taken back with it, or null. batch is the one the
+// document told of before: that was another answer's. last is the newest of the answer's own entries.
+export function filedAlong(doc, batch, undo) {
+  const order = doc.date_order;
+  return order && order.batch !== batch ? { ...order, sender: doc.sender?.name, last: Math.max(0, ...undo) } : null;
+}
+
 // The server compares neither tags nor the note, so a change to one of them made since it was seen is refused here,
 // as the server refuses the others.
 export function refuseMoved(doc, seen) {
@@ -266,13 +289,18 @@ export function refuseMoved(doc, seen) {
 // when one has changed. done says whether the document is filed, or has one more thing to ask; undo names
 // the history entries that take it all back. null when somebody else settled it first. A save whose answer was
 // lost throws with lost, which the next try is given: what went through is not sent again, and a correction
-// of it is sent as one. filed says that this person's own save has settled the document since it was asked about.
+// of it is sent as one. filed says that this person's own save has settled the document since it was asked about. order is
+// as filedAlong() has it.
 export async function file(id, picks, seen, lost, filed) {
   const before = await api.get(url(id)).catch((e) => { throw lost ? Object.assign(e, { unanswered: true, lost }) : e; });
   const since = lost?.had || ids(before);
   const sent = arrived(before, lost);
   const earlier = sent ? undoable(since, lost.undo, before) : lost?.undo;
-  const result = (doc) => ({ done: doc.status !== 'needs', doc, undo: undoable(since, earlier, doc) });
+  const batch = lost ? lost.batch : before.date_order?.batch;
+  const result = (doc) => {
+    const undo = undoable(since, earlier, doc);
+    return { done: doc.status !== 'needs', doc, undo, order: filedAlong(doc, batch, undo) };
+  };
   if (!sent && (filed ? before.in_trash : settled(before))) return null;
   const body = changes(before, picks);
   // Sent even for a document with no date, which says that it has none.
@@ -301,13 +329,13 @@ export async function file(id, picks, seen, lost, filed) {
     // knows yet.
     const open = !now || late(e);
     const tries = [...(lost?.tries || []), ...(open ? [{ ...picks }] : [])];
-    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, tries, strict, undo: earlier, late: late(e) } : null });
+    throw Object.assign(e, { unanswered: open, lost: tries.length ? { had: since, batch, tries, strict, undo: earlier, late: late(e) } : null });
   }
 }
 
-// Newest first, so that each entry is still the latest of its field when it is undone.
-export async function takeBack(entries) {
-  for (const id of [...entries].sort((a, b) => b - a)) {
+// Newest first, so that each entry is still the latest of its field when it is undone. after: only those newer than it.
+export async function takeBack(entries, after = 0) {
+  for (const id of entries.filter((entry) => entry > after).sort((a, b) => b - a)) {
     await api.post(`/api/history/${id}/undo`);
     entries.splice(entries.indexOf(id), 1);
   }

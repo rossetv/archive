@@ -1,6 +1,6 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid, openQuestion } = require('./support/helpers');
+const { noSidewaysScroll, besidePaper, openDetails, closeDetails, saveSaid, openQuestion, pastMoment } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -152,7 +152,7 @@ test('a document that needs a collection is kept in its own with one button', as
   const keep = page.getByRole('button', { name: `Keep in ${collection.name}` });
   await expect(keep).toBeVisible();
   // Past the moment in which a press on a question just shown is ignored.
-  await page.waitForTimeout(400);
+  await pastMoment(page);
   await keep.click();
   expect((await sent).postDataJSON()).toEqual({ collection: collection.id });
 });
@@ -165,7 +165,7 @@ test('a collection chosen where it is all that is asked is said, with an Undo', 
   await openQuestion(page);
   const other = page.locator('.answers .chip').first();
   await expect(other).toBeVisible();
-  await page.waitForTimeout(400);
+  await pastMoment(page);
   await other.click();
   await expect.poll(async () => (await saved(page, id)).collection.id).not.toBe(collection.id);
   await page.unrouteAll();
@@ -680,7 +680,7 @@ test('a day that does not exist stays in its box, said and asked about until dis
   await expect(problem).toBeVisible();
   await input.blur();
   // Longer than the moment a box the keyboard has left takes to hand its value over.
-  await page.waitForTimeout(400);
+  await pastMoment(page);
   expect(await input.evaluate((el) => el.validity.badInput)).toBe(true);
   expect(await asks(page)).toBe(true);
   await page.evaluate(() => { location.hash = '#/library'; });
@@ -721,7 +721,7 @@ function changes(page) {
 const refuseChanges = (page, id) => page.route(`**/api/documents/${id}`, (route) => (route.request().method() === 'PATCH' ? route.fulfill({ status: 500, json: { error: 'The disk is full' } }) : route.fallback()));
 
 // Long enough for a box the keyboard has left to have handed its value over.
-const handedOver = (page) => page.waitForTimeout(400);
+const handedOver = pastMoment;
 
 for (const [field, label, typedIn] of [['date', 'Date', '2021-04-01'], ['sender', 'Sender', 'Someone new'], ['type', 'Type', 'Some kind']]) {
   test(`discarding a ${field} that was not saved, with its box open again, sends nothing`, async ({ page, standin, expectError, hasTouch }) => {

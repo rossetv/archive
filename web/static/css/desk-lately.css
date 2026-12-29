@@ -12,6 +12,7 @@
 .dk-things .dk-doc.coming .dk-via { display: block; overflow-wrap: anywhere; color: var(--colour-text-secondary); }
 /* A group spread out has no box of its own, so its notes are named apart. */
 .dk-things > .dk-note, .dk-things > .dk-pack, .dk-things > .dk-unstacked > .dk-note { width: 156px; }
+.dk-things .dk-hiderow { flex: 0 0 100%; }
 .dk-rest { display: grid; place-content: center; max-width: 100px; height: 172px; font-size: var(--font-size-callout); text-align: center; color: var(--colour-text-secondary); }
 .dk-older { display: block; margin: 8px 0 0 128px; }
 
@@ -32,7 +33,7 @@
   .dk-things > :is(.dk-doc, .dk-rest) + .dk-unstacked > .dk-note:first-child { grid-column: 1 / span 3; }
   .dk-things .dk-rest { grid-column: span 2; max-width: none; height: auto; align-self: center; }
   .dk-things .dk-more { grid-column: span 4; justify-self: start; }
-  .dk-things .dk-hide { grid-column: span 2; }
+  .dk-things .dk-hiderow { grid-column: 1 / -1; }
   .dk-older { margin-left: 0; }
 }
 @media (pointer: coarse) {

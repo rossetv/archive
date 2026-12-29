@@ -498,6 +498,20 @@ async function fill(p, arg) {
     h('button', { type: 'button', class: 'who', 'aria-label': 'Invite someone', 'aria-pressed': String(who === 'invite'), onclick: () => pick('invite') },
       inviteFace('xl'), h('span', null, 'Invite'), h('small', null, 'Someone new')));
     if (held) [...crowd.querySelectorAll('.who')].find((x) => x.getAttribute('aria-label') === held)?.focus({ preventScroll: true });
+    if (shownWho !== who) reveal();
+  }
+
+  // A face just chosen is brought into the row. Only the row moves, and only when the choice changes: whoever has
+  // swiped on is left where they are.
+  let shownWho;
+  function reveal() {
+    const on = crowd.querySelector('[aria-pressed="true"]');
+    const row = crowd.getBoundingClientRect();
+    if (!on || !row.width) return;
+    shownWho = who;
+    const at = on.getBoundingClientRect();
+    crowd.scrollLeft += Math.max(0, at.right - row.right) + Math.min(0, at.left - row.left);
+    crowd.scrollTop += Math.max(0, at.bottom - row.bottom) + Math.min(0, at.top - row.top);
   }
 
   async function pick(key) {
@@ -688,7 +702,7 @@ async function fill(p, arg) {
       && !state.invites.some((x) => x.id !== i.id && x.groups.some((y) => y.id === g.id)));
     return [
       h('div', { class: 'col' },
-        h('h3', { class: 'big wraps' }, name), h('p', { class: 'hint wraps' }, i.email),
+        h('h3', { class: 'big wraps named' }, name), h('p', { class: 'hint wraps' }, i.email),
         h('p', { class: 'hint' }, i.ended ? `The invite has ended: a group in it now gives more than when it was sent.${locked ? '' : ' Make a new link to send it again.'}`
           : `Hasn’t used the invite yet. It ends ${midSentence(i.expires_at)}.`),
         h('h4', null, 'Belongs to'),

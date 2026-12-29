@@ -1285,3 +1285,9 @@ test('somebody who needs a recovery link still shows when they were last here', 
   await faceOf(page, 'Sam[^,]*').click();
   await expect(panel(page).locator('.about')).toContainText(/Needs a recovery link to sign in again · last here .*2020/);
 });
+
+test('the face chosen is in sight in the row of faces', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/#/settings/users/invite');
+  await expect(panel(page).locator('.crowd').getByRole('button', { name: 'Invite someone' })).toBeInViewport({ ratio: 1 });
+});

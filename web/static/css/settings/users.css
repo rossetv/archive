@@ -23,11 +23,13 @@
 .p-users .col > .seg, .p-users .one-group > .seg, .p-users .sb-new > .seg { align-self: flex-start; }
 .p-users .foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8); margin-top: auto; padding-top: var(--space-16); }
 /* An invite's button comes after both halves, and stands under the first. */
-.p-users .about:has(> .foot) { grid-template-rows: 1fr auto; row-gap: var(--space-12); }
+.p-users .about:has(> .foot) { grid-template-rows: auto 1fr; row-gap: var(--space-12); }
 .p-users .about:has(> .foot) > .col + .col { grid-area: 1 / 2 / span 2; }
-.p-users .about > .foot { grid-area: 2 / 1; }
+.p-users .about > .foot { grid-area: 2 / 1; align-self: start; margin-top: 0; }
 .p-users .about > .foot .hint { flex: 1; min-width: 0; }
 .p-users .big { overflow-wrap: anywhere; }
+/* An invited person's name cannot be changed, and stands as large as one that can. */
+.p-users .about .big.named { padding-block: 5px; font-size: var(--font-size-title-2); line-height: 30px; }
 .p-users .sb-spot:empty { display: none; }
 .p-users .sb-what { display: grid; gap: var(--space-12); }
 
@@ -42,6 +44,9 @@
 .p-users .link-once { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-8) var(--space-10); width: 100%; padding: var(--space-12) var(--space-12) var(--space-12) var(--space-16); border-radius: 16px; background: var(--colour-accent-wash); }
 .p-users .link-once code { overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
 .p-users .link-once p { grid-column: 1 / -1; color: var(--colour-text-secondary); font-size: var(--font-size-footnote); line-height: 18px; }
+
+/* People's body has no space of its own at its sides, where a question at the foot takes it. */
+.p-users .spage > .finish-area { bottom: 0; margin: 0; padding: var(--space-14) 36px var(--space-32); }
 
 /* ---------- groups ---------- */
 .p-users .groups { display: grid; flex: 1; grid-template-columns: 340px minmax(0, 1fr); min-height: 0; }
@@ -77,6 +82,7 @@
   .p-users .about .col + .col, .p-users .one-group { border-top: 1px solid var(--colour-line); }
   .p-users .foot { margin-top: 0; }
   .p-users .about > .foot { padding: 0 var(--space-20) var(--space-24); }
+  .p-users .spage > .finish-area { bottom: calc(-40px - var(--safe-bottom)); padding: var(--space-14) var(--space-20) var(--space-24); }
   .p-users .group-list { display: grid; padding: var(--space-16) var(--space-20); }
   .p-users .one-group { padding: var(--space-16) var(--space-20) var(--space-24); }
 }

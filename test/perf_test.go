@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	perfDocuments = 5000
+	perfDocuments = 10000
 	// The spec asks for "well under a second" on the target machine. Listing,
 	// facets and a selective search measure in single or low double-digit
 	// milliseconds, so a quarter of a second is a wide margin for a busy machine
@@ -106,15 +106,17 @@ func (r *rig) seedLibrary(owner person, collections []int64) (busyAccount int64)
 		for i := range perfDocuments {
 			day := start.AddDate(0, 0, rng.Intn(8*365))
 			sha := fmt.Sprintf("%064x", i+1)
-			title := fmt.Sprintf("%s %d", perfWords[rng.Intn(len(perfWords))], i)
 			var id int64
 			// The sender the filter names and one account are busy, so that filtering by them leaves documents to count.
-			sender, account := senders[rng.Intn(len(senders))], accounts[rng.Intn(len(accounts))]
+			from, account := rng.Intn(len(senders)), accounts[rng.Intn(len(accounts))]
 			if i%10 == 0 {
-				sender, account = senders[6], accounts[0]
+				from, account = 6, accounts[0]
 			}
+			// Regular post: a sender writes one type under titles alike but for their date,
+			// each title its own, so that none is remembered from another.
+			title := fmt.Sprintf("%s %d %s %d", perfWords[from%len(perfWords)], day.Day(), day.Month(), day.Year())
 			err := ins.QueryRow(collections[i%len(collections)], owner.ID, title, day.Format("2006-01-02"),
-				sender, types[rng.Intn(len(types))], sha, day.Unix(), day.Unix()).Scan(&id)
+				senders[from], types[from%len(types)], sha, day.Unix(), day.Unix()).Scan(&id)
 			if err != nil {
 				return err
 			}
@@ -174,7 +176,7 @@ func median(call func()) time.Duration {
 	return d[len(d)/2]
 }
 
-func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
+func TestPerfLibraryOf10000DocumentsAnswersWithinTheBudget(t *testing.T) {
 	r := newRig(t)
 	alex := r.person("Alex", "alex@example.com", admin, true)
 	cols := []int64{r.collection("Household"), r.collection("Work"), r.collection("Archive")}
@@ -183,6 +185,47 @@ func TestPerfLibraryOf5000DocumentsAnswersWithinTheBudget(t *testing.T) {
 	busy := r.seedLibrary(alex, cols)
 	underAccount := "account=" + itoa(busy) + "&amount.from=100&amount.to=400"
 	t.Logf("seeded %d documents in %v", perfDocuments, time.Since(seeding).Round(time.Millisecond))
+
+	// What the desk and the piles ask, timed straight after a start and before
+	// anything has stemmed a title, then as later calls.
+	r.stop()
+	r.boot()
+	for _, who := range []struct {
+		name string
+		u    person
+	}{{"owner of everything", alex}, {"one collection", jo}} {
+		web := r.signedIn(who.u)
+		var piles api.PilesResponse
+		timed := func(name, path string) {
+			t.Helper()
+			var res *resp
+			start := time.Now()
+			res = web.get(path)
+			first := time.Since(start)
+			took := median(func() { res = web.get(path) })
+			res.want(t, 200)
+			t.Logf("%-22s %-52s first: %v, median of %d: %v", who.name, name, first.Round(time.Millisecond), perfRuns, took.Round(time.Millisecond))
+			if first > perfBudget || took > perfBudget {
+				t.Errorf("%s: %s took %v first and %v after, budget %v", who.name, name, first, took, perfBudget)
+			}
+		}
+		largest := "/api/piles?collection=" + itoa(cols[0])
+		timed("piles of the largest folder", largest)
+		timed("the desk", "/api/desk?today=2022-01-01")
+		web.get(largest).want(t, 200).into(t, &piles)
+		if len(piles.Piles) < 100 {
+			t.Fatalf("%s: %d piles", who.name, len(piles.Piles))
+		}
+		big := slices.MaxFunc(piles.Piles, func(a, b api.Pile) int { return a.Count - b.Count })
+		timed(fmt.Sprintf("listing a pile of %d", big.Count), "/api/documents?pile="+url.QueryEscape(big.Key))
+		timed("listing the loose documents", "/api/documents?loose=1")
+		timed("facets of the loose documents", "/api/facets?loose=1")
+		var desk api.DeskResponse
+		web.get("/api/desk?today=2022-01-01").want(t, 200).into(t, &desk)
+		if desk.ComingTotal < 1000 || len(desk.Coming) != 50 || len(desk.Newest) != 5 {
+			t.Fatalf("%s: the desk has %d of %d dates and %d newest", who.name, len(desk.Coming), desk.ComingTotal, len(desk.Newest))
+		}
+	}
 
 	for _, who := range []struct {
 		name string

@@ -1,0 +1,409 @@
+// The desk that #/library shows.
+const { test, expect } = require('./support/fixtures');
+const { noSidewaysScroll } = require('./support/helpers');
+
+test.use({ standinFlags: ['-household'] });
+
+const papers = (page) => page.locator('.l-desk-paper');
+const wide = (page) => page.viewportSize().width >= 1288;
+const narrow = (page) => page.viewportSize().width < 700;
+const lab = (page, name) => page.getByRole('heading', { level: 2, name });
+
+// The desk's answer, changed on its way. Call before the page loads.
+const deskAs = (page, change) => page.route('**/api/desk*', async (route) => {
+  const response = await route.fetch();
+  await route.fulfill({ response, json: change(await response.json()) });
+});
+
+// Where every box of the desk stands, but for those in the tray's first place.
+const boxes = (page) => page.evaluate(() => [...document.querySelectorAll('.l-desk-head > *, .l-desk-coming, .l-desk-folder, .l-desk-face, .l-desk-paper:not(:first-of-type) .l-desk-stand')]
+  .map((el) => { const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(); }));
+
+// The note's module, answering with the first paper that needs a look.
+const asks = (page) => page.route('**/js/library/note.js', (route) => route.fulfill({
+  contentType: 'text/javascript',
+  body: `
+    import { redrawDesk } from './desk.js';
+    let front = null;
+    const box = document.createElement('div');
+    box.textContent = 'A question';
+    fetch('/api/documents?status=needs&limit=5').then((r) => r.json()).then((d) => {
+      front = { paper: d.documents[0], place: '1 of 3', behind: d.documents.slice(1) };
+      redrawDesk('note');
+    });
+    export const asking = () => front;
+    export const awaited = () => !front;
+    export const note = () => box;
+    export const feed = () => {};
+    export const leaving = () => true;
+  `,
+}));
+
+test('without a question the tray holds what just came in, larger, and dates lie beside it', async ({ page }) => {
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), needs_look: [], needs_look_total: 0 } });
+  });
+  await page.goto('/#/library');
+  await expect(lab(page, /^Just in/)).toBeVisible();
+  await expect(lab(page, /question|answer/)).toHaveCount(0);
+  await expect(papers(page)).toHaveCount(narrow(page) ? 3 : 4);
+  await expect(lab(page, 'Coming up')).toBeVisible();
+  await expect(page.locator('.l-desk-coming')).toHaveCount(3);
+  await expect(page.getByRole('button', { name: /^All \d+ papers, newest first$/ })).toBeVisible();
+  await noSidewaysScroll(page);
+});
+
+test('the desk has no page drawn for it, and a paper opened from the tray has its picture at once', async ({ page }) => {
+  const drawn = [];
+  page.on('request', (r) => { if (r.url().includes('/pages/')) drawn.push(r.url()); });
+  await page.goto('/#/library');
+  await expect(papers(page).first().locator('.has-image')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(drawn).toEqual([]);
+  // Held, so that only what the desk already has can show.
+  await page.route('**/pages/**', () => {});
+  await papers(page).first().click();
+  await expect(page.locator('.l-view-paper .page-soft')).toBeVisible();
+});
+
+test('with a question the paper asked about stands first, and fewer come in beside it', async ({ page }) => {
+  await asks(page);
+  await page.goto('/#/library');
+  await expect(lab(page, 'A quick question')).toBeVisible();
+  await expect(page.getByRole('link', { name: /^Look at / })).toBeVisible();
+  await expect(papers(page)).toHaveCount(3);
+  await noSidewaysScroll(page);
+});
+
+test('with no date to come there is no column, and the tray takes five', async ({ page }) => {
+  await deskAs(page, (d) => ({ ...d, coming: [], coming_total: 0 }));
+  await page.goto('/#/library');
+  await expect(papers(page)).toHaveCount(narrow(page) ? 3 : wide(page) ? 5 : 4);
+  await expect(lab(page, 'Coming up')).toHaveCount(0);
+});
+
+test('a fourth date is reached from All, in place', async ({ page }) => {
+  test.skip(narrow(page), 'a phone swipes through them');
+  await deskAs(page, (d) => ({ ...d, coming_total: 5, coming: Array.from({ length: 5 }, (_, i) => ({ ...d.coming[0], key: `k${i}` })) }));
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-coming')).toHaveCount(3);
+  await page.getByRole('button', { name: 'All 5' }).click();
+  await expect(page.locator('.l-desk-coming')).toHaveCount(5);
+});
+
+test('a date that passes while the desk stands open is left out, not said to be today', async ({ page }) => {
+  await page.clock.install({ time: new Date('2026-03-10T12:00:00') });
+  await deskAs(page, (d) => ({ ...d, coming_total: 2, coming: ['2026-03-10', '2026-03-12'].map((date, i) => ({ ...d.coming[0], key: `k${i}`, date })) }));
+  await page.goto('/#/library');
+  const rows = page.locator('.l-desk-coming');
+  await expect(rows.first()).toContainText('today');
+  await expect(rows).toHaveCount(2);
+  await page.clock.setSystemTime(new Date('2026-03-11T12:00:00'));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText('tomorrow');
+});
+
+test('past five folders and three people the rest are in a menu', async ({ page }) => {
+  await deskAs(page, (d) => ({
+    ...d,
+    folders: d.folders.concat({ id: 99, name: 'Boat', count: 2, papers: [] }),
+    people: d.people.concat({ id: 98, name: 'Jo', count: 2 }, { id: 99, name: 'Kim', count: 1 }),
+  }));
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-folder')).toHaveCount(5);
+  await expect(page.locator('.l-desk-face')).toHaveCount(4);
+  await page.getByRole('button', { name: 'All folders, 2 more' }).click();
+  await expect(page.getByRole('menuitem', { name: /^Boat/ })).toBeVisible();
+});
+
+test('few folders have the largest piles beside them, and none where there are no piles', async ({ page }) => {
+  await deskAs(page, (d) => ({ ...d, folders: d.folders.slice(0, 2) }));
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-folder')).toHaveCount(2);
+  await expect(page.locator('.l-desk-pile')).toHaveCount(narrow(page) || !wide(page) && page.viewportSize().width < 1000 ? 0 : 3);
+  await page.route('**/api/piles', (route) => route.fulfill({ json: { piles: [], one_offs: [], loose: 0 } }));
+  await page.reload();
+  await expect(page.locator('.l-desk-folder')).toHaveCount(2);
+  await expect(page.locator('.l-desk-pile')).toHaveCount(0);
+  await noSidewaysScroll(page);
+});
+
+test('a desk said to be from before is asked for again once the archive answers', async ({ page, expectError }) => {
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  expectError(0, '/api/documents');
+  expectError(0, '/api/desk');
+  const lost = /\/api\/(desk|documents)\?/;
+  await page.route(lost, (route) => route.abort());
+  await page.locator('.l-desk [data-key="all"]').click();
+  await expect(page.locator('.l-open').getByRole('button', { name: 'Try again' })).toBeVisible();
+  const asked = page.waitForEvent('requestfailed', (r) => r.url().includes('/api/desk'));
+  await page.goBack();
+  await asked;
+  const before = page.getByText('The desk below is from before.');
+  await expect(before).toBeVisible();
+  await page.unroute(lost);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(before).toHaveCount(0);
+});
+
+test('a paper that arrives changes the first place, and no other box moves', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?sort=oldest&limit=1')).json();
+  const late = { ...documents[0], title: 'Gas certificate', added_at: new Date().toISOString() };
+  let news = false;
+  await deskAs(page, (d) => (news ? { ...d, total: d.total + 1, newest: [late, ...d.newest.slice(0, 4)] } : d));
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: { ...json, newest: news ? [late] : [] } });
+  });
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-coming').first()).toBeVisible();
+  await expect(papers(page).first()).toBeVisible();
+  const before = await boxes(page);
+  const was = await papers(page).evaluateAll((all) => all.slice(1).map((el) => el.dataset.id));
+  news = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(papers(page).first()).toContainText('Gas certificate');
+  expect(await papers(page).evaluateAll((all) => all.slice(1).map((el) => el.dataset.id))).toEqual(was);
+  expect((await boxes(page)).slice(1)).toEqual(before.slice(1));
+});
+
+test('news that changes which folder and pile is largest leaves each in its place', async ({ page }) => {
+  let news = false;
+  await deskAs(page, (d) => {
+    const folders = d.folders.slice(0, 2);
+    return news ? { ...d, total: d.total + 1, folders: folders.map((f, i) => ({ ...f, count: 500 + i })).reverse(), people: [...d.people].reverse() } : { ...d, folders };
+  });
+  await page.route('**/api/piles', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, piles: json.piles.map((p) => ({ ...p, count: 900 - p.count })) } : json });
+  });
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, newest: [{ ...json.newest[0], id: 999999 }] } : json });
+  });
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  const keys = () => page.locator('.l-desk-folder, .l-desk-pile, .l-desk-face').evaluateAll((all) => all.map((el) => el.dataset.key));
+  const before = await keys();
+  news = true;
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('.l-desk-main')).toHaveAccessibleName(/, 500 papers$/);
+  for (const pile of await page.locator('.l-desk-pile').all()) await expect(pile).toHaveAccessibleName(/pile of 8\d\d$/);
+  expect(await keys()).toEqual(before);
+});
+
+test('news brings the totals and the piles up to date, and a quiet look asks for neither', async ({ page }) => {
+  let news = false;
+  await deskAs(page, (d) => ({ ...d, folders: d.folders.slice(0, 2), ...(news && { total: d.total + 1 }) }));
+  await page.route('**/api/facets', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, total: json.total + 1 } : json });
+  });
+  await page.route('**/api/piles', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, piles: json.piles.map((p) => ({ ...p, name: `New ${p.name}` })) } : json });
+  });
+  await page.route('**/api/arrivals', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    await route.fulfill({ response, json: news ? { ...json, newest: [{ ...json.newest[0], id: 999999 }] } : json });
+  });
+  const { total } = await (await page.request.get('/api/facets')).json();
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  // What the desk itself asks has come, so that nothing below is taken for the look's own.
+  await page.waitForLoadState('networkidle');
+  const asked = [];
+  page.on('request', (r) => { if (/\/api\/(desk|facets|piles|arrivals)/.test(r.url())) asked.push(new URL(r.url()).pathname); });
+  const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const answered = page.waitForResponse('**/api/arrivals');
+  await look();
+  await answered;
+  expect(asked).toEqual(['/api/arrivals']);
+  news = true;
+  await look();
+  await expect(page.locator('.l-desk [data-key="all"]')).toContainText(`All ${total + 1} papers`);
+  await expect(page.locator('#q')).toHaveAttribute('placeholder', `Search ${total + 1} papers`);
+  // A window too narrow for piles beside the folders has none to bring up to date.
+  for (const pile of await page.locator('.l-desk-pile').all()) await expect(pile).toHaveAccessibleName(/^New /);
+});
+
+test('after Back out of a folder, a paper opened from the desk closes to the desk', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.locator('.l-desk-folder').first().click();
+  await expect(page.locator('.l-open h1')).toBeVisible();
+  await page.goBack();
+  await expect(papers(page).first()).toBeVisible();
+  await papers(page).first().click();
+  await page.locator('.l-view').getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.l-view')).toBeHidden();
+  await expect(page).toHaveURL(/#\/library$/);
+  await expect(page.locator('.l-desk')).toBeVisible();
+});
+
+test.describe('somebody who may only view one folder', () => {
+  test.use({ user: 'robin' });
+
+  test('sees that folder and its count alone, and no question', async ({ page }) => {
+    await page.goto('/#/library');
+    await expect(page.locator('.l-desk-folder')).toHaveCount(1);
+    await expect(page.locator('.l-desk-folder')).toHaveAccessibleName(/^Household, \d+ papers$/);
+    await expect(lab(page, /question/)).toHaveCount(0);
+  });
+});
+
+test('the places held while the desk loads keep within the window', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/api/desk*', async (route) => { await held; await route.fallback(); });
+  await page.goto('/#/library');
+  await expect(page.locator('.l-desk-ghost-1')).toBeAttached();
+  await noSidewaysScroll(page);
+  release();
+  await expect(papers(page).first()).toBeVisible();
+});
+
+test('a failed first read says so, and Try again reads it', async ({ page, expectError }) => {
+  expectError(500, '/api/desk');
+  let fail = true;
+  await page.route('**/api/desk*', (route) => (fail ? route.fulfill({ status: 500, json: { error: 'boom' } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(page.getByRole('alert')).toContainText('The Library didn’t load');
+  fail = false;
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(papers(page).first()).toBeVisible();
+});
+
+test('a failed later read keeps the desk and says it is from before', async ({ page, expectError }) => {
+  expectError(500, '/api/desk');
+  let fail = false;
+  await page.route('**/api/desk*', (route) => (fail ? route.fulfill({ status: 500, json: { error: 'boom' } }) : route.fallback()));
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  fail = true;
+  await page.locator('.l-desk [data-key="all"]').click();
+  await expect(page.locator('.l-open')).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('alert')).toContainText('The desk below is from before.');
+  await expect(papers(page).first()).toBeVisible();
+});
+
+test('while the desk is asked again, folders and faces stand in the order it last gave', async ({ page }) => {
+  const keys = (selector) => page.locator(selector).evaluateAll((all) => all.map((el) => el.dataset.key));
+  let first = true;
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  const answered = [];
+  await page.route('**/api/desk*', async (route) => {
+    if (!first) await held;
+    const response = await route.fetch();
+    const desk = await response.json();
+    // Not alphabetical; the first answer lacks one folder, and has one that is gone by the next.
+    const folders = [...desk.folders].reverse();
+    if (first) answered.push(...folders.map((f) => f.id), ...desk.people.map((p) => p.id).reverse());
+    const missing = first ? folders.pop() : null;
+    if (missing) folders.push({ id: 99, name: 'Boat', count: 2, papers: [] });
+    await route.fulfill({ response, json: { ...desk, folders, people: [...desk.people].reverse() } });
+  });
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  const folders = await keys('.l-desk-folder');
+  const faces = await keys('.l-desk-face');
+  const known = folders.filter((k) => k !== 'folder-99');
+  first = false;
+  await page.reload();
+  await expect(page.locator('.l-desk-ghost-1')).toBeAttached();
+  await expect(page.locator('.l-desk-face')).toHaveCount(faces.length);
+  await expect(page.locator('.l-desk-folder')).toHaveCount(known.length + 1);
+  expect((await keys('.l-desk-folder')).slice(0, known.length)).toEqual(known);
+  expect(await keys('.l-desk-face')).toEqual(faces);
+  // The band of something open, where the desk has not been asked, stands the same way.
+  await page.goto(`/#/library?collection=${answered[0]}`);
+  await page.reload();
+  await expect.poll(() => keys('.l-band [data-key^="face-"]')).toEqual(faces);
+  await expect.poll(async () => (await keys('.l-band [data-key^="folder-"]')).slice(0, known.length)).toEqual(known);
+  release();
+  await page.evaluate(() => dispatchEvent(new Event('archive:signout')));
+  expect(await page.evaluate(() => sessionStorage.getItem('archive-order'))).toBeNull();
+});
+
+// Middle and width, as the screen shows them.
+const onScreen = (locator) => locator.evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return [r.x + r.width / 2, r.y + r.height / 2, r.width];
+});
+const near = (got, want, what) => got.forEach((v, i) => expect(Math.abs(v - want[i]), `${what}: ${got} for ${want}`).toBeLessThan(4));
+
+test('a very large window holds the same desk larger, as wide as the header', async ({ page }) => {
+  test.skip(!wide(page), 'only a large window grows');
+  const box = (selector) => page.locator(selector).first().boundingBox();
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  // The page keeps a gutter for its scrollbar, where the system draws one that takes room.
+  const room = await page.evaluate(() => document.body.getBoundingClientRect().width);
+  expect(await box('.l-desk')).toMatchObject({ x: (room - 1240) / 2, y: 84, width: 1240 });
+  expect((await box('.l-desk-main .art-bigfold')).width).toBe(224);
+
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  const head = await box('.top');
+  await expect.poll(async () => (await box('.l-desk')).width).toBeCloseTo(head.width, 0);
+  const desk = await box('.l-desk');
+  expect(desk.x).toBeCloseTo(head.x, 0);
+  expect((await box('.l-desk-main .art-bigfold')).width).toBeCloseTo((224 * 1640) / 1240, 0);
+  expect(desk.y + desk.height).toBeLessThan((await box('.l-band-bar')).y);
+  await noSidewaysScroll(page);
+});
+
+for (const unsaid of [false, true]) test(`in a very large window papers come out of their folder, and one opened goes back to its place${unsaid ? ', also where the browser does not say how large an element stands' : ''}`, async ({ page }) => {
+  test.skip(!wide(page), 'only a large window grows');
+  if (unsaid) await page.addInitScript(() => { delete Element.prototype.currentCSSZoom; });
+  await page.setViewportSize({ width: 2560, height: 1440 });
+  await page.goto('/#/library');
+  await expect(papers(page).first()).toBeVisible();
+  // Every flight is held where it starts.
+  await page.evaluate(() => {
+    const animate = Element.prototype.animate;
+    window.flights = [];
+    Element.prototype.animate = function held(...args) {
+      const flight = animate.apply(this, args);
+      flight.pause();
+      window.flights.push([this, flight]);
+      return flight;
+    };
+  });
+  const flying = (selector) => expect.poll(() => page.evaluate((s) => window.flights.some(([el]) => el.matches(s)), selector)).toBe(true);
+  const land = () => page.evaluate(() => window.flights.splice(0).forEach(([, flight]) => flight.finish()));
+
+  const folder = page.locator('.l-desk-main');
+  const from = await onScreen(folder);
+  await folder.click();
+  await flying('.l-open-slot');
+  const slot = page.locator('.l-open-slot').first();
+  near((await onScreen(slot)).slice(0, 2), from.slice(0, 2), 'out of the folder');
+  await page.mouse.move(1, 1);
+  await land();
+
+  const sheet = slot.locator('.l-card-page');
+  const place = await onScreen(sheet);
+  await slot.locator('.l-card').evaluate((el) => el.click());
+  await flying('.l-view-full');
+  const paper = page.locator('.l-view-full');
+  near(await onScreen(paper), place, 'grows from its place');
+  await land();
+
+  await page.keyboard.press('Escape');
+  await flying('.l-view-full');
+  await page.evaluate(() => window.flights.forEach(([, flight]) => { flight.currentTime = flight.effect.getComputedTiming().endTime - 0.01; }));
+  near(await onScreen(paper), place, 'goes back to it');
+  await land();
+  await expect(paper).toHaveCount(0);
+});

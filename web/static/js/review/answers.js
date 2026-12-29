@@ -17,6 +17,12 @@ const TYPE_ONE = {
 // With more than this to choose from, looking takes longer than typing.
 const MOST = 4;
 
+// The reason a document carries while its reading job waits to try the AI again.
+const PROVIDER_DOWN = 'AI provider unavailable, will retry';
+
+// Whether the server takes "Looks right" for a document that needs a look, and no other answer says the same.
+export const settles = (d) => !d.waiting && d.reason !== PROVIDER_DOWN && !(d.fix === 'date' && !d.date);
+
 export function askOf(field) {
   if (ASK[field]) return ASK[field];
   if (field === 'tag') return `What are the ${labelFor(field)}?`;

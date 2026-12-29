@@ -22,9 +22,11 @@ async function open(page, hash) {
 
 test('after an update, moving to another page loads the new version, once', async ({ page }) => {
   // The library asks for these after the account shows; one answered as updated would make the first move reload.
-  const loaded = Promise.all(['documents?', 'facets', 'arrivals'].map((what) => page.waitForResponse((r) => r.url().includes(`/api/${what}`))));
+  const loaded = Promise.all(['desk?', 'facets', 'arrivals'].map((what) => page.waitForResponse((r) => r.url().includes(`/api/${what}`))));
   await open(page, '/#/library');
   await loaded;
+  // The question on the desk is asked for once the arrivals are known.
+  await expect(page.locator('.l-note-paper')).toBeVisible();
   await update(page);
   await go(page, '#/activity');
   await expect(said(page).filter({ hasText: 'Archive was updated' })).toBeVisible();

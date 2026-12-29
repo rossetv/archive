@@ -20,9 +20,25 @@ async function searchBox(page) {
   // The foot bar's, or the selection bar's while choosing.
   const press = page.getByRole('button', { name: 'Search', exact: true });
   await box.or(press).first().waitFor();
-  // Last, as the bar that the selection's replaces fades out for a moment.
-  if (!await box.isVisible()) await press.last().click();
+  // The button goes away as the box comes by itself, so a press that finds none looks for the box again.
+  await expect(async () => {
+    // Last, as the bar that the selection's replaces fades out for a moment.
+    if (!await box.isVisible()) await press.last().click({ timeout: 2_000 });
+  }).toPass();
   return box;
+}
+
+// A press on a paper of the Library shows it large, and Open there leads to its own page.
+async function openPaper(page, paper) {
+  await paper.click();
+  await page.getByRole('dialog').getByRole('link', { name: 'Open', exact: true }).click();
+}
+
+// Every way to choose that has no place of its own is in a sheet, opened from under the search field.
+async function openChoices(page) {
+  await (await searchBox(page)).click();
+  await page.getByRole('button', { name: 'More ways to choose' }).click();
+  return page.getByRole('dialog', { name: 'Choose papers' });
 }
 
 // A phone's bar has no room for Trash and Settings: the account menu holds them.
@@ -104,4 +120,4 @@ async function closeQuestion(page) {
 // or its leaving would pass it.
 const SOON = { timeout: 2_000 };
 
-module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+module.exports = { SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };

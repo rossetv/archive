@@ -273,7 +273,7 @@ test('an old link opens at the top of its page, and the address follows the read
 
 test('below the last page is the way to the next document, and the scroll does not run on into it', async ({ page, samples }) => {
   await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
+  await expect(page.locator('.l-card').first()).toBeVisible();
   await page.evaluate(async (ids) => (await window.appModule('library/context.js')).setList({ ids, query: '', cursor: '', total: 2 }), [samples.bill, samples.receipt]);
   await page.evaluate((id) => { location.hash = `#/doc/${id}`; }, samples.bill);
   await expect(picture(page, 1, 3)).toBeVisible();

@@ -25,29 +25,21 @@ async function add(page, standin, name, buffer) {
   return id;
 }
 
-test('the grid shows first pages, and the drawing where a file gives none', async ({ page, standin }) => {
+test('the papers show first pages, and the padlock where a file gives none', async ({ page, standin }) => {
   const locked = await add(page, standin, 'locked.pdf', fs.readFileSync(path.join(standin.info.samples, 'password-protected.pdf')));
   const readable = await add(page, standin, 'receipt.pdf', receipt());
-  await page.goto('/#/library');
-  await page.getByRole('button', { name: 'Grid' }).click();
-  const tile = (id) => page.locator(`#results .cards .entry[data-id="${id}"] .thumb`);
-  const picture = tile(readable).locator('img');
-  // Not Playwright's scroll, which in WebKit does not move to a tile left undrawn while out of sight.
-  await tile(readable).evaluate((el) => el.scrollIntoView({ block: 'center' }));
-  await expect(tile(readable)).toHaveClass(/has-image/);
-  // The smaller picture where it covers the tile on this screen, the larger one where it would not.
-  const [shown, natural] = await picture.evaluate((img) => [img.clientWidth * devicePixelRatio, img.naturalWidth]);
-  expect(natural).toBe(shown > 240 ? 480 : 240);
-  // Waiting for a person, it may show only in the card above the grid.
-  const drawn = page.locator(`#results .entry[data-id="${locked}"] .thumb`).first();
-  await drawn.scrollIntoViewIfNeeded();
-  await expect(drawn.locator('img')).toHaveCount(0);
-  await expect(drawn).not.toHaveClass(/has-image/);
+  await page.goto('/#/library?sort=added');
+  const paper = (id) => page.locator(`.l-open .l-card[data-id="${id}"]`);
+  const picture = paper(readable).locator('img');
+  await expect(picture).toBeVisible();
+  await expect.poll(() => picture.evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(paper(locked).locator('.l-card-lock')).toBeVisible();
+  await expect(paper(locked).locator('img')).toHaveCount(0);
 
-  // A redrawn row has the picture at once, without fading it in again.
+  // A redrawn card has the picture at once, without fading it in again.
   const doc = await (await page.request.get(`/api/documents/${readable}`)).json();
-  await page.evaluate(async (d) => (await window.appModule('library/list.js')).patchRow(d), doc);
-  await expect(tile(readable)).toHaveClass(/has-image/);
+  await page.evaluate(async (d) => (await window.appModule('library/card.js')).patchRow(d), doc);
+  await expect(picture).toBeVisible();
   await expect(picture).not.toHaveClass(/fresh/);
 });
 

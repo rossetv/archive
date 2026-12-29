@@ -1,0 +1,18 @@
+{
+  "total": 148,
+  "added_week": 5,
+  "newest": [
+    {"id": 1904, "title": "Electricity bill December 2026", "date": "2026-12-14", "sender": {"id": 11, "name": "Acme Energy"}, "type": {"id": 3, "name": "Bill"}, "people": [], "collection": {"id": 1, "name": "Household"}, "tags": [], "pages": 2, "status": "ready", "photo": false, "file": "acme-dec.pdf", "size_bytes": 192512, "via": {"how": "upload", "by": "Alex"}, "added_at": "2026-12-21T10:29:00Z"}
+  ],
+  "coming": [
+    {"document": {"id": 1881, "title": "Car insurance renewal 2026", "date": "2026-12-01", "people": [{"id": 1, "name": "Alex"}], "collection": {"id": 2, "name": "Car"}, "tags": [], "pages": 4, "status": "ready", "photo": false, "file": "car.pdf", "size_bytes": 421888, "via": {"how": "upload", "by": "Sam"}, "added_at": "2026-12-02T08:00:00Z"}, "key": "due", "name": "Due", "date": "2027-01-04", "title": "Car insurance renewal"}
+  ],
+  "coming_total": 7,
+  "folders": [
+    {"id": 1, "name": "Household", "count": 115, "papers": [1904, 1899, 1887]},
+    {"id": 4, "name": "Allotment", "count": 0, "papers": []}
+  ],
+  "people": [
+    {"id": 1, "name": "Alex", "count": 61}
+  ]
+}

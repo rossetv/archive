@@ -80,6 +80,11 @@ var selections = []query.Filter{
 	{Q: "gamma"},
 	{Q: "delta", Statuses: []string{"ready"}},
 	{Q: "absent"},
+	{Loose: true},
+	{Loose: true, Years: []int{2020}},
+	{Loose: true, Senders: []int64{2}, Collections: []int64{1}},
+	{Loose: true, Statuses: []string{"ready"}, Tags: []int64{1}, People: []int64{2}},
+	{Loose: true, Q: "gamma", Collections: []int64{2}},
 }
 
 // unindexed is the answer read straight from the table.
@@ -197,6 +202,11 @@ func TestEveryCountIsWhatChoosingTheValueShows(t *testing.T) {
 			})
 			if got.Total != count(f) {
 				t.Errorf("user %d, %+v: total %d, want %d", p.UserID, f, got.Total, count(f))
+			}
+			undated := f
+			undated.Years, undated.NoDate = nil, true
+			if want := count(undated); got.NoDate != want {
+				t.Errorf("user %d, %+v: no date counts %d, want %d", p.UserID, f, got.NoDate, want)
 			}
 		}
 	}

@@ -1,9 +1,12 @@
 package query
 
 import (
+	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 
+	"github.com/rossetv/archive/internal/alike"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 )
@@ -49,34 +52,85 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 		// the other tags are counted among documents that already carry them.
 		skip = FacetNone
 	}
-	w, args := Where(p, f, "d", skip, extra...)
 	if facet == FacetYear {
-		w += " AND d.doc_date IS NOT NULL"
+		extra = append(slices.Clone(extra), Clause{SQL: "d.doc_date IS NOT NULL"})
 	}
-	// The + keeps SQLite from walking a one-column index in group order, which
-	// opens every row.
-	count := " FROM " + from + " WHERE " + w + " GROUP BY +" + value
+	count, args, err := counts(p, f, skip, from, value, extra)
+	if err != nil {
+		return "", nil, err
+	}
 	switch facet {
 	case FacetStatus:
-		return "SELECT 0 AS fid, d.status AS fname, COUNT(*) AS n" + count + " ORDER BY n DESC, fname COLLATE " + db.Natural, args, nil
+		return "SELECT 0 AS fid, g.v AS fname, g.n AS n FROM (" + count + ") g ORDER BY n DESC, fname COLLATE " + db.Natural, args, nil
 	case FacetYear:
-		return "SELECT CAST(" + value + " AS INTEGER) AS fid, " + value + " AS fname, COUNT(*) AS n" + count + " ORDER BY fid DESC", args, nil
+		return "SELECT CAST(g.v AS INTEGER) AS fid, g.v AS fname, g.n AS n FROM (" + count + ") g ORDER BY fid DESC", args, nil
 	}
-	return namedCounts(names, value, count), args, nil
+	return namedCounts(names, count), args, nil
 }
 
-// namedCounts counts the rows of count, a FROM clause grouped by value, and
-// names each value from names.
-func namedCounts(names, value, count string) string {
-	return "SELECT x.id AS fid, x.name AS fname, g.n AS n FROM (SELECT " + value + " AS v, COUNT(*) AS n" + count +
-		") g JOIN " + names + " x ON x.id = g.v ORDER BY n DESC, fname COLLATE " + db.Natural + ", fid"
+// counts returns a query of (v, n) rows: how many documents d of from match f
+// and extra, leaving out the selection of skip, for each value they have. What
+// is alone of its pile depends on the value chosen, so under Loose, which needs
+// Stands, each value is counted as if it were.
+func counts(p authz.Principal, f Filter, skip Facet, from, value string, extra []Clause) (string, []any, error) {
+	if !f.Loose {
+		w, args := Where(p, f, "d", skip, extra...)
+		// The + keeps SQLite from walking a one-column index in group order, which
+		// opens every row.
+		return "SELECT " + value + " AS v, COUNT(*) AS n FROM " + from + " WHERE " + w + " GROUP BY +" + value, args, nil
+	}
+	if f.Stands == nil {
+		return "", nil, errors.New("query: no piles to count the loose documents by")
+	}
+	f.Loose = false
+	matches := "1"
+	args := []any{f.Stands}
+	// Extra clauses do not say what is alone of its pile, as in PiledIn.
+	for _, c := range extra {
+		matches += " AND (" + c.SQL + ")"
+		args = append(args, c.Args...)
+	}
+	w, a := Where(p, f, "d", skip)
+	// Reading the place of each document is far quicker than a join to a list, whose
+	// plan SQLite may also get wrong. A document filed since is past the end.
+	return "SELECT v, SUM(matching) AS n FROM (SELECT " + value + " AS v, substr(?, d.id * 4 + 1, 4) AS stands, COUNT(*) AS here, SUM(" +
+		matches + ") AS matching FROM " + from + " WHERE " + w + " GROUP BY +" + value +
+		", stands) WHERE stands <= x'00000000' OR here = 1 GROUP BY v HAVING SUM(matching) > 0", append(args, a...), nil
+}
+
+// CountSQL returns a query of one number, how many documents match f and extra.
+// Under Loose it needs Stands.
+func CountSQL(p authz.Principal, f Filter, extra ...Clause) (string, []any, error) {
+	if f.Loose {
+		count, args, err := counts(p, f, FacetNone, "documents d", "NULL", extra)
+		return "SELECT COALESCE(SUM(n), 0) FROM (" + count + ")", args, err
+	}
+	w, args := Where(p, f, "d", FacetNone, extra...)
+	return "SELECT COUNT(*) FROM documents d WHERE " + w, args, nil
+}
+
+// StandsSQL returns a query of (id, pile) rows for the documents that stand in a
+// pile, counted over all p may see. A pile is told by the least id in it.
+func StandsSQL(p authz.Principal, which authz.Which) (string, []any) {
+	visible, args := authz.Visible(p, "d", which)
+	return "SELECT x.id, x.pile FROM (SELECT d.id AS id, MIN(d.id) OVER w AS pile, COUNT(*) OVER w AS n FROM documents d WHERE " +
+		visible + " AND " + PileMember("d") + " WINDOW w AS (PARTITION BY d.sender_id, d.type_id, " + alike.Function +
+		"(d.title))) x WHERE x.n >= " + strconv.Itoa(PileMin), args
+}
+
+// namedCounts gives each value of count, a query of (v, n) rows, its name from
+// names.
+func namedCounts(names, count string) string {
+	return "SELECT x.id AS fid, x.name AS fname, g.n AS n FROM (" + count + ") g JOIN " + names +
+		" x ON x.id = g.v ORDER BY n DESC, fname COLLATE " + db.Natural + ", fid"
 }
 
 // DateRangeSQL returns a query of one row, the earliest and latest day of the
 // documents that match every selection except the years and the date range
-// (both NULL when nothing matches).
+// (both NULL when nothing matches). It passes over Loose: within a range short
+// enough any document is alone of its pile.
 func DateRangeSQL(p authz.Principal, f Filter, extra ...Clause) (string, []any) {
-	f.Years, f.From, f.To, f.NoDate = nil, "", "", false
+	f.Years, f.From, f.To, f.NoDate, f.Loose = nil, "", "", false, false
 	w, args := Where(p, f, "d", FacetNone, extra...)
 	return "SELECT MIN(d.doc_date), MAX(d.doc_date) FROM documents d WHERE " + w, args
 }

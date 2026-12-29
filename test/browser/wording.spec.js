@@ -1,14 +1,5 @@
 const { test, expect } = require('./support/fixtures');
 
-test('counts leave out what is zero and say one in the singular', async ({ page }) => {
-  await page.goto('/');
-  const said = await page.evaluate(async () => {
-    const { arrivalsWords } = await import('/js/library/arrivals.js');
-    return [arrivalsWords(0, 11), arrivalsWords(0, 1), arrivalsWords(2, 0), arrivalsWords(1, 3)];
-  });
-  expect(said).toEqual(['11 need a look', '1 needs a look', '2 arriving', '1 arriving · 3 need a look']);
-});
-
 test('what the Trash says', async ({ page }) => {
   await page.goto('/');
   const said = await page.evaluate(async () => {

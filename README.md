@@ -21,7 +21,7 @@ Setup makes you the admin, then asks how people sign in, for an Anthropic or Ope
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.webp">
-  <img alt="The Library: documents by month, with filters by year and by attribute" src="docs/images/library-light.webp">
+  <img alt="The Library as a desk: a tray with the papers just in and a question on a note about one of them, dates coming up, folders, faces and a search field at the foot" src="docs/images/library-light.webp">
 </picture>
 
 ## Guides

@@ -99,10 +99,11 @@ test.describe('changing', () => {
       const a = (await res.json()).attributes.find((x) => x.key === key);
       return [a.everywhere, a.collections];
     };
+    // The first person's page is left before the cookie changes, or what it still asks for is refused.
+    await page.goto('about:blank');
     await page.context().addCookies([{ name: '__Host-archive', value: standin.info.sam.session, domain: new URL(standin.url).hostname, path: '/', secure: true, httpOnly: true, sameSite: 'Lax' }]);
 
     // The app sends whoever takes over from another to the Library first.
-    await page.goto('about:blank');
     await page.goto('/#/library');
     await expect(page.getByRole('button', { name: 'Account: Sam' })).toBeVisible();
     await page.goto('/#/settings/attributes');

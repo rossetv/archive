@@ -39,6 +39,12 @@ export const getPlace = () => kept(PLACE);
 export const setActivity = (place) => keep(ACTIVITY, place);
 export const getActivity = () => kept(ACTIVITY);
 
+// The Library as it was left: the bare address is the desk.
+export function libraryAddress() {
+  const query = getPlace()?.query;
+  return query ? `#/library?${query}` : '#/library';
+}
+
 // The order last picked in the sort menu, or null.
 export const setSort = (sort) => keep(SORT, sort);
 export const getSort = () => kept(SORT) ?? null;
@@ -65,13 +71,23 @@ export function getAnswer(query) {
   return answer?.query === query ? answer.value : null;
 }
 
+// The desk's answers, kept the same way beside the list's.
+let desk = null;
+export const setDesk = (value) => { desk = value && holder() ? { holder: holder(), value } : null; };
+export function getDesk() {
+  if (desk && desk.holder !== holder()) desk = null;
+  return desk?.value ?? null;
+}
+
 export function forget() {
   answer = null;
+  desk = null;
   clearList();
   session.drop(PLACE);
   session.drop(ACTIVITY);
   session.drop(SORT);
   session.drop(SPOT);
+  session.drop('archive-order');
   session.drop(PERSON);
   // What one recovery finished says nothing of the next.
   session.drop('archive-secured');

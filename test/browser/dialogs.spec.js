@@ -30,9 +30,13 @@ async function visit(page, name) {
   await expect(page.getByRole('heading', { level: 1, name: new RegExp(name, 'i') })).toBeVisible();
 }
 const back = (page) => page.evaluate(() => history.back());
-// The preview's page, only on a wide screen, loads lazily: still on its way as a session ends, it would be refused.
-async function previewLoaded(page, isMobile) {
-  if (!isMobile) await expect(page.locator('.paper.shot img:not([alt=""])')).toHaveJSProperty('complete', true);
+// The desk's pictures load when near: still on their way as a session ends, they would be refused.
+async function picturesLoaded(page) {
+  await expect(page.locator('#page img').first()).toBeAttached();
+  await page.waitForFunction(() => [...document.querySelectorAll('#page img')].every((img) => {
+    const { top, bottom } = img.getBoundingClientRect();
+    return img.complete || bottom < 0 || top > innerHeight;
+  }));
 }
 
 test('Back on a phone closes a menu or a dialog, and leaves no dead step behind', async ({ page, isMobile }) => {
@@ -219,7 +223,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
   await page.route('**/api/login/passkey/finish', (route) => { finished++; return route.fulfill({ status: 204 }); });
   await visit(page, 'library');
   await slowPasskey(page);
-  await previewLoaded(page, isMobile);
+  await picturesLoaded(page);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');
@@ -234,7 +238,7 @@ test('leaving "Sign in again" while the passkey is being checked does not sign i
 
 test('"Sign in again" leaves as it looked, not from the first frame of its arrival', async ({ page, expectError, isMobile }) => {
   await visit(page, 'library');
-  await previewLoaded(page, isMobile);
+  await picturesLoaded(page);
   await page.context().clearCookies();
   expectError(401, '/api/activity');
   await ask(page, '/api/activity');

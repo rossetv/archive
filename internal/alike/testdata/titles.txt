@@ -1,0 +1,576 @@
+# Made-up titles as the classifier writes them, in the seven languages it files.
+# "@ sender | type" starts a block. Each title follows the name of the pile it
+# belongs to, or "-" where it is a one-off. A pile is three or more of a block.
+
+@ Acme Energy | Bill
+power | Electricity bill for March 2025
+power | Electricity bill April 2025
+power | Electricity bill May 2025
+power | Electricity bill for June 2025
+power | Electricity bill July
+power | Electricity bill August
+power | Electricity bill September
+power | Electricity bill 2025-10-14
+power | Electricity bill, November 2025
+power | Electricity bill (December 2025)
+power | Electricity bill January to March 2026
+power | Electricity bill April-June 2026
+power | 2026-07 electricity bill
+power | March 2024 electricity bill
+power | Electricity bill Q3 2026
+gas | Gas bill January 2025
+gas | Gas bill February 2025
+gas | Gas bill Mar 2025
+gas | Gas bill Apr 2025
+gas | Gas bill May 2025
+gas | Gas bill Sept. 2025
+- | Final electricity bill after moving out
+- | Meter replacement charge 2025
+
+@ Aqua Water | Bill
+water | Water bill 2025
+water | Water bill 2026
+water | Water bill 2024/25
+water | Water bill 2025-2026
+water | Water bill Q1 2026
+water | Water bill Q2 2026
+water | Water bill 3rd quarter 2026
+water | Water bill from 1 April to 30 June 2026
+water | Water bill for the period January - March 2026
+- | Water meter installation
+
+@ Northwind Ltd | Payslip
+alex | Payslip January 2025
+alex | Payslip February 2025
+alex | Payslip March 2025
+alex | Payslip April 2025
+alex | Payslip May 2025
+alex | Payslip June 2025
+alex | Payslip for July 2025
+alex | Payslip 2025-08
+alex | Payslip - September 2025
+alex | Payslip October
+alex | Payslip November
+alex | Payslip December 2025
+alex | Payslip week 12 2026
+- | Annual bonus letter 2025
+- | P60 end of year certificate 2025
+
+@ Kestrel Bank | Statement
+current | Current account statement January 2025
+current | Current account statement February 2025
+current | Current account statement, 1 March to 31 March 2025
+current | Current account statement 2025-04-01 to 2025-04-30
+current | Current account statement May 2025
+current | Current account statement 2025-06
+current | Current account statement July 2025
+current | Current account statement August 2025
+savings | Savings account statement Q1 2025
+savings | Savings account statement Q2 2025
+savings | Savings account statement Q3 2025
+savings | Savings account statement Q4 2025
+card | Credit card statement March
+card | Credit card statement April
+card | Credit card statement May
+card | Credit card statement June
+card | Credit card statement September
+- | Account opening confirmation
+- | Change of account terms 2026
+
+@ Harbour Insurance | Policy
+car | Car insurance renewal 2024
+car | Car insurance renewal 2025
+car | Car insurance renewal 2026
+home | Home insurance renewal 2024-03-01
+home | Home insurance renewal 2025-03-01
+home | Home insurance renewal 2026-03-01
+pet | Pet insurance renewal 2025
+pet | Pet insurance renewal 2026
+- | Travel insurance certificate
+
+@ Harbour Insurance | Premium notice
+premium | Home insurance premium January 2025
+premium | Home insurance premium February 2025
+premium | Home insurance premium March 2025
+premium | Home insurance premium April 2025
+premium | Home insurance premium due 15 May 2025
+
+@ Fibrewave | Invoice
+net | Broadband invoice January 2025
+net | Broadband invoice February 2025
+net | Broadband invoice March 2025
+net | Broadband invoice 04/2025
+net | Broadband invoice 05.2025
+net | Broadband invoice 15.06.2025
+net | Broadband invoice 15/07/2025
+net | Broadband invoice for August 2025
+net | Broadband invoice, 3 September 2025
+net | Broadband invoice October 3rd 2025
+net | Broadband invoice November 3, 2025
+
+@ Bright Cleaning | Invoice
+- | Invoice 1042
+- | Invoice 1043
+- | Invoice 1044
+- | Invoice no. 2041
+- | Invoice no. 2042
+- | Invoice no. 2043
+- | Invoice no. 2044
+- | Invoice #2045
+- | Invoice INV-2046
+window | Window cleaning invoice March 2025
+window | Window cleaning invoice April 2025
+window | Window cleaning invoice June 2025
+- | Carpet cleaning after flood
+
+@ Hillside School | Letter
+newsletter | School newsletter September 2025
+newsletter | School newsletter October 2025
+newsletter | School newsletter November 2025
+newsletter | School newsletter December 2025
+newsletter | School newsletter week 3 2026
+report | School report Sam 2023/24
+report | School report Sam 2024/25
+report | School report Sam 2025/26
+report-r | School report Robin 2023/24
+report-r | School report Robin 2024/25
+report-r | School report Robin 2025/26
+- | School trip consent form
+- | School trip to the science museum
+- | Parents evening invitation 2025-11-12
+
+@ Town Council | Bill
+tax | Council tax bill 2023/24
+tax | Council tax bill 2024/25
+tax | Council tax bill 2025/26
+tax | Council tax bill 2026-2027
+- | Parking permit renewal
+- | Bin collection calendar 2026
+
+@ Green Lane Surgery | Letter
+- | Blood test results March 2025
+- | Vaccination reminder
+- | Appointment letter 2025-05-02
+- | Referral to physiotherapy
+- | Letter to May
+- | Mai Nguyen registration
+- | May Jones registration
+
+@ Stadtwerke Nordheim | Rechnung
+strom | Stromrechnung Januar 2025
+strom | Stromrechnung Februar 2025
+strom | Stromrechnung März 2025
+strom | Stromrechnung April 2025
+strom | Stromrechnung für Mai 2025
+strom | Stromrechnung vom 15. Juni 2025
+strom | Stromrechnung Juli
+strom | Stromrechnung 01.08.2025 - 31.08.2025
+strom | Stromrechnung Januar bis März 2026
+strom | Stromrechnung von April bis Juni 2026
+strom | Stromrechnung 3. Quartal 2026
+strom | Stromrechnung KW 40 2026
+gas | Gasabrechnung 2023
+gas | Gasabrechnung 2024
+gas | Gasabrechnung für das Jahr 2025
+- | Rechnung Nr. 2041
+- | Rechnung Nr. 2042
+- | Rechnung 4711
+- | Zählerwechsel Ankündigung
+
+@ Sparkasse Nordheim | Kontoauszug
+konto | Kontoauszug 01/2025
+konto | Kontoauszug 02/2025
+konto | Kontoauszug März 2025
+konto | Kontoauszug Apr. 2025
+konto | Kontoauszug Mai
+konto | Kontoauszug Juni 2025
+konto | Kontoauszug Dez 2025
+konto | Kontoauszug Okt. 2025
+- | Freistellungsauftrag Bestätigung
+
+@ Kita Sonnenblume | Schreiben
+beitrag | Elternbeitrag September 2025
+beitrag | Elternbeitrag Oktober 2025
+beitrag | Elternbeitrag November 2025
+beitrag | Elternbeitrag ab Januar 2026
+- | Elternabend Einladung
+- | Sommerfest 2026 Einladung
+
+@ Énergie Lumen | Facture
+elec | Facture d'électricité janvier 2025
+elec | Facture d'électricité de février 2025
+elec | Facture d'électricité mars 2025
+elec | Facture d'électricité avril
+elec | Facture d'électricité pour mai 2025
+elec | Facture d'électricité du 12 juin 2025
+elec | Facture d'électricité juillet
+elec | Facture d'électricité d'août 2025
+elec | Facture d'électricité de janvier à mars 2026
+elec | Facture d'électricité du 1er avril au 30 juin 2026
+elec | Facture d'électricité T3 2026
+eau | Facture d'eau 2024
+eau | Facture d'eau 2025
+eau | Facture d'eau 3e trimestre 2026
+- | Facture n° 2041
+- | Facture n° 2042
+- | Raccordement au réseau
+
+@ Atelier Dupré | Bulletin de paie
+paie | Bulletin de paie janvier 2025
+paie | Bulletin de paie - février 2025
+paie | Bulletin de paie mars 2025
+paie | Bulletin de paie avril 2025
+paie | Bulletin de paie mai 2025
+paie | Bulletin de paie septembre
+paie | Bulletin de paie déc. 2025
+- | Attestation employeur 2025
+
+@ Luz del Sur | Factura
+luz | Factura de luz enero 2025
+luz | Factura de luz febrero 2025
+luz | Factura de luz marzo de 2025
+luz | Factura de luz de abril de 2025
+luz | Factura de luz mayo 2025
+luz | Factura de luz junio
+luz | Factura de luz julio 2025
+luz | Factura de luz del 1 al 31 de agosto de 2025
+luz | Factura de luz septiembre
+luz | Factura de luz de enero a marzo de 2026
+luz | Factura de luz para 2027
+- | Factura 2041
+- | Factura 2042
+- | Alta del contrato de suministro
+
+@ Talleres Vega | Nómina
+nomina | Nómina enero 2025
+nomina | Nómina de febrero 2025
+nomina | Nómina marzo 2025
+nomina | Nómina 2025-04
+nomina | Nómina mayo de 2025
+nomina | Nómina octubre
+- | Certificado de retenciones 2025
+
+@ Enel Riviera | Bolletta
+luce | Bolletta luce gennaio 2025
+luce | Bolletta luce febbraio 2025
+luce | Bolletta luce di marzo 2025
+luce | Bolletta luce aprile 2025
+luce | Bolletta luce maggio 2025
+luce | Bolletta luce giugno
+luce | Bolletta luce luglio 2025
+luce | Bolletta luce da gennaio a marzo 2026
+luce | Bolletta luce settembre
+gas | Bolletta gas 2023
+gas | Bolletta gas 2024
+gas | Bolletta gas 2025
+- | Voltura del contratto
+
+@ Studio Ferri | Cedolino
+ced | Cedolino gennaio 2025
+ced | Cedolino febbraio 2025
+ced | Cedolino marzo 2025
+ced | Cedolino nov 2025
+ced | Cedolino dicembre
+- | Lettera di assunzione
+
+@ Águas do Vale | Fatura
+agua | Fatura da água janeiro 2025
+agua | Fatura da água fevereiro 2025
+agua | Fatura da água março 2025
+agua | Fatura da água de abril de 2025
+agua | Fatura da água maio 2025
+agua | Fatura da água junho
+agua | Fatura da água julho 2025
+agua | Fatura da água de outubro
+agua | Fatura da água de janeiro a março de 2026
+- | Fatura n.º 2041
+- | Fatura n.º 2042
+- | Contrato de abastecimento
+
+@ Câmara da Serra | Recibo
+renda | Recibo de renda setembro 2025
+renda | Recibo de renda outubro 2025
+renda | Recibo de renda novembro 2025
+renda | Recibo de renda dez. 2025
+- | Licença de obras
+
+@ Waterland Energie | Factuur
+energie | Energierekening januari 2025
+energie | Energierekening februari 2025
+energie | Energierekening maart 2025
+energie | Energierekening april 2025
+energie | Energierekening mei
+energie | Energierekening voor juni 2025
+energie | Energierekening januari t/m maart 2026
+energie | Energierekening periode april tot en met juni 2026
+energie | Energierekening oktober
+- | Factuur 2041
+- | Factuur 2042
+- | Aansluiting nieuwe meter
+
+@ Bouwbedrijf De Linde | Loonstrook
+loon | Loonstrook januari 2025
+loon | Loonstrook februari 2025
+loon | Loonstrook van maart 2025
+loon | Loonstrook mei 2025
+loon | Loonstrook week 14 2025
+loon | Loonstrook augustus
+- | Jaaropgave 2025
+
+@ Fitclub Orbit | Receipt
+gym | Gym membership receipt January 2025
+gym | Gym membership receipt February 2025
+gym | Gym membership receipt March 2025
+gym | Gym membership receipt for April 2025
+- | Personal training receipt
+- | Locker deposit receipt
+
+@ Motor House | Invoice
+- | Car service invoice
+- | Brake pads replacement
+- | Tyre fitting 2025-03-18
+- | MOT certificate 2025
+- | MOT certificate 2026
+
+@ Cloudline | Invoice
+store | Cloud storage invoice January 2025
+store | Cloud storage invoice February 2025
+store | Cloud storage invoice March 2025
+store | Invoice for cloud storage April 2025
+- | Refund for double charge
+
+@ Riverside Housing | Statement
+rent | Rent statement January to March 2025
+rent | Rent statement April to June 2025
+rent | Rent statement July to September 2025
+rent | Rent statement October to December 2025
+rent | 2026 Q1 rent statement
+- | Deposit protection certificate
+- | Tenancy agreement 2025
+
+@ Pension Trust | Statement
+pension | Annual pension statement 2023
+pension | Annual pension statement 2024
+pension | Annual pension statement 2025
+pension | Pension statement, annual, 2026
+- | Pension transfer quotation
+
+@ Ville de Belmont | Avis
+taxe | Avis de taxe foncière 2023
+taxe | Avis de taxe foncière 2024
+taxe | Avis de taxe foncière 2025
+- | Avis de travaux rue des Lilas
+
+@ Gemeente Zeedorp | Aanslag
+heffing | Aanslag gemeentelijke heffingen 2024
+heffing | Aanslag gemeentelijke heffingen 2025
+heffing | Aanslag gemeentelijke heffingen 2026
+- | Vergunning dakkapel
+
+@ Assicurazioni Lago | Polizza
+auto | Rinnovo polizza auto 2024
+auto | Rinnovo polizza auto 2025
+auto | Rinnovo polizza auto del 2026
+- | Constatazione amichevole
+
+@ Kiosk Lantern | Receipt
+- | Receipt no. 2041
+- | Receipt no. 2042
+- | Receipt no. 2043
+- | Ticket #1987
+- | Ticket #1988
+- | Ticket #1989
+- | Claim number 2050
+- | Claim number 2051
+- | Claim number 2052
+- | Order confirmation #2041
+- | Order confirmation #2042
+- | Order confirmation #2043
+
+@ Versand Nordheim | Schreiben
+- | Auftragsbestätigung Nr. 2041
+- | Auftragsbestätigung Nr. 2042
+- | Auftragsbestätigung Nr. 2043
+- | Quittung Nr. 2041
+- | Quittung Nr. 2042
+- | Quittung Nr. 2043
+
+@ Comptoir Lumen | Reçu
+- | Reçu n° 2041
+- | Reçu n° 2042
+- | Reçu n° 2043
+
+@ Bazar Vega | Comprobante
+- | Expediente nº 2041
+- | Expediente nº 2042
+- | Expediente nº 2043
+
+@ Bottega Ferri | Ricevuta
+- | Ricevuta n. 2041
+- | Ricevuta n. 2042
+- | Ricevuta n. 2043
+
+@ Loja do Vale | Comprovativo
+- | Processo n.º 2041
+- | Processo n.º 2042
+- | Processo n.º 2043
+
+@ Winkel Zeedorp | Bon
+- | Kwitantie nr. 2041
+- | Kwitantie nr. 2042
+- | Kwitantie nr. 2043
+
+@ Kestrel Bank | Loan statement
+loan | Loan statement 1/2025
+loan | Loan statement 2/2025
+loan | Loan statement 03-2025
+loan | Loan statement 4-2025
+
+@ Aqua Water | Invoice
+water | Water invoice 2023
+water | Water invoice 2024
+water | Water invoice 2025
+sewer | Sewerage invoice 2023/24
+sewer | Sewerage invoice 2024/25
+sewer | Sewerage invoice 2025/26
+- | Invoice no. 2041
+- | Invoice no. 2042
+- | Invoice no. 2043
+- | Leak repair invoice 2025
+
+@ Fibrewave | Tax invoice
+net | Broadband invoice 4/2025
+net | Broadband invoice 5/2025
+net | Broadband invoice 6/2025
+net | Broadband invoice 10-2025
+phone | Phone invoice 4/2025
+phone | Phone invoice 5/2025
+phone | Phone invoice 6/2025
+- | Router invoice 7/2025
+
+@ Harbour Insurance | Certificate
+home | Home insurance policy 2024
+home | Home insurance policy 2025
+home | Home insurance policy 2026
+golf | Car insurance policy Golf 2024
+golf | Car insurance policy Golf 2025
+golf | Car insurance policy Golf 2026
+polo | Car insurance policy Polo 2024
+polo | Car insurance policy Polo 2025
+polo | Car insurance policy Polo 2026
+- | Travel insurance policy 2025
+- | Policy number 2041
+- | Policy number 2042
+- | Policy number 2043
+
+@ Town Council | Permit
+parking | Parking permit 2024
+parking | Parking permit 2025
+parking | Parking permit 2026
+garden | Allotment licence 2024
+garden | Allotment licence 2025
+garden | Allotment licence 2026
+- | Skip permit 2025
+- | Building permit no. 2041
+- | Building permit no. 2042
+- | Building permit no. 2043
+
+@ Warmfix | Receipt
+boiler | Boiler service receipt 2024
+boiler | Boiler service receipt 2025
+boiler | Boiler service receipt 2026
+- | New thermostat receipt 2025
+- | Radiator repair receipt
+
+@ Fitclub Orbit | Letter
+member | Membership 2024
+member | Membership 2025
+member | Membership 2026
+- | Membership number 2041
+- | Lost locker key
+
+@ Stadtwerke Nordheim | Jahresrechnung
+wasser | Wasserrechnung 2023
+wasser | Wasserrechnung 2024
+wasser | Wasserrechnung 2025
+rechnung | Rechnung 2023
+rechnung | Rechnung 2024
+rechnung | Rechnung 3/2025
+- | Rechnungsnummer 2041
+- | Rechnungsnummer 2042
+- | Rechnungsnummer 2043
+- | Rechnung Hausanschluss 2025
+
+@ Nordheim Versicherung | Police
+haus | Hausratversicherung Police 2024
+haus | Hausratversicherung Police 2025
+haus | Hausratversicherung Police 2026
+beitrag | Beitragsbestätigung 2023
+beitrag | Beitragsbestätigung 2024
+beitrag | Beitragsbestätigung 2025
+- | Versicherungsschein Nr. 2041
+- | Versicherungsschein Nr. 2042
+- | Versicherungsschein Nr. 2043
+- | Reiseversicherung Police 2025
+
+@ Mutuelle Lumen | Attestation
+habitation | Attestation d'assurance habitation 2024
+habitation | Attestation d'assurance habitation 2025
+habitation | Attestation d'assurance habitation 2026
+scolaire | Attestation 2023
+scolaire | Attestation 2024
+scolaire | Attestation 2025
+- | Contrat n° 2041
+- | Contrat n° 2042
+- | Contrat n° 2043
+
+@ Ramonage Dupré | Reçu
+ramonage | Reçu 2023
+ramonage | Reçu 2024
+ramonage | Reçu 2025
+- | Devis tubage 2025
+
+@ Seguros Vega | Póliza
+hogar | Seguro de hogar póliza 2024
+hogar | Seguro de hogar póliza 2025
+hogar | Seguro de hogar póliza 2026
+recibo | Recibo 2024
+recibo | Recibo 2025
+recibo | Recibo 2026
+- | Póliza nº 2041
+- | Póliza nº 2042
+- | Póliza nº 2043
+- | Póliza número 2044
+
+@ Caldaie Ferri | Ricevuta
+caldaia | Manutenzione caldaia ricevuta 2023
+caldaia | Manutenzione caldaia ricevuta 2024
+caldaia | Manutenzione caldaia ricevuta 2025
+- | Ricevuta n. 2041
+- | Ricevuta n. 2042
+- | Ricevuta n. 2043
+
+@ Câmara da Serra | Licença
+esplanada | Licença de esplanada 2024
+esplanada | Licença de esplanada 2025
+esplanada | Licença de esplanada 2026
+apolice | Apólice 2024
+apolice | Apólice 2025
+apolice | Apólice 2026
+- | Processo n.º 2041
+- | Processo n.º 2042
+- | Processo n.º 2043
+
+@ Gemeente Zeedorp | Vergunning
+parkeren | Parkeervergunning 2024
+parkeren | Parkeervergunning 2025
+parkeren | Parkeervergunning 2026
+polis | Opstalpolis 2024
+polis | Opstalpolis 2025
+polis | Opstalpolis 2026
+- | Vergunning nr. 2041
+- | Vergunning nr. 2042
+- | Vergunning nr. 2043
+- | Zaaknummer 2041
+- | Zaaknummer 2042
+- | Zaaknummer 2043

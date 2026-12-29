@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rossetv/archive/internal/alike"
 	"github.com/rossetv/archive/internal/authz"
 )
 
@@ -50,7 +51,10 @@ type Filter struct {
 	Senders, Types, Tags, People, Collections []int64
 	Attributes                                []AttributeFilter // read by ParseWith
 	Statuses                                  []string
-	AddedWeek                                 bool // only documents added in the last seven days
+	Piles                                     []Pile // any of them
+	Loose                                     bool   // only documents in no pile, whatever else is chosen
+	Stands                                    []byte // for counts under Loose: the pile of each id in StandsSQL, or 0, as a big-endian uint32 at 4 * id
+	AddedWeek                                 bool   // only documents added in the last seven days
 	Which                                     authz.Which
 }
 
@@ -79,6 +83,16 @@ func Parse(v url.Values) (Filter, error) {
 		if *dst, err = parseIDs(name, v[name]); err != nil {
 			return f, err
 		}
+	}
+	if f.Piles, err = parsePiles(v["pile"]); err != nil {
+		return f, err
+	}
+	switch v.Get("loose") {
+	case "":
+	case "1":
+		f.Loose = true
+	default:
+		return f, fmt.Errorf("bad loose %q", v.Get("loose"))
 	}
 	if len(v["year"]) > maxValues {
 		return f, errors.New("too many year values")
@@ -202,6 +216,15 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 			and("EXISTS (SELECT 1 FROM document_tags dt WHERE dt.document_id = "+alias+".id AND dt.tag_id = ?)", t)
 		}
 	}
+	if len(f.Piles) > 0 {
+		cond, a := pilesSQL(alias, f.Piles)
+		and("("+cond+")", a...)
+	}
+	if f.Loose {
+		// Not by sender, type and stem: without a sender they compare as NULL.
+		piled, a := PiledIn(p, f)
+		and("+"+alias+".id NOT IN ("+piled+")", a...)
+	}
 	for _, c := range f.Attributes {
 		cond, a := c.condition(alias)
 		and(cond, a...)
@@ -243,4 +266,16 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		and("("+c.SQL+")", c.Args...)
 	}
 	return sql, args
+}
+
+// PiledIn selects the ids of the documents that stand in a pile among those f
+// keeps, its Loose aside: of a pile, counted over all p may see, of which f
+// keeps two or more. One that is alone of its pile there is loose.
+func PiledIn(p authz.Principal, f Filter) (string, []any) {
+	f.Loose = false
+	kept, keptArgs := Where(p, f, "d", FacetNone)
+	visible, visibleArgs := authz.Visible(p, "d", f.Which)
+	return "SELECT x.id FROM (SELECT d.id AS id, COUNT(*) OVER w AS n, SUM(" + kept + ") OVER w AS here FROM documents d WHERE " +
+		visible + " AND " + PileMember("d") + " WINDOW w AS (PARTITION BY d.sender_id, d.type_id, " + alike.Function +
+		"(d.title))) x WHERE x.n >= " + strconv.Itoa(PileMin) + " AND x.here >= 2", append(keptArgs, visibleArgs...)
 }

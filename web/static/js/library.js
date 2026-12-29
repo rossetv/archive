@@ -1,77 +1,76 @@
-// The Library: filter rail, arrivals, the list by month, a preview pane, search, selection and upload.
+// The Library: a desk, the folder or search opened where it stands, and one paper large over either.
 import { h, clear } from './dom.js';
+import { parse } from './router.js';
+import { ownScroll } from './steps.js';
 import { loadStyles, searchAsked } from './shell.js';
-import { put, T, M, plain, resetFilters, S } from './library/state.js';
-import { load, openView, goTo, writeAddress, keepPlace, keepAnswer, restore, onVisibility, onPopstate } from './library/data.js';
-import { drawRail } from './library/rail.js';
-import { emptyArchive, drawMain, redrawMain } from './library/main-view.js';
-import { drawPreview, loadShot, markShown, shownByDefault } from './library/preview.js';
-import { tilePictures, markStuck } from './library/list.js';
-import { searchBar, drawBarCount, focusSearch } from './library/search.js';
-import { releaseCard } from './library/arrivals.js';
-import { drawBar, placeBar } from './library/bar.js';
-import { longPress } from './library/select.js';
-import { listen, dropEvents } from './library/drop.js';
-import { setPlace, getSort } from './library/context.js';
+import { put, T, M, resetFilters, S, plain, layer, layerClasses, putAway } from './library/state.js';
+import { apply, load, restore, openView, goTo, addressQuery, keepPlace, keepAnswer, nearEnd, onVisibility, onPopstate, move } from './library/data.js';
+import { drawDesk } from './library/desk.js';
+import { drawOpen, redrawOpen } from './library/open.js';
+import { resized, scrolled } from './library/spread.js';
+import { band, drawBand, focusSearch } from './library/band.js';
 import { onKey } from './library/keys.js';
-import { searchPanel, outside } from './library/panel.js';
+import { leaving } from './library/note.js';
+import { drawPicked, longPress } from './library/pick.js';
+import { outside } from './library/find.js';
 import { sync, stop } from './library/meaning.js';
+import { listen, dropEvents } from './library/drop.js';
+
+export { move };
+
+// The sheets of css/library, one for each part.
+const PARTS = ['frame', 'desk', 'note', 'open', 'card', 'band', 'find', 'view', 'pick', 'more', 'add'];
 
 // keep: the ids of the documents that have not changed, when the same list is drawn again.
 export function drawAll(keep) {
   if (!T.lib) return;
   T.empty = T.loaded && !T.error && T.base === 0 && plain() && !(T.arrivals && (T.arrivals.processing_total || T.arrivals.needs_look_total));
-  if (T.empty) {
-    put(T.root, emptyArchive());
-    return drawBar();
-  }
-  if (!T.lib.isConnected) put(T.root, T.lib);
+  layerClasses();
   // Before anything is drawn from it: what was answered this visit stands at once.
   sync();
-  drawRail();
-  if (keep) redrawMain(keep);
-  else drawMain();
-  // Drawing the preview again would blink its picture.
-  if (!keep?.has(T.current ?? shownByDefault()?.id)) drawPreview();
-  drawBar();
+  if (layer() === 'desk') drawDesk();
+  else if (keep) redrawOpen(keep);
+  else drawOpen();
+  drawBand();
+  drawPicked();
 }
 
 export async function render(root, params, c) {
   // Linked in the page already: asked for again only if that failed.
-  ['library', 'lib-filters', 'lib-select', 'search', 'arrivals'].forEach((name) => loadStyles(name));
+  ['library', 'art', ...PARTS.map((part) => `library/${part}`)].forEach((name) => loadStyles(name));
   M.ctx = c;
   Object.assign(T, {
     root, docs: [], matches: 0, next: '', facets: null, arrivals: null, base: null, error: '', loaded: false, empty: false,
     marks: [], picked: new Set(), selecting: false, current: null, barHost: c.barHost, input: null,
-    // The search panel: the search being typed, its last answer, what is lit and what is on its way.
-    read: null, answer: null, lit: 0, doc: -1, aborter: null, reading: null, listing: null, shut: false,
-    // What is close in meaning to it, and whether Enter waits for the first of that.
-    close: null, follow: false,
-    query: null, seen: '', busy: false, news: 0, covered: 0, stale: false, left: false, sortButton: null, retry: null, unwritten: false, since: Date.now(), told: '', all: null, unchecked: false, card: null, late: false,
+    // What is close in meaning to the search, and whether Enter waits for the first of that.
+    close: null, follow: false, aborter: null, listing: null,
+    query: null, seen: '', busy: false, news: 0, covered: 0, stale: false, left: false, retry: null, unwritten: false, since: Date.now(), told: '', unchecked: false, all: null,
+    // What is drawn: its layer, address and large paper, and the addresses the history moves between.
+    layer: null, shown: null, paper: null, address: null, want: '', expect: null, moved: null, from: null, among: [],
+    y: 0, deskY: 0, focus: null,
+    // What the desk was last told, and the piles of what is open.
+    desk: null, deskArrivals: null, deskPiles: null, deskHeld: null, piles: null, seenNewest: new Set(),
   });
   const place = openView();
   if (place) T.current = place.current;
-  T.rail = h('aside', { class: 'rail', 'aria-label': 'Filters' });
-  T.main = h('section', { id: 'results', 'aria-label': 'Documents' });
-  T.preview = h('aside', { class: 'preview', 'aria-label': 'Preview' });
-  T.lib = h('div', { class: 'lib' }, T.rail, T.main, T.preview);
-  T.searchEl = searchBar();
+  T.deskEl = h('div', { class: 'l-desk' });
+  T.openEl = h('section', { class: 'l-open', 'aria-label': 'Documents', hidden: true });
+  T.viewEl = h('div', { class: 'l-view' });
+  T.lib = h('div', { class: 'l-frame' }, T.deskEl, T.openEl, T.viewEl);
+  T.searchEl = band();
   // Lasts as long as the screen does: a screen reader hears only what changes in an element already there.
   T.said = h('p', { class: 'vh', role: 'status' });
   put(root, T.lib);
-  T.panel = searchPanel();
-  put(T.barHost, T.searchEl, T.panel, T.said);
-  drawBarCount();
+  put(T.barHost, T.searchEl, T.said);
 
   listen(document, 'pointerdown', outside, true);
   listen(window, 'wheel', outside, { passive: true });
   listen(window, 'touchmove', outside, { passive: true });
   listen(window, 'archive:search', (e) => { e.preventDefault(); focusSearch(); });
-  if (searchAsked()) focusSearch();
-  listen(window, 'resize', placeBar);
-  // A phone turned or a window widened may need sharper pictures.
-  listen(window, 'resize', () => { tilePictures(); loadShot(); markShown(); drawBarCount(); releaseCard(); });
-  listen(window, 'scroll', markStuck, { passive: true });
+  listen(window, 'resize', () => { drawBand(); resized(); });
+  listen(window, 'scroll', () => { T.y = scrollY; scrolled(); nearEnd(); }, { passive: true });
+  listen(document, 'focusin', (e) => { if (e.target.id !== 'page') T.focus = e.target; });
+  listen(document, 'focusout', (e) => { if (!e.relatedTarget) T.focus = null; });
   listen(document, 'keydown', onKey);
   listen(window, 'pagehide', keepPlace);
   listen(document, 'visibilitychange', onVisibility);
@@ -79,37 +78,38 @@ export async function render(root, params, c) {
   listen(document, 'click', onLibraryLink);
   dropEvents();
   longPress(root);
+  ownScroll(true);
+  T.address = location.hash;
+  T.want = addressQuery();
   const lib = T.lib;
-  // Not waited for: the router would hold up its spinner over a list that is already there.
+  // Not waited for: the router would hold up its spinner over what is already there.
   if (restore()) {
     if (place) goTo(place);
     load({ count: place?.count, marks: T.marks, quiet: true });
-    return;
+  } else {
+    apply({ count: place?.count, marks: place?.marks }).then((ok) => { if (ok && place && T.lib === lib) goTo(place); });
   }
-  if (await load({ count: place?.count, marks: place?.marks }) && place && T.lib === lib) goTo(place);
+  if (searchAsked()) focusSearch();
 }
 
-// A link to the Library, followed while on it: a search or filters come off, as one step in history; with
-// none there is nowhere to go but the top.
+// A link to the Library, followed while on it: from anything open it goes back to the desk, and on the desk there is
+// nowhere to go but the top.
 function onLibraryLink(e) {
   if (e.defaultPrevented || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || !e.target.closest('a[href="#/library"]')) return;
-  if (plain() && S.sort === getSort()) {
-    e.preventDefault();
-    scrollTo(0, 0);
-    return;
-  }
-  // Before the link is followed: the router then draws the whole list, with no earlier place to go back to.
-  resetFilters();
-  S.sort = getSort();
-  setPlace(null);
-  T.loaded = false;
+  e.preventDefault();
+  if (layer() === 'desk' && !S.paper) scrollTo(0, 0);
+  else putAway();
+}
+
+// Asked only on the way out of the Library, not as something opens over the desk.
+export function canLeave() {
+  return (parse().name === 'library' && location.hash !== T.address) || leaving();
 }
 
 // Opens the Library on documents that need a look, dropping any search or filter left from an earlier visit.
 export function showNeedsLook() {
   resetFilters();
   S.f.status.add('needs');
-  M.known = true;
 }
 
 export function destroy() {
@@ -122,10 +122,11 @@ export function destroy() {
   M.timers = {};
   M.stops.forEach((f) => f());
   M.stops = [];
+  ownScroll(false);
   if (T.barHost) clear(T.barHost);
   document.getElementById('app').classList.remove('choosing');
-  document.documentElement.style.removeProperty('--bar-shift');
-  T.lib = T.main = T.rail = T.preview = T.barHost = T.input = T.panel = null;
-  T.read = T.answer = T.aborter = null;
+  document.body.classList.remove('l-at-desk', 'l-at-open', 'l-at-view', 'l-picking');
+  T.lib = T.deskEl = T.openEl = T.viewEl = T.barHost = T.input = T.searchEl = null;
+  T.aborter = null;
   T.onFilters = null;
 }

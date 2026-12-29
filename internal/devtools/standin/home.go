@@ -403,8 +403,13 @@ func (l *library) homeFiles(ctx context.Context, o options, papers []homePaper, 
 				// A few hours short of whole days, so that a week-old one still counts as this week's.
 				at = at.AddDate(0, 0, -days).Add(6 * time.Hour)
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE documents SET created_at = ?1, updated_at = ?1, source = ?2 WHERE filename = ?3`,
-				at.Unix(), how[i%len(how)], d.file()); err != nil {
+			via, detail := how[i%len(how)], ""
+			if via == "email" {
+				// The sender's address, then the subject, as the mail path stores them.
+				detail = "alex@example.com\n" + d.title
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET created_at = ?1, updated_at = ?1, source = ?2, source_detail = ?4 WHERE filename = ?3`,
+				at.Unix(), via, d.file(), detail); err != nil {
 				return err
 			}
 		}

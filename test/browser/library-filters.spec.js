@@ -1,9 +1,12 @@
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 
-// The server's counts, with extra senders and whatever else a test needs.
+const get = async (page, path) => (await page.request.get(path)).json();
+const total = async (page, query) => (await get(page, `/api/facets?${query}`)).total;
+const papers = (n) => `Show ${n} ${n === 1 ? 'paper' : 'papers'}`;
+
+// The server's counts, changed by whatever a test needs.
 async function facets(page, change) {
   await page.route(/\/api\/facets\b/, async (route) => {
     const response = await route.fetch();
@@ -13,311 +16,259 @@ async function facets(page, change) {
   });
 }
 
-// The rail on a wide window, the sheet on a phone.
-async function openFilters(page, { dates = true } = {}) {
-  await page.goto('/#/library');
-  await expect(page.locator('#results .entry').first()).toBeVisible();
-  let filters = page.getByRole('complementary', { name: 'Filters' });
-  if (page.viewportSize().width < 1100) {
-    await page.getByRole('button', { name: /^Filters/ }).click();
-    filters = page.getByRole('dialog', { name: 'Filters' });
-    // While it slides in, two boxes read one after the other can be of different moments.
-    await filters.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  }
-  // The two date boxes stay shut until asked for.
-  if (dates) await filters.getByRole('button', { name: 'Between dates…' }).click();
-  return filters;
+// The panel over the field, opened over whatever the address shows.
+async function openPanel(page) {
+  await page.evaluate(async () => (await window.appModule('library/more.js')).openMore(document.getElementById('q')));
+  const panel = page.getByRole('dialog', { name: 'Choose papers' });
+  await expect(panel.getByRole('heading', { name: 'Date on the paper' })).toBeVisible();
+  // While it slides in, two boxes read one after the other can be of different moments.
+  await panel.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
+  return panel;
 }
 
-const listRequest = (page, part) => page.waitForRequest((r) => r.url().includes('/api/documents?') && r.url().includes(part));
+// The same over an address, gone to first: all papers, newest first, unless told otherwise.
+async function choose(page, query = '?sort=newest') {
+  const counted = page.waitForResponse((r) => r.url().includes('/api/facets'));
+  await page.goto(`/#/library${query}`);
+  await counted;
+  return openPanel(page);
+}
 
-test('a date can be typed, and is applied once it is complete', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
-  const filters = await openFilters(page);
-  const asked = [];
-  page.on('request', (r) => {
-    const from = new URL(r.url()).searchParams.get('from');
-    if (from) asked.push(from);
-  });
-  const from = filters.getByLabel('From date');
-  await from.focus();
-  await page.keyboard.type('01012025');
-  const applied = listRequest(page, 'from=2025-01-01');
-  await page.keyboard.press('Enter');
-  await applied;
-  await expect(page.getByRole('button', { name: 'Remove From 1 Jan 2025' })).toBeAttached();
-  await expect(from).toBeFocused();
-  await expect(from).toHaveValue('2025-01-01');
-  expect(asked.filter((d) => d !== '2025-01-01')).toEqual([]);
+const part = (panel, key) => panel.locator(`[data-group="${key}"]`);
+const show = (panel) => panel.locator('[data-key="show"]');
+const param = (page, key) => new URLSearchParams(page.url().split('?')[1]).getAll(key);
+
+test('nothing behind the panel changes until the papers are asked for, and the button counts as the server does', async ({ page }) => {
+  const [type] = (await get(page, '/api/facets')).type;
+  const panel = await choose(page);
+  const chip = part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) });
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(show(panel)).toHaveText(papers(await total(page, `type=${type.value}`)));
+  await expect(page).toHaveURL(/#\/library\?sort=newest$/);
+  await show(panel).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`type=${type.value}`));
 });
 
-test('a date chosen without typing is applied at once', async ({ page }) => {
-  const filters = await openFilters(page);
-  const applied = listRequest(page, 'to=2025-03-01');
-  await filters.getByLabel('To date').fill('2025-03-01');
-  await applied;
+test('two senders are wanted together, and either one of them will do', async ({ page }) => {
+  const [one, two] = (await get(page, '/api/facets')).sender;
+  const panel = await choose(page);
+  for (const s of [one, two]) await part(panel, 'sender').getByRole('button', { name: new RegExp(`^${s.name}`) }).click();
+  await expect(show(panel)).toHaveText(papers(one.count + two.count));
+  await show(panel).click();
+  await expect.poll(() => param(page, 'sender')).toEqual([one.value, two.value]);
 });
 
-test('a filter picked from the keyboard keeps the focus and the place', async ({ page, isMobile }) => {
-  // Short on a phone, so that the choice is some way down the sheet, with others above it to go.
-  if (isMobile) await page.setViewportSize({ width: 390, height: 500 });
-  // Date boxes opened and left empty close once the focus leaves them, moving every choice below.
-  const filters = await openFilters(page, { dates: false });
-  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
-  await bill.focus();
-  // WebKit scrolls to what has the focus a frame later.
-  await expect(bill).toBeInViewport({ ratio: 1 });
-  // The place is where the choice stands: in the sheet, under its top edge; in the rail, how far that is scrolled.
-  const place = () => bill.evaluate((el) => {
-    const body = el.closest('.panel-body');
-    if (body) return Math.round(el.getBoundingClientRect().top - body.getBoundingClientRect().top);
-    let box = el;
-    while (box && !box.scrollTop) box = box.parentElement;
-    return box ? box.scrollTop : 0;
-  });
-  const before = await place();
-  await page.keyboard.press('Enter');
-  await expect(bill).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
-  await expect(bill).toBeFocused();
-  expect(await place()).toBe(before);
-});
-
-test('a filter picked near the top leaves no blank space above the first choice', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const filters = await openFilters(page, { dates: false });
-  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
-  const body = filters.locator('.panel-body');
-  // How far under the sheet's top edge the first choice starts.
-  const blank = () => body.evaluate((el) => {
-    const first = [...el.children].find((c) => c.offsetHeight);
-    return Math.round(first.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop);
-  });
-  await bill.focus();
-  // With more going from above the choice than there is to scroll back over.
-  await body.evaluate((el) => { el.scrollTop = 20; });
-  const before = await blank();
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
-  await expect(bill).toBeFocused();
-  expect(await blank()).toBe(before);
-});
-
-test('a filter pressed by key while out of sight does not pull the sheet to it', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 500 });
-  const filters = await openFilters(page, { dates: false });
-  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
-  const body = filters.locator('.panel-body');
-  await bill.focus();
-  // WebKit scrolls to what has the focus a frame later.
-  await expect(bill).toBeInViewport({ ratio: 1 });
-  // Far down, the choice gone off the top.
-  await body.evaluate((el) => { el.scrollTop = 700; });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('button', { name: 'Remove Bill' })).toBeAttached();
-  await expect(bill).toBeFocused();
-  expect(await body.evaluate((el) => el.scrollTop)).toBe(700);
-});
-
-test('a sender is found without its accents, and none found is said', async ({ page }) => {
-  await facets(page, (f) => f.sender.push({ value: '999', name: 'Müller Énergie', count: 1 }));
-  const filters = await openFilters(page);
-  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
-  await find.fill('muller ene');
-  await expect(filters.getByRole('button', { name: /^Müller Énergie/ })).toBeVisible();
-  await find.fill('zzz');
-  await expect(filters.getByText('No sender matches')).toBeVisible();
-});
-
-test('a sender is found with plain letters for ones that carry a stroke', async ({ page }) => {
-  await facets(page, (f) => f.sender.push({ value: '999', name: 'Søren Łukasz', count: 1 }));
-  const filters = await openFilters(page);
-  await filters.getByRole('searchbox', { name: 'Find a sender' }).fill('soren luk');
-  await expect(filters.getByRole('button', { name: /^Søren Łukasz/ })).toBeVisible();
-});
-
-test('documents added this week are offered once the server counts them', async ({ page }) => {
-  let counted = false;
-  await facets(page, (f) => {
-    if (counted) f.added_week = 3;
-    else delete f.added_week;
-  });
-  const filters = await openFilters(page);
-  await expect(filters.getByRole('button', { name: /^Bill\s*\d+$/ })).toBeVisible();
-  await expect(filters.getByRole('button', { name: /^Added this week/ })).toHaveCount(0);
-
-  // The next change of filters asks for the counts again.
-  counted = true;
-  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  const added = filters.getByRole('button', { name: /^Added this week\s*3$/ });
-  const asked = listRequest(page, 'added=7d');
-  await added.click();
-  await asked;
-  await expect(added).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Remove Added this week' })).toBeAttached();
-});
-
-test('a filter taken off after its search failed no longer looks pressed', async ({ page, expectError }) => {
-  const filters = await openFilters(page);
-  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
-  expectError(500, '/api/documents');
-  const bill = filters.getByRole('button', { name: /^Bill\s*\d+$/ });
-  await bill.click();
-  await expect(page.getByText('The search didn’t go through.').first()).toBeVisible();
-  await bill.click();
-  await expect(page.getByRole('button', { name: 'Remove Bill' })).toHaveCount(0);
-  await expect(bill).toHaveAttribute('aria-pressed', 'false');
-});
-
-test('the filter sheet says a filter failed, and counts nothing', async ({ page, expectError }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const filters = await openFilters(page);
-  await page.route(/\/api\/documents\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
-  expectError(500, '/api/documents');
-  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  await expect(filters.getByRole('alert')).toContainText('The search didn’t go through.');
-  await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
-});
-
-test('a filter that matches nothing is still named on its chip', async ({ page }) => {
-  const [sender] = (await (await page.request.get('/api/facets')).json()).sender;
-  await page.goto(`/#/library?q=zzzzzz&sender=${sender.value}`);
-  await expect(page.getByRole('button', { name: `Remove ${sender.name}` })).toBeVisible();
-});
-
-test('a long name chosen as a filter fits a phone, whole for whoever asks', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const long = { tag: 'warranty'.repeat(8), sender: 'Northwind'.repeat(7), collection: 'Household'.repeat(7) };
-  await facets(page, (f) => {
-    for (const [kind, name] of Object.entries(long)) f[kind].push({ value: '999', name, count: 1 });
-  });
-  await page.goto('/#/library?tag=999&sender=999&collection=999');
-  for (const name of Object.values(long)) {
-    await expect(page.getByRole('button', { name: `Remove ${name}` })).toBeInViewport();
-    await expect(page.locator('#results .active-chips').getByTitle(name, { exact: true })).toHaveText(name);
+test('two tags are both needed, and a tag that would leave nothing is switched off', async ({ page }) => {
+  const [one, two] = (await get(page, '/api/facets')).tag;
+  const both = `tag=${one.value}&tag=${two.value}`;
+  const panel = await choose(page);
+  for (const t of [one, two]) {
+    const chip = part(panel, 'tag').getByRole('button', { name: new RegExp(`^${t.name}`) });
+    if (await chip.isEnabled()) await chip.click();
   }
-  await noSidewaysScroll(page);
+  await expect.poll(async () => (await part(panel, 'tag').locator('[aria-pressed="true"]').count())).toBeGreaterThan(0);
+  const pressed = await part(panel, 'tag').locator('[aria-pressed="true"]').count();
+  const expected = await total(page, pressed === 2 ? both : `tag=${one.value}`);
+  await expect(show(panel)).toHaveText(papers(expected));
+  const none = (await get(page, `/api/facets?${pressed === 2 ? both : `tag=${one.value}`}`)).tag.map((t) => t.value);
+  const all = (await get(page, '/api/facets')).tag.filter((t) => !none.includes(t.value));
+  if (all.length) await expect(part(panel, 'tag').getByRole('button', { name: new RegExp(`^${all[0].name}`) })).toBeDisabled();
+});
+
+test('a chosen value that now finds nothing can still be taken off', async ({ page }) => {
+  const [sender] = (await get(page, '/api/facets')).sender;
+  const panel = await choose(page, `?sender=${sender.value}&from=2099-01-01`);
+  const chip = part(panel, 'sender').getByRole('button', { name: new RegExp(`^${sender.name}`) });
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(chip).toBeEnabled();
+  await expect(show(panel)).toHaveText('No papers match');
+  await expect(show(panel)).toBeDisabled();
+  await chip.click();
+  await expect(chip).toHaveAttribute('aria-pressed', 'false');
+  await expect(chip).toBeDisabled();
+});
+
+test('a From after an Until is said under the pair and keeps the button off', async ({ page }) => {
+  const panel = await choose(page);
+  await panel.getByLabel('Date from').fill('2025-02-01');
+  await panel.getByLabel('Date until').fill('2024-01-01');
+  await expect(part(panel, 'date').getByRole('alert').filter({ hasText: 'From is after until' })).toBeVisible();
+  await expect(show(panel)).toBeDisabled();
+  await panel.getByLabel('Date until').fill('2026-01-01');
+  await expect(show(panel)).toBeEnabled();
 });
 
 test('a date that is not one is said and kept, and a two-digit year is this century', async ({ page, browserName }) => {
   test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
-  const filters = await openFilters(page);
-  const from = filters.getByLabel('From date');
+  const panel = await choose(page);
+  const from = panel.getByLabel('Date from');
   // The order of the parts is the machine's: 2 and 3 show which comes first.
   await from.focus();
   await page.keyboard.type('02032026');
   const dayFirst = (await from.inputValue()) === '2026-03-02';
   await from.fill('');
-  await filters.getByLabel('To date').focus();
+  await panel.getByLabel('Date until').focus();
   await from.focus();
   await page.keyboard.type(dayFirst ? '31022026' : '02312026');
   await page.keyboard.press('Enter');
-  await filters.getByLabel('To date').focus();
-  await expect(filters.getByRole('alert')).toContainText('There is no such date.');
+  await panel.getByLabel('Date until').focus();
+  await expect(part(panel, 'date').getByRole('alert').filter({ hasText: 'There is no such date.' })).toBeVisible();
+  await expect(show(panel)).toBeDisabled();
   expect(await from.evaluate((el) => el.validity.badInput)).toBe(true);
 
   await from.fill('');
   await from.focus();
-  await page.keyboard.type('050526');
-  const applied = listRequest(page, 'from=2026-05-05');
+  await page.keyboard.type('050510');
+  // Pressed straight out of the box: the date is taken as the box is left, and the press still counts.
+  await show(panel).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(/from=2010-05-05/);
+});
+
+test('years add up, unlike the tabs', async ({ page }) => {
+  const years = (await get(page, '/api/facets')).year.slice(0, 2);
+  test.skip(years.length < 2, 'needs two years');
+  const panel = await choose(page);
+  for (const y of years) await part(panel, 'date').getByRole('button', { name: new RegExp(`^${y.value}`) }).click();
+  await expect(show(panel)).toHaveText(papers(years[0].count + years[1].count));
+  await show(panel).click();
+  await expect.poll(() => param(page, 'year')).toEqual(years.map((y) => y.value));
+});
+
+test('everything is taken off at once, and the papers then shown are all of them', async ({ page }) => {
+  const [sender] = (await get(page, '/api/facets')).sender;
+  const panel = await choose(page);
+  await part(panel, 'sender').getByRole('button', { name: new RegExp(`^${sender.name}`) }).click();
+  await panel.getByLabel('Date from').fill('2000-01-01');
+  await panel.getByRole('button', { name: 'Take everything off' }).click();
+  await expect(panel.getByRole('button', { pressed: true })).toHaveCount(0);
+  await expect(panel.getByLabel('Date from')).toHaveValue('');
+  await expect(show(panel)).toHaveText(papers(await total(page, '')));
+  await show(panel).click();
+  await expect(page).toHaveURL(/#\/library\?sort=newest$/);
+});
+
+test('from the desk, nothing chosen shows all the papers, and what is chosen is a step of its own', async ({ page }) => {
+  let panel = await choose(page, '');
+  await show(panel).click();
+  await expect(page).toHaveURL(/#\/library\?sort=newest$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/);
+  // Going to the address already shown would load the page anew in WebKit.
+  panel = await openPanel(page);
+  const [type] = (await get(page, '/api/facets')).type;
+  await part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) }).click();
+  await show(panel).click();
+  await expect(page).toHaveURL(new RegExp(`type=${type.value}`));
+  await page.goBack();
+  await expect(page).toHaveURL(/#\/library$/);
+});
+
+test('leaving the panel changes nothing', async ({ page }) => {
+  const [type] = (await get(page, '/api/facets')).type;
+  const panel = await choose(page);
+  await part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) }).click();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/library\?sort=newest$/);
+});
+
+test('a filter picked from the keyboard keeps the focus and the place', async ({ page, isMobile }) => {
+  if (isMobile) await page.setViewportSize({ width: 390, height: 500 });
+  const panel = await choose(page);
+  const [type] = (await get(page, '/api/facets')).type;
+  const chip = part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) });
+  await chip.focus();
+  const body = panel.locator('.l-more-body');
+  const before = await body.evaluate((el) => el.scrollTop);
   await page.keyboard.press('Enter');
-  await applied;
-  await expect(filters.getByRole('alert')).toHaveCount(0);
+  await expect(chip).toHaveAttribute('aria-pressed', 'true');
+  await expect(show(panel)).toHaveText(papers(await total(page, `type=${type.value}`)));
+  await expect(chip).toBeFocused();
+  expect(await body.evaluate((el) => el.scrollTop)).toBe(before);
 });
 
-test('a sender is found whichever apostrophe is typed', async ({ page }) => {
-  await facets(page, (f) => f.sender.push({ value: '998', name: 'O’Brien', count: 1 }, { value: '999', name: "D'Arcy", count: 1 }));
-  const filters = await openFilters(page);
-  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
-  await find.fill("o'bri");
-  await expect(filters.getByRole('button', { name: /^O’Brien/ })).toBeVisible();
-  await find.fill('d’arc');
-  await expect(filters.getByRole('button', { name: /^D'Arcy/ })).toBeVisible();
-});
-
-test('dates the wrong way round are said in the filter sheet, which counts nothing', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const filters = await openFilters(page);
-  await filters.getByLabel('From date').fill('2025-02-01');
-  await filters.getByLabel('To date').fill('2024-01-01');
-  await expect(filters.getByRole('alert')).toContainText('The From date is after the To date.');
-  await expect(filters.getByRole('button', { name: 'Show documents', exact: true })).toBeVisible();
-});
-
-// The sheet of a narrow window, over a list the address has already filtered.
-async function sheetOver(page, query) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/#/library?' + query);
-  await expect(page.locator('#results > *').first()).toBeVisible();
-  await page.getByRole('button', { name: /^Filters/ }).click();
-  return page.getByRole('dialog', { name: 'Filters' });
-}
-
-for (const [key, label] of [['from', 'From'], ['to', 'To']]) {
-  test(`opening and tabbing through the filter sheet keeps the ${label} date`, async ({ page }) => {
-    const filters = await sheetOver(page, `${key}=2025-06-01`);
-    const date = filters.getByLabel(`${label} date`);
-    await expect(date).toHaveValue('2025-06-01');
-    await date.focus();
-    for (let i = 0; i < 8; i++) await page.keyboard.press('Tab');
-    await page.keyboard.press('Escape');
-    await expect(filters).toHaveCount(0);
-    await expect(page).toHaveURL(new RegExp(`${key}=2025-06-01`));
-    await expect(page.getByRole('button', { name: `Remove ${label} 1 Jun 2025` })).toBeAttached();
-  });
-}
-
-test('Clear all takes a refused date and its message away too', async ({ page, browserName }) => {
-  test.skip(browserName === 'webkit', 'the headless WebKit ignores typing in a date field');
-  const filters = await openFilters(page, { dates: false });
-  await filters.getByRole('button', { name: /^Bill\s*\d+$/ }).click();
-  await filters.getByRole('button', { name: 'Between dates…' }).click();
-  const from = filters.getByLabel('From date');
-  await from.focus();
-  // A date left half typed is none, however the field orders its parts.
-  await page.keyboard.type('12');
-  await page.keyboard.press('Enter');
-  await filters.getByLabel('To date').focus();
-  await expect(filters.getByRole('alert')).toContainText('There is no such date.');
-  // In the sheet where there is one: the page behind it has a button of the same name.
-  await (page.viewportSize().width < 1100 ? filters : page).getByRole('button', { name: 'Clear all' }).click();
-  await expect(filters.getByRole('alert')).toHaveCount(0);
-  expect(await from.evaluate((el) => el.validity.badInput)).toBe(false);
-});
-
-test('dates the wrong way round are said beside them in the sheet', async ({ page }) => {
-  const filters = await sheetOver(page, 'from=2025-02-01&to=2024-01-01');
-  const message = filters.locator('.range').getByRole('alert');
-  await expect(message).toContainText('The From date is after the To date.');
-  await expect(message).toBeInViewport();
-  await expect(filters.getByRole('alert')).toHaveCount(1);
-});
-
-test('the filter sheet opens at its top, and the sender finder is tabbed to above its buttons', async ({ page, browserName }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const filters = await openFilters(page, { dates: false });
-  await expect(filters.getByRole('button', { name: /^Show \d+/ })).toBeFocused();
-  expect(await filters.evaluate((el) => el.scrollTop)).toBe(0);
-  const find = filters.getByRole('searchbox', { name: 'Find a sender' });
-  await filters.getByRole('button', { name: 'Between dates…' }).click();
-  // WebKit tabs past buttons unless Option is held.
-  const tab = browserName === 'webkit' ? 'Alt+Tab' : 'Tab';
-  for (let i = 0; i < 60 && !(await find.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press(tab);
-  await expect(find).toBeFocused();
-  const foot = await filters.locator('.panel-foot').boundingBox();
-  const box = await find.boundingBox();
-  expect(box.y + box.height).toBeLessThanOrEqual(foot.y);
-
-  // A tablet's centred dialog has its buttons pinned too, over the chips.
-  await page.setViewportSize({ width: 820, height: 1180 });
-  await filters.evaluate((el) => { el.scrollTop = 0; el.focus(); });
-  const covered = [];
-  for (let i = 0; i < 80; i++) {
-    await page.keyboard.press(tab);
-    covered.push(...await filters.evaluate((panel) => {
-      const el = document.activeElement;
-      return el.matches('.panel-body .chip') && el.getBoundingClientRect().bottom > panel.querySelector('.panel-foot').getBoundingClientRect().top ? [el.textContent] : [];
-    }));
+test('a sender is found without its accents, strokes or apostrophes, and none found is said', async ({ page }) => {
+  await facets(page, (f) => f.sender.push({ value: '997', name: 'Müller Énergie', count: 1 }, { value: '998', name: 'Søren Łukasz', count: 1 }, { value: '999', name: 'O’Brien', count: 1 }));
+  const panel = await choose(page);
+  const find = panel.getByRole('searchbox', { name: 'Find a sender' });
+  for (const [typed, name] of [['muller ene', 'Müller Énergie'], ['soren luk', 'Søren Łukasz'], ["o'bri", 'O’Brien']]) {
+    await find.fill(typed);
+    await expect(panel.getByRole('button', { name: new RegExp(`^${name}`) })).toBeVisible();
   }
-  expect(covered).toEqual([]);
+  await find.fill('zzz');
+  await expect(panel.getByText('No sender matches')).toBeVisible();
+});
+
+test('only the commonest senders stand at first, and the rest are a press away', async ({ page }) => {
+  await facets(page, (f) => f.sender.push(...Array.from({ length: 12 }, (_, i) => ({ value: `9${i}`, name: `Extra sender ${i}`, count: 1 }))));
+  const panel = await choose(page);
+  const senders = part(panel, 'sender');
+  await expect(senders.getByRole('button', { name: /^Extra sender 11/ })).toHaveCount(0);
+  await senders.getByRole('button', { name: /^All \d+$/ }).click();
+  await expect(senders.getByRole('button', { name: /^Extra sender 11/ })).toBeVisible();
+  await senders.getByRole('button', { name: 'Fewer' }).click();
+  await expect(senders.getByRole('button', { name: /^All \d+$/ })).toBeVisible();
+  await expect(senders.getByRole('button', { name: /^Extra sender 11/ })).toHaveCount(0);
+});
+
+test('a list that cannot be counted says so, and promises no number', async ({ page, expectError }) => {
+  const [type] = (await get(page, '/api/facets')).type;
+  const panel = await choose(page);
+  await page.route(/\/api\/facets\?.*type=/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
+  expectError(500, '/api/facets');
+  await part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) }).click();
+  await expect(panel.getByRole('alert')).toHaveText('Something went wrong.');
+  await expect(show(panel)).toHaveText('Show papers');
+});
+
+test('a long name fits the sheet of a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await facets(page, (f) => {
+    f.tag.unshift({ value: '999', name: 'warranty'.repeat(8), count: 1 });
+    f.sender.unshift({ value: '999', name: 'Northwind'.repeat(7), count: 1 });
+  });
+  const panel = await choose(page);
+  await expect(part(panel, 'sender').getByRole('button', { name: /^Northwind/ })).toBeVisible();
+  expect(await panel.locator('.l-more-body').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test('the count on the button is of the papers that then show, with their chips, and one is taken off', async ({ page }) => {
+  const [type] = (await get(page, '/api/facets')).type;
+  await page.goto('/#/library');
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  // The key reaches the field on a phone too, where it is not on the page until it is asked for.
+  await page.keyboard.press('/');
+  await page.getByRole('button', { name: 'More ways to choose' }).click();
+  const panel = page.getByRole('dialog', { name: 'Choose papers' });
+  await part(panel, 'type').getByRole('button', { name: new RegExp(`^${type.name}`) }).click();
+  await panel.getByLabel('Date from').fill('2000-01-01');
+  const n = await total(page, `type=${type.value}&from=2000-01-01`);
+  await expect(show(panel)).toHaveText(papers(n));
+  await show(panel).click();
+  await expect(page.getByText(`${n} ${n === 1 ? 'paper' : 'papers'}`, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Take off ${type.name}` })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear all' })).toBeVisible();
+  await page.getByRole('button', { name: 'Take off From 1 Jan 2000' }).click();
+  await expect(page).not.toHaveURL(/from=/);
+  await expect(page.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
+  await page.getByRole('button', { name: `Take off ${type.name}` }).click();
+  await expect(page).toHaveURL(/sort=newest/);
+});
+
+test('a year has its cross on its tab, and on a chip where the list never came and there are no tabs', async ({ page, expectError }) => {
+  const [year] = (await get(page, '/api/facets')).year;
+  await page.goto(`/#/library?year=${year.value}`);
+  await expect(page.getByRole('group', { name: 'Year' })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Take off ${year.value}` })).toHaveCount(0);
+  await page.route(/\/api\/documents\?/, (route) => route.fulfill({ status: 500, json: { error: 'internal error' } }));
+  expectError(500, '/api/documents');
+  await page.reload();
+  const chip = page.getByRole('button', { name: `Take off ${year.value}` });
+  await expect(chip).toBeVisible();
+  await page.unroute(/\/api\/documents\?/);
+  await chip.click();
+  await expect(page).not.toHaveURL(/year=/);
 });

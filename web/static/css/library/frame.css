@@ -1,0 +1,87 @@
+/* What no one part of the Library owns: its colours, the desk behind what is open, and where messages stand. */
+
+.l-at-desk, .l-at-open, .l-at-view {
+  --lip: color-mix(in srgb, var(--colour-accent) 7%, #1c1c1f);
+  --tab: #75623f;
+  --tab-ink: #fff6e2;
+  --tab-over: #8b754c;
+  --tab-line: #a98d5b;
+  --tab-on: var(--colour-accent);
+  --tab-on-ink: var(--colour-on-accent);
+}
+.l-at-desk:where([data-theme='light'] *), .l-at-open:where([data-theme='light'] *), .l-at-view:where([data-theme='light'] *) {
+  --lip: #26231f;
+  --tab: #e3d2ac;
+  --tab-ink: #3d2f12;
+  --tab-over: #d8c293;
+  --tab-line: #b99a60;
+  --tab-on: #f0b04a;
+  --tab-on-ink: #191204;
+}
+
+.l-at-desk .l-frame, .l-at-open .l-frame { position: relative; }
+
+/* A very large window: the page's parts stand larger, all of them alike. tokens.css says by how much. */
+.l-at-desk .l-desk, .l-at-open .l-desk, .l-at-open .l-open { zoom: var(--window-scale); }
+/* The desk in small takes the same width, and stays its own size, as the search beside it does. */
+.l-at-open .l-band-dock { width: min(var(--width-column-large), calc(100% - var(--space-24) * 2)); }
+
+/* The desk behind what is open: out of the way, but still in the page. */
+.l-at-desk .l-desk, .l-at-open .l-desk {
+  transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-sheet) var(--easing-spring), visibility 0s;
+}
+.l-at-open .l-desk {
+  position: absolute; inset: 0 0 auto; max-height: calc(100dvh / var(--window-scale)); overflow: hidden;
+  opacity: 0; visibility: hidden; transform: scale(.94); transform-origin: top center;
+  transition: opacity var(--duration-standard) var(--easing-out), transform var(--duration-sheet) var(--easing-spring), visibility 0s var(--duration-sheet);
+}
+@media (prefers-reduced-motion: reduce) {
+  .l-at-desk .l-desk, .l-at-open .l-desk { transition: none; }
+}
+
+/* What is open starts a little higher than other screens do. */
+/* Moved by itself, not by the page's padding, which the desk fading behind it stands on too. */
+@media (width >= 700px) { .l-at-open .l-open { position: relative; top: -12px; } }
+/* A phone's account button would lie over "Put away" and take its press. */
+@media (width < 700px) { .l-at-open .top-end { display: none; } }
+
+/* Suggestions alone (the line then begins with one) stand on the heading’s line where there is room, so that the finds do not move down for
+   them. The head comes apart into one line of text, and what does not fit there takes the next by itself. Put away is
+   given a width: the first to float stands furthest right, so it is set there by hand. */
+@media (width >= 1000px) {
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) { --away: 118px; line-height: 44px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head,
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head { display: contents; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head > * { display: inline-block; position: relative; vertical-align: top; line-height: 44px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head > h1.title-1 { top: 2px; overflow: clip; line-height: 40px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-find-head > .l-find-count { top: 3px; margin: 0 var(--space-24) 0 var(--space-14); padding: 0; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-open-gap { display: none; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-open-order { float: right; margin: var(--space-4) calc(var(--away) + var(--space-14)) 0 var(--space-14); }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-head > .l-open-away { position: absolute; top: var(--space-4); right: 0; width: var(--away); }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-find-line { display: inline-flex; position: relative; top: 7px; align-self: auto; gap: var(--space-14); margin: 0; vertical-align: top; line-height: 20px; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-find-line > .l-find-link { font-weight: var(--font-weight-regular); }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-find-line > .l-find-link + .l-find-link::before { content: '·' / ''; position: absolute; right: 100%; width: var(--space-14); color: var(--colour-text-tertiary); text-align: center; pointer-events: none; }
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-years,
+  .l-at-open .l-open:has(> .l-find-line > .l-find-link:first-child):not(:has(.l-open-failed)) > .l-open-years ~ * { clear: both; }
+}
+
+/* There the small desk stands over the search: the last row of papers must end above it. */
+@media (700px <= width < 1000px) { .l-at-open .page { padding-bottom: calc(var(--safe-bottom) + 176px); } }
+
+/* Messages: by the search on the desk, under the large paper's buttons, over the picking bar, else over the search.
+   A sheet or menu still sends them to the top. */
+@media (width >= 1288px) {
+  .l-at-desk .toasts { left: calc(50% + 254px); right: var(--space-16); bottom: calc(var(--safe-bottom) + 26px); align-items: flex-start; }
+  .l-at-view .toasts { left: 50%; right: var(--space-16); bottom: calc(var(--safe-bottom) + 26px); }
+}
+.l-picking .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + 2 * var(--size-bar) + var(--space-24)); }
+.l-picking:has(.l-pick-note:not([hidden])) .toasts { bottom: calc(var(--safe-bottom) + var(--space-20) + 2 * var(--size-bar) + var(--space-24) + var(--size-touch)); }
+/* There the picking bar stands above the small desk. */
+@media (700px <= width < 1000px) {
+  .l-picking .toasts { bottom: calc(var(--safe-bottom) + 164px + var(--size-bar)); }
+  .l-picking:has(.l-pick-note:not([hidden])) .toasts { bottom: calc(var(--safe-bottom) + 164px + var(--size-bar) + var(--size-touch)); }
+}
+@media (width < 700px) {
+  .l-at-desk .toasts, .l-at-open .toasts, .l-at-view .toasts, .l-picking .toasts { bottom: calc(var(--safe-bottom) + 84px); }
+  .l-picking:has(.l-pick-note:not([hidden])) .toasts { bottom: calc(var(--safe-bottom) + 84px + var(--size-touch)); }
+}

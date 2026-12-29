@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,7 +35,16 @@ func dbStatuses(in []string) []string {
 }
 
 func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string, args []any, withKey bool) ([]docRow, error) {
-	rs, err := s.db.R.QueryContext(ctx, sqlText, args...)
+	rows, err := scanRows(ctx, s.db.R, p, sqlText, args, withKey)
+	if err != nil {
+		return nil, err
+	}
+	return rows, s.dress(ctx, p, rows)
+}
+
+// scanRows reads the documents of a query of rowSelect, without what dress adds.
+func scanRows(ctx context.Context, q db.Queryer, p authz.Principal, sqlText string, args []any, withKey bool) ([]docRow, error) {
+	rs, err := q.QueryContext(ctx, sqlText, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -50,12 +60,15 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 		}
 		rows = append(rows, r)
 	}
-	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
-		return nil, err
-	}
+	return rows, errors.Join(rs.Err(), rs.Close())
+}
+
+// dress leaves out of rows what is switched off and gives them their tags,
+// people and own values.
+func (s *Store) dress(ctx context.Context, p authz.Principal, rows []docRow) error {
 	set, err := attributes.Load(ctx, s.db.R)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	for i := range rows {
 		if !set.On("sender") {
@@ -70,15 +83,15 @@ func (s *Store) queryRows(ctx context.Context, p authz.Principal, sqlText string
 	}
 	if set.On("tag") {
 		if err := s.fillList(ctx, rows, ListFields["tags"], func(r *docRow) *[]api.Ref { return &r.Tags }); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if set.On("person") {
 		if err := s.fillList(ctx, rows, ListFields["person"], func(r *docRow) *[]api.Ref { return &r.People }); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return rows, s.fillOwn(ctx, p, set, rows)
+	return s.fillOwn(ctx, p, set, rows)
 }
 
 // fillOwn sets on rows the value of the one attribute that shows on them, and
@@ -543,7 +556,10 @@ func (s *Store) Types(ctx context.Context, p authz.Principal, f query.Filter) ([
 	if !p.Has(authz.View) {
 		return nil, ErrForbidden
 	}
-	f = counted(f)
+	f, err := s.counted(ctx, p, f)
+	if err != nil {
+		return nil, err
+	}
 	set, err := attributes.Load(ctx, s.db.R)
 	if err != nil {
 		return nil, err
@@ -553,10 +569,26 @@ func (s *Store) Types(ctx context.Context, p authz.Principal, f query.Filter) ([
 }
 
 // counted is f as the counts read it.
-func counted(f query.Filter) query.Filter {
+func (s *Store) counted(ctx context.Context, p authz.Principal, f query.Filter) (query.Filter, error) {
 	f.Which = authz.Live
 	f.Statuses = dbStatuses(f.Statuses)
-	return f
+	if !f.Loose {
+		return f, nil
+	}
+	f.Stands = make([]byte, 4)
+	q, args := query.StandsSQL(p, f.Which)
+	return f, eachRow(ctx, s.db.R, q, args, func(scan func(...any) error) error {
+		var id int
+		var pile uint32
+		if err := scan(&id, &pile); err != nil {
+			return err
+		}
+		if short := 4*(id+1) - len(f.Stands); short > 0 {
+			f.Stands = append(f.Stands, make([]byte, short)...)
+		}
+		binary.BigEndian.PutUint32(f.Stands[4*id:], pile)
+		return nil
+	})
 }
 
 // countFacet is the choices of one facet with their counts, none where its
@@ -578,15 +610,29 @@ func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, a
 	if !p.Has(authz.View) {
 		return out, ErrForbidden
 	}
-	f = counted(f)
+	f, err := s.counted(ctx, p, f)
+	if err != nil {
+		return out, err
+	}
 	extra, err := s.countClause(ctx, p, f)
 	if err != nil {
 		return out, err
 	}
 	extra = append(extra, among...)
-	where, args := query.Where(p, f, "d", query.FacetNone, extra...)
-	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil {
-		return out, err
+	noDate, week := f, f
+	noDate.NoDate, noDate.Years = true, nil
+	week.AddedWeek = true
+	for _, c := range []struct {
+		of  query.Filter
+		dst *int
+	}{{f, &out.Total}, {noDate, &out.NoDate}, {week, &out.AddedWeek}} {
+		q, args, err := query.CountSQL(p, c.of, extra...)
+		if err != nil {
+			return out, err
+		}
+		if err := s.db.R.QueryRowContext(ctx, q, args...).Scan(c.dst); err != nil {
+			return out, err
+		}
 	}
 	set, err := attributes.Load(ctx, s.db.R)
 	if err != nil {
@@ -600,18 +646,6 @@ func (s *Store) facets(ctx context.Context, p authz.Principal, f query.Filter, a
 		if *dst, err = s.countFacet(ctx, p, f, set, facet, extra); err != nil {
 			return out, err
 		}
-	}
-	nd := f
-	nd.NoDate, nd.Years = false, nil
-	where, args = query.Where(p, nd, "d", query.FacetNone, extra...)
-	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where+" AND d.doc_date IS NULL", args...).Scan(&out.NoDate); err != nil {
-		return out, err
-	}
-	week := f
-	week.AddedWeek = false
-	where, args = query.Where(p, week, "d", query.FacetNone, extra...)
-	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where+" AND "+query.AddedWeekSQL("d"), args...).Scan(&out.AddedWeek); err != nil {
-		return out, err
 	}
 	var first, last sql.NullString
 	q, a := query.DateRangeSQL(p, f, extra...)

@@ -9,6 +9,7 @@ import { halfAnswered } from './callout.js';
 import { confirmDialog } from '../settings/ui.js';
 import { st, url, can, patch, save, value, discard, pill, canEdit, textOf, setOf, SET_KEY } from './state.js';
 import { undo, rerun, moveToTrash, deleteForever } from './actions.js';
+import { libraryAddress } from '../library/context.js';
 import { kept } from '../trash/state.js';
 import { DOUBT } from '../review/pile.js';
 import { attributes, byKey, dateText, accountText, valueText } from '../attributes.js';
@@ -713,7 +714,7 @@ export function along(status) {
   return h('div', { class: 'along', 'data-key': 'along' },
     // In the Trash, the way back is to this paper there, where it was opened from it.
     toTrash() ? h('a', { class: 'back', href: kept.at === `#/trash?paper=${st.doc.id}` ? kept.at : '#/trash' }, icon('chevron-left', 's'), 'Trash') :
-    h('a', { class: 'back', href: '#/library' }, icon('chevron-left', 's'), 'Library'),
+    h('a', { class: 'back', href: (!st.doc.in_trash && history.state?.large) || libraryAddress() }, icon('chevron-left', 's'), 'Library'),
     status,
     here && neighbours(here));
 }

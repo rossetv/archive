@@ -459,15 +459,16 @@ function formNote(step, doubts) {
         e.target.dataset.changed = '';
         e.target.removeAttribute('aria-invalid');
         drafts.set(id, { ...drafts.get(id), [q.field]: e.target.value });
-        if (whole) whole.textContent = e.target.value;
+        if (whole) whole.dataset.said = e.target.value;
       },
     });
     if (q.field in draft) {
       input.value = draft[q.field];
       input.dataset.changed = '';
     }
-    // A box holds one line, so a name longer than it is written out over it while it is not being typed in.
-    const whole = !date && h('i', { class: 'l-note-whole', 'aria-hidden': 'true' }, input.value);
+    // A box holds one line, so a name longer than it is written out over it while it is not being typed in. The
+    // stylesheet writes it, so that the label says the field's name alone.
+    const whole = !date && h('i', { class: 'l-note-whole', 'aria-hidden': 'true', 'data-said': input.value });
     return { q, label: h('label', null, h('span', null, date ? 'Date' : 'From'), input, whole), input };
   });
   const both = doubts.length === 2;

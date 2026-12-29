@@ -24,6 +24,7 @@
 .l-note label span { position: absolute; z-index: 1; top: 50%; left: 10px; translate: 0 -50%; color: color-mix(in srgb, var(--note-ink) 78%, transparent); pointer-events: none; }
 .l-note .l-note-field { width: 100%; min-width: 0; min-height: 36px; padding: 0 8px 0 46px; border: 0; border-radius: 8px; background: rgb(255 255 255 / 55%); color: var(--note-ink); font-size: var(--font-size-callout); color-scheme: light; box-shadow: inset 0 0 0 1px rgb(43 36 21 / 22%); }
 .l-note-whole { position: relative; align-self: center; padding: 8px 8px 8px 46px; font-size: var(--font-size-callout); font-style: normal; line-height: 20px; overflow-wrap: anywhere; pointer-events: none; }
+.l-note-whole::after { content: attr(data-said); }
 .l-note .l-note-field:has(+ .l-note-whole):not(:focus) { color: transparent; }
 .l-note .l-note-field:focus + .l-note-whole { visibility: hidden; }
 .l-note .l-note-field[aria-invalid] { box-shadow: inset 0 0 0 2px #8f1f14; }

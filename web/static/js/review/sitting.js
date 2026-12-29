@@ -232,8 +232,10 @@ function gather() {
 // The step of the document id. One asked about with others gets a step of its own.
 function pull(id) {
   const step = R.steps.find((s) => s.docs.some((d) => d.id === id));
-  if (!step?.group || step.done) return step;
-  R.alone.add(id);
+  if (!step || step.done) return step;
+  // Turned to by its address, it stays its own; others still join the one that is on show already.
+  if (step.group || step !== cur()) R.alone.add(id);
+  if (!step.group) return step;
   if (step.docs.length < 2) {
     step.group = '';
     return step;

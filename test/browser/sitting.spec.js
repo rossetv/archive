@@ -1043,3 +1043,23 @@ test('a name typed to be added is still added after going back to its question',
   });
   expect(names).toBe('bills\nwater');
 });
+
+test('a paper opened by its address stays alone when another of its cause arrives', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    const refused = { cause: 'ai_refused', can_retry: true };
+    w.paper(1, refused);
+    await w.open({ groups: true, wanted: 1 });
+    w.paper(2, refused);
+    await w.read();
+    const asked = w.order();
+    // The one already on show is not opened anew by naming it, and others still join it.
+    w.s.end();
+    w.docs.delete(2);
+    await w.open({ groups: true });
+    w.s.visit(1);
+    w.paper(3, refused);
+    await w.read();
+    return [asked, w.order()];
+  });
+  expect(got).toEqual([['1', '2'], ['1+3']]);
+});

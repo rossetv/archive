@@ -150,6 +150,26 @@ test('a refused Back says who changed it, and changes nothing', async ({ page, s
   expect(await read(page, first)).toMatchObject({ status: 'ready', title: 'Sam’s title' });
 });
 
+test('a Back refused half way says that only part was taken back, and who changed the rest', async ({ page, standin, playwright, expectError }) => {
+  const doubts = [ask('type', 'Two kinds fit it', null, 'Form'), ask('person', 'No name on it', null, 'Alex')];
+  const [first, second] = await waiting(page, standin, 2, doubts, 'doubt');
+  const change = await sam(page, playwright, standin, [first]);
+  const { people } = await read(page, first);
+  await page.goto(`/#/review/${first}`);
+  await readIt(page, button(bar(page), 'Form'));
+  await button(bar(page), 'Form').click();
+  await file(page, first, 'Alex');
+  await onShow(page, second);
+  const filedAs = await read(page, first);
+  expect(filedAs.people).not.toEqual(people);
+  await change(first, { type: { name: 'Bill' } });
+  const type = filedAs.history.find((e) => e.field === 'type' && e.who === 'Alex').id;
+  expectError(400, `/api/history/${type}/undo`);
+  await back(page);
+  await expect(bar(page)).toContainText(/Sam\b.* changed it since, so only part of your answer could be taken back\. This is how it stands now\./);
+  expect(await read(page, first)).toMatchObject({ status: 'ready', people, type: { name: 'Bill' } });
+});
+
 test('Back leaves what somebody else changed while the answer was being saved', async ({ page, standin, playwright }) => {
   const [first, second] = await waiting(page, standin, 2);
   const change = await sam(page, playwright, standin, [first]);

@@ -892,7 +892,8 @@ function submit(step) {
       }
       if (e.status !== 409) {
         if ('lost' in e) step.lost = e.lost;
-        if (e.unanswered && R?.steps.includes(step)) settleLater(step);        throw e;
+        if (e.unanswered && R?.steps.includes(step)) settleLater(step);
+        throw e;
       }
       // Unless it has been settled altogether, which is met below.
       if (await read(step.docs[0].id, ctx).catch(() => {}) !== null) {
@@ -1134,7 +1135,7 @@ async function undo(step, ctx, refuse) {
   if (refused) tell();
 }
 
-// It stays filed, as somebody else left it, with nothing to take back.
+// It stays filed, as somebody else left it, with nothing more to take back.
 function showLatest(step, ctx, doc, text, refuse) {
   // Nothing of an earlier try is looked for any more.
   step.waiting?.();
@@ -1150,7 +1151,8 @@ function showLatest(step, ctx, doc, text, refuse) {
   step.picks = Object.fromEntries(Object.keys(step.picks).map((field) => [field, current(doc, field)]));
   if (refuse) {
     const who = last && (last.by_claude ? 'Claude' : isOwn(last) ? 'You' : last.who);
-    return refuse(`${who ? `${who} changed it since` : 'It was changed since'}, so your answer can’t be taken back. This is how it stands now.`);
+    const kept = step.partly ? 'only part of your answer could be taken back' : 'your answer can’t be taken back';
+    return refuse(`${who ? `${who} changed it since` : 'It was changed since'}, so ${kept}. This is how it stands now.`);
   }
   if (cur() === step && !R.ended) {
     question();

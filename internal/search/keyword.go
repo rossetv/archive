@@ -3,6 +3,7 @@ package search
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -345,9 +346,41 @@ func MatchClause(p authz.Principal, q string) (c query.Clause, ok bool) {
 	return c, len(all) > 0
 }
 
+// peopleNamed is the ids, as a JSON array, of the people whose name holds a word
+// of q.
+func peopleNamed(ctx context.Context, r DBTX, q string) (string, error) {
+	var all []form
+	for _, a := range parse(q) {
+		all = append(append(all, a.forms...), a.whole...)
+	}
+	found := matcher(all)
+	rows, err := r.QueryContext(ctx, `SELECT id, name FROM people`)
+	if err != nil {
+		return "", fmt.Errorf("search: people: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	ids := []int64{}
+	for rows.Next() {
+		var id int64
+		var name string
+		if err := rows.Scan(&id, &name); err != nil {
+			return "", fmt.Errorf("search: people: %w", err)
+		}
+		if slices.ContainsFunc(splitWords(name), func(w word) bool { return found(w.text) }) {
+			ids = append(ids, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return "", fmt.Errorf("search: people: %w", err)
+	}
+	out, err := json.Marshal(ids)
+	return string(out), err
+}
+
 // Rank orders every document p may see that matches f (including f.Q) by
-// relevance, best first. The title weighs most; a number typed is worth more
-// whole than in parts, a word as typed more than split in two, and of equal
+// relevance, best first. A date typed comes first, then a number whole rather
+// than in parts and a word as typed rather than split in two, then a paper whose
+// title, sender, people or tags hold a word; the title weighs most, and of equal
 // matches the newest comes first.
 func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int64, error) {
 	c, ok := MatchClause(p, f.Q)
@@ -382,6 +415,17 @@ func Rank(ctx context.Context, r DBTX, p authz.Principal, f query.Filter) ([]int
 			n++
 		}
 	}
+	// A paper named after a word stands above one that only mentions it. The
+	// people are not columns of fts, and may have been turned off since indexing.
+	people, err := peopleNamed(ctx, r, f.Q)
+	if err != nil {
+		return nil, err
+	}
+	whole += fmt.Sprintf(`, named AS MATERIALIZED (SELECT rowid / %d AS did FROM fts WHERE fts MATCH ?
+		UNION SELECT document_id FROM document_people WHERE person_id IN (SELECT value FROM json_each(?))
+			AND EXISTS (SELECT 1 FROM attributes WHERE key = 'person' AND enabled = 1 AND deleted_at IS NULL))`, pageStride)
+	all = append(all, "{title sender tags} : ("+expr+")", people)
+	first += "d.id IN (SELECT did FROM named) DESC,"
 	rows, err := r.QueryContext(ctx, fmt.Sprintf(`
 		WITH m AS MATERIALIZED (%s),
 		g AS MATERIALIZED (SELECT rid / %d AS did, MIN(score) AS score FROM m GROUP BY did)%s

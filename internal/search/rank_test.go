@@ -1,0 +1,77 @@
+package search_test
+
+import (
+	"database/sql"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/search"
+)
+
+var rankAll = authz.Principal{UserID: 1, Perms: authz.View, AllCollections: true}
+
+func TestAPaperNamedAfterTheWordStandsAboveOneThatMentionsIt(t *testing.T) {
+	d := open(t)
+	filler := strings.Repeat("The committee met again and noted the minutes of last time. ", 200)
+	write(t, d, func(tx *sql.Tx) {
+		for id := int64(1); id <= 12; id++ {
+			addDoc(t, tx, id, 1, 1, false, fmt.Sprintf("Salary slip %d", id), "gross and net pay, paid on pay-day")
+		}
+		addDoc(t, tx, 13, 1, 1, false, "Letter from the allotment society", filler+"Ask about salary-sacrifice. "+filler)
+		// Found by its sender and by a tag, not by its title.
+		addDoc(t, tx, 14, 1, 1, false, "Monthly statement", "figures")
+		if err := search.IndexMeta(ctx, tx, 14, "Monthly statement", "Salary Office", nil, ""); err != nil {
+			t.Fatal(err)
+		}
+		addDoc(t, tx, 15, 1, 1, false, "Annual figures", "figures")
+		if err := search.IndexMeta(ctx, tx, 15, "Annual figures", "Acme Energy", []string{"salary"}, ""); err != nil {
+			t.Fatal(err)
+		}
+	})
+	got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: "salary"})
+	if err != nil || len(got) != 15 || got[14] != 13 {
+		t.Errorf("ranked %v, %v; want the letter last", got, err)
+	}
+}
+
+func TestAPersonNamedLiftsAPaperOnlyWhilePeopleAreOn(t *testing.T) {
+	d := open(t)
+	write(t, d, func(tx *sql.Tx) {
+		addDoc(t, tx, 1, 1, 1, false, "School report", "a term's marks")
+		addDoc(t, tx, 2, 1, 1, false, "Parish newsletter", "Robin-Hood day is in June")
+		for _, q := range []string{
+			`INSERT INTO people (id, name) VALUES (7, 'Robin Quill')`,
+			`INSERT INTO document_people (document_id, person_id) VALUES (1, 7)`,
+		} {
+			if _, err := tx.Exec(q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := search.IndexDetails(ctx, tx, 1, search.Meta{Title: "School report", People: []string{"Robin Quill"}}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	rank := func() []int64 {
+		got, err := search.Rank(ctx, d.R, rankAll, query.Filter{Q: "robin"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := rank(); !slices.Equal(got, []int64{1, 2}) {
+		t.Errorf("people on: ranked %v", got)
+	}
+	// As it was before people were turned off: the search row is not rewritten here.
+	write(t, d, func(tx *sql.Tx) {
+		if _, err := tx.Exec(`UPDATE attributes SET enabled = 0 WHERE key = 'person'`); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if got := rank(); !slices.Equal(got, []int64{2, 1}) {
+		t.Errorf("people off: ranked %v", got)
+	}
+}

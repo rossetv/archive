@@ -472,3 +472,14 @@ func TestASenderWithNothingUnderTheFiltersLeavesTheWordsAsTyped(t *testing.T) {
 	check(t, s, "energy statement", `words "energy statement"`,
 		`filters "energy statement" type=Bill`, `filters "energy statement" type=Statement`)
 }
+
+func TestWordsInQuotesAreReadAsOneThingToLookFor(t *testing.T) {
+	// Neither the sender, the type, the year nor the filler words in them are read.
+	s := shelf{docs: []doc{
+		{sender: "Acme Energy", kind: "Letter", person: "Sam", year: "2025", text: "terms of service of 2025"},
+		{sender: "Acme Energy", kind: "Bill", person: "Sam", year: "2025", text: "service bill"},
+	}, near: map[string]string{"terms": "forms"}}
+	check(t, s, `"terms of service"`, `words "\"terms of service\""`)
+	check(t, s, `Sam “terms of service 2025”`, `filters "“terms of service 2025”" person=Sam`)
+	check(t, s, `Sam and "Acme Energy letter"`, `filters "\"Acme Energy letter\"" person=Sam`)
+}

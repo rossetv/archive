@@ -100,7 +100,7 @@ type reader struct {
 // Read reads typed. meaning says whether search by meaning is set up.
 func Read(ctx context.Context, a Archive, typed string, now time.Time, meaning bool) (Reading, error) {
 	r := &reader{ctx: ctx, a: a, typed: strings.TrimSpace(typed), maybe: map[int]bool{}, named: map[int][]Name{}, says: map[string]bool{}}
-	r.all = split(r.typed)
+	r.all = pieces(r.typed)
 	for _, w := range r.all {
 		r.as = append(r.as, r.typed[w.start:w.end])
 	}

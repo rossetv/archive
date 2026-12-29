@@ -167,6 +167,17 @@ test('an answer to older words that comes late does not take the place of the ne
   await expect(page).toHaveURL(/q=insurance/);
 });
 
+test('words in quotes are looked for as a phrase, and shown in one pair', async ({ page }) => {
+  await page.route('**/api/search/close*', (route) => route.fulfill({ json: { state: 'ok', documents: [] } }));
+  const box = await open(page);
+  await box.fill('"boiler service"');
+  await expect(heading(page)).toHaveText('“boiler service”');
+  const narrow = await total(page, '"boiler service"');
+  expect(narrow).toBeLessThan(await total(page, 'boiler service'));
+  await expect(count(page)).toHaveText(new RegExp(`^found in ${narrow} papers?$`));
+  await expect(finds(page).locator('mark').first()).toHaveText(/^boiler service$/i);
+});
+
 test.describe('for somebody who sees one collection', () => {
   test.use({ user: 'sam' });
 

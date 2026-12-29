@@ -50,6 +50,7 @@ type asked struct {
 	// none for a small word, which lifts only as lifting says.
 	lifts  []string
 	lifted []form
+	phrase []string // the words, if they were typed in quotes; forms and whole are then empty
 }
 
 // split is one word's terms as typed, and as the two words it may be printed as.
@@ -57,13 +58,53 @@ type split struct{ word, halves string }
 
 // parse turns what a person typed into safe FTS5 terms: every word quoted, and
 // a prefix when it is the one being typed or a word long enough to mean
-// something.
+// something. Words in quotes are one phrase, found only as it stands.
 // It is empty when there is nothing to search for.
 func parse(q string) []asked {
-	ws := slices.DeleteFunc(splitWords(q), func(w word) bool { return !strings.ContainsFunc(w.text, indexed) })
-	if len(ws) > maxTokens {
-		ws = ws[:maxTokens]
+	var out []asked
+	at, room := 0, maxTokens
+	loose := func(to int, typing bool) {
+		ws := tokens(q[at:to])
+		ws = ws[:min(len(ws), room)]
+		room -= len(ws)
+		out = append(out, parseWords(ws, typing)...)
 	}
+	for _, p := range query.Phrases(q) {
+		loose(p[0], false)
+		if a, ok := parsePhrase(q[p[0]:p[1]]); ok && room > 0 {
+			out = append(out, a)
+			room--
+		}
+		at = p[1]
+	}
+	loose(len(q), true)
+	return out
+}
+
+// tokens are the words of s that the index holds something of.
+func tokens(s string) []word {
+	return slices.DeleteFunc(splitWords(s), func(w word) bool { return !strings.ContainsFunc(w.text, indexed) })
+}
+
+func parsePhrase(s string) (a asked, ok bool) {
+	for _, w := range tokens(s) {
+		// In small letters no word of it reads as the OR between terms.
+		a.phrase = append(a.phrase, strings.ToLower(w.text))
+	}
+	if len(a.phrase) == 0 {
+		return a, false
+	}
+	text := strings.Join(a.phrase, " ")
+	a.words = []string{`"` + text + `"`}
+	if len(a.phrase) > 1 || !small(text) {
+		a.lifts, a.lifted = a.words, []form{{text, false}}
+	}
+	return a, true
+}
+
+// parseWords is parse for words out of quotes; typing says the last of them may
+// not be finished.
+func parseWords(ws []word, typing bool) []asked {
 	var groups [][]word
 	for _, run := range chains(ws, numbered(func(string) bool { return true })) {
 		if slices.ContainsFunc(run, hasDigit) {
@@ -78,13 +119,13 @@ func parse(q string) []asked {
 		var a asked
 		for _, w := range g {
 			n++
-			t, fs := term(w.text, n == len(ws)), forms(w.text, n == len(ws))
+			t, fs := term(w.text, typing && n == len(ws)), forms(w.text, typing && n == len(ws))
 			// Two words typed may be printed as one, and one as two.
 			for _, i := range []int{n - 2, n - 1} {
 				if i >= 0 && i+1 < len(ws) && letters(ws[i].text) && letters(ws[i+1].text) {
 					one := join(ws[i : i+2])
-					t += " OR " + term(one, i+2 == len(ws))
-					fs = append(fs, forms(one, i+2 == len(ws))...)
+					t += " OR " + term(one, typing && i+2 == len(ws))
+					fs = append(fs, forms(one, typing && i+2 == len(ws))...)
 				}
 			}
 			if two := halved(w.text); two != "" {
@@ -270,7 +311,12 @@ func anyTerm(q string) string {
 // at is the span a snippet is cut around; there are no spans if FTS5's will do.
 func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (text string, spans [][2]int, at [2]int, err error) {
 	var numbers, singles, others, all []form
+	var phrases [][]string
 	for _, a := range parse(q) {
+		if a.phrase != nil {
+			phrases = append(phrases, a.phrase)
+			continue
+		}
 		all = append(append(all, a.forms...), a.whole...)
 		if slices.ContainsFunc(a.whole, func(f form) bool { return strings.ContainsFunc(f.text, unicode.IsDigit) }) {
 			numbers = append(numbers, a.whole...)
@@ -317,10 +363,10 @@ func spelledOn(ctx context.Context, r DBTX, rid int64, q string, visible bool) (
 	})
 	if spans = printed(text, numbers, singles); len(spans) > 0 {
 		at = spans[0]
-		return text, withWords(text, spans, others), at, nil
+		return text, withWords(text, withPhrases(text, spans, phrases), others), at, nil
 	}
 	if plain >= 0 || broken >= 0 {
-		return text, withWords(text, elsewhere, all), at, nil
+		return text, withWords(text, withPhrases(text, elsewhere, phrases), all), at, nil
 	}
 	if visible {
 		return "", nil, at, nil
@@ -399,9 +445,20 @@ func peopleNamed(ctx context.Context, r DBTX, tokens [][]form) (string, error) {
 		if err := rows.Scan(&id, &name); err != nil {
 			return "", fmt.Errorf("search: people: %w", err)
 		}
+		// A phrase is looked for in the words side by side.
 		words := splitWords(name)
+		var runs []string
+		for i := range words {
+			for j := i + 1; j <= len(words); j++ {
+				var run []string
+				for _, w := range words[i:j] {
+					run = append(run, w.text)
+				}
+				runs = append(runs, strings.Join(run, " "))
+			}
+		}
 		if !slices.ContainsFunc(groups, func(found func(string) bool) bool {
-			return !slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
+			return !slices.ContainsFunc(runs, found)
 		}) {
 			ids = append(ids, id)
 		}

@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/rossetv/archive/internal/query"
 )
 
 // connectives only join other words, so on their own they name nothing.
@@ -76,6 +78,25 @@ func split(typed string) []word {
 		}
 	}
 	add(len(typed))
+	return out
+}
+
+// pieces are the words of typed, those in quotes as one that names nothing: its
+// text keeps the quotes.
+func pieces(typed string) []word {
+	var out []word
+	at := 0
+	loose := func(to int) {
+		for _, w := range split(typed[at:to]) {
+			out = append(out, word{at + w.start, at + w.end, w.text})
+		}
+	}
+	for _, p := range query.Phrases(typed) {
+		loose(p[0])
+		out = append(out, word{p[0], p[1], strings.ToLower(typed[p[0]:p[1]])})
+		at = p[1]
+	}
+	loose(len(typed))
 	return out
 }
 

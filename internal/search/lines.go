@@ -51,11 +51,18 @@ type marker struct {
 	singles []form // numbers typed joined
 	others  []form // every word that is not part of a number typed
 	all     []form
+	phrases [][]string // typed in quotes
 }
 
 func markerFor(q string) marker {
 	m := marker{halves: map[string]bool{}}
 	for _, a := range parse(q) {
+		if a.phrase != nil {
+			// The words a span stands for are compared joined.
+			m.groups = append(m.groups, []form{{strings.Join(a.phrase, ""), false}})
+			m.phrases = append(m.phrases, a.phrase)
+			continue
+		}
 		group := append(slices.Clone(a.forms), a.whole...)
 		m.groups = append(m.groups, group)
 		m.all = append(m.all, group...)
@@ -87,9 +94,9 @@ func (m marker) mark(line string, grouped bool) [][2]int {
 			found := matcher([]form{f})
 			return slices.ContainsFunc(words, func(w word) bool { return found(w.text) })
 		})
-		spans = withWords(line, printed(line, m.numbers, singles), m.others)
+		spans = withWords(line, withPhrases(line, printed(line, m.numbers, singles), m.phrases), m.others)
 	} else {
-		spans = withWords(line, printed(line, m.all, nil), m.all)
+		spans = withWords(line, withPhrases(line, printed(line, m.all, nil), m.phrases), m.all)
 	}
 	for i := 1; i < len(words); i++ {
 		a, b := words[i-1], words[i]

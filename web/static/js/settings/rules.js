@@ -252,6 +252,8 @@ export async function sheet(el, p, { arg, changed, askBox } = {}) {
     save((rules) => {
       for (const { key, text, remove: goes } of edits) {
         const i = indexOf(rules, key);
+        // Tried again after a lost answer, the line to remove is gone and the merged words stand.
+        if (i < 0 && goes && edits.some((x) => !x.remove && rules.some((r) => r.text === x.text))) continue;
         if (i < 0) throw new Error('One of these lines is gone. Someone else may have deleted it.');
         if (goes) rules.splice(i, 1);
         else rules[i].text = text;

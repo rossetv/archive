@@ -350,8 +350,8 @@ func TestADocumentCountsTheWorkOnItsOwnPagesAndNoWaiting(t *testing.T) {
 		if _, err := d.PageJPEGs(t.Context(), 2); !errors.Is(err, ErrTooSlow) {
 			t.Errorf("%v, want ErrTooSlow", err)
 		}
-		if got, want := d.Worked(), 3*time.Second+limits.PdfiumCallTime; got != want {
-			t.Errorf("counted %v, want %v: a page read and one that took too long", got, want)
+		if got, want := d.Worked(), 3*time.Second+2*limits.PdfiumCallTime; got != want {
+			t.Errorf("counted %v, want %v: a page read and one too slow with its notes and without", got, want)
 		}
 	})
 }
@@ -488,4 +488,28 @@ func TestAThumbnailIsTriedAgainAfterAFailedRead(t *testing.T) {
 	if data, err := io.ReadAll(f); err != nil || len(data) == 0 {
 		t.Errorf("%d bytes, %v, want a picture once the file reads", len(data), err)
 	}
+}
+
+// Making a very large form's notes part of a page can take longer than a call may.
+func TestAFileTooSlowWithItsNotesIsTakenWithoutThem(t *testing.T) {
+	var noted atomic.Int32
+	slowly(t, func(q request) bool {
+		if q.Op == opCount || q.Plain {
+			return false
+		}
+		noted.Add(1)
+		return true
+	}, func(t *testing.T, _ *Engine, d *Doc) {
+		for n := 1; n <= 3; n++ {
+			if _, err := d.PageText(t.Context(), n); err != nil {
+				t.Fatalf("text of page %d: %v", n, err)
+			}
+			if _, err := d.PageJPEGs(t.Context(), n); err != nil {
+				t.Fatalf("page %d: %v", n, err)
+			}
+		}
+		if got := noted.Load(); got != 1 {
+			t.Errorf("%d requests waited on the notes, want the first alone", got)
+		}
+	})
 }

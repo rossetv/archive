@@ -69,13 +69,13 @@ func ownBoxes(p pdfium.Pdfium, pg requests.Page) error {
 }
 
 // fillFields makes the appearance of a field that has a value and none, as a
-// reader does on showing it. form is pdfium's form environment, which a file
-// without a form has none of, and done ends it.
+// reader does on showing it. form is pdfium's form environment, which only an
+// AcroForm gets: an XFA form's costs seconds a page. done ends it.
 func fillFields(p pdfium.Pdfium, pg requests.Page) (form references.FPDF_FORMHANDLE, done func(), err error) {
 	done = func() {}
 	doc := pg.ByIndex.Document
 	got, err := p.FPDF_GetFormType(&requests.FPDF_GetFormType{Document: doc})
-	if err != nil || got.FormType == enums.FPDF_FORMTYPE_NONE {
+	if err != nil || got.FormType != enums.FPDF_FORMTYPE_ACRO_FORM {
 		return "", done, err
 	}
 	// Nothing is shown or run here, so the calls back do nothing.
@@ -94,10 +94,6 @@ func fillFields(p pdfium.Pdfium, pg requests.Page) (form references.FPDF_FORMHAN
 	}
 	exit := func() {
 		_, _ = p.FPDFDOC_ExitFormFillEnvironment(&requests.FPDFDOC_ExitFormFillEnvironment{FormHandle: env.FormHandle})
-	}
-	// Only an XFA form's values are asked for: its appearances are its own.
-	if got.FormType != enums.FPDF_FORMTYPE_ACRO_FORM {
-		return env.FormHandle, exit, nil
 	}
 	if _, err := p.FORM_OnAfterLoadPage(&requests.FORM_OnAfterLoadPage{Page: pg, FormHandle: env.FormHandle}); err != nil {
 		exit()
@@ -159,7 +155,7 @@ func putOn(p pdfium.Pdfium, form references.FPDF_FORMHANDLE, a references.FPDF_A
 		return true, nil
 	}
 	if form == "" {
-		return savedTick(p, a)
+		return saved(p, a)
 	}
 	field, err := p.FPDFAnnot_GetFormFieldType(&requests.FPDFAnnot_GetFormFieldType{FormHandle: form, Annotation: a})
 	if err != nil && !broke(err) {
@@ -184,18 +180,23 @@ func putOn(p pdfium.Pdfium, form references.FPDF_FORMHANDLE, a references.FPDF_A
 	return false, nil
 }
 
-// savedTick reports whether a box of a file that has lost its form stands in a
-// state other than off.
-func savedTick(p pdfium.Pdfium, a references.FPDF_ANNOTATION) (bool, error) {
+// saved reports whether a widget's own entries hold a value or a ticked state,
+// for a field that pdfium's form environment is not asked about.
+func saved(p pdfium.Pdfium, a references.FPDF_ANNOTATION) (bool, error) {
 	kind, err := p.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: "FT"})
-	if err != nil || kind.Value == "Tx" || kind.Value == "Ch" {
-		return false, err
-	}
-	state, err := p.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: "AS"})
 	if err != nil {
 		return false, err
 	}
-	return state.Value != "" && state.Value != "Off", nil
+	key := "AS"
+	if kind.Value == "Tx" || kind.Value == "Ch" {
+		key = "V"
+	}
+	v, err := p.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: key})
+	if err != nil {
+		return false, err
+	}
+	s := strings.TrimSpace(v.Value)
+	return s != "" && (key == "V" || s != "Off"), nil
 }
 
 // setState names the appearance of a box that does not say which it stands in:

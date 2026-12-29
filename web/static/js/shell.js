@@ -182,7 +182,8 @@ function openSearch() {
       Promise.resolve().then(canLeave).then((ok) => {
         asking = false;
         if (ok) return hold.focus({ preventScroll: true });
-        parts.page.focus({ preventScroll: true });
+        // Whoever asked may have put the keyboard back where it was typing.
+        if ([hold, document.body].includes(document.activeElement)) parts.page.focus({ preventScroll: true });
         state.searching = null;
         hold.remove();
       });

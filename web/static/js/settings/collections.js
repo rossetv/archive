@@ -146,7 +146,7 @@ export const panel = {
     // then(place) runs as soon as it is saved, before any other save is made; place(r) is where a rule of the copy is
     // now. land() is again()'s. Both run also when the save only lands by "Try again". from: the opened rule whose own
     // fields are being saved.
-    const saveRules = (change, { at: beside, then, land, from } = {}) => {
+    const saveRules = (change, { at: beside, then, land, from, send } = {}) => {
       const before = aiTexts(rules);
       let version;
       let was;
@@ -162,6 +162,7 @@ export const panel = {
         return changes;
       }, {
         at: beside,
+        send,
         done: async (answer) => {
           noteSaved('collection', before, aiTexts(answer.rules));
           tellCount();
@@ -217,6 +218,8 @@ export const panel = {
       if (!field?.value.trim()) return true;
       if (!await mayDrop(slot, () => field.focus())) return false;
       p.clean(one);
+      // Or the refused words still count as typed, and are not drawn over.
+      field.removeAttribute('aria-invalid');
       return true;
     };
     const choose = async (id) => {
@@ -550,7 +553,13 @@ export const panel = {
     };
 
     // "Use this" under a rule. it: the opened one, or { rule, at } of one that is not.
-    const use = (it) => (rewrite) => alone('open', `Use ${said(draftOf(it.rule))}`, () => {
+    // Told apart by the rule as it stood when its button was drawn: saved, the rule has new words.
+    const use = (it) => {
+      const what = `Use ${said(draftOf(it.rule))}`;
+      return (rewrite) => alone('open', what, () => suggest(it, rewrite, what));
+    };
+    // what: held while this is sent, also when "Try again" sends it.
+    const suggest = (it, rewrite, what) => {
       const was = it.rule;
       let mine;
       let rule;
@@ -559,6 +568,11 @@ export const panel = {
         mine = copy.rules[placeOf(copy.rules, it.at, it.rule)];
         mine.value = rewrite;
       }, {
+        send: (body) => {
+          const before = sending.open;
+          sending.open = what;
+          return api.put('/api/collection-rules', body).finally(() => { sending.open = before; });
+        },
         then: (place) => {
           spot = place(mine);
           rule = rules[spot];
@@ -570,7 +584,7 @@ export const panel = {
           return { from: lineOf(was), to: () => (goes.contains(document.activeElement) ? null : rowAt(whereIs(rules, spot, rule))?.querySelector('.value > *, .route')) };
         },
       });
-    });
+    };
 
     // The open rule's three fields. gone: it is no longer in the list, and what was typed can only be added.
     const openRow = (i, gone) => {

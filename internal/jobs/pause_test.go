@@ -315,6 +315,91 @@ func TestRefusalsInARowForTooLongGiveTheErrorBack(t *testing.T) {
 	})
 }
 
+// refuseLater refuses after a round trip, so calls let go together all start first.
+func refuseLater() error {
+	time.Sleep(100 * time.Millisecond)
+	return RateLimited(errRefused, 0)
+}
+
+// answered makes calls the provider takes, one after another, until ctx ends.
+func answered(ctx context.Context, t *testing.T, l *Limiter) {
+	for ctx.Err() == nil {
+		err := l.Do(ctx, "a", func() error { time.Sleep(time.Second); return nil })
+		if err != nil && ctx.Err() == nil {
+			t.Errorf("a call the provider takes came back with %v", err)
+			return
+		}
+	}
+}
+
+func TestACallRefusedEveryTimeWhileOthersGetThroughEndsAsRefusedAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(2)
+		var wg sync.WaitGroup
+		defer wg.Wait()
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+		defer cancel()
+		wg.Go(func() { answered(ctx, t, l) })
+		start := time.Now()
+		err := l.Do(ctx, "a", refuseLater)
+		if took := time.Since(start); !errors.Is(err, errRefused) || !RefusedAlone(err) || took < 10*time.Minute || took > 11*time.Minute {
+			t.Fatalf("err %v, alone %v, after %v", err, RefusedAlone(err), took)
+		}
+	})
+}
+
+func TestCallsAProviderTakesAreNotGivenUpForOneItGoesOnRefusing(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(2)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Hour)
+		defer cancel()
+		var wg sync.WaitGroup
+		wg.Go(func() {
+			for ctx.Err() == nil {
+				_ = l.Do(ctx, "a", refuseLater)
+				time.Sleep(time.Second)
+			}
+		})
+		answered(ctx, t, l)
+		wg.Wait()
+	})
+}
+
+func TestAProviderThatStopsAnsweringRefusesNobodyAlone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(4)
+		start := time.Now()
+		var wg sync.WaitGroup
+		for range 3 {
+			wg.Go(func() {
+				err := l.Do(context.Background(), "a", refuseLater)
+				// Ten minutes from the last answer, not from the first refusal.
+				if took := time.Since(start); !errors.Is(err, errRefused) || RefusedAlone(err) || took < 13*time.Minute || took > 16*time.Minute {
+					t.Errorf("err %v, alone %v, after %v", err, RefusedAlone(err), took)
+				}
+			})
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		answered(ctx, t, l)
+		wg.Wait()
+	})
+}
+
+func TestAStopDuringTheWaitAfterARefusalEndsItAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewLimiter(1)
+		ctx, stop := context.WithCancel(context.Background())
+		start := time.Now()
+		time.AfterFunc(5*time.Second, stop)
+		calls := 0
+		err := l.Do(ctx, "a", func() error { calls++; return RateLimited(errRefused, time.Minute) })
+		if !errors.Is(err, context.Canceled) || errors.Is(err, errRefused) || calls != 1 || time.Since(start) != 5*time.Second {
+			t.Fatalf("err %v after %v and %d calls", err, time.Since(start), calls)
+		}
+	})
+}
+
 func TestAPauseTooLongToWaitOutGivesTheErrorBackAtOnce(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		l := NewLimiter(1)

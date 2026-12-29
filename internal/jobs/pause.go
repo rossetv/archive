@@ -8,7 +8,8 @@ import (
 )
 
 // The pause after a refusal that named no time starts at firstPause and doubles
-// up to maxPause; refusals in a row are waited out for giveUpAfter.
+// up to maxPause. Refusals are waited out for giveUpAfter, counted for the
+// provider since it last answered and for a call since it was first refused.
 const (
 	firstPause  = 3 * time.Second
 	maxPause    = time.Minute
@@ -40,12 +41,27 @@ func RateLimited(err error, retryAfter time.Duration) error {
 	return &rateLimited{err, retryAfter}
 }
 
+type refusedAlone struct{ error }
+
+func (e *refusedAlone) Unwrap() error { return e.error }
+
+// RefusedAlone reports whether an error of Do is the refusal of a call that the
+// provider went on refusing while it took others. Any other refusal Do returns
+// is the provider asking everybody to wait.
+func RefusedAlone(err error) bool {
+	var e *refusedAlone
+	return errors.As(err, &e)
+}
+
 // Do calls a provider while holding one slot. While call returns a RateLimited
 // error it is made again after the provider's pause, so it must be safe to
-// repeat. Once refusals have gone on too long, or the pause would reach past
-// that, the last refusal is returned. ctx ends a wait, with its error. The
-// caller must not already hold a slot, or it would keep it through the pause.
+// repeat. Once the provider has refused everybody for too long, or the pause
+// would reach past that, the last refusal is returned; so is that of a call
+// refused for as long while others got through, which RefusedAlone tells apart.
+// ctx ends a wait, with its error. The caller must not already hold a slot, or
+// it would keep it through the pause.
 func (l *Limiter) Do(ctx context.Context, provider string, call func() error) error {
+	var first, last time.Time // this call's own refusals
 	for {
 		if err := l.Wait(ctx, provider); err != nil {
 			return err
@@ -69,10 +85,17 @@ func (l *Limiter) Do(ctx context.Context, provider string, call func() error) er
 		var r *rateLimited
 		switch {
 		case errors.As(err, &r):
-			l.refused(provider, number, began, r)
+			answering := l.refused(provider, number, began, last, r)
+			last = time.Now()
+			if first.IsZero() {
+				first = last
+			}
+			if answering && last.Sub(first) > cmp.Or(l.GiveUp, giveUpAfter) {
+				return &refusedAlone{r.error}
+			}
 			continue
 		case err == nil:
-			l.succeeded(provider, number, began)
+			l.succeeded(provider, began)
 		}
 		return err
 	}
@@ -138,19 +161,21 @@ func (l *Limiter) pauseOf(provider string) *pause {
 }
 
 // refused sets the pause after a call that began, at began, when number pauses
-// had been set.
-func (l *Limiter) refused(provider string, number int, began time.Time, r *rateLimited) {
+// had been set. It reports whether the provider has answered another call since
+// last, when this one was refused before.
+func (l *Limiter) refused(provider string, number int, began, last time.Time, r *rateLimited) (answering bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	p := l.pauseOf(provider)
 	now := time.Now()
 	p.err = r.error
+	answering = p.since.IsZero() || p.since.After(last) // the row it was in has ended
 	if number != p.number {
 		// Refused beside the call that set the pause: it is one refusal, not two.
 		if r.retryAfter > 0 {
 			p.extend(now.Add(r.retryAfter))
 		}
-		return
+		return answering
 	}
 	// A provider left alone this long is not refusing "in a row" any more.
 	if p.since.IsZero() || began.Sub(p.until) > cmp.Or(l.GiveUp, giveUpAfter) {
@@ -163,14 +188,15 @@ func (l *Limiter) refused(provider string, number int, began time.Time, r *rateL
 	}
 	p.number++
 	p.extend(now.Add(d))
+	return answering
 }
 
-// succeeded ends the row of refusals after a call that began since the last pause
-// was set, or since the row started: the provider is answering.
-func (l *Limiter) succeeded(provider string, number int, began time.Time) {
+// succeeded ends the row of refusals after a call that began since it started:
+// the provider is answering.
+func (l *Limiter) succeeded(provider string, began time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if p := l.pauseOf(provider); number == p.number || began.After(p.since) {
+	if p := l.pauseOf(provider); began.After(p.since) {
 		p.since, p.grown = time.Time{}, 0
 	}
 }

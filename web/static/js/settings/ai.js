@@ -424,7 +424,7 @@ export const panel = {
           : /^Add/.test(text) ? ['Documents wait until there is one.', 'Add the key']
             : /model/.test(text) ? ['Documents wait, and start again once another model is saved.']
               : KEY_REFUSED.test(text) ? ['Documents wait to be read and filed. They go on by themselves once a new key is saved.', 'Replace the key']
-                : UNPAID.test(text) ? [`${unpaid(text).fix}, then press Test. Documents wait until you do.`, 'Test']
+                : UNPAID.test(text) ? ['Documents wait until you press Test.', 'Test']
                   : ['Nothing is lost; documents waiting for the AI are tried again.'];
         return trouble(text, next, act && provider && button(act, () => keys[provider][act === 'Test' ? 'test' : 'open'](), 'small'));
       }

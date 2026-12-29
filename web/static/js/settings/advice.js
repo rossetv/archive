@@ -22,7 +22,7 @@ const PROVIDERS = 'Settings, AI';
 // from what Health last heard of the AI.
 export const UNPAID = /out of credit|reached a spend limit/;
 const NO_CREDIT = { short: 'Out of credit', is: 'is out of credit', fix: 'Add credit at your provider' };
-const CAPPED = { short: 'Spend limit reached', is: 'has reached a spend limit', fix: 'Raise the limit at your provider or wait until it starts anew' };
+const CAPPED = { short: 'Spend limit reached', is: 'has reached a spend limit', fix: 'Get the limit raised at your provider or wait until it starts anew' };
 let heard = '';
 export const unpaid = (summary = heard) => (/spend limit/.test(summary) ? CAPPED : NO_CREDIT);
 export const readUnpaid = () => api.get('/api/health').then((r) => { heard = r.parts.find((x) => x.key === 'ai')?.summary; }, () => {});

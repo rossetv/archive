@@ -504,5 +504,5 @@ test('a spend limit reached is told on the tile and in the panel', async ({ page
   await page.goto('/#/settings');
   await expect(page.getByText('Spend limit reached', { exact: true })).toBeVisible();
   await page.goto('/#/settings/ai');
-  await expect(panel(page)).toContainText('Raise the limit at your provider or wait until it starts anew, then press Test.');
+  await expect(panel(page)).toContainText('Documents wait until you press Test.');
 });

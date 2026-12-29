@@ -713,5 +713,5 @@ test('a request refused for a spend limit says so, and what to do', async ({ pag
   await page.route('**/api/health', (route) => route.fulfill({ json: { parts: [{ key: 'ai', title: 'AI', state: 'bad', summary, link: '#/settings/ai' }], todo: [] } }));
   await page.route('**/api/rule-request', (route) => route.fulfill({ json: { failed: true, fault: 'billing' } }));
   await request(page, 'Keep titles short');
-  await expect(page.getByRole('alert').filter({ hasText: 'The AI account has reached a spend limit. Raise the limit at your provider or wait until it starts anew, then press Test in Settings, AI.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'The AI account has reached a spend limit. Get the limit raised at your provider or wait until it starts anew, then press Test in Settings, AI.' })).toBeVisible();
 });

@@ -106,5 +106,5 @@ test('a spend limit reached is told as one, with what to do about it', async ({ 
   await answer(page, { parts: [part('ai', 'bad', summary)] });
   const row = items(page).first();
   await expect(row.locator('b')).toHaveText('OpenAI has reached a spend limit');
-  await expect(row).toContainText('Raise the limit at your provider or wait until it starts anew, then press Test.');
+  await expect(row).toContainText('Get the limit raised at your provider or wait until it starts anew, then press Test.');
 });

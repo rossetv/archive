@@ -21,7 +21,7 @@
 .td-note .td-opt { gap: var(--space-6); height: 40px; padding: 0 var(--space-8); background-color: color-mix(in srgb, var(--note-ink) 10%, transparent); color: var(--note-ink); font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); white-space: nowrap; }
 @media (hover: hover) { .td-note .td-opt:hover:not([aria-busy]) { background-color: color-mix(in srgb, var(--note-ink) 20%, transparent); } }
 .td-note .td-opt .spinner { border-color: color-mix(in srgb, var(--note-ink) 30%, transparent); border-top-color: var(--note-ink); }
-.td-note :focus-visible { outline-color: var(--note-ink); }
+.td-note:focus-visible, .td-note :focus-visible { outline: var(--focus-ring); outline-color: var(--note-ink); }
 @media (hover: none), (width < 700px) { .td-note .td-opt { height: var(--size-touch); } }
 
 /* ---------- when a paper goes ---------- */

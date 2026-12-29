@@ -693,9 +693,8 @@ function keptHere(d) {
       const at = document.activeElement;
       // The redraw may have handed the keyboard to whatever stands where the answer was.
       if (st !== mine || !(at === document.body || at.id === 'page' || at.closest('.td-kept'))) return;
-      // After a yes, no button: a second Enter would take the yes back.
-      const next = asks ? find('.td-kept .td-home .btn') ?? find('.td-kept button') : find('.td-kept .td-goes');
-      next?.focus({ preventScroll: true });
+      // No button: a second Enter would take back what was just done.
+      find(asks ? '.td-kept .td-note' : '.td-kept .td-goes')?.focus({ preventScroll: true });
     });
   }
   return h('div', { class: 'td-kept', role: 'status', 'data-key': 'callout' },

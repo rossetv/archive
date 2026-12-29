@@ -164,9 +164,12 @@ test('asking again about an agreed paper puts the question where the date was', 
   const quote = await grow(page, QUOTE);
   await expect(quote.getByText('Claude moved it, for Sam. Alex said yes on')).toBeVisible();
   const number = await quote.getByText(/^\d+ of 11$/).textContent();
-  await quote.getByRole('button', { name: 'Ask again whether this paper can go' }).click();
-  await expect(quote.getByRole('button', { name: 'No, put back' })).toBeFocused();
+  await quote.getByRole('button', { name: 'Ask again whether this paper can go' }).press('Enter');
+  const question = quote.getByRole('group', { name: 'Can this one go?' });
+  await expect(question).toBeFocused();
+  await expect(question).toHaveCSS('outline-style', 'solid');
   await expect(quote.getByText('Claude moved it')).toHaveCount(0);
+  await page.keyboard.press('Enter');
   await expect(quote.getByText(number, { exact: true })).toBeVisible();
   await expect(page.locator('.toast .msg')).toHaveText('Claude’s question is back');
 });

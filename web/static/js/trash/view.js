@@ -197,7 +197,9 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
   const first = () => layer.querySelector('[data-role="first"], .td-answer [data-answer="No, put back"], [data-key="view-open"]') || layer;
   // Turning leaves the focus on what had it, so that a second press never answers for the next paper unawares.
   if (opening) first().focus({ preventScroll: true });
-  else if (key) (layer.querySelector(`[data-key="${CSS.escape(key)}"]`) || first()).focus({ preventScroll: true });
+  else if (key) (layer.querySelector(`[data-key="${CSS.escape(key)}"]`)
+    // Where "Ask again" was, the question: a second Enter there does nothing.
+    || (key === 'large-again' && layer.querySelector('.td-note')) || first()).focus({ preventScroll: true });
   else if (turned) first().focus({ preventScroll: true });
   if (opening && !atOnce) {
     layer.classList.add('td-opening');

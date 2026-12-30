@@ -691,7 +691,7 @@ async function whoSettled(step) {
   const had = new Set(step.data.doc.history.map((e) => e.id));
   // Whoever put it back from the Trash since did not settle it, nor did whoever filed it after an answer about two scans.
   const since = doc.history.filter((e) => !had.has(e.id) && !e.undone && e.field !== 'restored');
-  const last = since.find((e) => e.answer) ?? since[0];
+  const last = (step.data.copy && since.find((e) => e.answer)) || since[0];
   if (!last || last.who === V.ctx.me().user.name && !last.by_claude) return;
   const field = step.data.doubts[step.at]?.field;
   const value = field && field !== 'none' && field !== 'read' && field !== 'collection' ? current(doc, field) : null;

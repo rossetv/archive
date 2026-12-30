@@ -49,6 +49,7 @@ type number struct {
 	kinds        []kind // of each digit of key
 	page         int
 	month        bool
+	first        bool   // it opens its page
 	word         int    // which word of the reading it is, or is part of
 	place        string // the last landmark before it, see setPlaces
 }
@@ -144,8 +145,10 @@ func Same(a, b []string) (same bool, digits []Digit) {
 		return false, nil
 	}
 	if len(onlyA) > 0 && len(restB) > 0 {
-		oneEach := len(onlyA) == 1 && len(restB) == 1 && fewest >= manyNumbers
-		if !oneEach || !unrelated(onlyA[0], restB[0]) || replaced(onlyA[0], x, y) || replaced(restB[0], y, x) {
+		if len(onlyA) > 1 || len(restB) > 1 || fewest < manyNumbers || !unrelated(onlyA[0], restB[0]) {
+			return false, nil
+		}
+		if (replaced(onlyA[0], x, y) || replaced(restB[0], y, x)) && !cutAtEdge(onlyA[0], restB[0], x, y) {
 			return false, nil
 		}
 	}
@@ -256,6 +259,21 @@ func replaced(n number, own, other reading) bool {
 	return len(instead) > 0
 }
 
+// cutAtEdge says that a and b are one number that opens the page, at the edge of
+// which one scan caught a single figure of it. Unlike a changed number, it stands
+// a second time in the text, where both have it, and the figure is no news either.
+func cutAtEdge(a, b number, x, y reading) bool {
+	has := func(r reading, key string) bool {
+		return slices.ContainsFunc(r.numbers, func(m number) bool { return m.key == key })
+	}
+	// Of equal numbers in one place, any may be the one left over.
+	opens := func(n number, r reading) bool {
+		return slices.ContainsFunc(r.numbers, func(m number) bool { return m.first && m.key == n.key && m.place == n.place })
+	}
+	return a.place == b.place && opens(a, x) && opens(b, y) &&
+		min(len(a.key), len(b.key)) == 1 && has(y, a.key) && has(x, b.key)
+}
+
 // setPlaces notes after which landmark each number stands: a word that both
 // readings have exactly once, so that a misread word is none. Numbers are no
 // landmarks, since in two alike papers one may stand elsewhere.
@@ -310,6 +328,7 @@ func read(pages []string) reading {
 		numbers := figuresIn(text, on, i+1)
 		r.digits = r.digits || len(numbers) > 0
 		for _, n := range append(numbers, monthsIn(on, i+1)...) {
+			n.first = n.word == 0
 			n.word += len(r.words)
 			r.numbers = append(r.numbers, n)
 		}

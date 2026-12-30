@@ -132,3 +132,71 @@ func TestAnyOtherNumberInALetterMakesAnotherPaperOrADigitToLookAt(t *testing.T) 
 		})
 	}
 }
+
+const deliveryNote = `4821390 / 7 Delivery note of Tilbrook Garden Supplies, Mill Road 118, Eastford
+Order 60274 of 14 May 2024, delivered on 21 May 2024 between 9.30 and 11.45
+Customer 33182, Jordan Avery, Meadow Row 27
+Please check the goods while our driver is with you and sign for them below.
+Item, how many, weight of each, price
+Clay pots 24 1.35 64.80
+Bark chips 3 18.50 29.70
+Lawn seed 2 5.25 41.90
+Garden twine 16 0.15 22.40
+Watering can 3 0.95 37.60
+Carriage to your door 12.95
+Sum of the goods and carriage 209.35
+Paid on ordering 150.00
+Left to pay the driver 59.35
+The goods stay ours until they have been paid for in full. Plants that fail within 60 days
+are replaced free of charge. Quote note 4821390 whenever you write or ring.
+Received in good order by the customer, name and signature`
+
+func TestANumberCutToOneFigureAtTheEdgeOfThePageIsTheSamePaper(t *testing.T) {
+	r := read([]string{deliveryNote})
+	if len(r.numbers) != 35 || len(r.words) < 155 || len(r.words) > 170 {
+		t.Fatalf("%d numbers and %d words, not what the sample is meant to have", len(r.numbers), len(r.words))
+	}
+	cut := edit(t, deliveryNote, "4821390 /", "3 /")
+	for _, pair := range [][2]string{{deliveryNote, cut}, {cut, deliveryNote}} {
+		if ok, digits := Same([]string{pair[0]}, []string{pair[1]}); !ok || digits != nil {
+			t.Errorf("same %v, digits %v", ok, digits)
+		}
+	}
+	// The figure it was cut to may be the one that follows it too.
+	if beside := edit(t, deliveryNote, "/ 7", "/ 3"); !same(beside, edit(t, beside, "4821390 /", "3 /")) {
+		t.Error("refused beside an equal figure")
+	}
+	for name, other := range map[string]string{
+		"to a figure not in the other": edit(t, deliveryNote, "4821390 /", "8 /"),
+		"to a longer number":           edit(t, deliveryNote, "4821390 /", "118 /"),
+		"not at the edge":              edit(t, deliveryNote, "note 4821390", "note 3"),
+	} {
+		if same(deliveryNote, other) || same(other, deliveryNote) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+	once := edit(t, deliveryNote, "note 4821390", "note")
+	if other := edit(t, once, "4821390 /", "3 /"); same(once, other) || same(other, once) {
+		t.Error("a number that the other paper has nowhere: accepted")
+	}
+}
+
+func TestAChangedNumberIsNotExcusedByTheEdgesOfOtherPages(t *testing.T) {
+	pages := func(first, opening string) []string { return []string{first, opening + " " + claim} }
+	for name, pair := range map[string][2][]string{
+		"inside the first page": {
+			pages(deliveryNote, "3"),
+			pages(edit(t, deliveryNote, "note 4821390", "note 3"), "3"),
+		},
+		"each page opening with the next one's": {
+			pages(deliveryNote, "640"),
+			pages(edit(t, deliveryNote, "4821390 /", "640 /"), "3"),
+		},
+	} {
+		there, _ := Same(pair[0], pair[1])
+		back, _ := Same(pair[1], pair[0])
+		if there || back {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}

@@ -11,15 +11,19 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/emersion/go-message"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/seclog"
+	"github.com/rossetv/archive/internal/ses"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
 )
@@ -40,6 +44,10 @@ const (
 	reasonAuth     = "auth"
 	reasonNoUpload = "no_upload"
 	reasonFailed   = "failed"
+	// reasonVirus is mail held before the verdict was read, with a virus in it.
+	reasonVirus = "virus"
+	// reasonUnscanned is mail Amazon's virus check could not tell about.
+	reasonUnscanned = "virus_unsure"
 	// reasonNoDocument is mail that gave nothing to file.
 	reasonNoDocument = "no_document"
 	// reasonInPart is mail filed by hand, though not all of it.
@@ -178,9 +186,10 @@ const leftUnfiled = "skipped: left unfiled"
 // admin has since decided on it. Under the same folder numbering a new UID means
 // a person moved it back, so it is held again.
 //
-// An allowed sender's mail that fails the sender check, or cannot be filed, is
-// held up to the size filing takes. All of held mail stays within HeldMailMaxCount messages of
-// HeldMailMaxBytes.
+// An allowed sender's mail that fails the sender check, that the virus check
+// cannot tell about, or that cannot be filed, is held up to the size filing
+// takes. All of held mail stays within HeldMailMaxCount messages and
+// HeldMailMaxTotalBytes, and that of one domain within its share of both.
 func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, reason string, in *inbox, uid msgUID) (string, error) {
 	cfg, box, uv := in.cfg, in.box, in.uv
 	// The sender is looked up only for mail that may be left out, so that holding
@@ -193,7 +202,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 			return "", err
 		}
 		listed = owner != 0
-		if known && (reason == reasonAuth || reason == reasonFailed) {
+		if known && (reason == reasonAuth || reason == reasonUnscanned || reason == reasonFailed) {
 			maxBytes = limits.MaxUploadBytes
 		}
 		if !listed {
@@ -245,7 +254,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 	}
 	// Asked before the file is written, so that refused mail takes no disk.
 	sum := sha256.Sum256(raw)
-	room, err := heldRoom(ctx, s.DB.R, hex.EncodeToString(sum[:]), len(raw), box, uv)
+	room, err := heldRoom(ctx, s.DB.R, from, hex.EncodeToString(sum[:]), len(raw), box, uv)
 	if err != nil {
 		return "", err
 	}
@@ -263,7 +272,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 	now := s.Now()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		// Asked again, with nothing able to be added in between.
-		if room, err = heldRoom(ctx, tx, sha, int(size), box, uv); err != nil || room.full {
+		if room, err = heldRoom(ctx, tx, from, sha, int(size), box, uv); err != nil || room.full {
 			return err
 		}
 		switch {
@@ -328,20 +337,73 @@ type room struct {
 	present, dropped, before, full bool
 }
 
-// heldRoom is what held mail makes of a message of size bytes.
-func heldRoom(ctx context.Context, q querier, sha string, size int, box string, uv uint32) (r room, err error) {
-	var n int
-	var total int64
-	err = q.QueryRowContext(ctx, `SELECT coalesce(sum(size), 0), count(*) FILTER (WHERE dropped_at IS NULL), coalesce(max(blob_sha256 = ?1 AND dropped_at IS NULL), 0),
+// heldRoom is what held mail makes of a message of size bytes from from.
+func heldRoom(ctx context.Context, q querier, from, sha string, size int, box string, uv uint32) (r room, err error) {
+	err = q.QueryRowContext(ctx, `SELECT coalesce(max(blob_sha256 = ?1 AND dropped_at IS NULL), 0),
 		coalesce(max(blob_sha256 = ?1 AND dropped_at IS NOT NULL), 0),
 		EXISTS (SELECT 1 FROM mail_seen WHERE sha256 = ?1 AND outcome = 'held' AND NOT (mailbox = ?2 AND uidvalidity = ?3))
-		FROM held_mail`, sha, box, uv).Scan(&total, &n, &r.present, &r.dropped, &r.before)
-	r.full = !r.present && !r.dropped && !r.before &&
-		(n >= limits.HeldMailMaxCount || total+int64(size) > limits.HeldMailMaxCount*limits.HeldMailMaxBytes)
-	return r, err
+		FROM held_mail`, sha, box, uv).Scan(&r.present, &r.dropped, &r.before)
+	if err != nil || r.present || r.dropped || r.before {
+		return r, err
+	}
+	rows, err := q.QueryContext(ctx, `SELECT from_addr, size, dropped_at IS NULL FROM held_mail`)
+	if err != nil {
+		return r, err
+	}
+	defer func() { _ = rows.Close() }()
+	// A dropped message is still on disk, but no longer one of those waiting.
+	domain := heldDomain(from)
+	var n, ofDomain int
+	var total, domainTotal int64
+	for rows.Next() {
+		var other string
+		var bytes int64
+		var waiting bool
+		if err := rows.Scan(&other, &bytes, &waiting); err != nil {
+			return r, err
+		}
+		same := heldDomain(other) == domain
+		total += bytes
+		if same {
+			domainTotal += bytes
+		}
+		if waiting {
+			n++
+			if same {
+				ofDomain++
+			}
+		}
+	}
+	r.full = n >= limits.HeldMailMaxCount || total+int64(size) > limits.HeldMailMaxTotalBytes ||
+		ofDomain >= limits.HeldMailDomainMaxCount || domainTotal+int64(size) > limits.HeldMailDomainMaxBytes
+	return r, rows.Err()
+}
+
+// secondLevels are the labels under which many countries register names, as in
+// example.co.uk.
+var secondLevels = []string{"ac", "co", "com", "edu", "gov", "ne", "net", "or", "org"}
+
+// heldDomain is the domain a sender's share of held mail is counted by: the name
+// a person registers, so that its subdomains count with it. It is "" for a
+// sender with no such name, who all share one.
+func heldDomain(from string) string {
+	at := strings.LastIndex(from, "@")
+	if at < 0 {
+		return ""
+	}
+	labels := strings.Split(normalDomain(from[at+1:]), ".")
+	keep := 2
+	if n := len(labels); n > 2 && len(labels[n-1]) == 2 && slices.Contains(secondLevels, labels[n-2]) {
+		keep = 3
+	}
+	if len(labels) < keep || slices.Contains(labels, "") || strings.HasPrefix(labels[0], "[") {
+		return ""
+	}
+	return strings.Join(labels[len(labels)-keep:], ".")
 }
 
 type querier interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
@@ -361,6 +423,8 @@ func whyUnfiled(reason string) string {
 		return "The sender check failed"
 	case reasonFailed:
 		return "It could not be filed after a day"
+	case reasonUnscanned:
+		return "Amazon’s virus check could not tell whether it is safe"
 	}
 	return "This person may not add files"
 }
@@ -525,13 +589,31 @@ func mayAllow(reason, from string) bool {
 	return reason != reasonAuth && from != "" && !strings.Contains(from, "*")
 }
 
-// holdReason is why a message is held: a failed sender check comes before
-// whatever else holds it.
+// holdReason is why a message is held: a failed sender check comes before the
+// virus check, and that before whatever else holds it.
 func holdReason(cfg settings.Mail, e *entity, otherwise string) string {
 	if cfg.RequireAuthenticated && !vouched(cfg, e, fromAddress(e.Header)) {
 		return reasonAuth
 	}
+	if r := virusReason(cfg, e.Header); r != "" {
+		return r
+	}
 	return otherwise
+}
+
+// virusReason is why Amazon's virus check keeps a message from being filed
+// unasked, or "". Only Amazon writes the verdict, so a mailbox's mail has none.
+func virusReason(cfg settings.Mail, h message.Header) string {
+	if !cfg.IsSES() {
+		return ""
+	}
+	switch ses.ReadVirus(h) {
+	case ses.VirusFound:
+		return reasonVirus
+	case ses.VirusUnsure:
+		return reasonUnscanned
+	}
+	return ""
 }
 
 // heldVerified applies the sender check to a stored message. A message that
@@ -552,7 +634,7 @@ func (s *Service) checkStored(cfg settings.Mail, sha string) (passed, read bool)
 		return false, false
 	}
 	defer done()
-	return holdReason(cfg, e, "") == "", true
+	return holdReason(cfg, e, "") != reasonAuth, true
 }
 
 // HeldFiles lists the attachments of a held message.
@@ -666,7 +748,8 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	}
 	n := 0
 	var listed []letter.File
-	if !unreadable {
+	infected := !unreadable && virusReason(asHeld(cfg, kind), e.Header) == reasonVirus
+	if !unreadable && !infected {
 		if n, listed, err = s.file(ctx, p, e, asHeld(cfg, kind), "held/"+sha, held); err != nil {
 			return a, err
 		}
@@ -681,6 +764,9 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 		a.Released, a.Mails = []int64{id}, 1
 	}
 	switch {
+	case infected:
+		a.Kept = 1
+		s.keepHeld(ctx, id, reasonVirus)
 	case leftOut(listed):
 		a.Kept = 1
 		s.keepHeld(ctx, id, reasonInPart)
@@ -803,6 +889,12 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 			}
 			if holdReason(cfg, e, reason) == reasonAuth {
 				a.Unverified++
+				return
+			}
+			// Filing mail the virus check did not pass is a decision of its own.
+			if r := virusReason(cfg, e.Header); r != "" {
+				a.Kept++
+				s.keepHeld(ctx, id, r)
 				return
 			}
 			n, listed, err = s.file(ctx, p, e, cfg, "held/"+sha, held)

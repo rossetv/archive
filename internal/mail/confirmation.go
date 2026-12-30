@@ -52,9 +52,13 @@ func (s *Service) recordOutcome(ctx context.Context, box string, uv uint32, uid 
 		}
 		if c.messageID != "" {
 			// Met again under another number, as after a mailbox is renumbered: it was told of then.
+			alike := "imported %"
+			if outcome == virusRefused {
+				alike = virusRefused
+			}
 			var before bool
-			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM mail_seen WHERE message_id = ? AND outcome LIKE 'imported %'
-				AND NOT (mailbox = ? AND uidvalidity = ? AND uid = ?))`, c.messageID, box, uv, uid).Scan(&before); err != nil || before {
+			if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM mail_seen WHERE message_id = ? AND outcome LIKE ?
+				AND NOT (mailbox = ? AND uidvalidity = ? AND uid = ?))`, c.messageID, alike, box, uv, uid).Scan(&before); err != nil || before {
 				return err
 			}
 		}

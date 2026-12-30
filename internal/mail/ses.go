@@ -138,11 +138,12 @@ func (m *sesSource) whole(ctx context.Context, uid msgUID) ([]byte, bool, error)
 	return raw, found, err
 }
 
-// finish deletes a message Archive has taken in whole. Any other stays in the bucket
+// finish deletes a message Archive has taken in whole, or refused for a virus. Any other stays in the bucket
 // until the bucket's own rule deletes it.
 func (m *sesSource) finish(ctx context.Context, uid msgUID, outcome string) error {
 	o, ok := m.objects[uid]
-	if !ok || (outcome != "held" && !strings.HasPrefix(outcome, "imported ")) || strings.HasSuffix(outcome, inPart) {
+	taken := outcome == "held" || outcome == virusRefused || strings.HasPrefix(outcome, "imported ")
+	if !ok || !taken || strings.HasSuffix(outcome, inPart) {
 		return nil
 	}
 	if err := m.answered(m.client.Delete(ctx, o.Key)); err != nil && !errors.Is(err, ses.ErrGone) {

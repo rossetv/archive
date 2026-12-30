@@ -35,7 +35,7 @@ Amazon saves each message in a private bucket in your AWS account, and Archive c
 6. In Archive, with **Amazon SES, at my own domain** still chosen (choose it again if you left the page), fill in the fields: **AWS region**, **Bucket** and **Folder in the bucket** from the Outputs, **Access key ID** and **Secret access key** from step 5, and the address from step 2 under **Addresses it accepts**. Then press **Test and save**.
 7. Try it: send a PDF to your new address from one listed under **Who can send things in?**, wait a minute and press **Check now**.
 
-Archive deletes a message from the bucket once it has held it, or dealt with a listed sender's attachments. Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, mail with more in it than Archive files from one message, mail that Archive stopped twice while reading, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
+Archive deletes a message from the bucket once it has held it, dealt with a listed sender's attachments, or refused it for a [virus](#viruses). Those it could not file, such as a Word file or a damaged PDF, are deleted too, so the sender has to send them again in a form Archive can file. Anything it leaves, such as mail for another address, mail too large or unreadable, mail with more in it than Archive files from one message, mail that Archive stopped twice while reading, or mail there is no room to hold, stays there, as does mail it never collected. The bucket deletes it after 30 days. Messages over about 30 MB may not get through at all, because of Amazon's limit.
 
 ## What is held
 
@@ -43,15 +43,22 @@ A message is held, and nothing is filed, when:
 
 - its sender is not under **Who can send things in?**, or that sender's Archive user is disabled or may not add documents;
 - your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, on the Email panel, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind;
-- it has still failed to file after a day.
+- it has still failed to file after a day;
+- with Amazon SES, Amazon's virus check could not tell whether it holds a [virus](#viruses).
 
 Held mail waits in **Activity**, as envelopes, for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
 
+Held mail takes at most 200 messages and 500 MB, and the senders of one domain, its subdomains counted with it, 40 and 100 MB of that. What does not fit is not held.
+
 Press an envelope, or **File…** for the one on top, to open the email. Choose whom to **File as** and, under **Next time**, **Only this email** or **This sender from now on**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
+
+## Viruses
+
+Amazon SES scans each message for viruses (a mailbox leaves that to your provider). Archive takes nothing of a message with a virus, neither filing nor holding it, whoever sent it, and deletes it from the bucket. The list of emails left out says so, and a listed sender's Archive user is told by the [confirmation email](#confirmation-emails), if those are on. Where Amazon could not tell, the message is held for you to decide, also from a listed sender.
 
 ## Confirmation emails
 
-One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. It goes to the account address of the Archive user the sender files as, not to the sender's address.
+One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file, or a virus. It goes to the account address of the Archive user the sender files as, not to the sender's address.
 
 Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](running.md#https)): the emails link to it. Then open **Settings, Email** and turn on **Email us once it's filed**. The first time, it asks how they are sent: fill in your own email provider's details. It need not be the provider your inbox is with.
 

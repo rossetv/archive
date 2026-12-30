@@ -43,6 +43,8 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 		text = "From an unknown sender and too large to hold; dropped"
 	case "dropped: held mail is full":
 		text = "From an unknown sender and held mail is full; dropped"
+	case virusRefused:
+		text = "Amazon’s virus check found a virus, so nothing of it was taken"
 	default:
 		return
 	}

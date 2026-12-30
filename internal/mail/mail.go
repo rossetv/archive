@@ -823,6 +823,17 @@ func (s *Service) giveUp(ctx context.Context, in *inbox, uid msgUID, h message.H
 		}
 		return s.handle(ctx, in, uid)
 	}
+	if virusReason(cfg, e.Header) == reasonVirus {
+		told, err := s.refusal(ctx, cfg, e, true)
+		if err != nil {
+			return err
+		}
+		s.noteOutcome(ctx, messageRef(box, uv, uid), e.Header, virusRefused)
+		if err := s.recordOutcome(ctx, box, uv, uid, virusRefused, told); err != nil {
+			return err
+		}
+		return s.handle(ctx, in, uid)
+	}
 	outcome, err := s.hold(ctx, raw, fromAddress(e.Header), e, holdReason(cfg, e, reasonFailed), in, uid)
 	if err != nil {
 		return err
@@ -1001,10 +1012,19 @@ func (s *Service) work(ctx context.Context, in *inbox, uid msgUID) (string, erro
 // for its sender and that a person sent, and none for a confirmation come back
 // with nothing new to file.
 func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID) (string, *confirmation, error) {
+	cfg := in.cfg
 	if size > limits.MaxUploadBytes {
+		// Its header still says whether it holds a virus.
+		hdr, _, found, err := in.header(ctx, uid)
+		if err != nil || !found {
+			return "", nil, err
+		}
+		if e, err := readEntity(hdr); err == nil && virusReason(cfg, e.Header) == reasonVirus {
+			told, err := s.refusal(ctx, cfg, e, false)
+			return virusRefused, told, err
+		}
 		return "skipped: message too large", nil, nil
 	}
-	cfg := in.cfg
 	raw, found, err := in.whole(ctx, uid)
 	if err != nil || !found {
 		return "", nil, err
@@ -1013,13 +1033,17 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 	if err != nil {
 		return unreadable, nil, nil
 	}
+	if virusReason(cfg, e.Header) == reasonVirus {
+		told, err := s.refusal(ctx, cfg, e, true)
+		return virusRefused, told, err
+	}
 	from := fromAddress(e.Header)
 	owner, known, err := s.owner(ctx, from)
 	if err != nil {
 		return "", nil, err
 	}
 	reason := holdReason(cfg, e, reasonUnknown)
-	if known && reason != reasonAuth {
+	if known && reason == reasonUnknown {
 		p, err := s.principal(ctx, owner)
 		switch {
 		case err != nil && !errors.Is(err, ErrNoUser):
@@ -1048,6 +1072,41 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 	}
 	outcome, err := s.hold(ctx, raw, from, e, reason, in, uid)
 	return outcome, nil, err
+}
+
+// virusRefused is the outcome of a message Amazon found a virus in: nothing of
+// it is filed or held, and it is removed from the bucket.
+const virusRefused = "refused: virus"
+
+// refusal is the confirmation of a message with a virus: for a listed sender
+// that the sender check vouches for, under the rules of any other, and nil for
+// everybody else, or strangers could have mail sent at will. whole says that e
+// is all of the message, so that the names of its files can be listed.
+func (s *Service) refusal(ctx context.Context, cfg settings.Mail, e *entity, whole bool) (*confirmation, error) {
+	from, subject := fromAddress(e.Header), subjectOf(e.Header)
+	owner, known, err := s.owner(ctx, from)
+	if err != nil || !known || holdReason(cfg, e, "") == reasonAuth || automatic(e.Header) || letter.OwnSubject(subject) {
+		return nil, err
+	}
+	var files []letter.File
+	if whole {
+		// The names are in the parts' headers: no file is opened.
+		if _, err := eachAttachment(e, func(a attachment, _ io.Reader) error {
+			name := a.Name
+			if name == "" {
+				name = unnamed(a.Index)
+			}
+			files = append(files, letter.File{Name: name, Was: letter.Virus})
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+	}
+	if len(files) == 0 {
+		// One with no name, so that the letter knows what to say.
+		files = []letter.File{{Was: letter.Virus}}
+	}
+	return &confirmation{user: owner, subject: subject, inbox: deliveredTo(e.Header, cfg), messageID: messageID(e.Header), files: files}, nil
 }
 
 func readFolder(cfg settings.Mail) string {

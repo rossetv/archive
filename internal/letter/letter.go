@@ -26,13 +26,16 @@ const (
 	// Kept is no file: not all of the message was read or filed, and Name says
 	// where the original is.
 	Kept = "kept"
+	// Virus is a file, or with no name the whole message, not taken because the
+	// message holds a virus.
+	Virus = "virus"
 )
 
 // File is what is known about one attachment when its message is filed.
 type File struct {
 	Name     string `json:"name"`
 	Document int64  `json:"document"` // 0 when no document was made
-	Was      string `json:"was"`      // Filed, Already, Kind, Size, Damaged, Over or Kept
+	Was      string `json:"was"`      // Filed, Already, Kind, Size, Damaged, Over, Kept or Virus
 }
 
 // Entry is one file as the email lists it.
@@ -92,6 +95,7 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 	var filed, already, unread, kinds, over int
 	var read, rest []Entry
 	var original string
+	var virus bool
 	for _, e := range entries {
 		switch e.What {
 		case Filed:
@@ -108,6 +112,11 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 			rest = append(rest, e)
 		case Kept:
 			original = oneLine(e.Name, nameLength)
+		case Virus:
+			virus = true
+			if e.Name != "" {
+				rest = append(rest, e)
+			}
 		default:
 			unread++
 			rest = append(rest, e)
@@ -123,7 +132,7 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 	if original != "" {
 		kept = "Not all of your message was read or filed. The original is " + original + ". Send what is missing in another message."
 	}
-	if len(items) == 0 && kept == "" {
+	if len(items) == 0 && kept == "" && !virus {
 		items = []item{{Line: "Attach a PDF or a photo (JPEG, PNG or HEIC) and send it again."}}
 	}
 
@@ -135,6 +144,9 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 
 	l := Letter{Subject: subjectFor(entries, filed, already, unread, kinds, over, kept != "", subject)}
 	lead := leadFor(len(entries), filed, already, unread, kinds, over, kept != "")
+	if virus {
+		lead = "Your files were not taken: Amazon’s virus check found a virus in your message."
+	}
 
 	parts := []string{lead}
 	for _, it := range items {
@@ -168,6 +180,7 @@ func itemOf(e Entry, base string) item {
 		it.Name = "Untitled"
 	}
 	switch e.What {
+	case Virus: // the lead says why
 	case Filed:
 		var about []string
 		if d, err := time.Parse(time.DateOnly, e.Date); err == nil {

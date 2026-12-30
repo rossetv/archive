@@ -65,7 +65,7 @@
 /* A narrower one, or a caption that one line does not hold: the date under the name, and the page shorter by that
    much. pair.js says so of both at once, for the two pages to start at one height. */
 .dk-grown .rv-copy > figcaption { white-space: nowrap; }
-.dk-grown .rv-pair.stacked .rv-copy > figcaption { display: grid; grid-template-columns: auto auto; justify-content: space-between; row-gap: 0; min-height: 46px; }
+.dk-grown .rv-pair.stacked .rv-copy > figcaption { display: grid; grid-template-columns: auto auto; grid-template-rows: 26px auto; justify-content: space-between; row-gap: 0; min-height: 46px; white-space: normal; }
 .dk-grown .rv-pair.stacked .rv-when { grid-area: 2 / 1 / auto / -1; }
 @media (width >= 900px) and (height < 862px) {
   .dk-grown .rv-pair.stacked .rv-copy { max-width: calc((100dvh - 260px) / var(--paper-ratio)); }

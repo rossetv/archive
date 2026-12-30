@@ -1,6 +1,11 @@
 package attrchange_test
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"github.com/rossetv/archive/internal/api"
+)
 
 const unread = "Page 2 could not be read"
 
@@ -33,6 +38,20 @@ func TestAnAttributeTurnedOffLeavesUnreadPagesAsked(t *testing.T) {
 			w.want(`SELECT COUNT(*) FROM held_questions`, "0")
 		})
 	}
+	t.Run("beside the sender the old scan waited for", func(t *testing.T) {
+		w := newWorld(t)
+		w.twoScans()
+		w.on("sender")
+		w.waits(1, "sender", "No sender is named.", ``, 0)
+		w.exec(`UPDATE documents SET held = 1, status = 'needs_look', step = 'copy', missed_pages = '[2]' WHERE id = 2`)
+		w.patch("sender", on(false))
+		w.keepNew()
+		w.patch("sender", on(true))
+		w.want(`SELECT status, step, reason, doubt FROM documents WHERE id = 2`, "needs_look|retry|"+unread+"|1")
+		if got := w.review(2); got.Cause != "unread_pages" || !slices.ContainsFunc(got.Doubts, func(d api.Doubt) bool { return d.Field == "sender" }) {
+			t.Errorf("asks %+v", got)
+		}
+	})
 }
 
 func TestAQuestionBroughtBackDoesNotAskAgainAboutAcceptedPages(t *testing.T) {

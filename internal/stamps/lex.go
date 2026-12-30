@@ -2,23 +2,25 @@ package stamps
 
 import (
 	"bufio"
-	"bytes"
 	"io"
 	"strconv"
 	"strings"
 )
 
 const (
-	maxDict   = 1 << 20 // bytes of one dictionary
-	maxTokens = 1 << 16 // tokens of one dictionary
+	maxObject = 4 << 20 // bytes of one object, without its stream
+	maxTokens = 1 << 17 // tokens of one object
 	maxWord   = 256
 )
 
-// file reads the PDF in pieces and remembers a failure to read it.
+// file reads a PDF, or what an object of one unpacks to, in pieces. It gathers
+// the spans that are not hashed as they stand, and remembers a failure to read.
 type file struct {
 	r      io.ReaderAt
 	size   int64
 	failed error
+	spans  []span
+	masked int64 // bytes of the stamps among the spans
 }
 
 func (f *file) ReadAt(p []byte, off int64) (int, error) {
@@ -45,103 +47,9 @@ func (f *file) bytes(off, n int64) ([]byte, error) {
 	return b, nil
 }
 
-// without fails if any of the names is anywhere in the file.
-func (f *file) without(names ...string) error {
-	const keep = 16 // longer than any name
-	buf := make([]byte, 64<<10)
-	r := f.from(0, f.size)
-	have := 0
-	for {
-		n, err := r.Read(buf[have:])
-		have += n
-		for _, name := range names {
-			if holds(buf[:have], name, err == io.EOF) {
-				return errDoubt
-			}
-		}
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return errDoubt
-		}
-		if have > keep {
-			have = copy(buf, buf[have-keep:have])
-		}
-	}
-}
+const whiteSpace = " \n\r\t\f\x00"
 
-// holds says whether data has the name, whole: in compressed data its bytes
-// turn up by chance with others after them. Unless data ends the file, a name
-// at its very end is judged with the next piece.
-func holds(data []byte, name string, ended bool) bool {
-	for {
-		i := bytes.Index(data, []byte(name))
-		if i < 0 {
-			return false
-		}
-		data = data[i+len(name):]
-		if len(data) == 0 {
-			return ended
-		}
-		if isSpace(data[0]) || isDelimiter(data[0]) {
-			return true
-		}
-	}
-}
-
-// onlyReferencedAt fails if "num gen R" stands anywhere but at the allowed
-// places. Searching is safe here: it only ever takes the hash away.
-func (f *file) onlyReferencedAt(num, gen int64, allowed map[int64]bool) error {
-	r := bufio.NewReader(f.from(0, f.size))
-	type word struct {
-		at    int64
-		value int64 // -1 when not a number
-	}
-	none := word{value: -1}
-	before, last := none, none
-	var text []byte
-	var at, start int64
-	for {
-		c, err := r.ReadByte()
-		ended := err == io.EOF
-		if err != nil && !ended {
-			return errDoubt
-		}
-		if !ended && !isSpace(c) && !isDelimiter(c) {
-			if len(text) == 0 {
-				start = at
-			}
-			if len(text) < 24 {
-				text = append(text, c)
-			}
-			at++
-			continue
-		}
-		if len(text) > 0 {
-			if string(text) == "R" && before.value == num && last.value == gen && !allowed[before.at] {
-				return errDoubt
-			}
-			w := word{at: start, value: -1}
-			if n, ok := number(string(text)); ok {
-				w.value = n
-			}
-			before, last = last, w
-			text = text[:0]
-		}
-		if ended {
-			return nil
-		}
-		if isDelimiter(c) {
-			before, last = none, none
-		}
-		at++
-	}
-}
-
-func isSpace(c byte) bool {
-	return c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == '\f' || c == 0
-}
+func isSpace(c byte) bool { return strings.IndexByte(whiteSpace, c) >= 0 }
 
 func isDelimiter(c byte) bool { return strings.IndexByte("()<>[]{}/%", c) >= 0 }
 
@@ -317,7 +225,7 @@ func (v value) number() (int64, bool) {
 }
 
 func (v value) ref() (num, gen int64, ok bool) {
-	if len(v) != 3 || v[2].text != "R" {
+	if len(v) != 3 || v[0].kind != tWord || v[1].kind != tWord || v[2].kind != tWord || v[2].text != "R" {
 		return 0, 0, false
 	}
 	num, a := number(v[0].text)
@@ -327,37 +235,63 @@ func (v value) ref() (num, gen int64, ok bool) {
 
 type dict map[string]value
 
-// dict reads a dictionary, counting depth instead of recursing into it.
-func (l *lexer) dict() (dict, error) {
-	if l.next().kind != tDictOpen {
+// dict takes a dictionary apart. A key that is there twice is in doubt.
+func (v value) dict() (dict, error) {
+	if len(v) < 2 || v[0].kind != tDictOpen {
 		return nil, errDoubt
 	}
 	d := dict{}
-	total := 0
-	for {
-		key := l.next()
-		if key.kind == tDictClose {
-			return d, nil
-		}
-		name, ok := unescape(key.text)
-		if _, twice := d[name]; key.kind != tName || !ok || twice {
+	for rest := v[1 : len(v)-1]; len(rest) > 0; {
+		name, ok := unescape(rest[0].text)
+		if _, twice := d[name]; rest[0].kind != tName || !ok || twice || len(rest) < 2 {
 			return nil, errDoubt
 		}
-		v, err := l.value(maxTokens - total)
-		if err != nil {
-			return nil, err
-		}
-		total += len(v) + 1
-		d[name] = v
+		n := rest[1:].first()
+		d[name], rest = rest[1:1+n], rest[1+n:]
 	}
+	return d, nil
 }
 
-func (l *lexer) value(room int) (value, error) {
+// first counts the tokens of the first value, whose brackets are known to match.
+func (v value) first() int {
+	if len(v) >= 3 {
+		if _, _, ok := v[:3].ref(); ok {
+			return 3
+		}
+	}
+	depth := 0
+	for i, t := range v {
+		switch t.kind {
+		case tDictOpen, tArrayOpen:
+			depth++
+		case tDictClose, tArrayClose:
+			depth--
+		}
+		if depth == 0 {
+			return i + 1
+		}
+	}
+	return len(v)
+}
+
+func (v value) end() int64 { return v[len(v)-1].end }
+
+func (l *lexer) dict() (dict, int64, error) {
+	v, err := l.value()
+	if err != nil {
+		return nil, 0, err
+	}
+	d, err := v.dict()
+	return d, v.end(), err
+}
+
+// value reads one value, counting depth instead of recursing into it.
+func (l *lexer) value() (value, error) {
 	var v value
 	var open []kind // what closes each bracket still open
 	for {
 		t := l.next()
-		if len(v) >= room {
+		if len(v) == maxTokens {
 			return nil, errDoubt
 		}
 		v = append(v, t)

@@ -22,19 +22,35 @@ const (
 	compressed // inside an object stream
 )
 
+// entry is where an object is: its offset and generation, or the object stream
+// it is in and its index there.
 type entry struct {
 	kind     entryKind
 	off, gen int64
 }
 
+// generation is always 0 for an object in an object stream.
+func (e entry) generation() int64 {
+	if e.kind == inUse {
+		return e.gen
+	}
+	return 0
+}
+
+// area is a part of the file that is one thing.
+type area struct{ from, to int64 }
+
 // xref is what the cross-reference sections say, the newest first.
 type xref struct {
 	entries  map[int64]entry
 	trailers []dict
-	total    int // entries read, over all sections
+	total    int             // entries read, over all sections
+	streams  map[int64]bool  // the offsets of the sections that are objects
+	areas    []area          // of the sections
+	lengths  map[int64]int64 // the numbers that are objects in object streams
 }
 
-var tail = regexp.MustCompile(`startxref[\x00\t\n\f\r ]+(\d{1,18})[\x00\t\n\f\r ]+%%EOF[\x00\t\n\f\r ]*$`)
+var tail = regexp.MustCompile(`^startxref[\x00\t\n\f\r ]+(\d{1,18})[\x00\t\n\f\r ]`)
 
 // readXref follows startxref and every /Prev.
 func (f *file) readXref() (*xref, error) {
@@ -43,19 +59,24 @@ func (f *file) readXref() (*xref, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := tail.FindSubmatch(end)
+	last := max(0, bytes.LastIndex(end, []byte("startxref")))
+	m := tail.FindSubmatchIndex(end[last:])
 	if m == nil {
 		return nil, errDoubt
 	}
-	off, ok := number(string(m[1]))
-	x := &xref{entries: map[int64]entry{}}
+	from := f.size - n + int64(last)
+	// The numbers after each startxref, by where they stand.
+	starts := map[int64]token{}
+	starts[from+int64(m[2])] = token{kind: tWord, at: from + int64(m[2]), end: from + int64(m[3]), text: string(end[last+m[2] : last+m[3]])}
+	off, ok := number(string(end[last+m[2] : last+m[3]]))
+	x := &xref{entries: map[int64]entry{}, streams: map[int64]bool{}}
 	seen := map[int64]bool{}
 	for {
 		if !ok || seen[off] || len(seen) == maxSections {
 			return nil, errDoubt
 		}
 		seen[off] = true
-		trailer, err := f.section(x, off)
+		trailer, end, err := f.section(x, off)
 		if err != nil {
 			return nil, err
 		}
@@ -64,23 +85,48 @@ func (f *file) readXref() (*xref, error) {
 				return nil, errDoubt
 			}
 		}
+		if err := f.maskID(trailer); err != nil {
+			return nil, err
+		}
 		x.trailers = append(x.trailers, trailer)
+		x.areas = append(x.areas, area{off, end})
+		if l, err := f.lexer(end, 256); err == nil {
+			if t := l.next(); t.kind == tWord && t.text == "startxref" {
+				t = l.next()
+				starts[t.at] = t
+			}
+		}
 		prev, has := trailer["Prev"]
 		if !has {
-			return x, nil
+			break
 		}
-		off, ok = prev.number()
+		if off, ok = prev.number(); ok {
+			f.point(prev[0], off)
+		}
 	}
+	for _, t := range starts {
+		if off, ok := (value{t}).number(); ok {
+			f.point(t, off)
+			x.areas = append(x.areas, area{t.at, t.end})
+		}
+	}
+	return x, nil
 }
 
-func (f *file) section(x *xref, off int64) (dict, error) {
+// point has a number hashed as the place it leads to.
+func (f *file) point(t token, off int64) {
+	f.spans = append(f.spans, span{kind: pointer, off: t.at, len: t.end - t.at, to: []int64{off}})
+}
+
+// section reads the section at off, and says where it ends.
+func (f *file) section(x *xref, off int64) (trailer dict, end int64, err error) {
 	l, err := f.lexer(off, maxTable)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	first := l.next()
 	if first.at != off || first.kind != tWord {
-		return nil, errDoubt
+		return nil, 0, errDoubt
 	}
 	here := map[int64]bool{} // the numbers this section has spoken of
 	add := func(num int64, e entry) error {
@@ -95,36 +141,49 @@ func (f *file) section(x *xref, off int64) (dict, error) {
 		return nil
 	}
 	if first.text == "xref" {
-		return table(l, add)
+		return f.table(l, add)
 	}
 	return f.streamSection(x, off, add)
 }
 
-func table(l *lexer, add func(int64, entry) error) (dict, error) {
+func (f *file) table(l *lexer, add func(int64, entry) error) (dict, int64, error) {
 	num := func() (int64, bool) { return value{l.next()}.number() }
+	from := l.pos
+	var offs []token
+	var to []int64
 	for {
 		t := l.next()
 		if t.kind == tWord && t.text == "trailer" {
+			body, err := f.bytes(from, t.at-from)
+			if err != nil {
+				return nil, 0, err
+			}
+			for _, o := range offs {
+				clear(body[o.at-from : o.end-from])
+			}
+			f.spans = append(f.spans, span{kind: pointer, off: from, len: t.at - from, same: body, to: to})
 			return l.dict()
 		}
 		start, ok := value{t}.number()
 		count, ok2 := num()
 		if !ok || !ok2 || count > maxEntries {
-			return nil, errDoubt
+			return nil, 0, errDoubt
 		}
 		for i := range count {
-			off, ok := num()
+			at := l.next()
+			off, ok := value{at}.number()
 			gen, ok2 := num()
 			state := l.next()
 			if !ok || !ok2 || state.text != "n" && state.text != "f" {
-				return nil, errDoubt
+				return nil, 0, errDoubt
 			}
-			e := entry{kind: inUse, off: off, gen: gen}
-			if state.text == "f" {
-				e = entry{}
+			e := entry{}
+			if state.text == "n" {
+				e = entry{kind: inUse, off: off, gen: gen}
+				offs, to = append(offs, at), append(to, off)
 			}
 			if err := add(start+i, e); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
@@ -132,7 +191,7 @@ func table(l *lexer, add func(int64, entry) error) (dict, error) {
 
 // header reads "num gen obj" at off and returns the lexer just after it.
 func (f *file) header(off int64) (l *lexer, num, gen int64, err error) {
-	if l, err = f.lexer(off, maxDict); err != nil {
+	if l, err = f.lexer(off, maxObject); err != nil {
 		return nil, 0, 0, err
 	}
 	a, b, c := l.next(), l.next(), l.next()
@@ -142,50 +201,6 @@ func (f *file) header(off int64) (l *lexer, num, gen int64, err error) {
 		return nil, 0, 0, errDoubt
 	}
 	return l, num, gen, nil
-}
-
-// object reads the dictionary of the object that the table puts at an offset,
-// which must carry the number and generation asked for.
-func (f *file) object(x *xref, num, gen int64) (dict, *lexer, error) {
-	e := x.entries[num]
-	if e.kind != inUse || e.gen != gen {
-		return nil, nil, errDoubt
-	}
-	l, n, g, err := f.header(e.off)
-	if err != nil || n != num || g != gen {
-		return nil, nil, errDoubt
-	}
-	d, err := l.dict()
-	return d, l, err
-}
-
-// stream reads the bytes of the stream whose dictionary l has just read, and
-// says where in the file they start. The length must be a direct number.
-func (f *file) stream(d dict, l *lexer, limit int64) ([]byte, int64, error) {
-	if t := l.next(); t.kind != tWord || t.text != "stream" {
-		return nil, 0, errDoubt
-	}
-	c, _ := l.byte()
-	if c == '\r' {
-		c, _ = l.byte()
-	}
-	n, ok := d["Length"].number()
-	if c != '\n' || !ok || n > limit {
-		return nil, 0, errDoubt
-	}
-	start := l.pos
-	data, err := f.bytes(start, n)
-	if err != nil {
-		return nil, 0, err
-	}
-	after, err := f.lexer(start+n, 64)
-	if err != nil {
-		return nil, 0, err
-	}
-	if t := after.next(); t.kind != tWord || t.text != "endstream" {
-		return nil, 0, errDoubt
-	}
-	return data, start, nil
 }
 
 // numbers reads an array of whole numbers.
@@ -204,111 +219,137 @@ func numbers(v value) ([]int64, bool) {
 	return out, true
 }
 
-func (f *file) streamSection(x *xref, off int64, add func(int64, entry) error) (dict, error) {
+func (f *file) streamSection(x *xref, off int64, add func(int64, entry) error) (dict, int64, error) {
 	l, _, _, err := f.header(off)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	d, err := l.dict()
+	d, _, err := l.dict()
 	if err != nil || d["Type"].name() != "XRef" {
-		return nil, errDoubt
+		return nil, 0, errDoubt
 	}
 	w, ok := numbers(d["W"])
 	if !ok || len(w) != 3 || w[0] > maxWidth || w[1] > maxWidth || w[2] > maxWidth || w[1] == 0 {
-		return nil, errDoubt
+		return nil, 0, errDoubt
 	}
-	width := int(w[0] + w[1] + w[2])
 	size, ok := d["Size"].number()
 	index := []int64{0, size}
 	if v, has := d["Index"]; has {
 		index, ok = numbers(v)
 	}
 	if !ok || len(index)%2 != 0 {
-		return nil, errDoubt
+		return nil, 0, errDoubt
 	}
 	rows := 0
 	for i := 1; i < len(index); i += 2 {
 		if index[i] > int64(maxEntries-x.total-rows) {
-			return nil, errDoubt
+			return nil, 0, errDoubt
 		}
 		rows += int(index[i])
 	}
-	data, _, err := f.stream(d, l, maxTable)
+	n, ok := d["Length"].number()
+	if !ok || n > maxTable {
+		return nil, 0, errDoubt
+	}
+	start, end, err := f.stream(l.next(), l, n)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	if data, err = decode(d, data, width, rows); err != nil {
-		return nil, err
+	data, err := f.bytes(start, n)
+	if err != nil {
+		return nil, 0, err
 	}
-	field := func(n int64) int64 {
+	data, rest, err := decode(d, data, int(w[0]+w[1]+w[2]), rows)
+	if err != nil {
+		return nil, 0, err
+	}
+	at := 0
+	field := func(n int64) (int64, []byte) {
+		b := data[at:][:n]
+		at += int(n)
 		var v uint64
-		for _, c := range data[:n] {
+		for _, c := range b {
 			v = v<<8 | uint64(c)
 		}
-		data = data[n:]
-		return int64(v)
+		return int64(v), b //nolint:gosec // one that is too large is refused as negative
 	}
+	var to []int64
 	for i := 0; i < len(index); i += 2 {
 		for j := range index[i+1] {
 			t := int64(1) // the type when the first field has no bytes
 			if w[0] > 0 {
-				t = field(w[0])
+				t, _ = field(w[0])
 			}
-			second, third := field(w[1]), field(w[2])
+			second, b := field(w[1])
+			third, _ := field(w[2])
 			var e entry
 			switch t {
 			case 0:
 			case 1:
 				e = entry{kind: inUse, off: second, gen: third}
+				to = append(to, second)
+				clear(b)
 			case 2:
-				e = entry{kind: compressed}
+				e = entry{kind: compressed, off: second, gen: third}
 			default:
-				return nil, errDoubt
+				return nil, 0, errDoubt
 			}
 			if err := add(index[i]+j, e); err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 		}
 	}
-	return d, nil
+	x.streams[off] = true
+	f.spans = append(f.spans, span{kind: pointer, off: start, len: n, same: append(data, rest...), to: to})
+	f.maskLength(d)
+	return d, end, nil
 }
 
 // decode undoes the stream's filter and predictor: exactly rows of width bytes.
-func decode(d dict, data []byte, width, rows int) ([]byte, error) {
+// rest is what follows the compressed data.
+func decode(d dict, data []byte, width, rows int) (out, rest []byte, err error) {
 	filter, filtered := d["Filter"]
-	parms, hasParms := d["DecodeParms"]
-	if !filtered {
-		if hasParms || len(data) != width*rows {
-			return nil, errDoubt
+	parms, predicted := d["DecodeParms"]
+	if predicted {
+		if !filtered {
+			return nil, nil, errDoubt
 		}
-		return data, nil
-	}
-	if unwrap(filter).name() != "FlateDecode" {
-		return nil, errDoubt
-	}
-	predicted := false
-	if hasParms {
-		var err error
 		if predicted, err = predictor(unwrap(parms), width); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	line := width
 	if predicted {
 		line++ // each row starts with the filter it was written with
 	}
-	z, err := zlib.NewReader(bytes.NewReader(data))
+	if out, rest, err = unpack(filter, data, int64(line*rows)); err != nil || len(out) != line*rows {
+		return nil, nil, errDoubt
+	}
+	if predicted {
+		out, err = unpredict(out, width, rows)
+	}
+	return out, rest, err
+}
+
+// unpack undoes a stream's Flate filter, or none. rest is what follows the
+// compressed data.
+func unpack(filter value, data []byte, limit int64) (out, rest []byte, err error) {
+	if filter == nil {
+		return data, nil, nil
+	}
+	if unwrap(filter).name() != "FlateDecode" {
+		return nil, nil, errDoubt
+	}
+	r := bytes.NewReader(data)
+	z, err := zlib.NewReader(r)
 	if err != nil {
-		return nil, errDoubt
+		return nil, nil, errDoubt
 	}
-	out, err := io.ReadAll(io.LimitReader(z, int64(line*rows)+1))
-	if err != nil || len(out) != line*rows {
-		return nil, errDoubt
+	out, err = io.ReadAll(io.LimitReader(z, limit+1))
+	if err != nil || int64(len(out)) > limit {
+		return nil, nil, errDoubt
 	}
-	if !predicted {
-		return out, nil
-	}
-	return unpredict(out, width, rows)
+	return out, data[len(data)-r.Len():], nil
 }
 
 // unwrap takes the one item out of an array.

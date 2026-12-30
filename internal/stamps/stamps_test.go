@@ -5,6 +5,7 @@ import (
 	"compress/zlib"
 	"errors"
 	"fmt"
+	"io"
 	"runtime"
 	"slices"
 	"strings"
@@ -13,14 +14,18 @@ import (
 
 // doc is what differs between the sample documents. The object numbers are
 // fixed: 1 catalog, 2 pages, 3 page, 4 content, 5 metadata, 6 info, 7 link,
-// 8 note, 9 picture, 10 attachment, 11 form field.
+// 8 note, 9 picture, 10 attachment, 11 form field, 12 second page.
 type doc struct {
 	created, modified, id1, id2 string // as written, delimiters included
 	xmpDate, xmpID, title       string
 	text, link, note, noteDate  string
 	picture, attachment, field  string
-	meta                        string // what says the metadata is readable XML
-	info, catalog, trailer      string // extra entries
+	meta                        string         // what says the metadata is readable XML
+	info, catalog, trailer      string         // extra entries
+	kids                        string         // the pages in their order
+	other                       map[int]string // objects in place of the usual ones
+	level                       int            // of compression
+	afterPack, afterTable       string         // follows the compressed data
 }
 
 func sample() doc {
@@ -30,7 +35,7 @@ func sample() doc {
 		xmpDate: "2024-01-02T03:04:05+01:00", xmpID: "uuid:11111111-2222-3333-4444-555555555555",
 		title: "Water bill", text: "Due on 1 March", link: "https://example.com/pay",
 		note: "Paid", noteDate: "D:20240101", picture: "\x01\x02\x03", attachment: "a,b\n1,2", field: "Alex",
-		meta: "/Subtype /XML",
+		meta: "/Subtype /XML", kids: "3 0 R 12 0 R", level: zlib.DefaultCompression,
 	}
 }
 
@@ -55,9 +60,9 @@ func (d doc) xmp() string {
 }
 
 func (d doc) objects() []string {
-	return []string{
+	all := []string{
 		"<< /Type /Catalog /Pages 2 0 R /Metadata 5 0 R " + d.catalog + " >>",
-		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Pages /Kids [" + d.kids + "] /Count 2 >>",
 		"<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Annots [7 0 R 8 0 R 11 0 R] >>",
 		stream("", "BT ("+d.text+") Tj ET"),
 		stream("/Type /Metadata "+d.meta, d.xmp()),
@@ -67,7 +72,12 @@ func (d doc) objects() []string {
 		stream("/Type /XObject /Subtype /Image", d.picture),
 		stream("/Type /EmbeddedFile", d.attachment),
 		"<< /Type /Annot /Subtype /Widget /FT /Tx /V (" + d.field + ") >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] >>",
 	}
+	for num, o := range d.other {
+		all[num-1] = o
+	}
+	return all
 }
 
 func (d doc) trailerEntries(size int) string {
@@ -104,7 +114,7 @@ func update(file []byte, d doc, prev ...int) []byte {
 	fmt.Fprintf(b, "6 0 obj\n%s\nendobj\n", d.objects()[5])
 	at := b.Len()
 	fmt.Fprintf(b, "xref\n0 1\n0000000000 65535 f \n6 1\n%010d 00000 n \ntrailer\n<< %s /Prev %d >>\nstartxref\n%d\n%%%%EOF\n",
-		obj, d.trailerEntries(12), old, at)
+		obj, d.trailerEntries(13), old, at)
 	return b.Bytes()
 }
 
@@ -165,6 +175,51 @@ func streamed(d doc, filter int) []byte {
 	return b.Bytes()
 }
 
+func deflated(data []byte, level int) string {
+	var z bytes.Buffer
+	w, err := zlib.NewWriterLevel(&z, level)
+	if err != nil {
+		panic(err)
+	}
+	w.Write(data)
+	w.Close()
+	return z.String()
+}
+
+// packed writes the document with all but the streams in an object stream, 13,
+// whose content edit may change. extra goes into its dictionary.
+func packed(d doc, extra string, edit func([]byte) []byte) []byte {
+	b := bytes.NewBufferString("%PDF-1.7\n")
+	rows := make([]byte, 5*15)
+	row := func(num, kind, second, third int) {
+		copy(rows[5*num:], []byte{byte(kind), byte(second >> 16), byte(second >> 8), byte(second), byte(third)})
+	}
+	var head, body string
+	count := 0
+	for i, o := range d.objects() {
+		if strings.Contains(o, "\nstream\n") {
+			row(i+1, 1, b.Len(), 0)
+			fmt.Fprintf(b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+			continue
+		}
+		row(i+1, 2, 13, count)
+		head += fmt.Sprintf("%d %d ", i+1, len(body))
+		body += o + "\n"
+		count++
+	}
+	inner := []byte(head + body)
+	if edit != nil {
+		inner = edit(inner)
+	}
+	row(13, 1, b.Len(), 0)
+	fmt.Fprintf(b, "13 0 obj\n%s\nendobj\n", stream(fmt.Sprintf("/Type /ObjStm /N %d /First %d /Filter /FlateDecode %s", count, len(head), extra), deflated(inner, d.level)+d.afterPack))
+	at := b.Len()
+	row(14, 1, at, 0)
+	fmt.Fprintf(b, "14 0 obj\n%s\nendobj\nstartxref\n%d\n%%%%EOF\n",
+		stream("/Type /XRef /W [1 3 1] /Filter /FlateDecode "+d.trailerEntries(15), deflated(rows, d.level)+d.afterTable), at)
+	return b.Bytes()
+}
+
 func hashOf(t testing.TB, file []byte) string {
 	t.Helper()
 	h, err := Hash(bytes.NewReader(file), int64(len(file)))
@@ -180,6 +235,7 @@ var layouts = []struct {
 }{
 	{"table", classic},
 	{"stream", func(d doc) []byte { return streamed(d, -1) }},
+	{"object stream", func(d doc) []byte { return packed(d, "", nil) }},
 	{"predictor none", func(d doc) []byte { return streamed(d, 0) }},
 	{"predictor sub", func(d doc) []byte { return streamed(d, 1) }},
 	{"predictor up", func(d doc) []byte { return streamed(d, 2) }},
@@ -191,7 +247,11 @@ var layouts = []struct {
 func TestSameHashWhenOnlyStampsDiffer(t *testing.T) {
 	t.Parallel()
 	for _, l := range layouts {
-		a, b := hashOf(t, l.build(sample())), hashOf(t, l.build(stamped()))
+		one, two := l.build(sample()), l.build(stamped())
+		if l.name == "object stream" && len(one) == len(two) {
+			t.Error("the packed dates compress to one length, which proves nothing")
+		}
+		a, b := hashOf(t, one), hashOf(t, two)
 		if a == None || a != b {
 			t.Errorf("%s: %q and %q", l.name, a, b)
 		}
@@ -224,22 +284,20 @@ func TestEveryStampIsMasked(t *testing.T) {
 func TestDifferentHashForAnyOtherDifference(t *testing.T) {
 	t.Parallel()
 	cases := map[string]func(*doc){
-		"text":                  func(d *doc) { d.text = "Due on 2 March" },
-		"date printed on page":  func(d *doc) { d.text = "Due on 1 April" },
-		"picture":               func(d *doc) { d.picture = "\x01\x02\x04" },
-		"link":                  func(d *doc) { d.link = "https://example.com/pat" },
-		"note":                  func(d *doc) { d.note = "Owed" },
-		"date of a note":        func(d *doc) { d.noteDate = "D:20250101" },
-		"attachment":            func(d *doc) { d.attachment = "a,b\n1,3" },
-		"form value":            func(d *doc) { d.field = "Sam " },
-		"title in the metadata": func(d *doc) { d.title = "Water Bill" },
-		"date of another length": func(d *doc) {
-			d.created = "(D:20240102030405)"
-			d.text += strings.Repeat(" ", 7) // the rest stays where it was
-		},
-		"ID of another length": func(d *doc) { d.id1 = "<0123>" },
+		"text":                   func(d *doc) { d.text = "Due on 2 March" },
+		"date printed on page":   func(d *doc) { d.text = "Due on 1 April" },
+		"picture":                func(d *doc) { d.picture = "\x01\x02\x04" },
+		"link":                   func(d *doc) { d.link = "https://example.com/pat" },
+		"note":                   func(d *doc) { d.note = "Owed" },
+		"date of a note":         func(d *doc) { d.noteDate = "D:20250101" },
+		"attachment":             func(d *doc) { d.attachment = "a,b\n1,3" },
+		"form value":             func(d *doc) { d.field = "Sam " },
+		"page order":             func(d *doc) { d.kids = "12 0 R 3 0 R" },
+		"title in the metadata":  func(d *doc) { d.title = "Water Bill" },
+		"date of another length": func(d *doc) { d.created = "(D:20240102030405)" },
+		"ID of another length":   func(d *doc) { d.id1 = "<0123>" },
 	}
-	for _, l := range layouts[:2] {
+	for _, l := range layouts[:3] {
 		want := hashOf(t, l.build(sample()))
 		for name, change := range cases {
 			d := sample()
@@ -286,6 +344,17 @@ func TestIncrementalUpdate(t *testing.T) {
 	if x, y := hashOf(t, update(classic(sample()), d)), hashOf(t, update(classic(sample()), e)); x == None || x == y {
 		t.Errorf("another Info dictionary: %q and %q", x, y)
 	}
+	if x, y := hashOf(t, update(classic(d), sample())), hashOf(t, update(classic(e), sample())); x == None || x == y {
+		t.Errorf("an object only an older revision holds: %q and %q", x, y)
+	}
+	// Which revision the file ends on decides what a reader shows.
+	newest := update(classic(d), e)
+	ending := func(at int) []byte {
+		return fmt.Appendf(slices.Clone(newest[:bytes.LastIndex(newest, []byte("startxref"))]), "startxref\n%d\n%%%%EOF\n", at)
+	}
+	if x, y := hashOf(t, ending(startxref(newest))), hashOf(t, ending(startxref(classic(d)))); x == None || x == y {
+		t.Errorf("the newest and the first revision: %q and %q", x, y)
+	}
 	// An earlier revision is not what a reader shows, so its dates still count.
 	old := sample()
 	old.created = stamped().created
@@ -294,15 +363,99 @@ func TestIncrementalUpdate(t *testing.T) {
 	}
 }
 
-// A packet that is compressed, or not said to be XML, is left as it is.
 func TestOnlyReadableMetadataIsMasked(t *testing.T) {
 	t.Parallel()
-	for _, meta := range []string{"/Subtype /XML /Filter /FlateDecode", "/Subtype /Other"} {
+	for name, d := range map[string]doc{
+		"not compressed though it says so": {meta: "/Subtype /XML /Filter /FlateDecode"},
+		"not XML":                          {meta: "/Subtype /Other"},
+		"an attachment too":                {meta: "/Subtype /XML", catalog: "/AF [5 0 R]"},
+	} {
 		a, b := sample(), sample()
-		a.meta, b.meta = meta, meta
+		a.meta, b.meta, a.catalog, b.catalog = d.meta, d.meta, d.catalog, d.catalog
 		b.xmpDate = stamped().xmpDate
 		if x, y := hashOf(t, classic(a)), hashOf(t, classic(b)); x == None || x == y {
-			t.Errorf("%s: %q and %q", meta, x, y)
+			t.Errorf("%s: %q and %q", name, x, y)
+		}
+	}
+}
+
+func TestCompressedMetadata(t *testing.T) {
+	t.Parallel()
+	build := func(d doc) []byte {
+		d.other = map[int]string{5: stream("/Type /Metadata /Subtype /XML /Filter /FlateDecode", deflated([]byte(d.xmp()), d.level))}
+		return classic(d)
+	}
+	a, b := hashOf(t, build(sample())), hashOf(t, build(stamped()))
+	if a == None || a != b {
+		t.Errorf("only the stamps differ: %q and %q", a, b)
+	}
+	d := sample()
+	d.title = "Water Bill"
+	if c := hashOf(t, build(d)); c == None || c == a {
+		t.Errorf("another title: %q", c)
+	}
+}
+
+// The offsets and lengths move with it, those of older revisions too.
+func TestHowWellItIsCompressedDoesNotCount(t *testing.T) {
+	t.Parallel()
+	a, b := sample(), sample()
+	b.level = zlib.NoCompression
+	x, y := update(packed(a, "", nil), a), update(packed(b, "", nil), b)
+	if len(x) == len(y) {
+		t.Fatal("nothing moved")
+	}
+	if x, y := hashOf(t, x), hashOf(t, y); x == None || x != y {
+		t.Errorf("%q and %q", x, y)
+	}
+}
+
+func TestBytesAfterCompressedDataCount(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(*doc, string){
+		"object stream": func(d *doc, s string) { d.afterPack = s },
+		"table":         func(d *doc, s string) { d.afterTable = s },
+	} {
+		a, b := sample(), sample()
+		set(&a, "x")
+		set(&b, "y")
+		if x, y := hashOf(t, packed(a, "", nil)), hashOf(t, packed(b, "", nil)); x == None || x == y {
+			t.Errorf("%s: %q and %q", name, x, y)
+		}
+	}
+}
+
+func TestEveryOffsetIsAPlaceOfItsOwn(t *testing.T) {
+	t.Parallel()
+	seen := map[string]int64{}
+	for off := range int64(12) {
+		f := &file{r: strings.NewReader("0123456789"), size: 10,
+			spans: []span{stamp('C', 2, 2), stamp('M', 6, 2), {kind: pointer, off: 9, len: 1, to: []int64{off}}}}
+		sum, err := f.sum()
+		if inside := off == 3 || off == 7 || off > 10; inside != (err != nil) {
+			t.Errorf("%d: %v", off, err)
+		}
+		if other, twice := seen[string(sum)]; twice && err == nil {
+			t.Errorf("%d and %d are one place", off, other)
+		}
+		seen[string(sum)] = off
+	}
+}
+
+// The length may be an object of its own, which may be packed.
+func TestLengthElsewhere(t *testing.T) {
+	t.Parallel()
+	of := func(build func(doc) []byte, d doc, length string) string {
+		d.kids = "3 0 R"
+		d.other = map[int]string{9: "<< /Type /XObject /Length 12 0 R >>\nstream\n" + d.picture + "\nendstream", 12: length}
+		return hashOf(t, build(d))
+	}
+	for _, l := range layouts[:3] {
+		if a, b := of(l.build, sample(), "3"), of(l.build, stamped(), "3"); a == None || a != b {
+			t.Errorf("%s: %q and %q", l.name, a, b)
+		}
+		if got := of(l.build, sample(), "2"); got != None {
+			t.Errorf("%s: a wrong length: %q", l.name, got)
 		}
 	}
 }
@@ -310,12 +463,12 @@ func TestOnlyReadableMetadataIsMasked(t *testing.T) {
 func TestMaskedLengthCounts(t *testing.T) {
 	t.Parallel()
 	sum := func(data string, n int64) string {
-		f := &file{r: strings.NewReader(data), size: int64(len(data))}
-		s, err := f.sum([]span{{'I', 1, n}})
+		f := &file{r: strings.NewReader(data), size: int64(len(data)), spans: []span{stamp('I', 1, n)}}
+		s, err := f.sum()
 		if err != nil {
 			t.Fatal(err)
 		}
-		return s
+		return string(s)
 	}
 	if sum("a11b", 2) == sum("a111b", 3) {
 		t.Error("values of two lengths match")
@@ -357,52 +510,181 @@ func noHash() map[string][]byte {
 	}
 	plain := classic(sample())
 	offset := func(obj string) string { return fmt.Sprintf("%010d 00000 n", bytes.Index(plain, []byte(obj))) }
-	long := "<" + strings.Repeat("A", 130) + ">"
 	wide := "<" + strings.Repeat("A", 128) + ">"
+	inPack := func(old, new string) []byte {
+		return packed(sample(), "", func(inner []byte) []byte { return replace(inner, old, fmt.Sprintf("%-*s", len(old), new)) })
+	}
+	infoAt := strings.Fields(string(packedHead()))[7]
+	nested := sample()
+	nested.text = "6 0 obj\n<< /CreationDate (D:2024) >>\nendobj\n"
+	shown := classic(nested)
+	own := fmt.Sprintf("%010d 00000 n", bytes.LastIndex(shown, []byte("6 0 obj")))
 	return map[string][]byte{
-		"empty":                       nil,
-		"not a PDF":                   []byte("hello"),
-		"truncated":                   plain[:len(plain)-200],
-		"signed":                      with(func(d *doc) { d.catalog = "/Perms << /DocMDP << /ByteRange [0 1 2 3] >> >>" }),
-		"hybrid":                      with(func(d *doc) { d.trailer = "/XRefStm 9" }),
-		"encrypted":                   with(func(d *doc) { d.trailer = "/Encrypt 9 0 R" }),
-		"encrypted, escaped name":     with(func(d *doc) { d.trailer = "/Encr#79pt 9 0 R" }),
-		"looped Prev":                 update(plain, sample(), len(plain)+len(sample().objects()[5])+16),
-		"Prev to nowhere":             update(plain, sample(), 3),
-		"script":                      with(func(d *doc) { d.catalog = "/OpenAction << /S /JavaScript /JS (x) >>" }),
-		"XFA form":                    with(func(d *doc) { d.catalog = "/AcroForm << /XFA 9 0 R >>" }),
-		"literal ID":                  with(func(d *doc) { d.id1 = "(abcdef)" }),
-		"ID too long":                 with(func(d *doc) { d.id1 = long }),
-		"date too long":               with(func(d *doc) { d.created = "(D:20240102030405+01'00'" + strings.Repeat("0", 30) + ")" }),
-		"date of another form":        with(func(d *doc) { d.created = "(2 January 2024)" }),
-		"date in hex":                 with(func(d *doc) { d.created = "<443A32303234>" }),
-		"date as a reference":         with(func(d *doc) { d.created = "8 0 R" }),
-		"XMP date of another form":    with(func(d *doc) { d.xmpDate = "today" }),
-		"XMP ID too long":             with(func(d *doc) { d.xmpID = strings.Repeat("a", 129) }),
-		"too much masked":             with(func(d *doc) { d.id1, d.id2, d.xmpID = wide, wide, strings.Repeat("a", 128) }),
-		"Info used elsewhere":         with(func(d *doc) { d.catalog = "/Extra 6 0 R" }),
-		"Info used elsewhere, spread": with(func(d *doc) { d.catalog = "/Extra [06\n\n0\tR]" }),
-		"Info key twice":              with(func(d *doc) { d.info = "/ModDate (D:2024)" }),
-		"offset of another object":    replace(plain, offset("6 0 obj"), offset("8 0 obj")),
-		"offset inside an object":     replace(plain, offset("6 0 obj"), fmt.Sprintf("%010d 00000 n", bytes.Index(plain, []byte("6 0 obj"))+1)),
-		"indirect Length":             replace(plain, fmt.Sprintf("/XML /Length %d", len(sample().xmp())), "/XML /Length 8 0 R"),
-		"wrong Length":                replace(plain, fmt.Sprintf("/XML /Length %d", len(sample().xmp())), "/XML /Length 12"),
-		"Info not closed":             replace(plain, ">>\nendobj\n7 0 obj", ">>\nendobi\n7 0 obj"),
-		"date between angle brackets": with(func(d *doc) { d.created = "<D:2024>" }),
-		"offset before the object":    replace(plain, offset("6 0 obj"), fmt.Sprintf("%010d 00000 n", bytes.Index(plain, []byte("6 0 obj"))-1)),
-		"Length short of endstream":   replace(plain, fmt.Sprintf("/XML /Length %d", len(sample().xmp())), fmt.Sprintf("/XML /Length %d", len(sample().xmp())-19)),
-		"another header":              replace(plain, "%PDF-1.7", "%ABC-1.7"),
-		"another generation in table": replace(plain, offset("6 0 obj"), strings.Replace(offset("6 0 obj"), " 00000 ", " 00001 ", 1)),
+		"Info inside a page's text":       replace(shown, own, fmt.Sprintf("%010d 00000 n", bytes.Index(shown, []byte("6 0 obj")))),
+		"Info used elsewhere, comment":    with(func(d *doc) { d.catalog = "/Extra 6 %x\n0 R" }),
+		"Info used elsewhere, packed":     packed(func() doc { d := sample(); d.catalog = "/Extra 6 0 R"; return d }(), "", nil),
+		"packed object that is another":   inPack("7 "+strings.Fields(string(packedHead()))[9], "7 "+infoAt),
+		"packed object of another number": inPack(" 7 ", " 9 "),
+		"comment for a stream's data":     replace(with(func(d *doc) { d.picture = "%ab" }), "/Image /Length 3", "/Image /Length 0"),
+		"stream not closed":               replace(plain, "endstream\nendobj", "endstream\nendobi"),
+		"object stream that extends":      packed(sample(), "/Extends 4 0 R", nil),
+		"object stream shown on a page":   packed(func() doc { d := sample(); d.kids = "3 0 R 13 0 R"; return d }(), "", nil),
+		"table shown on a page":           packed(func() doc { d := sample(); d.kids = "3 0 R 14 0 R"; return d }(), "", nil),
+		"object stream too large":         packed(sample(), "", func(inner []byte) []byte { return append(inner, bytes.Repeat([]byte(" "), maxPack)...) }),
+		"script, escaped name":            with(func(d *doc) { d.catalog = "/OpenAction << /S /J#61vaScript >>" }),
+		"script, packed":                  packed(func() doc { d := sample(); d.catalog = "/OpenAction << /S /JavaScript >>"; return d }(), "", nil),
+		"reference to what is not there":  replace(plain, offset("12 0 obj"), "0000000000 00000 n"),
+		"empty":                           nil,
+		"not a PDF":                       []byte("hello"),
+		"truncated":                       plain[:len(plain)-200],
+		"signed":                          with(func(d *doc) { d.catalog = "/Perms << /DocMDP << /ByteRange [0 1 2 3] >> >>" }),
+		"hybrid":                          with(func(d *doc) { d.trailer = "/XRefStm 9" }),
+		"encrypted":                       with(func(d *doc) { d.trailer = "/Encrypt 9 0 R" }),
+		"encrypted, escaped name":         with(func(d *doc) { d.trailer = "/Encr#79pt 9 0 R" }),
+		"looped Prev":                     update(plain, sample(), len(plain)+len(sample().objects()[5])+16),
+		"Prev to nowhere":                 update(plain, sample(), 3),
+		"script":                          with(func(d *doc) { d.catalog = "/OpenAction << /S /JavaScript /JS (x) >>" }),
+		"XFA form":                        with(func(d *doc) { d.catalog = "/AcroForm << /XFA 9 0 R >>" }),
+		"too much masked":                 with(func(d *doc) { d.id1, d.id2, d.xmpID = wide, wide, strings.Repeat("a", 128) }),
+		"Info used elsewhere":             with(func(d *doc) { d.catalog = "/Extra 6 0 R" }),
+		"Info used elsewhere, spread":     with(func(d *doc) { d.catalog = "/Extra [06\n\n0\tR]" }),
+		"Info key twice":                  with(func(d *doc) { d.info = "/ModDate (D:2024)" }),
+		"offset of another object":        replace(plain, offset("6 0 obj"), offset("8 0 obj")),
+		"offset inside an object":         replace(plain, offset("6 0 obj"), fmt.Sprintf("%010d 00000 n", bytes.Index(plain, []byte("6 0 obj"))+1)),
+		"indirect Length":                 replace(plain, fmt.Sprintf("/XML /Length %d", len(sample().xmp())), "/XML /Length 8 0 R"),
+		"wrong Length":                    replace(plain, fmt.Sprintf("/XML /Length %d", len(sample().xmp())), "/XML /Length 12"),
+		"Info not closed":                 replace(plain, ">>\nendobj\n7 0 obj", ">>\nendobi\n7 0 obj"),
+		"offset before the object":        replace(plain, offset("6 0 obj"), fmt.Sprintf("%010d 00000 n", bytes.Index(plain, []byte("6 0 obj"))-1)),
+		"Length short of endstream":       replace(plain, fmt.Sprintf("/XML /Length %d", len(sample().xmp())), fmt.Sprintf("/XML /Length %d", len(sample().xmp())-19)),
+		"another header":                  replace(plain, "%PDF-1.7", "%ABC-1.7"),
+		"another generation in table":     replace(plain, offset("6 0 obj"), strings.Replace(offset("6 0 obj"), " 00000 ", " 00001 ", 1)),
 		"indirect Length of nothing": replace(plain, stream("/Type /Metadata /Subtype /XML", sample().xmp()),
 			fmt.Sprintf("%-*s", len(stream("/Type /Metadata /Subtype /XML", sample().xmp())), "<< /Type /Metadata /Subtype /XML /Length 8 0 R >>\nstream\nendstream")),
-		"bytes after the end":          append(slices.Clone(plain), "more"...),
-		"Info in an object stream":     replace(streamed(sample(), -1), "/Info 6 0 R", "/Info 40 0 R"),
 		"stream of another predictor":  replace(streamed(sample(), 2), "/Predictor 12", "/Predictor  2"),
 		"stream of another width":      replace(streamed(sample(), 2), "/Columns 5", "/Columns 4"),
 		"stream of another filter":     replace(streamed(sample(), 2), "/FlateDecode", "/LZWDecode  "),
-		"stream shorter than it says":  replace(streamed(sample(), -1), "/Index [0 13]", "/Index [0 14]"),
-		"stream with too many entries": replace(streamed(sample(), -1), "/Index [0 13]", "/Index [0 99999999]"),
+		"stream shorter than it says":  replace(streamed(sample(), -1), "/Index [0 14]", "/Index [0 15]"),
+		"stream with too many entries": replace(streamed(sample(), -1), "/Index [0 14]", "/Index [0 99999999]"),
 	}
+}
+
+func packedHead() (head []byte) {
+	packed(sample(), "", func(inner []byte) []byte { head = inner; return inner })
+	return head
+}
+
+// What does not look like a stamp is compared as it stands, not left out.
+func TestStampOfAnotherFormCounts(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]func(d *doc, n string){
+		"ID too long":              func(d *doc, n string) { d.id1 = "<" + strings.Repeat("A", 129) + n + ">" },
+		"literal ID too long":      func(d *doc, n string) { d.id1 = "(" + strings.Repeat("A", 64) + n + ")" },
+		"date too long":            func(d *doc, n string) { d.created = "(D:20240102030405+01'00'" + strings.Repeat("0", 30) + n + ")" },
+		"date of another form":     func(d *doc, n string) { d.created = "(" + n + " January 2024)" },
+		"date in hex":              func(d *doc, n string) { d.created = "<443A3230323" + n + ">" },
+		"date as a reference":      func(d *doc, n string) { d.created = n + " 0 R" },
+		"date in angle brackets":   func(d *doc, n string) { d.created = "<D:202" + n + ">" },
+		"XMP date of another form": func(d *doc, n string) { d.xmpDate = "today " + n },
+		"XMP ID too long":          func(d *doc, n string) { d.xmpID = strings.Repeat("a", 128) + n },
+	} {
+		a, b := sample(), sample()
+		set(&a, "1")
+		set(&b, "2")
+		if x, y := hashOf(t, classic(a)), hashOf(t, classic(b)); x == None || x == y {
+			t.Errorf("%s: %q and %q", name, x, y)
+		}
+	}
+	plain := classic(sample())
+	if x, y := hashOf(t, append(slices.Clone(plain), "<!-- 1 -->"...)), hashOf(t, append(slices.Clone(plain), "<!-- 2 -->"...)); x == None || x == y {
+		t.Errorf("bytes after the end: %q and %q", x, y)
+	}
+}
+
+// The bytes that need an escape differ from ID to ID, and so does the length.
+func TestLiteralID(t *testing.T) {
+	t.Parallel()
+	of := func(id string) string {
+		d := sample()
+		d.id1, d.id2 = id, id
+		return hashOf(t, classic(d))
+	}
+	a := of("(0123456789abcdef)")
+	if b := of("(\\(\\)\\\\\\0012\\0074()\xff\x00abcde)"); a == None || a != b {
+		t.Errorf("only the ID differs: %q and %q", a, b)
+	}
+	if b := of("(0123456789abcde)"); b == None || b == a {
+		t.Errorf("an ID one byte shorter: %q", b)
+	}
+}
+
+// An entry without an object is no reason for doubt while nothing refers to it.
+func TestEntryAtOffsetZero(t *testing.T) {
+	t.Parallel()
+	build := func(d doc) []byte {
+		d.kids = "3 0 R"
+		file := classic(d)
+		at := fmt.Sprintf("%010d 00000 n", bytes.Index(file, []byte("12 0 obj")))
+		return replace(file, at, "0000000000 00000 n")
+	}
+	if a, b := hashOf(t, build(sample())), hashOf(t, build(stamped())); a == None || a != b {
+		t.Errorf("%q and %q", a, b)
+	}
+}
+
+// inflated is what the compressed streams of a file hold.
+func inflated(file []byte) string {
+	var all strings.Builder
+	for _, part := range bytes.Split(file, []byte("\nstream\n"))[1:] {
+		if z, err := zlib.NewReader(bytes.NewReader(part)); err == nil {
+			if _, err := io.Copy(&all, z); err != nil {
+				return "broken"
+			}
+		}
+	}
+	return all.String()
+}
+
+func TestAnyOtherByteChangesTheHash(t *testing.T) {
+	t.Parallel()
+	d := sample()
+	stamps := []string{d.created[1 : len(d.created)-1], d.modified[1 : len(d.modified)-1], d.id1[1:33], d.id2[1:33], d.xmpDate, d.xmpID}
+	sweep := func(name string, data []byte, hash func([]byte) string) {
+		want := hash(data)
+		if want == None {
+			t.Fatalf("%s: no hash", name)
+		}
+		masked := make([]bool, len(data))
+		for _, s := range stamps {
+			for at := 0; ; at++ {
+				i := bytes.Index(data[at:], []byte(s))
+				if i < 0 {
+					break
+				}
+				at += i
+				for j := range len(s) {
+					masked[at+j] = true
+				}
+			}
+		}
+		content := inflated(data)
+		for i := range data {
+			for _, bit := range []byte{1, 4, 16, 128} {
+				data[i] ^= bit
+				// A few bits of compressed data only fill up a byte.
+				if hash(data) == want && !masked[i] && (content == "" || inflated(data) != content) {
+					t.Errorf("%s: byte %d may change by %d", name, i, bit)
+				}
+				data[i] ^= bit
+			}
+		}
+	}
+	whole := func(file []byte) string { return hashOf(t, file) }
+	sweep("table", classic(d), whole)
+	sweep("update", update(classic(d), d)[len(classic(d)):], func(end []byte) string { return hashOf(t, append(classic(d), end...)) })
+	sweep("object stream", packed(d, "", nil), whole)
+	sweep("unpacked", slices.Clone(packedHead()), func(inner []byte) string {
+		return hashOf(t, packed(d, "", func([]byte) []byte { return inner }))
+	})
 }
 
 func TestNoHashWhenInDoubt(t *testing.T) {
@@ -456,51 +738,4 @@ func FuzzHash(f *testing.F) {
 			t.Errorf("%q", h)
 		}
 	})
-}
-
-var refusedNames = []string{"/ByteRange", "/JavaScript", "/JS", "/XFA"}
-
-// nameEnds is every byte of white space and every delimiter of PDF.
-const nameEnds = "\x00\t\n\f\r ()<>[]{}/%"
-
-// The bytes of a name turn up by chance in compressed data.
-func TestBytesThatOnlyBeginANameStillHash(t *testing.T) {
-	t.Parallel()
-	for _, name := range refusedNames {
-		d := sample()
-		d.picture = "\x9c" + name + "x\x1f" + name + "\x8f\x0b" + name + "#"
-		if hashOf(t, classic(d)) == None {
-			t.Errorf("%s: no hash", name)
-		}
-	}
-}
-
-func TestAWholeNameGivesNoHash(t *testing.T) {
-	t.Parallel()
-	for _, name := range refusedNames {
-		for _, end := range []byte(nameEnds) {
-			d := sample()
-			d.picture = name + "x " + name + string(end) // a near miss first
-			if got := hashOf(t, classic(d)); got != None {
-				t.Errorf("%s before %q: %q", name, end, got)
-			}
-		}
-	}
-}
-
-// The file is searched in pieces of 64 KiB.
-func TestNameAtTheEdgeOfAPiece(t *testing.T) {
-	t.Parallel()
-	const piece = 64 << 10
-	for _, name := range refusedNames {
-		for at := piece - len(name) - 2; at <= piece+1; at++ {
-			for after, want := range map[string]error{"": errDoubt, "(": errDoubt, "x": nil} {
-				data := strings.Repeat(".", at) + name + after
-				f := &file{r: strings.NewReader(data), size: int64(len(data))}
-				if err := f.without(refusedNames...); err != want {
-					t.Errorf("%s%q at %d: %v", name, after, at, err)
-				}
-			}
-		}
-	}
 }

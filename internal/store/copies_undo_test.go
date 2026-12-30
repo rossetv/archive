@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"testing"
@@ -263,6 +264,60 @@ func TestAQuestionBetweenTwoDroppedScansIsAskedAgainOnceBothAreBack(t *testing.T
 		}
 		if got := pairs(t, s) + ", third " + flags(t, s, 31); got != "7 open, 8 open, 9 open, third 1|needs_look|copy|0" {
 			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestUndoTakesTheAnswersValuesOutOfAListChangedSince(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	clubs := func(all ...string) map[string]api.AttributeChange {
+		return map[string]api.AttributeChange{"a100": {Refs: names(all...)}}
+	}
+	rename := func(t *testing.T, s *Store) {
+		if err := s.db.Write(ctx, func(tx *sql.Tx) error {
+			var id int64
+			if err := tx.QueryRow("SELECT id FROM tags WHERE name = 'deeds'").Scan(&id); err != nil {
+				return err
+			}
+			if _, err := tx.Exec("UPDATE tags SET name = 'title deeds' WHERE id = ?", id); err != nil {
+				return err
+			}
+			return Renamed(ctx, tx, "tags", "b", id, "deeds", id, "title deeds")
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	added := api.PatchRequest{AddTags: names("later"), AddPeople: names("Kim"), Attributes: clubs("Chess", "Rowing")}
+	for name, c := range map[string]struct {
+		answer string
+		since  func(t *testing.T, s *Store)
+		want   string // tags, people and clubs, and which of the first two a person set
+	}{
+		"added to": {"new", func(t *testing.T, s *Store) { do(t, s, newScan, added) }, "garden,later|Kim|Rowing|1|1"},
+		"added to, and one renamed": {"new", func(t *testing.T, s *Store) {
+			rename(t, s)
+			do(t, s, newScan, added)
+		}, "garden,later|Kim|Rowing|1|1"},
+		"one taken off in Settings": {"new", func(t *testing.T, s *Store) {
+			exec(t, s, "DELETE FROM document_people WHERE document_id = 30 AND person_id = (SELECT id FROM people WHERE name = 'Alex')")
+		}, "garden|||1|0"},
+		"added to the old one": {"old", func(t *testing.T, s *Store) { do(t, s, oldScan, api.PatchRequest{AddTags: names("later")}) }, "deeds,later|Alex,Noa|Chess|1|1"},
+	} {
+		s := copyStore(t)
+		exec(t, s, "DELETE FROM document_tags WHERE document_id = 1")
+		do(t, s, oldScan, api.PatchRequest{AddTags: names("deeds"), People: &[]api.SetRef{{Name: "Alex"}, {Name: "Noa"}}, Attributes: clubs("Chess")})
+		do(t, s, newScan, api.PatchRequest{AddTags: names("garden")})
+		id := answerCopy(t, s, 7, c.answer).Kept
+		c.since(t, s)
+		undoKept(t, s, c.answer)
+		got := one[string](t, s, `SELECT concat_ws('|',
+			(SELECT coalesce(group_concat(v.name ORDER BY v.name), '') FROM document_tags j JOIN tags v ON v.id = j.tag_id WHERE j.document_id = d.id),
+			(SELECT coalesce(group_concat(v.name ORDER BY v.name), '') FROM document_people j JOIN people v ON v.id = j.person_id WHERE j.document_id = d.id),
+			(SELECT coalesce(group_concat(v.name ORDER BY v.name), '') FROM document_values j JOIN attribute_values v ON v.id = j.value_id WHERE j.document_id = d.id AND j.attribute_id = 100),
+			set_by_person & ? <> 0, set_by_person & ? <> 0) FROM documents d WHERE id = ?`, int64(markOf("tags")), int64(markOf("person")), id)
+		if got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
 	}
 }

@@ -342,7 +342,13 @@ func (e *editor) undoField(doc int64, f copyField) error {
 		return err
 	}
 	if !sameValue(cur, f.Became) {
-		return nil
+		// A list changed since still loses what the answer added, and nothing else does.
+		if _, list, err := e.listField(f.Field); err != nil || !list {
+			return err
+		}
+		if f, err = e.listBefore(doc, f, cur); err != nil {
+			return err
+		}
 	}
 	d, err := e.load(doc, authz.Live)
 	if errors.Is(err, ErrNotFound) {
@@ -379,6 +385,45 @@ func (e *editor) undoField(doc int64, f copyField) error {
 	return e.finish(d)
 }
 
+// listBefore is f for a list that was changed since the answer: what to put back is
+// the list as it is now, cur, without what the answer added and with what it took off.
+func (e *editor) listBefore(doc int64, f copyField, cur sql.NullString) (copyField, error) {
+	var now, was, became []nameRef
+	for _, side := range []struct {
+		from json.RawMessage
+		into *[]nameRef
+	}{{raw(cur), &now}, {f.Was, &was}, {f.Became, &became}} {
+		if side.from == nil { // an added attribute records an empty list as nothing
+			continue
+		}
+		if err := json.Unmarshal(side.from, side.into); err != nil {
+			return f, invalid("bad history entry")
+		}
+	}
+	has := func(list []nameRef, t nameRef) bool {
+		return slices.ContainsFunc(list, func(x nameRef) bool {
+			a, b := current(x), current(t)
+			return a.ID == b.ID && a.Name == b.Name
+		})
+	}
+	now = slices.DeleteFunc(now, func(t nameRef) bool { return has(became, t) && !has(was, t) })
+	for _, t := range was {
+		if !has(became, t) && !has(now, t) {
+			now = append(now, current(t))
+		}
+	}
+	// Back to what it was, the list was chosen by whoever chose it then.
+	if len(now) != len(was) || slices.ContainsFunc(was, func(t nameRef) bool { return !has(now, t) }) {
+		marked, err := e.marked(doc, f.Field)
+		if err != nil {
+			return f, err
+		}
+		f.Mark = marked
+	}
+	f.Was = json.RawMessage(marshal(now).String)
+	return f, nil
+}
+
 // sameValue reports whether a field still holds what an answer wrote. A renamed
 // or merged value counts as the same one.
 func sameValue(cur sql.NullString, became json.RawMessage) bool {
@@ -394,27 +439,24 @@ func valueKey(v []byte) string {
 	if json.Unmarshal(v, &list) == nil {
 		ids := make([]int64, len(list))
 		for i, r := range list {
-			ids[i] = current(r)
+			ids[i] = current(r).ID
 		}
 		slices.Sort(ids)
 		return marshal(ids).String
 	}
-	var one struct {
-		nameRef
-		Amount   *int64 `json:"amount"`
-		Currency string `json:"currency"`
-	}
+	var one nameRef
 	if json.Unmarshal(v, &one) == nil && one.ID != 0 {
-		return marshal(current(one.nameRef)).String
+		return marshal(current(one).ID).String
 	}
 	return string(v)
 }
 
-func current(r nameRef) int64 {
+// current is the value that renames and merges since have made of r.
+func current(r nameRef) nameRef {
 	for r.Now != nil {
 		r = *r.Now
 	}
-	return r.ID
+	return r
 }
 
 // rewriteCopies applies a rename of a value to what the undos of answers hold.

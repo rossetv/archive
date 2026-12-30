@@ -256,8 +256,8 @@ async function twins(picks, names, known) {
 export function made(doc, picks, had, strict) {
   if (!Object.entries(picks).every(([field, value]) => alike(field, current(doc, field), value, strict))) return false;
   // Holding what was picked is not enough where that was already there: the save also has to have left a mark. The way
-  // to the Trash is not one of its marks.
-  return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id) && e.field !== 'trash'));
+  // to the Trash and back is not one of its marks.
+  return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id) && !['trash', 'restored'].includes(e.field)));
 }
 
 // Whether a history entry is this person's own doing, not Claude's and not somebody else's. context is for a page that

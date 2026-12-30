@@ -823,6 +823,122 @@ func TestWideFirstFieldAtTheLimit(t *testing.T) {
 	}
 }
 
+// reads counts the bytes read of a file.
+type reads struct {
+	*bytes.Reader
+	n int
+}
+
+func (r *reads) ReadAt(p []byte, off int64) (int, error) {
+	n, err := r.Reader.ReadAt(p, off)
+	r.n += n
+	return n, err
+}
+
+// Many parts of a file may lie over the same bytes, each read from its start.
+func TestSharedBytesAreNotReadForEachThatSharesThem(t *testing.T) {
+	t.Parallel()
+	const many, most = 300, 20
+	filler := strings.Repeat("0 ", 1<<15)
+	table := func(b *bytes.Buffer, offs []int) []byte {
+		at := b.Len()
+		fmt.Fprintf(b, "xref\n0 %d\n0000000000 65535 f \n", len(offs)+1)
+		for _, off := range offs {
+			fmt.Fprintf(b, "%010d 00000 n \n", off)
+		}
+		fmt.Fprintf(b, "trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n", len(offs)+1, at)
+		return b.Bytes()
+	}
+	behind := func(shared string) func(b *bytes.Buffer) []byte {
+		return func(b *bytes.Buffer) []byte {
+			var offs []int
+			for i := range many {
+				offs = append(offs, b.Len())
+				fmt.Fprintf(b, "%d 0 obj %%", i+1)
+			}
+			fmt.Fprintf(b, "%s\n%s\n", filler, shared)
+			return table(b, offs)
+		}
+	}
+	files := map[string]func(b *bytes.Buffer) []byte{
+		"objects behind one another's comment":         behind("0\nendobj"),
+		"streams behind one another's comment":         behind(stream("", "") + "\nendobj"),
+		"streams without brackets, behind one another": behind("/Marker 1 stream"),
+		"one length behind a comment": func(b *bytes.Buffer) []byte {
+			offs := []int{b.Len()}
+			fmt.Fprintf(b, "1 0 obj %%%s\n0\nendobj\n", filler)
+			for i := range many {
+				offs = append(offs, b.Len())
+				fmt.Fprintf(b, "%d 0 obj\n<< /Length 1 0 R >>\nstream\n\nendstream\nendobj\n", i+2)
+			}
+			return table(b, offs)
+		},
+		"tables in one another's trailer": func(b *bytes.Buffer) []byte {
+			first := b.Len()
+			for i := range maxSections {
+				if i > 0 {
+					fmt.Fprintf(b, "/Prev %06d /Extra (", b.Len()+len("/Prev 000000 /Extra ("))
+				}
+				b.WriteString("xref\n0 0\ntrailer\n<< /Size 1 /Root 1 0 R ")
+			}
+			fmt.Fprintf(b, "/Extra (%s)%s >>\nstartxref\n%d\n%%%%EOF\n", filler, strings.Repeat(" >>)", maxSections-1), first)
+			return b.Bytes()
+		},
+	}
+	for name, build := range files {
+		file := build(bytes.NewBufferString("%PDF-1.7\n"))
+		r := &reads{Reader: bytes.NewReader(file)}
+		if _, err := Hash(r, int64(len(file))); err != nil {
+			t.Fatal(err)
+		}
+		if r.n > most*len(file) {
+			t.Errorf("%s: read %d times over", name, r.n/len(file))
+		}
+	}
+}
+
+// All trailers are held at once, so one limit is for all of them.
+func TestTrailersTooLargeTogether(t *testing.T) {
+	t.Parallel()
+	large := sample()
+	large.trailer = "/Extra [" + strings.Repeat("0 ", maxTokens/2) + "]"
+	if hashOf(t, update(classic(large), sample())) == None {
+		t.Error("one large trailer: no hash")
+	}
+	if got := hashOf(t, update(classic(large), large)); got != None {
+		t.Errorf("two: %q", got)
+	}
+}
+
+// Each object stream may be within its limits and all of them together not.
+func TestObjectStreamsTooLargeTogether(t *testing.T) {
+	t.Parallel()
+	data := packed(sample(), "", nil)
+	f := &file{r: bytes.NewReader(data), size: int64(len(data))}
+	x, err := f.readXref()
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := func(unpacked, items int64) (*objects, error) {
+		o := &objects{file: &file{r: f.r, size: f.size}, x: x, unpacked: unpacked, items: items}
+		return o, o.pack(13, nil)
+	}
+	one, err := after(0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unpacked, items := maxUnpacked-one.unpacked, maxEntries-one.items
+	if _, err := after(unpacked, items); err != nil {
+		t.Errorf("at the limits: %v", err)
+	}
+	if _, err := after(unpacked+1, 0); err == nil {
+		t.Error("a byte too many is accepted")
+	}
+	if _, err := after(0, items+1); err == nil {
+		t.Error("an object too many is accepted")
+	}
+}
+
 type broken struct{}
 
 func (broken) ReadAt([]byte, int64) (int, error) { return 0, errors.New("disk") }

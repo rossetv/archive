@@ -79,6 +79,7 @@ func (f *file) readXref() (*xref, error) {
 	}
 	x := &xref{entries: map[int64]entry{}, streams: map[int64]bool{}}
 	seen := map[int64]bool{}
+	held := 0 // tokens of the trailers
 	for {
 		if !ok || seen[off] || len(seen) == maxSections {
 			return nil, errDoubt
@@ -88,7 +89,13 @@ func (f *file) readXref() (*xref, error) {
 		if err != nil {
 			return nil, err
 		}
-		if size, ok := trailer["Size"].number(); !ok || size > maxNumber {
+		if err := f.spend(end - off); err != nil {
+			return nil, err
+		}
+		for _, v := range trailer {
+			held += 1 + len(v)
+		}
+		if size, ok := trailer["Size"].number(); !ok || size > maxNumber || held > maxTokens {
 			return nil, errDoubt
 		}
 		for _, key := range []string{"Encrypt", "XRefStm"} {

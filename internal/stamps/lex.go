@@ -21,6 +21,16 @@ type file struct {
 	failed error
 	spans  []span
 	masked int64 // bytes of the stamps among the spans
+	read   int64 // bytes of the sections and objects read, each time counted
+}
+
+// spend counts what was read. An object is read twice at most, and with each
+// stream its length, so only parts that share their bytes take more than this.
+func (f *file) spend(n int64) error {
+	if f.read += n; f.read > 3*f.size {
+		return errDoubt
+	}
+	return nil
 }
 
 func (f *file) ReadAt(p []byte, off int64) (int, error) {

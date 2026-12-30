@@ -35,6 +35,7 @@ type objects struct {
 	numbers  map[int64]int64 // the packed objects that are a number, which may be a length
 	metadata value
 	unpacked int64
+	items    int64 // in the object streams, those no longer in use too
 }
 
 // readObjects reads every live object and adds the spans in them.
@@ -183,7 +184,10 @@ func (o *objects) pack(num int64, live map[int64]int64) error {
 	_, predicted := at.dict["DecodeParms"]
 	count, ok := at.dict["N"].number()
 	first, ok2 := at.dict["First"].number()
-	if at.dict["Type"].name() != "ObjStm" || extends || predicted || !ok || !ok2 || count > maxEntries || at.size > maxPack {
+	if at.dict["Type"].name() != "ObjStm" || extends || predicted || !ok || !ok2 || at.size > maxPack {
+		return errDoubt
+	}
+	if o.items += count; o.items > maxEntries {
 		return errDoubt
 	}
 	data, err := o.bytes(at.start, at.size)
@@ -264,7 +268,7 @@ func (f *file) object(x *xref, num, gen int64) (object, error) {
 	t := l.next()
 	if t.kind == tWord && t.text == "endobj" {
 		o.end = t.end
-		return o, nil
+		return o, f.spend(o.end - e.off)
 	}
 	if o.value[0].kind == tName {
 		// One generator leaves out the brackets of a dictionary, and the end of its stream.
@@ -279,7 +283,7 @@ func (f *file) object(x *xref, num, gen int64) (object, error) {
 			return object{}, errDoubt
 		}
 		o.end, o.broken = t.end, true
-		return o, nil
+		return o, f.spend(o.end - e.off)
 	}
 	if o.dict, err = o.value.dict(); err != nil {
 		return object{}, err
@@ -287,8 +291,10 @@ func (f *file) object(x *xref, num, gen int64) (object, error) {
 	if o.size, err = f.length(x, o.dict["Length"]); err != nil {
 		return object{}, err
 	}
-	o.start, o.end, err = f.stream(t, l, o.size)
-	return o, err
+	if o.start, o.end, err = f.stream(t, l, o.size); err != nil {
+		return object{}, err
+	}
+	return o, f.spend(o.end - e.off)
 }
 
 // length reads a stream's length, which may be an object of its own.
@@ -315,7 +321,7 @@ func (f *file) length(x *xref, v value) (int64, error) {
 	if t := l.next(); !ok || t.kind != tWord || t.text != "endobj" {
 		return 0, errDoubt
 	}
-	return size, nil
+	return size, f.spend(l.pos - e.off)
 }
 
 // stream checks that a stream's data is as long as it says, with word the token

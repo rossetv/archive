@@ -457,10 +457,8 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) 
 		switch {
 		case mine:
 			kept[field] = true
-		case filled(from) && (filed || theirs):
+		case theirs || filed && filled(from):
 			mark, take = theirs, true
-		case !filled(from) && !filled(was) && theirs:
-			mark = true
 		}
 		switch {
 		case take:

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/rossetv/archive/internal/api"
 )
 
 func TestUndoDoesNotTellOfALaterAnswerAboutAnotherScan(t *testing.T) {
@@ -54,5 +56,33 @@ func TestAnAnsweredCopyQuestionSaysThatItWasAnswered(t *testing.T) {
 	var said *refusal
 	if _, err := s.AnswerCopy(context.Background(), answerer, 7, "old"); !errors.As(err, &said) || said.Text() != "This question has been answered already." {
 		t.Errorf("answered twice: %v", err)
+	}
+}
+
+func TestWhatAPersonClearedOnTheOldCopyIsClearedOnTheNewOne(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '', doc_date = '2026-03-04', sender_id = 11 WHERE id = 30")
+	amount := func(id int64) map[string]api.AttributeChange {
+		return map[string]api.AttributeChange{"amount": {Amount: &api.AmountValue{Figure: "84.20", Currency: "EUR"}}}
+	}
+	do(t, s, newScan, api.PatchRequest{Attributes: amount(newScan)})
+	exec(t, s, "DELETE FROM document_by_hand WHERE document_id = 30")
+	do(t, s, oldScan, api.PatchRequest{Attributes: amount(oldScan)})
+	hid := one[int64](t, s, "SELECT MAX(id) FROM history WHERE document_id = 1 AND field LIKE '%amount%'")
+	if _, err := s.Undo(ctx, answerer, hid); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s, "INSERT OR IGNORE INTO document_by_hand (document_id, attribute_id) SELECT 1, id FROM attributes WHERE key = 'amount'")
+	run(t, s, "UPDATE documents SET doc_date = NULL, sender_id = NULL, set_by_person = ? WHERE id = 1", int64(markOf("date")|markOf("sender")))
+	old, before := filedAs(t, s, oldScan), filedAs(t, s, newScan)
+	answerCopy(t, s, 7, "new")
+	if got := filedAs(t, s, newScan); got != old {
+		t.Errorf("new scan holds\n%s\nwant\n%s", got, old)
+	}
+	undoKept(t, s, "new")
+	if got := filedAs(t, s, newScan); got != before {
+		t.Errorf("after undo\n%s\nwant\n%s", got, before)
 	}
 }

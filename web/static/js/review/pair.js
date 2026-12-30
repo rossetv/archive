@@ -267,6 +267,9 @@ export function pairView(question) {
     for (const side of SIDES) captions[side].textContent = grown ? when[side].long : when[side][innerWidth < 1180 ? 'short' : 'tag'];
     // The desk's papers are only looked at: nothing turns or zooms them there.
     for (const pill of over.children) pill.hidden = !grown;
+    // Measured on one line each, so that a caption that now fits goes back to it.
+    el.classList.remove('stacked');
+    if (grown && !phone()) el.classList.toggle('stacked', innerWidth < 1180 || figures.some((f) => f.firstChild.scrollWidth > f.firstChild.clientWidth));
   }
 
   // Moves both pages by dx and dy pixels of box's, from where from says the one place was. A press at an edge leaves

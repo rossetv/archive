@@ -216,14 +216,23 @@ test('the next question comes up from its top, however far the one before was sc
   await expect(bar(page).getByRole('heading')).toBeInViewport();
 });
 
-test('on a low laptop window both pages start at the same height', async ({ page, isMobile }) => {
+test('both pages start at the same height, however long their captions', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a phone shows one scan');
-  await page.setViewportSize({ width: 1366, height: 657 });
+  // Both as if filed on the same day, so that each caption carries its time.
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    if (json.copy) for (const [side, time] of [['new', '18:21'], ['old', '18:20']]) Object.assign(json.copy[side], { added_at: `2024-03-16T${time}:00Z`, filed: true });
+    await route.fulfill({ response, json });
+  });
   await page.goto('/#/activity');
   // The old scan is the suggested one here, so its caption is the longest.
   await open(page, 'back-door');
-  await expect(scan(page, 'old')).toContainText('Here since 16 March 2024');
-  await expect.poll(async () => new Set(await page.locator('.rv-view').evaluateAll((views) => views.map((v) => Math.round(v.getBoundingClientRect().y)))).size).toBe(1);
+  await expect(scan(page, 'old')).toContainText('Here since 16 March 2024, ');
+  const heights = async () => new Set(await page.locator('.rv-view').evaluateAll((views) => views.map((v) => Math.round(v.getBoundingClientRect().y)))).size;
+  await expect.poll(heights).toBe(1);
+  await page.setViewportSize({ width: 1366, height: 657 });
+  await expect.poll(heights).toBe(1);
 });
 
 test('several pages turn together, and the scan that has no more says so', async ({ page }) => {

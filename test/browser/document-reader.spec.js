@@ -256,6 +256,38 @@ test.describe('a phone on its side', () => {
     await page.setViewportSize({ width: 844, height: 390 });
     await expect.poll(place).toBeCloseTo(was, 1);
   });
+
+  test('a screen turned while the page close up still opens, and turned back, shows the same place, though a picture came in between', async ({ page }) => {
+    const { id } = await longDocument(page);
+    await page.goto(`/#/doc/${id}`);
+    await expect(pageImage(page, 1)).toBeVisible();
+    let letCome;
+    const upright = new Promise((resolve) => { letCome = resolve; });
+    await page.route(`**/api/documents/${id}/pages/*`, async (route) => {
+      await upright;
+      await route.continue();
+    });
+    await pageImage(page, 1).click();
+    const scroller = view(page).locator('.closeup-scroll');
+    await expect(scroller).toBeVisible();
+    // Held where it starts to open, as it still is for whoever turns the screen at once.
+    await view(page).evaluate((el) => {
+      window.opening = el.parentElement.getAnimations({ subtree: true });
+      window.opening.forEach((a) => { a.pause(); a.currentTime = 0; });
+    });
+    const width = () => scroller.locator('.leaf').first().evaluate((el) => el.offsetWidth);
+    const place = () => scroller.evaluate((el) => el.scrollTop / el.querySelector('.leaf').offsetHeight);
+    const wide = await width();
+    const was = await place();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(width).toBeLessThan(wide);
+    await page.evaluate(() => window.opening.forEach((a) => a.finish()));
+    letCome();
+    await expect.poll(() => scroller.evaluate((el) => el.querySelector('img').naturalWidth)).toBeGreaterThan(1200);
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(width).toBe(wide);
+    await expect.poll(place).toBeCloseTo(was, 2);
+  });
 });
 
 // As when the window is dragged to a screen of another density, which only a resize tells of.

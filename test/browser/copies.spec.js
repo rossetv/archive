@@ -1,0 +1,226 @@
+// Which of two scans to keep: the question in the pile and larger, and what each answer does.
+const { test, expect } = require('./support/fixtures');
+const { bar } = require('./support/pile');
+const { ready } = require('./support/helpers');
+const { answerPath, answers, asks, button, open, pair, scan, toast, waiting, writes } = require('./support/copies');
+
+test.use({ standinFlags: ['-copies'] });
+test.describe.configure({ mode: 'parallel' });
+
+// What a test answers is gone for the next, so it has an Archive of its own.
+test.describe('answering', () => {
+  test.use({ ownStandin: true });
+
+  const CASES = [
+    { answer: 'new', name: 'Keep the new scan', said: /^New scan kept\. The old one is in the Trash until \d+ \w+/ },
+    { answer: 'old', name: 'Keep the old scan', said: /^Old scan kept\. The new one is in the Trash until \d+ \w+/ },
+    { answer: 'both', name: 'Keep both', said: /^Both scans kept\. Archive won’t ask about these two again/ },
+  ];
+
+  for (const { name, said } of CASES) {
+    test(`"${name}" is told, and its Undo brings the same question back with the same suggestion`, async ({ page }) => {
+      await page.goto('/#/activity');
+      await open(page, 'window');
+      const sent = writes(page);
+      await button(bar(page), name).click();
+      await expect(toast(page)).toContainText(said);
+      await expect.poll(async () => (await waiting(page)).some((d) => d.file === 'window-scan.pdf' && d.cause === 'copy')).toBe(false);
+
+      // A paper being read again may have a message of its own right after, so every one is noted.
+      await page.evaluate(() => {
+        window.told = [];
+        new MutationObserver(() => window.told.push(document.querySelector('.toasts').textContent))
+          .observe(document.querySelector('.toasts'), { subtree: true, childList: true, characterData: true });
+      });
+      await toast(page).getByRole('button', { name: 'Undo' }).click();
+      await asks(page);
+      await expect(bar(page)).toContainText(`Taken back, so it waits again. You had answered “${name}”.`);
+      await expect(answers(page).first()).toHaveAttribute('data-answer', 'new');
+      await expect(answers(page).first()).toHaveAttribute('data-main', 'true');
+      await expect.poll(() => page.evaluate(() => window.told.some((t) => t.includes('Undone')))).toBe(true);
+      // One press each way: the answer, then the one Undo that takes all of it back.
+      expect(sent.filter((s) => s.includes('/undo'))).toHaveLength(1);
+      expect(sent.filter((s) => s.includes('/answer'))).toHaveLength(1);
+    });
+  }
+
+  test('an answered paper looked back at says what was done, and undoes it', async ({ page }) => {
+    await page.goto('/#/activity');
+    await open(page, 'window');
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(toast(page)).toContainText('New scan kept');
+    await page.locator('.rv-pip', { has: page.locator('.tick') }).click();
+    await expect(bar(page).getByRole('heading')).toHaveText('New scan kept');
+    await expect(bar(page)).toContainText(/The old one is in the Trash until \d+ \w+\./);
+    await expect(bar(page)).not.toContainText('What was typed');
+
+    await button(bar(page), 'Undo').click();
+    await asks(page);
+  });
+
+  test('what was typed and could not go over is told of, in the message and looked back at', async ({ page }) => {
+    await page.route('**/api/copies/*/answer', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), left: true } });
+    });
+    await page.goto('/#/activity');
+    await open(page, 'window');
+    await button(bar(page), 'Keep the old scan').click();
+    await expect(toast(page)).toContainText(/until \d+ \w+\. What was typed on it went with it\./);
+    await page.locator('.rv-pip', { has: page.locator('.tick') }).click();
+    await expect(bar(page)).toContainText('What was typed on it went with it.');
+  });
+
+  test('an answer whose reply is lost is found to have arrived', async ({ page, expectError }) => {
+    await page.route('**/api/copies/*/answer', async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    await page.goto('/#/activity');
+    expectError(0, await answerPath(page, await open(page, 'window')));
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(toast(page)).toContainText('New scan kept');
+    await expect.poll(async () => (await waiting(page)).some((d) => d.file === 'window-scan.pdf' && d.cause === 'copy')).toBe(false);
+  });
+
+  test('where the question has gone meanwhile, the answer is not saved and the pile moves on', async ({ page, standin, expectError }) => {
+    await page.goto('/#/activity');
+    const id = await open(page, 'window');
+    expectError(409, await answerPath(page, id));
+    // A paper in the Trash has no review to read.
+    expectError(404, `/api/documents/${id}/review`);
+    const trashed = await page.request.post(`/api/documents/${id}/trash`, { headers: { 'X-Archive': '1', Origin: standin.url } });
+    expect(trashed.ok()).toBe(true);
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(bar(page).getByRole('heading')).toHaveText('This one is already sorted out');
+  });
+});
+
+test('a paper with only the old scan signed is warned of, and the old one comes first', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'back-door');
+  await expect(bar(page)).toContainText('Only the old scan is signed');
+  await expect(bar(page)).toContainText('You already have this paper. The new scan is sharper, but Archive suggests the old one.');
+  await expect(answers(page)).toHaveText(['Keep the old scan', 'Keep the new scan', 'Keep both']);
+  await expect(answers(page).first()).toHaveAttribute('data-main', 'true');
+  await expect(scan(page, 'old')).toContainText('Suggested');
+  await expect(scan(page, 'new')).not.toContainText('Suggested');
+});
+
+test('each scan having something the other lacks suggests keeping both', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'conservatory');
+  await expect(bar(page)).toContainText('Each scan has something the other lacks, so Archive suggests both.');
+  await expect(bar(page)).toContainText('Only the old scan is signed');
+  await expect(bar(page)).toContainText('Only the new scan is stamped.');
+  await expect(answers(page).first()).toHaveText('Keep both');
+  for (const side of ['new', 'old']) await expect(scan(page, side)).toContainText('Suggested');
+});
+
+test('a number that differs suggests keeping both, with no warning', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'skylight');
+  await expect(bar(page)).toContainText('The two look alike, but a number differs, so Archive suggests both.');
+  await expect(answers(page).first()).toHaveText('Keep both');
+  await expect(bar(page).locator('.callout')).toHaveCount(0);
+});
+
+test('two scans that were both filed already are said to be had twice', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'gutter');
+  await expect(bar(page)).toContainText('You have this paper twice.');
+});
+
+test('without a suggestion nothing is marked as one, and Enter answers nothing', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'porch');
+  await expect(bar(page)).toContainText('The AI isn’t available, so there is no suggestion.');
+  await expect(bar(page).locator('[data-main], .btn.primary')).toHaveCount(0);
+  await expect(pair(page).locator('.rv-best, .rv-mark')).toHaveCount(0);
+  const sent = writes(page);
+  await page.keyboard.press('Enter');
+  // A press that comes after it: by then the Enter has been taken.
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).not.toContainText('there is no suggestion');
+  expect(sent).toEqual([]);
+});
+
+test('skipping and closing leave the question waiting', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'window');
+  const sent = writes(page);
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('Back door guarantee');
+  await button(page.getByRole('dialog', { name: 'Papers that need you' }), 'Close').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await page.reload();
+  await asks(page);
+  await expect(bar(page)).toContainText('Window guarantee');
+});
+
+test('on the desk both papers lie above the card, which asks without the table', async ({ page }) => {
+  await page.goto('/#/activity');
+  await asks(page);
+  await ready(page);
+  await expect(page.getByRole('button', { name: 'See both larger' })).toBeVisible();
+  for (const side of ['new', 'old']) await expect(scan(page, side).getByRole('img')).toBeVisible();
+  await expect(page.locator('.rv-versus')).toBeHidden();
+  await expect(bar(page).getByText('Either way your title')).toBeHidden();
+});
+
+test('several pages turn together, and the scan that has no more says so', async ({ page }) => {
+  await page.goto('/#/activity');
+  await open(page, 'lessons');
+  const label = page.locator('.rv-turn span');
+  await expect(label).toHaveText('Page 1 of 3');
+  await expect(button(page, 'Previous page')).toBeDisabled();
+  await button(page, 'Next page').click();
+  await button(page, 'Next page').click();
+  await expect(label).toHaveText('Page 3 of 3');
+  await expect(scan(page, 'old')).toContainText('The old scan ends at page 2');
+  await expect(button(page, 'Next page')).toBeDisabled();
+});
+
+// Where on the page the middle of each scan's view is, as a share of the page.
+const places = (page) => page.locator('.rv-view').evaluateAll((views) => views.map((view) => {
+  const [v, p] = [view, view.firstElementChild].map((el) => el.getBoundingClientRect());
+  return [(v.left + v.width / 2 - p.left) / p.width, (v.top + v.height / 2 - p.top) / p.height].map((n) => Math.round(n * 20) / 20);
+}));
+
+test('a press on a page looks closer at the same place on both, and a drag moves both', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a finger taps and switches');
+  await page.goto('/#/activity');
+  await open(page, 'window');
+  const view = scan(page, 'new').locator('.rv-view');
+  const box = await view.boundingBox();
+  await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
+  await expect(page.locator('.rv-zoom > span')).toHaveText('300%');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2 - 40, { steps: 4 });
+  await page.mouse.up();
+  const [a, b] = await places(page);
+  expect(a).toEqual(b);
+  await view.click();
+  await expect(page.locator('.rv-zoom > span')).toHaveText('Whole page');
+  await expect(button(page, 'Smaller')).toBeDisabled();
+});
+
+test('on a phone one scan shows at a time, and switching keeps how close and where', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a laptop shows both');
+  await page.goto('/#/activity');
+  await open(page, 'back-door');
+  await expect(scan(page, 'old')).toBeVisible();
+  await expect(scan(page, 'new')).toBeHidden();
+  const view = scan(page, 'old').locator('.rv-view');
+  await view.tap({ position: { x: 100, y: 120 } });
+  await expect(pair(page)).toHaveClass(/closer/);
+  const [, was] = await places(page);
+  await page.getByRole('group', { name: 'Which scan is on show' }).getByRole('button', { name: /^New scan/ }).tap();
+  await expect(scan(page, 'new')).toBeVisible();
+  await expect(scan(page, 'old')).toBeHidden();
+  await expect(pair(page)).toHaveClass(/closer/);
+  const [now] = await places(page);
+  expect(now).toEqual(was);
+});

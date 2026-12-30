@@ -7,10 +7,7 @@ import (
 	"strings"
 )
 
-const (
-	maxPack     = 32 << 20  // bytes one object stream unpacks to
-	maxUnpacked = 256 << 20 // and all of them together
-)
+const maxUnpacked = 32 << 20 // bytes all object streams together unpack to
 
 // refused are the names that give no hash. A signed file must stay as it is,
 // and a script may print the file's own dates on a page.
@@ -214,7 +211,7 @@ func (o *objects) pack(num int64, live map[int64]int64) error {
 	_, predicted := at.dict["DecodeParms"]
 	count, ok := at.dict["N"].number()
 	first, ok2 := at.dict["First"].number()
-	if at.dict["Type"].name() != "ObjStm" || extends || predicted || !ok || !ok2 || at.size > maxPack {
+	if at.dict["Type"].name() != "ObjStm" || extends || predicted || !ok || !ok2 || at.size > maxUnpacked {
 		return errDoubt
 	}
 	if o.items += count; o.items > maxEntries {
@@ -224,7 +221,7 @@ func (o *objects) pack(num int64, live map[int64]int64) error {
 	if err != nil {
 		return err
 	}
-	data, rest, err := unpack(at.dict["Filter"], data, maxPack)
+	data, rest, err := unpack(at.dict["Filter"], data, maxUnpacked)
 	if err != nil {
 		return err
 	}

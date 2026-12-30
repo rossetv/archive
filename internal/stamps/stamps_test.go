@@ -597,7 +597,7 @@ func noHash() map[string][]byte {
 		"object stream that extends":      packed(sample(), "/Extends 4 0 R", nil),
 		"object stream shown on a page":   packed(func() doc { d := sample(); d.kids = "3 0 R 13 0 R"; return d }(), "", nil),
 		"table shown on a page":           packed(func() doc { d := sample(); d.kids = "3 0 R 14 0 R"; return d }(), "", nil),
-		"object stream too large":         packed(sample(), "", func(inner []byte) []byte { return append(inner, bytes.Repeat([]byte(" "), maxPack)...) }),
+		"object stream too large":         packed(sample(), "", func(inner []byte) []byte { return append(inner, bytes.Repeat([]byte(" "), maxUnpacked)...) }),
 		"script, escaped name":            with(func(d *doc) { d.catalog = "/OpenAction << /S /J#61vaScript >>" }),
 		"script, packed":                  packed(func() doc { d := sample(); d.catalog = "/OpenAction << /S /JavaScript >>"; return d }(), "", nil),
 		"reference to what is not there":  replace(plain, offset("12 0 obj"), "0000000000 00000 n"),

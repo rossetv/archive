@@ -62,11 +62,15 @@
   .dk-grown .rv-pair { justify-content: center; }
   .dk-grown .rv-copy { max-width: calc((100dvh - 240px) / var(--paper-ratio)); }
 }
-/* A narrower one: the date under the name. */
-@media (900px <= width < 1180px) {
-  .dk-grown .rv-pair { inset-inline: 24px; gap: var(--space-16); }
+/* A narrower one, or one so low that the pages are too narrow for their captions: the date under the name, and the
+   page shorter by that much. */
+@media (900px <= width < 1180px), (width >= 900px) and (height < 770px) {
+  .dk-grown .rv-copy { max-width: calc((100dvh - 260px) / var(--paper-ratio)); }
   .dk-grown .rv-copy > figcaption { display: grid; grid-template-columns: auto auto; justify-content: space-between; row-gap: 0; min-height: 46px; }
   .dk-grown .rv-copy .rv-when { grid-area: 2 / 1 / auto / -1; }
+}
+@media (900px <= width < 1180px) {
+  .dk-grown .rv-pair { inset-inline: 24px; gap: var(--space-16); }
 }
 
 @media (width < 900px) {

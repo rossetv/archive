@@ -175,6 +175,16 @@ test('on the desk both papers lie above the card, which asks without the table',
   await expect(bar(page).getByText('Either way your title')).toBeHidden();
 });
 
+test('on a low laptop window both pages start at the same height', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone shows one scan');
+  await page.setViewportSize({ width: 1366, height: 657 });
+  await page.goto('/#/activity');
+  // The old scan is the suggested one here, so its caption is the longest.
+  await open(page, 'back-door');
+  await expect(scan(page, 'old')).toContainText('Here since 16 March 2024');
+  await expect.poll(async () => new Set(await page.locator('.rv-view').evaluateAll((views) => views.map((v) => Math.round(v.getBoundingClientRect().y)))).size).toBe(1);
+});
+
 test('several pages turn together, and the scan that has no more says so', async ({ page }) => {
   await page.goto('/#/activity');
   await open(page, 'lessons');

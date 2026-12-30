@@ -323,6 +323,22 @@ test.describe('a dropped scan', () => {
   });
 });
 
+test.describe('an answer undone after the kept scan was changed', () => {
+  test.use({ ownStandin: true });
+
+  test('says which collection the scan stays in', async ({ page, standin }) => {
+    // The older scan of the roof light is in Medical, which the kept one takes over.
+    const { kept } = await keepNew(page, standin, 'roof');
+    const edited = await page.request.patch(`/api/documents/${kept}`, { headers: sent(standin), data: { title: 'Roof light, corrected' } });
+    expect(edited.ok(), await edited.text()).toBe(true);
+    await page.goto(`/#/doc/${kept}`);
+    const details = await openDetails(page);
+    await details.getByRole('button', { name: 'History' }).click();
+    await details.locator('.history .ev', { hasText: 'Kept this scan' }).getByRole('button', { name: 'Undo' }).click();
+    await expect(toast(page)).toContainText('Undone. This document stays in Medical.');
+  });
+});
+
 test.describe('two filed scans', () => {
   test.use({ user: 'robin' });
 

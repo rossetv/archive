@@ -1049,9 +1049,11 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	if !p.Has(authz.View) {
 		return api.DocumentResponse{}, ErrNotFound
 	}
-	var doc int64
+	var doc, stayed int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		doc, err = s.UndoIn(ctx, tx, p, historyID)
+		e := s.newEditor(ctx, tx, p, "")
+		doc, err = e.undoRow(historyID)
+		stayed = e.stayed
 		return err
 	})
 	if err != nil {
@@ -1063,5 +1065,6 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	if errors.Is(err, ErrNotFound) {
 		return api.DocumentResponse{}, nil
 	}
+	out.Stayed = err == nil && stayed == doc
 	return out, err
 }

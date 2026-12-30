@@ -545,6 +545,8 @@ export function undo(entry) {
   const { api, toast, navigate, refreshMe } = mine.ctx;
   return save(null, null, async (opts) => {
     const doc = await api.post(`/api/history/${entry.id}/undo`, undefined, opts);
+    // Not why: that may tell what the other scan held.
+    if (doc?.stayed) toast(`Undone. This document stays in ${doc.collection.name}.`);
     if (doc) return doc;
     // No document back: the undo applied and it is no longer ours to see.
     toast('Undone');

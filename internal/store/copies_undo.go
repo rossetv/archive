@@ -318,8 +318,14 @@ func (e *editor) undoCollection(doc, entry int64, f copyField) error {
 		return e.undoField(doc, f)
 	}
 	cur, err := e.value(doc, "collection")
-	if err != nil || became.Waiting || !sameValue(cur, f.Became) {
+	if err != nil || !sameValue(cur, f.Became) {
 		return err
+	}
+	if was.ID != became.ID {
+		e.stayed = doc
+	}
+	if became.Waiting {
+		return nil
 	}
 	d, err := e.load(doc, authz.Live)
 	if err != nil {

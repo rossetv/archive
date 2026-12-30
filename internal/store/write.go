@@ -142,6 +142,8 @@ type editor struct {
 	wrote []int64
 	// trashed is set while the undo of a reprocessing is at a document in the Trash.
 	trashed bool
+	// stayed is the document that the undo of an answer about two scans left in the other one's collection.
+	stayed int64
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {

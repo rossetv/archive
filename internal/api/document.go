@@ -60,6 +60,10 @@ type DocumentResponse struct {
 	// Kept is set while the document is in the Trash as the scan such an answer
 	// dropped: the scan kept instead, for who may see that one.
 	Kept int64 `json:"kept,omitempty"`
+	// Stayed is set on the answer to an Undo of such an answer where this scan,
+	// the kept one, stays in the other one's collection, something having been
+	// changed on it since.
+	Stayed bool `json:"stayed,omitempty"`
 }
 
 // DateOrder is what a person's answer about a date printed in figures alone,

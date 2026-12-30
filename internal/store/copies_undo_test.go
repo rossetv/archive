@@ -84,6 +84,35 @@ func TestKeepingTheNewScanAndUndoingCarriesEveryKindOfField(t *testing.T) {
 	}
 }
 
+func TestUndoSaysThatTheKeptScanStayedInTheOtherOnesCollection(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		edited, moved, stayed bool
+	}{
+		"nothing changed since":         {},
+		"changed since":                 {edited: true, stayed: true},
+		"changed and moved since":       {edited: true, moved: true},
+		"moved since, nothing else was": {moved: true},
+	} {
+		s := copyStore(t)
+		exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
+		out := answerCopy(t, s, 7, "new")
+		if c.edited {
+			do(t, s, newScan, api.PatchRequest{Title: str("corrected")})
+		}
+		if c.moved {
+			exec(t, s, "UPDATE documents SET collection_id = 1 WHERE id = 30")
+		}
+		got, err := s.Undo(context.Background(), answerer, out.Entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Stayed != c.stayed {
+			t.Errorf("%s: stayed %v in %q", name, got.Stayed, got.Collection.Name)
+		}
+	}
+}
+
 func TestAnEditMadeAfterTheAnswerStaysOnUndo(t *testing.T) {
 	t.Parallel()
 	s := copyStore(t)

@@ -268,7 +268,7 @@ func TestAHeldVirusIsNeitherShownNorFiledNorItsSenderAllowed(t *testing.T) {
 			if _, err := e.svc.HeldAttachment(ctx, id, 0); !errors.Is(err, ErrNotFound) {
 				t.Errorf("attachment: %v", err)
 			}
-			if _, err := e.svc.AllowHeld(ctx, id, 1); !errors.Is(err, ErrCannotAllow) {
+			if _, err := e.svc.AllowHeld(ctx, id, 1); !errors.Is(err, ErrInfected) {
 				t.Errorf("allow: %v", err)
 			}
 			if n := e.n(`SELECT count(*) FROM mail_senders WHERE address = ?`, from); n != 0 {
@@ -283,6 +283,33 @@ func TestAHeldVirusIsNeitherShownNorFiledNorItsSenderAllowed(t *testing.T) {
 			// The clean one beside it opens as before.
 			if _, _, err := e.svc.HeldText(ctx, other); err != nil {
 				t.Errorf("the clean one's words: %v", err)
+			}
+		})
+	}
+}
+
+// Mail held before the verdict was read may be what the virus check could not
+// tell about.
+func TestOldHeldMailTheVirusCheckCouldNotTellAboutSaysSo(t *testing.T) {
+	t.Parallel()
+	const from = "sam@example.net"
+	for name, tc := range map[string]struct {
+		held, want string
+		check      bool
+	}{
+		"a stranger's":       {reasonUnknown, reasonUnscanned, true},
+		"no sender check":    {reasonUnknown, reasonUnscanned, false},
+		"one that failed":    {reasonFailed, reasonUnscanned, true},
+		"nothing to file in": {reasonNoDocument, reasonNoDocument, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, s3 := newSESEnv(t)
+			e.save(func(c *settings.Mail) { c.RequireAuthenticated = tc.check })
+			e.holdAsOld(t, s3, "inbox/v", tc.held, scanned(from, "GRAY", plain(from, "v@example.net", pdfAtt("a.pdf", "a"))))
+			held, err := e.svc.ListHeld(context.Background())
+			if err != nil || len(held) != 1 || held[0].Reason != tc.want {
+				t.Errorf("held = %+v, %v", held, err)
 			}
 		})
 	}

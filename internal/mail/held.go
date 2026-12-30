@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -34,6 +35,10 @@ var ErrNotFound = errors.New("mail: held message not found")
 // ErrCannotAllow means a held message gives no sender that could be trusted:
 // none can be read, or the sender check did not vouch for it.
 var ErrCannotAllow = errors.New("mail: sender cannot be allowed")
+
+// ErrInfected means a held message holds a virus, so nothing can be done with it
+// but discard it.
+var ErrInfected = fmt.Errorf("%w: it holds a virus", ErrCannotAllow)
 
 // ErrFiling means a held message is being filed at this moment.
 var ErrFiling = errors.New("mail: held message is being filed")
@@ -634,6 +639,9 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 			// One that cannot be read does not pass the sender check.
 			case cfg.RequireAuthenticated && (!known || stored == reasonAuth):
 				h.Reason = reasonAuth
+			// Of mail with nothing to file there is nothing to warn about.
+			case stored == reasonUnscanned && h.Reason != reasonAuth && h.Reason != reasonNoDocument:
+				h.Reason = reasonUnscanned
 			}
 		}
 		h.CanAllow = mayAllow(h.Reason, h.From)
@@ -805,7 +813,10 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 		return a, err
 	}
 	infected := !unreadable && hasVirus(kind, e)
-	if allow && (infected || !mayAllow(reason, from) || !s.heldVerified(asHeld(cfg, kind), sha)) {
+	if allow && infected {
+		return a, ErrInfected
+	}
+	if allow && (!mayAllow(reason, from) || !s.heldVerified(asHeld(cfg, kind), sha)) {
 		return a, ErrCannotAllow
 	}
 	n := 0

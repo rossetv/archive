@@ -28,8 +28,9 @@ const fieldCopy = "copy"
 const reasonCopyClaude = "It waits for a person to answer a question about it in Archive"
 
 var (
-	refusedCopyGone    = &refusal{"the question has gone", "This question has gone: one of the two scans is no longer here."}
-	refusedCopyReading = &refusal{"still being read", "Archive is still reading one of them. Try again when it has finished."}
+	refusedCopyGone     = &refusal{"the question has gone", "This question has gone: one of the two scans is no longer here."}
+	refusedCopyAnswered = &refusal{"the question is answered", "This question has been answered already."}
+	refusedCopyReading  = &refusal{"still being read", "Archive is still reading one of them. Try again when it has finished."}
 )
 
 // What "keep the new scan" does with what is kept about a paper: every column of
@@ -271,6 +272,8 @@ func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, a
 			return err
 		}
 		switch {
+		case c.state == "answered":
+			return refusedCopyAnswered
 		case c.state != "open" || trashed:
 			return refusedCopyGone
 		case answer == "new" && reading:

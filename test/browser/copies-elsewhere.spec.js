@@ -157,6 +157,16 @@ test.describe('somebody who may see both scans and not answer', () => {
     await expect(card('roof-scan.pdf')).not.toContainText('someone else');
   });
 
+  for (const [file, said] of [['window-scan.pdf', WAITS], ['roof-scan.pdf', 'Waiting its turn']]) {
+    test(`reads "${said}" under a paper shown large`, async ({ page }) => {
+      await page.goto('/#/library?sort=added');
+      await page.locator('.l-card', { hasText: file }).click();
+      const large = page.getByRole('dialog');
+      await expect(large.getByText(said, { exact: true })).toBeVisible();
+      await expect(large.getByText('Being read')).toHaveCount(0);
+    });
+  }
+
   test('is told so in the tray', async ({ page }) => {
     await page.goto('/#/activity');
     const id = await idOf(page, 'window-scan.pdf');

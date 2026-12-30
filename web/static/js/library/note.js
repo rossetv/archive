@@ -279,6 +279,12 @@ function rise() {
 
 function follow() {
   if (!refocus || !box) return;
+  // Whoever has gone elsewhere meanwhile, such as to search or to an Undo, stays there.
+  const now = document.activeElement;
+  if (now && now !== document.body && now.id !== 'page' && !box.contains(now)) {
+    refocus = null;
+    return;
+  }
   const { step, at, keys } = refocus;
   // The same question can be drawn anew under the focus, which then has nowhere to be.
   if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;

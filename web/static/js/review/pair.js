@@ -268,15 +268,20 @@ export function pairView(question) {
     for (const side of SIDES) captions[side].textContent = grown ? when[side].long : when[side][innerWidth < 1180 ? 'short' : 'tag'];
     // The desk's papers are only looked at: nothing turns or zooms them there.
     for (const pill of over.children) pill.hidden = !grown;
-    // Measured on one line each, so that a caption that now fits goes back to it.
     el.classList.remove('stacked');
     const heads = figures.map((f) => f.firstChild);
     for (const head of heads) head.style.minHeight = '';
     if (!grown || phone()) return;
-    if (!el.classList.toggle('stacked', innerWidth < 1180 || heads.some((c) => c.scrollWidth > c.clientWidth))) return;
-    // A date on two lines must not set one page lower, nor move it when an answer's shorter words stand in for it.
-    const tall = Math.max(...heads.map((c) => c.offsetHeight));
-    for (const head of heads) head.style.minHeight = `${tall}px`;
+    // Measured with their own words, not those an answer pointed at puts there, and on one line each, so that a
+    // caption that now fits goes back to it.
+    const { keep } = el.dataset;
+    delete el.dataset.keep;
+    if (el.classList.toggle('stacked', innerWidth < 1180 || heads.some((c) => c.scrollWidth > c.clientWidth))) {
+      // A date on two lines must not set one page lower, nor move it when an answer's shorter words stand in for it.
+      const tall = Math.max(...heads.map((c) => c.offsetHeight));
+      for (const head of heads) head.style.minHeight = `${tall}px`;
+    }
+    if (keep) el.dataset.keep = keep;
   }
 
   // Moves both pages by dx and dy pixels of box's, from where from says the one place was. A press at an edge leaves

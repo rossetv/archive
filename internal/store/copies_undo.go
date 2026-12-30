@@ -299,7 +299,8 @@ func (e *editor) undoState(rec copyDoc, entry int64) error {
 		rec.Doc, entry, marshal(about).String, same, to.Reason).Scan(&reread, &answered); err != nil || reread {
 		return err
 	}
-	if answered && to.Status == "needs_look" {
+	// What still waits for the rules is asked for its collection after this.
+	if (answered || to.Step == "collection") && to.Status == "needs_look" {
 		to = paperState{Status: "ready", Doubts: to.Doubts}
 	}
 	return e.setPaperState(rec.Doc, to)

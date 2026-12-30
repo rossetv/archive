@@ -706,3 +706,24 @@ func TestAnAnswerSaysWhenWhatAPersonSetGoesWithTheDroppedScan(t *testing.T) {
 		}
 	}
 }
+
+func TestUndoAsksForNoFolderOfAScanThatStaysInOne(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET held = 0, awaiting_rules = 1, step = 'collection', reason = 'Choose a collection' WHERE id = 30")
+	exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (30, 50, 'title', '"scan"')`)
+	for _, edited := range []bool{false, true} {
+		answerCopy(t, s, 7, "new")
+		if edited {
+			do(t, s, newScan, api.PatchRequest{Note: str("private")})
+		}
+		undoKept(t, s, "new")
+		want := "0|needs_look|collection|0 1|1|0"
+		if edited {
+			want = "0|ready||0 1|0|1"
+		}
+		if got := flags(t, s, newScan) + " " + folder(t, s, newScan); got != want {
+			t.Errorf("edited %v: %s, want %s", edited, got, want)
+		}
+	}
+}

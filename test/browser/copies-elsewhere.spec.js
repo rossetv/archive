@@ -236,7 +236,8 @@ async function keepNew(page, standin, slug) {
 test.describe('the notes of two scans, joined by the answer', () => {
   test.use({ ownStandin: true });
 
-  test('longer than a note may be typed, can have a word replaced', async ({ page, standin }) => {
+  // Opens the kept paper's details on a note over the limit, with its first word selected.
+  async function joinedNote(page, standin) {
     await page.goto('/#/library');
     for (const [file, word] of [['window-first-scan.pdf', 'old '], ['window-scan.pdf', 'new ']]) {
       const done = await page.request.patch(`/api/documents/${await idOf(page, file)}`, { headers: sent(standin), data: { note: word.repeat(300) } });
@@ -251,10 +252,32 @@ test.describe('the notes of two scans, joined by the answer', () => {
     await openDetails(page);
     const box = page.getByRole('textbox', { name: 'Note' });
     await box.evaluate((el) => { el.focus(); el.setSelectionRange(0, 3); });
+    return { id, box, saved, was };
+  }
+
+  test('longer than a note may be typed, can have a word replaced', async ({ page, standin }) => {
+    const { box, saved, was } = await joinedNote(page, standin);
     await box.pressSequentially('one');
     await expect(box).toHaveValue(`one${was.slice(3)}`);
     await box.blur();
     await expect.poll(saved).toBe(`one${was.slice(3)}`);
+  });
+
+  test('keeps a longer word typed over a shorter one, and says that it is too long until it is shortened', async ({ page, standin, expectError }) => {
+    const { id, box, saved, was } = await joinedNote(page, standin);
+    const typed = `older${was.slice(3)}`;
+    await box.pressSequentially('older');
+    await expect(box).toHaveValue(typed);
+    expectError(400, `/api/documents/${id}`);
+    await box.blur();
+    await expect(page.locator('.unsaved')).toContainText('The note is 2 characters too long. Shorten it first.');
+    await expect(box).toHaveValue(typed);
+    expect(await saved()).toBe(was);
+
+    await box.fill(typed.slice(0, -2));
+    await box.blur();
+    await expect.poll(saved).toBe(typed.slice(0, -2));
+    await expect(page.locator('.unsaved')).toHaveCount(0);
   });
 
   test('that arrive while the box is being typed in, can have a word replaced too', async ({ page }) => {
@@ -301,8 +324,8 @@ test.describe('the notes of two scans, joined by the answer', () => {
     const box = notice(page).locator('[data-field="answer-note"]');
     await expect(box).toHaveValue(picked);
     await box.evaluate((el) => { el.focus(); el.setSelectionRange(0, 3); });
-    await box.pressSequentially('one');
-    await expect(box).toHaveValue(`one${picked.slice(3)}`);
+    await box.pressSequentially('older');
+    await expect(box).toHaveValue(`older${picked.slice(3)}`);
   });
 });
 

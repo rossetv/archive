@@ -558,7 +558,16 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return nil
 		}
 		v := strings.TrimSpace(*in)
-		if (nonEmpty && v == "") || utf8.RuneCountInString(v) > max(limit, utf8.RuneCountInString(cur)) {
+		over := utf8.RuneCountInString(v) - max(limit, utf8.RuneCountInString(cur))
+		// A note over the limit can be typed into its box, so its refusal is worded for the reader.
+		if field == "note" && over > 0 {
+			characters := "characters"
+			if over == 1 {
+				characters = "character"
+			}
+			return invalid("The note is %d %s too long. Shorten it first.", over, characters)
+		}
+		if (nonEmpty && v == "") || over > 0 {
 			return invalid("bad %s", field)
 		}
 		if v == cur {

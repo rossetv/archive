@@ -664,13 +664,18 @@ export function note() {
   const section = (...body) => h('section', { 'data-key': 'note' }, h('h2', { class: 'section-h' }, name), body);
   if (!canEdit()) return section(h('p', { class: 't2' }, d.note || `No ${name.toLowerCase()}`));
   const area = grow(textField('note', h('textarea', { class: 'field', rows: '1', placeholder: 'Add a note for the household', 'data-field': 'note', 'aria-label': name })));
-  // Two notes joined by an answer can be over the limit, where typing over a word would delete it and take nothing.
-  const limit = () => { area.maxLength = Math.max(2000, area.defaultValue.length, area.value.length); };
+  // Two notes joined by an answer can be over the limit, where any maxlength cuts what is typed without a word. The
+  // server refuses a longer one and says by how much.
+  const limit = () => {
+    if (Math.max(area.defaultValue.length, area.value.length) > 2000) area.removeAttribute('maxlength');
+    else area.maxLength = 2000;
+  };
   limit();
   // Again at every draw: a box being typed in is kept, and may have been given a longer note.
   const { fit } = area;
   area.fit = () => { limit(); fit(); };
-  return section(area, unsaved('note'));
+  const why = st.drafts.note?.failed;
+  return section(area, unsaved('note', why?.startsWith('The note is ') ? `Not saved. ${why}` : 'Not saved'));
 }
 
 const byArchive = (e) => e.who === 'Archive' && !e.by_claude;

@@ -59,7 +59,8 @@ test.describe('settling', () => {
     await page.goto(`/#/doc/${id}`);
     await openQuestion(page);
     const { callout, button } = parts(page);
-    await button.click();
+    // By the keyboard, whose place it is to keep: WebKit on a Mac gives a button pressed with the pointer no focus.
+    await button.press('Enter');
     await expect(page.locator('.toast')).toContainText('Choose a collection first');
     await expect(callout).toContainText('Needs a look.');
     await expect(button).toBeFocused();

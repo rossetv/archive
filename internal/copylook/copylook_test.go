@@ -378,6 +378,16 @@ func TestWithoutTheAIOnlyWhatIsMeasuredIsTold(t *testing.T) {
 	if _, _, _, err := l.Look(ctx, photo(t, paperSheet()), photo(t, paperSheet()), nil, stop); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
 	}
+	// Stopped once the answer is in, it is paid for and kept.
+	f := newAI(t, 200, said(bare, bare, "", ""))
+	ctx, cancel = context.WithCancel(context.Background())
+	late := func(c context.Context, n int, call func(*ai.Client, string) (ai.Usage, error)) error {
+		defer cancel()
+		return f.ask(c, n, call)
+	}
+	if got, _, _, err := l.Look(ctx, photo(t, paperSheet()), photo(t, paperSheet()), nil, late); err != nil || !got.Judged {
+		t.Errorf("stopped after the answer: %+v, %v", got, err)
+	}
 }
 
 type roundTrip func(*http.Request) (*http.Response, error)

@@ -95,11 +95,9 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 		raw, used = answer, u
 		return u, err
 	})
-	if ctx.Err() != nil {
-		return look, false, used, ctx.Err()
-	}
+	// An answer that came is kept even if ctx has ended since: it is paid for.
 	if err != nil {
-		return look, false, used, nil
+		return look, false, used, ctx.Err()
 	}
 	seen, err := parse(raw, len(asked))
 	if err != nil {

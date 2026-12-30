@@ -347,7 +347,6 @@ function draw(how) {
   V.pair?.destroy();
   V.pair = !S.ended && !S.problem && !step.done && step.data?.copy ? pairView(step.data.copy) : null;
   V.box.classList.toggle('of-two', Boolean(V.pair));
-  V.box.classList.toggle('paged', V.pair?.pages > 1);
   if (S.ended) {
     clear(V.stage);
     clear(V.field);

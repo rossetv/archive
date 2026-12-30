@@ -329,10 +329,12 @@ func (e *editor) undoCollection(doc, entry int64, f copyField) error {
 	if err != nil {
 		return err
 	}
-	// An edit taken back counts: its entry is still there to read.
+	// An edit taken back counts: its entry is still there to read. A detail that
+	// Archive filled in where there was none does not: it was read off this scan.
 	var tells bool
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
-		AND (field IN (SELECT value FROM json_each(?)) OR field = 'confirmed' AND old ->> '$.reason' <> ?))`,
+		AND (field IN (SELECT value FROM json_each(?)) AND NOT (user_id IS NULL AND via_claude = 0 AND COALESCE(old, '[]') IN ('[]', '""'))
+			OR field = 'confirmed' AND old ->> '$.reason' <> ?))`,
 		doc, entry, marshal(fields).String, unread).Scan(&tells); err != nil {
 		return err
 	}

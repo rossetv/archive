@@ -381,6 +381,13 @@ func TestUndoGivesNobodyWhatWasEditedOutOfTheOldScan(t *testing.T) {
 		"edited, and only the rules to wait for":          {"UPDATE documents SET awaiting_rules = 1 WHERE id = 30; UPDATE documents SET collection_id = 1 WHERE id = 1", edit, "1|0|1"},
 		"the old one's question accepted":                 {"UPDATE documents SET status = 'needs_look', step = 'sender', reason = 'Is it Harbour Glass?' WHERE id = 1", accept, "2|0|1"},
 		"its own unread pages accepted":                   {"UPDATE documents SET missed_pages = '[2]' WHERE id = 30", accept, "1|0|0"},
+		"a detail filled in by Archive": {"", func(t *testing.T, s *Store) {
+			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'number', NULL, '"INV-9"')`)
+			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'a100', '[]', '[{"id":1,"name":"Chess"}]')`)
+		}, "1|0|0"},
+		"a detail changed by Archive": {"", func(t *testing.T, s *Store) {
+			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'title', '"beta"', '"Bill"')`)
+		}, "2|0|1"},
 		"put in Trash and back": {"", func(t *testing.T, s *Store) {
 			if err := errors.Join(s.MoveToTrash(ctx, answerer, newScan), s.Restore(ctx, answerer, newScan)); err != nil {
 				t.Fatal(err)

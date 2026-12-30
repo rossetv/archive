@@ -566,6 +566,8 @@ func noHash() map[string][]byte {
 		"script, escaped name":            with(func(d *doc) { d.catalog = "/OpenAction << /S /J#61vaScript >>" }),
 		"script, packed":                  packed(func() doc { d := sample(); d.catalog = "/OpenAction << /S /JavaScript >>"; return d }(), "", nil),
 		"reference to what is not there":  replace(plain, offset("12 0 obj"), "0000000000 00000 n"),
+		"a space to some, before number":  with(func(d *doc) { d.catalog = "/Extra /Some\xff6\xff0\xffR" }),
+		"a space to some, after a script": with(func(d *doc) { d.catalog = "/OpenAction << /S /JavaScript\x80 >>" }),
 		"empty":                           nil,
 		"not a PDF":                       []byte("hello"),
 		"truncated":                       plain[:len(plain)-200],

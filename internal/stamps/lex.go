@@ -170,7 +170,8 @@ func (l *lexer) next() token {
 		t.kind = tWord
 		t.text = l.word([]byte{c})
 	}
-	if len(t.text) > maxWord {
+	// Some readers take these two bytes for spaces.
+	if len(t.text) > maxWord || strings.IndexByte(t.text, 0x80) >= 0 || strings.IndexByte(t.text, 0xFF) >= 0 {
 		return token{}
 	}
 	t.end = l.pos

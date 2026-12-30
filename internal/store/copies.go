@@ -154,17 +154,19 @@ func heldFrom(ctx context.Context, q db.Queryer, p authz.Principal, doc int64) (
 // may be shown: any but an answer about a scan p may not see. Where the other
 // scan is gone for good, the answer stays for who sees every collection or gave it.
 func CopyEntryVisible(p authz.Principal, h string) (string, []any) {
-	live, liveArgs := authz.Visible(p, "co", authz.Live)
-	trash, trashArgs := authz.Visible(p, "co", authz.InTrash)
+	other, args := authz.Visible(p, "co", authz.Live)
+	if canSeeTrash(p) {
+		trash, trashArgs := authz.Visible(p, "co", authz.InTrash)
+		other, args = other+" OR "+trash, append(args, trashArgs...)
+	}
 	pair := h + ".new ->> '$.pair'"
-	args := append(append([]any{}, liveArgs...), trashArgs...)
 	gone := "1"
 	if !p.AllCollections {
 		gone = h + ".user_id = ?"
 		args = append(args, p.UserID)
 	}
 	return "(" + h + ".field <> '" + fieldCopy + "' OR EXISTS (SELECT 1 FROM copy_pairs cp JOIN documents co ON co.id = IIF(cp.old_id = " +
-		h + ".document_id, cp.new_id, cp.old_id) WHERE cp.id = " + pair + " AND (" + live + " OR " + trash + ")) OR " +
+		h + ".document_id, cp.new_id, cp.old_id) WHERE cp.id = " + pair + " AND (" + other + ")) OR " +
 		"NOT EXISTS (SELECT 1 FROM copy_pairs cp WHERE cp.id = " + pair + ") AND " + gone + ")", args
 }
 

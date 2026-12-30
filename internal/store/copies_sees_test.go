@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -176,5 +177,17 @@ func TestAHeldPaperIsOnNeitherListOfReadPapers(t *testing.T) {
 	}
 	if !got.Reading || got.Letter != nil && got.Letter.ID == newScan {
 		t.Errorf("letter %+v", got)
+	}
+}
+
+func TestAKeptPaperDoesNotTellOfADroppedScanTheReaderMayNotSee(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	answerCopy(t, s, 7, "new")
+	for who, want := range map[*authz.Principal]bool{&viewer: false, &answerer: true} {
+		told := slices.ContainsFunc(get(t, s, *who, newScan).History, func(h api.HistoryEntry) bool { return h.Field == "copy" })
+		if told != want {
+			t.Errorf("user %d told of the answer: %v", who.UserID, told)
+		}
 	}
 }

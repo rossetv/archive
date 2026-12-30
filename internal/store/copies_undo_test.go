@@ -229,7 +229,7 @@ func TestUndoIsRefusedOnceItCannotPutThingsBack(t *testing.T) {
 			answerCopy(t, s, 8, "both")
 		}},
 		"by Claude":            {as: claude, want: ErrForbidden},
-		"without Trash rights": {as: noTrash, want: ErrForbidden},
+		"without Trash rights": {as: noTrash, want: ErrNotFound}, // to them the dropped scan is not there
 	} {
 		s := copyStore(t)
 		out := answerCopy(t, s, 7, "new")

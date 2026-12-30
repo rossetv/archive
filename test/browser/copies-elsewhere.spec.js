@@ -111,7 +111,7 @@ test('a paper that waits to be filed offers nothing but to see both', async ({ p
 test('where a number differs the page says so in the question’s words', async ({ page, isMobile }) => {
   await page.goto('/#/library');
   await onPaper(page, await idOf(page, 'skylight-scan.pdf'), isMobile);
-  await expect(notice(page)).toContainText('The two look alike, but a number differs, so Archive suggests both.');
+  await expect(notice(page)).toContainText('The two look alike, but Archive can’t tell whether a number differs, so it suggests both.');
 });
 
 test('an answer is taken back from the paper’s history, and both pages say so', async ({ page, isMobile }) => {

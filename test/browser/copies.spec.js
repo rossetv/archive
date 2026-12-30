@@ -126,7 +126,7 @@ test('each scan having something the other lacks suggests keeping both', async (
 test('a number that differs suggests keeping both, with no warning', async ({ page }) => {
   await page.goto('/#/activity');
   await open(page, 'skylight');
-  await expect(bar(page)).toContainText('The two look alike, but a number differs, so Archive suggests both.');
+  await expect(bar(page)).toContainText('The two look alike, but Archive can’t tell whether a number differs, so it suggests both.');
   await expect(answers(page).first()).toHaveText('Keep both');
   await expect(bar(page).locator('.callout')).toHaveCount(0);
 });

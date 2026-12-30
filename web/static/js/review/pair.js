@@ -30,7 +30,7 @@ const joined = (words) => words.join(' and ');
 export function reason({ look, twice }) {
   const side = look.suggest;
   if (!side) return `${twice ? 'You may have this paper twice.' : 'You may already have this paper.'} The AI isn’t available, so there is no suggestion.`;
-  if (look.numbers === 'real') return 'The two look alike, but a number differs, so Archive suggests both.';
+  if (look.numbers === 'real') return 'The two look alike, but Archive can’t tell whether a number differs, so it suggests both.';
   if (look.other) return 'The two look alike, but they may not be the same paper, so Archive suggests both.';
   const have = twice ? 'You have this paper twice.' : 'You already have this paper.';
   if (side === 'both') return `${have} Each scan has something the other lacks, so Archive suggests both.`;

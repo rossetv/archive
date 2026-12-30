@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/copies"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
@@ -28,16 +29,24 @@ func (e *editor) moveToTrash(id int64) error {
 	if _, err := e.load(id, authz.Live); err != nil {
 		return err
 	}
+	if err := e.toTrash(id); err != nil {
+		return err
+	}
+	if err := copies.Left(e.ctx, e.tx, id, time.Unix(e.now, 0)); err != nil {
+		return err
+	}
+	return e.log(id, fieldTrash, nil, jsonString("trashed"))
+}
+
+// toTrash puts the document in the Trash as the caller's act, telling nobody.
+func (e *editor) toTrash(id int64) error {
 	var by any
 	if e.p.UserID != 0 {
 		by = e.p.UserID
 	}
 	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = ?, trashed_by = ?, trashed_via_claude = ?, agreed_at = NULL, agreed_by = NULL, updated_at = ? WHERE id = ?",
 		e.now, by, e.p.ViaClaude, e.now, id)
-	if err != nil {
-		return err
-	}
-	return e.log(id, fieldTrash, nil, jsonString("trashed"))
+	return err
 }
 
 // MoveToTrash puts a live document in the Trash; Restore brings it back.
@@ -45,7 +54,11 @@ func (s *Store) MoveToTrash(ctx context.Context, p authz.Principal, id int64) er
 	if err := need(p, authz.Trash); err != nil {
 		return err
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").moveToTrash(id) })
+	err := s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").moveToTrash(id) })
+	if err == nil {
+		s.wake()
+	}
+	return err
 }
 
 // untrash takes a document out of the Trash, makes the jobs that waited for
@@ -60,7 +73,10 @@ func (e *editor) untrash(id int64) error {
 		e.now, id, fieldTrash); err != nil {
 		return err
 	}
-	return jobs.Unpark(e.ctx, e.tx, id)
+	if err := jobs.Unpark(e.ctx, e.tx, id); err != nil {
+		return err
+	}
+	return copies.Back(e.ctx, e.tx, id, time.Unix(e.now, 0))
 }
 
 func (s *Store) wake() {

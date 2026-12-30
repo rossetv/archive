@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
@@ -66,6 +67,9 @@ func (s *Store) Waiting(ctx context.Context, p authz.Principal) (Waiting, error)
 		return out, err
 	}
 	defer func() { _ = rows.Close() }()
+	var ids []int64
+	var causes []string
+	var retries []bool
 	for rows.Next() {
 		var id int64
 		var step, reason string
@@ -75,11 +79,26 @@ func (s *Store) Waiting(ctx context.Context, p authz.Principal) (Waiting, error)
 			return out, err
 		}
 		name, again := cause(step, reason, blocked, doubt, unread)
+		ids, causes = append(ids, id), append(causes, name)
+		retries = append(retries, again && name != "doubt" && (name != "unread_pages" || !retried))
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return out, err
+	}
+	asked, err := copyStates(ctx, s.db.R, p, ids)
+	if err != nil {
+		return out, err
+	}
+	for i, id := range ids {
+		name, again := causes[i], retries[i]
+		if asked[id].asked {
+			name, again = "copy", false
+		}
 		out.Total++
 		out.Causes[name]++
-		if again && name != "doubt" && (name != "unread_pages" || !retried) && len(out.Retry) < limits.WebBulkCap {
+		if again && len(out.Retry) < limits.WebBulkCap {
 			out.Retry = append(out.Retry, id)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }

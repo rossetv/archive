@@ -91,7 +91,10 @@ func (s *Store) dress(ctx context.Context, p authz.Principal, rows []docRow) err
 			return err
 		}
 	}
-	return s.fillOwn(ctx, p, set, rows)
+	if err := s.fillOwn(ctx, p, set, rows); err != nil {
+		return err
+	}
+	return s.showCopies(ctx, p, rows)
 }
 
 // fillOwn sets on rows the value of the one attribute that shows on them, and
@@ -838,6 +841,11 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 	if resp.DateOrder, err = s.dateOrder(ctx, p, id); err != nil {
 		return api.DocumentResponse{}, err
 	}
+	if !inTrash {
+		if resp.SecondCopy, err = s.secondCopy(ctx, p, id); err != nil {
+			return api.DocumentResponse{}, err
+		}
+	}
 	return resp, nil
 }
 
@@ -981,6 +989,9 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 		return "Read the pages again"
 	case "reclassify":
 		return "Classified again"
+	}
+	if field == fieldCopy {
+		return readCopyNote(newV).words()
 	}
 	if field == "trash" {
 		return "Moved to Trash"
@@ -1145,8 +1156,16 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 	if err != nil {
 		return nil, err
 	}
+	seen, seenArgs := CopyEntryVisible(p, "h")
+	shown, err := s.ids(ctx, "SELECT h.id FROM history h WHERE h.document_id = ? AND h.field = '"+fieldCopy+"' AND "+seen, append([]any{id}, seenArgs...)...)
+	if err != nil {
+		return nil, err
+	}
 	out := []api.HistoryEntry{}
 	for _, h := range log.entries {
+		if h.field == fieldCopy && !slices.Contains(shown, h.id) {
+			continue
+		}
 		of := h.field
 		if of == fieldSplit {
 			var s splitRef
@@ -1194,4 +1213,16 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// ids reads a query of one column of ids.
+func (s *Store) ids(ctx context.Context, q string, args ...any) ([]int64, error) {
+	var out []int64
+	err := s.each(ctx, q, args, func(scan func(...any) error) error {
+		var id int64
+		err := scan(&id)
+		out = append(out, id)
+		return err
+	})
+	return out, err
 }

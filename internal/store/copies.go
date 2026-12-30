@@ -1,0 +1,776 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/attributes"
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/copies"
+	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/query"
+)
+
+// fieldCopy is the history of an answer to which of two scans to keep.
+const fieldCopy = "copy"
+
+// reasonCopyClaude tells Claude, which cannot answer, not to wait for the paper.
+const reasonCopyClaude = "It waits for a person to answer a question about it in Archive"
+
+var (
+	refusedCopyGone    = &refusal{"the question has gone", "This question has gone: one of the two scans is no longer here."}
+	refusedCopyReading = &refusal{"still being read", "Archive is still reading one of them. Try again when it has finished."}
+)
+
+// What "keep the new scan" does with what is kept about a paper: every column of
+// documents and every table with a key to it is in one of these.
+var (
+	copyTaken = []string{
+		"documents.title", "documents.doc_date", "documents.sender_id", "documents.type_id", "documents.note",
+		"documents.collection_id", "documents.awaiting_rules", "documents.set_by_person",
+		"documents.status", "documents.step", "documents.reason", "documents.doubts", "documents.doubt",
+		"documents.ai_blocked", "documents.held",
+		"document_tags", "document_people", "document_values", "document_details", "document_by_hand",
+		"attribute_fills", "held_questions",
+	}
+	// These tell of the paper's own file, arrival or work, or stay with it.
+	copyStays = []string{
+		"documents.id", "documents.owner_id", "documents.filename", "documents.mime", "documents.sha256",
+		"documents.stamp_sha", "documents.size", "documents.pages", "documents.source", "documents.source_detail",
+		"documents.received_at_address", "documents.ingest_key", "documents.verified_from", "documents.created_at",
+		"documents.updated_at", "documents.trashed_at", "documents.trashed_by", "documents.trashed_via_claude",
+		"documents.agreed_at", "documents.agreed_by", "documents.missed_pages", "documents.text_cut",
+		"documents.unread_retried", "documents.ai_pictures", "documents.ai_pictures_since", "documents.engine_ms",
+		"pages", "embeddings", "history", "jobs", "reread", "reread_pages", "date_answers", "fts", "fts_extra",
+		"copy_prints", "copy_pairs", "passages",
+	}
+	// These are queues of work to do on a paper, or name it in passing.
+	copyNotApplicable = []string{"fts_stale", "reprocess_documents", "date_order_due", "copy_check_due", "attribute_moves",
+		"rule_offers.papers"}
+)
+
+// The lists are read by the test that holds them to the schema.
+var _ = [...][]string{copyTaken, copyStays, copyNotApplicable}
+
+// copyState is how a paper stands, for one reader, with the question of which of
+// two scans to keep.
+type copyState struct {
+	held  bool // it waits unfiled
+	asked bool // the reader is to see it as needing a look for the question
+	sees  bool // an open question hangs on it and the reader sees the other scan
+}
+
+// copyStates gives the state of those of the papers that wait or have a question
+// for p. The papers themselves are ones p sees.
+func copyStates(ctx context.Context, q db.Queryer, p authz.Principal, ids []int64) (map[int64]copyState, error) {
+	list, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	may, mayArgs := query.MayAnswer(p, "cp")
+	other, otherArgs := authz.Visible(p, "co", authz.Live)
+	const open = "SELECT 1 FROM copy_pairs cp WHERE cp.asks_id = d.id AND cp.state IN ('finding', 'open') AND cp.state = 'open' AND "
+	args := append(append(append([]any{}, mayArgs...), otherArgs...), string(list))
+	//nolint:gosec // may and other are built by query.MayAnswer and authz.Visible
+	rows, err := q.QueryContext(ctx, "SELECT d.id, "+query.Held("d")+", EXISTS ("+open+may+"), EXISTS ("+open+
+		"EXISTS (SELECT 1 FROM documents co WHERE co.id = IIF(cp.old_id = d.id, cp.new_id, cp.old_id) AND "+other+")) "+
+		"FROM documents d WHERE d.id IN (SELECT value FROM json_each(?))", args...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[int64]copyState{}
+	for rows.Next() {
+		var id int64
+		var c copyState
+		if err := rows.Scan(&id, &c.held, &c.asked, &c.sees); err != nil {
+			return nil, err
+		}
+		// Claude answers none, but is told of a paper it sees both scans of.
+		if p.ViaClaude {
+			c.asked = c.held && c.sees
+		}
+		if c.held || c.asked {
+			out[id] = c
+		}
+	}
+	return out, rows.Err()
+}
+
+// showCopies rewrites the rows of papers that wait, or have a question, to what
+// p is to see of them.
+func (s *Store) showCopies(ctx context.Context, p authz.Principal, rows []docRow) error {
+	ids := make([]int64, len(rows))
+	for i, r := range rows {
+		ids[i] = r.ID
+	}
+	states, err := copyStates(ctx, s.db.R, p, ids)
+	if err != nil {
+		return err
+	}
+	for i := range rows {
+		r := &rows[i]
+		c, ok := states[r.ID]
+		switch {
+		case !ok:
+		case c.asked:
+			r.under = r.Cause
+			r.Status, r.Cause, r.CanRetry, r.Retried, r.Queued, r.Step = statusNeeds, "copy", false, false, false, nil
+			if p.ViaClaude {
+				r.Reason = reasonCopyClaude
+			}
+		default:
+			// Exactly a paper waiting its turn: nothing here may tell of a question.
+			r.Status, r.Queued, r.Step = "processing", true, nil
+			r.Reason, r.Fix, r.Cause, r.CanRetry, r.Retried = "", "", "", false, false
+			r.Pages, r.textCut = 0, false
+			r.Waits = c.sees
+		}
+	}
+	return nil
+}
+
+// heldFrom reports whether the paper waits, and whether p sees the other scan of
+// a question about it.
+func heldFrom(ctx context.Context, q db.Queryer, p authz.Principal, doc int64) (held, sees bool, err error) {
+	states, err := copyStates(ctx, q, p, []int64{doc})
+	return states[doc].held, states[doc].sees, err
+}
+
+// CopyEntryVisible is the condition for a history entry (table alias h) that p
+// may be shown: any but an answer about a scan p may not see. Where the other
+// scan is gone for good, the answer stays for who sees every collection or gave it.
+func CopyEntryVisible(p authz.Principal, h string) (string, []any) {
+	live, liveArgs := authz.Visible(p, "co", authz.Live)
+	trash, trashArgs := authz.Visible(p, "co", authz.InTrash)
+	pair := h + ".new ->> '$.pair'"
+	args := append(append([]any{}, liveArgs...), trashArgs...)
+	gone := "1"
+	if !p.AllCollections {
+		gone = h + ".user_id = ?"
+		args = append(args, p.UserID)
+	}
+	return "(" + h + ".field <> '" + fieldCopy + "' OR EXISTS (SELECT 1 FROM copy_pairs cp JOIN documents co ON co.id = IIF(cp.old_id = " +
+		h + ".document_id, cp.new_id, cp.old_id) WHERE cp.id = " + pair + " AND (" + live + " OR " + trash + ")) OR " +
+		"NOT EXISTS (SELECT 1 FROM copy_pairs cp WHERE cp.id = " + pair + ") AND " + gone + ")", args
+}
+
+// secondCopy is the oldest open question about the paper, on either side of it,
+// that p may answer.
+func (s *Store) secondCopy(ctx context.Context, p authz.Principal, doc int64) (*api.SecondCopy, error) {
+	may, args := query.MayAnswer(p, "cp")
+	var old, neu int64
+	var out api.SecondCopy
+	//nolint:gosec // may is built by query.MayAnswer
+	err := s.db.R.QueryRowContext(ctx, `SELECT cp.old_id, cp.new_id, cp.asks_id, COALESCE(cp.look ->> '$.judged', 0)
+		FROM copy_pairs cp WHERE (cp.old_id = ? OR cp.new_id = ?) AND cp.state = 'open' AND `+may+`
+		AND NOT EXISTS (SELECT 1 FROM documents t WHERE t.id IN (cp.old_id, cp.new_id) AND t.trashed_at IS NOT NULL)
+		ORDER BY cp.created_at, cp.id LIMIT 1`, append([]any{doc, doc}, args...)...).Scan(&old, &neu, &out.Asks, &out.Judged)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	oldFiled, err := paperFiled(ctx, s.db.R, old)
+	if err != nil {
+		return nil, err
+	}
+	newFiled, err := paperFiled(ctx, s.db.R, neu)
+	out.Twice = oldFiled && newFiled
+	return &out, err
+}
+
+// paperFiled is copies.Filed of a paper that does not wait.
+func paperFiled(ctx context.Context, q db.Queryer, doc int64) (bool, error) {
+	var held bool
+	if err := q.QueryRowContext(ctx, "SELECT held FROM documents WHERE id = ?", doc).Scan(&held); err != nil || held {
+		return false, err
+	}
+	return copies.Filed(ctx, q, doc)
+}
+
+// copyQuestion is the question a review of the paper asks before its others, nil
+// when p is to be asked none.
+func (s *Store) copyQuestion(ctx context.Context, p authz.Principal, doc int64) (*api.CopyQuestion, error) {
+	pair, err := copies.Asked(ctx, s.db.R, p, doc)
+	if err != nil || pair == nil {
+		return nil, err
+	}
+	out := &api.CopyQuestion{ID: pair.ID}
+	if pair.Look != nil {
+		out.Look = *pair.Look
+	}
+	var titles [2]string
+	for i, side := range []struct {
+		id   int64
+		into *api.CopyScan
+	}{{pair.Old, &out.Old}, {pair.New, &out.New}} {
+		var mime string
+		var created int64
+		if err := s.db.R.QueryRowContext(ctx, "SELECT title, pages, mime, created_at FROM documents WHERE id = ?", side.id).
+			Scan(&titles[i], &side.into.Pages, &mime, &created); err != nil {
+			return nil, err
+		}
+		side.into.ID, side.into.AddedAt, side.into.Photo = side.id, stamp(created), strings.HasPrefix(mime, "image/")
+		if side.into.Filed, err = paperFiled(ctx, s.db.R, side.id); err != nil {
+			return nil, err
+		}
+	}
+	out.Twice = out.Old.Filed && out.New.Filed
+	switch {
+	case out.Old.Filed:
+		out.Title = titles[0]
+	case out.New.Filed || pair.Asks == pair.New:
+		out.Title = titles[1]
+	default:
+		out.Title = titles[0]
+	}
+	return out, nil
+}
+
+// copyPair is the row of a question.
+type copyPair struct {
+	id, old, neu, asks int64
+	state              string
+}
+
+// AnswerCopy answers which of two scans to keep: "new", "old" or "both". A scan
+// that is not kept goes to Trash, and the whole answer can be undone.
+func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, answer string) (api.CopyAnswerResponse, error) {
+	var out api.CopyAnswerResponse
+	err := s.db.Write(ctx, func(tx *sql.Tx) error {
+		out = api.CopyAnswerResponse{}
+		may, err := copies.MayAnswer(ctx, tx, p, pair)
+		if err != nil {
+			return err
+		}
+		if !may {
+			return ErrNotFound
+		}
+		if answer != "new" && answer != "old" && answer != "both" {
+			return invalid(`answer with "new", "old" or "both"`)
+		}
+		c := copyPair{id: pair}
+		var reading, trashed bool
+		if err := tx.QueryRowContext(ctx, `SELECT cp.old_id, cp.new_id, cp.asks_id, cp.state,
+			o.trashed_at IS NOT NULL OR n.trashed_at IS NOT NULL,
+			o.status = 'processing' OR n.status = 'processing'
+			FROM copy_pairs cp JOIN documents o ON o.id = cp.old_id JOIN documents n ON n.id = cp.new_id WHERE cp.id = ?`, pair).
+			Scan(&c.old, &c.neu, &c.asks, &c.state, &trashed, &reading); err != nil {
+			return err
+		}
+		switch {
+		case c.state != "open" || trashed:
+			return refusedCopyGone
+		case answer == "new" && reading:
+			return refusedCopyReading
+		}
+		out, err = s.newEditor(ctx, tx, p, "").answerCopy(c, answer)
+		return err
+	})
+	if err != nil {
+		return api.CopyAnswerResponse{}, err
+	}
+	s.wake()
+	return out, nil
+}
+
+func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, error) {
+	var none api.CopyAnswerResponse
+	kept, dropped := c.asks, int64(0)
+	switch answer {
+	case "new":
+		kept, dropped = c.neu, c.old
+	case "old":
+		kept, dropped = c.old, c.neu
+	}
+	undo := copyUndo{Dropped: dropped}
+	now := time.Unix(e.now, 0)
+
+	// Every paper the answer can move: the two, and those that wait for the dropped one.
+	touched := map[int64]bool{c.old: true, c.neu: true}
+	if dropped != 0 {
+		rows, err := e.tx.QueryContext(e.ctx, `SELECT id, state, asks_id FROM copy_pairs
+			WHERE state IN ('finding', 'open') AND id <> ? AND (old_id = ? OR new_id = ?)`, c.id, dropped, dropped)
+		if err != nil {
+			return none, err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var g gonePair
+			var asks int64
+			if err := rows.Scan(&g.ID, &g.State, &asks); err != nil {
+				return none, err
+			}
+			undo.Pairs, touched[asks] = append(undo.Pairs, g), true
+		}
+		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+			return none, err
+		}
+	}
+	docs := map[int64]*copyDoc{}
+	for _, id := range slices.Sorted(maps.Keys(touched)) {
+		before, err := e.paperState(id)
+		if err != nil {
+			return none, err
+		}
+		docs[id] = &copyDoc{Doc: id, Before: before}
+	}
+
+	var err error
+	switch answer {
+	case "new":
+		err = e.takeOver(c.old, c.neu, docs[c.neu])
+	case "old":
+		err = e.carryOver(c.neu, c.old, docs[c.old])
+	}
+	if err != nil {
+		return none, err
+	}
+
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", answer, e.now, c.id); err != nil {
+		return none, err
+	}
+	if dropped != 0 {
+		if err := e.toTrash(dropped); err != nil {
+			return none, err
+		}
+		if err := copies.Left(e.ctx, e.tx, dropped, now); err != nil {
+			return none, err
+		}
+	}
+	if err := copies.Release(e.ctx, e.tx, kept, now); err != nil {
+		return none, err
+	}
+
+	for _, id := range slices.Sorted(maps.Keys(docs)) {
+		d := docs[id]
+		after, err := e.paperState(id)
+		if err != nil {
+			return none, err
+		}
+		d.After, d.Released = after, d.Before.Held && !after.Held && after.Status == "processing"
+		undo.Docs = append(undo.Docs, *d)
+	}
+
+	entry := int64(0)
+	for _, id := range []int64{c.old, c.neu} {
+		side := "old"
+		if id == c.neu {
+			side = "new"
+		}
+		if err := e.logMarked(id, fieldCopy, nil, marshal(copyNote{Pair: c.id, Answer: answer, This: side}).String, sql.NullBool{}); err != nil {
+			return none, err
+		}
+		logged := e.wrote[len(e.wrote)-1]
+		undo.Entries = append(undo.Entries, logged)
+		if id == kept {
+			entry = logged
+		}
+	}
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET undo = ? WHERE id = ?", marshal(undo).String, c.id); err != nil {
+		return none, err
+	}
+	out := api.CopyAnswerResponse{Entry: entry, Kept: kept, Dropped: dropped}
+	if dropped != 0 {
+		out.GoesAt = stamp(now.Add(limits.TrashRetention).Unix())
+	}
+	return out, nil
+}
+
+// copyFields are the history fields of everything a person or the AI files on a paper.
+func (e *editor) copyFields() ([]string, error) {
+	set, err := e.attrs()
+	if err != nil {
+		return nil, err
+	}
+	out := []string{"title", "date", "sender", "type", "person", "tags", "note", "collection"}
+	for _, a := range set {
+		if added(a) {
+			out = append(out, attributes.HistoryField(a.Key))
+		}
+	}
+	return out, nil
+}
+
+// value is what the paper holds in a field, as history records it.
+func (e *editor) value(doc int64, field string) (sql.NullString, error) {
+	v, err := e.held(doc, field)
+	s, ok := v.(string)
+	return sql.NullString{String: s, Valid: ok}, err
+}
+
+func filled(v sql.NullString) bool {
+	return v.Valid && v.String != `""` && v.String != `[]` && v.String != "null"
+}
+
+// takeOver files on the new scan what is filed on the old one. A field a person
+// set on the new one stays, tags are joined and both notes are kept.
+func (e *editor) takeOver(old, neu int64, rec *copyDoc) error {
+	filed, err := paperFiled(e.ctx, e.tx, old)
+	if err != nil {
+		return err
+	}
+	d, err := e.load(neu, authz.Live)
+	if err != nil {
+		return err
+	}
+	fields, err := e.copyFields()
+	if err != nil {
+		return err
+	}
+	kept := map[string]bool{} // fields a person had set on the new one
+	for _, field := range fields {
+		mine, err := e.marked(neu, field)
+		if err != nil {
+			return err
+		}
+		theirs, err := e.marked(old, field)
+		if err != nil {
+			return err
+		}
+		was, err := e.value(neu, field)
+		if err != nil {
+			return err
+		}
+		from, err := e.value(old, field)
+		if err != nil {
+			return err
+		}
+		mark, take := mine, false
+		switch {
+		case mine:
+			kept[field] = true
+		case filled(from) && (filed || theirs):
+			mark, take = theirs, true
+		case !filled(from) && !filled(was) && theirs:
+			mark = true
+		}
+		switch {
+		case take:
+			err = e.copyValue(d, old, field)
+		case mine && field == "tags":
+			err = e.joinTags(d, old)
+		case mine && field == "note":
+			err = e.joinNotes(d, old)
+		}
+		if err != nil {
+			return err
+		}
+		if err := e.mark(d, field, mark); err != nil {
+			return err
+		}
+		became, err := e.value(neu, field)
+		if err != nil {
+			return err
+		}
+		if was != became || mine != mark {
+			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
+		}
+	}
+	if filed {
+		if rec.Extra, err = e.extras(neu); err != nil {
+			return err
+		}
+		from, err := e.extras(old)
+		if err != nil {
+			return err
+		}
+		if err := e.setExtras(neu, *from); err != nil {
+			return err
+		}
+		if err := e.takeStatus(old, neu, kept); err != nil {
+			return err
+		}
+	}
+	if err := e.finish(d); err != nil || !filed {
+		return err
+	}
+	var indexed bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM embeddings WHERE document_id = ?)", neu).Scan(&indexed); err != nil || indexed {
+		return err
+	}
+	_, err = jobs.NewQueue(nil).Enqueue(e.ctx, e.tx, neu, embedKind, nil)
+	return err
+}
+
+// copyValue puts the old paper's value of a field on d.
+func (e *editor) copyValue(d *docState, old int64, field string) error {
+	switch field {
+	case "title", "date", "sender", "type", "note":
+		col := specs[field].col
+		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET "+col+" = (SELECT "+col+" FROM documents WHERE id = ?) WHERE id = ?", old, d.id) //nolint:gosec // columns come from a fixed map
+		return err
+	case "collection":
+		_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET (collection_id, awaiting_rules) =
+			(SELECT collection_id, awaiting_rules FROM documents WHERE id = ?) WHERE id = ?`, old, d.id)
+		return err
+	case "tags", "person":
+		list, err := e.list(ListFields[field], old)
+		if err != nil {
+			return err
+		}
+		return e.setList(d, ListFields[field], list)
+	}
+	a, _, err := e.attr(field)
+	if err != nil {
+		return err
+	}
+	for _, q := range []struct{ table, columns string }{
+		{"document_values", "attribute_id, value_id, one, printed"},
+		{"document_details", "attribute_id, text, amount, currency"},
+	} {
+		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM "+q.table+" WHERE document_id = ? AND attribute_id = ?", d.id, a.ID); err != nil { //nolint:gosec // fixed names
+			return err
+		}
+		if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO "+q.table+" (document_id, "+q.columns+") SELECT ?, "+q.columns+" FROM "+q.table+ //nolint:gosec // fixed names
+			" WHERE document_id = ? AND attribute_id = ?", d.id, old, a.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mark sets whether a person set the field on d; finish saves the built-in ones.
+func (e *editor) mark(d *docState, field string, set bool) error {
+	a, ok, err := e.attr(field)
+	if err != nil {
+		return err
+	}
+	if ok && added(a) {
+		return e.hand(d.id, a.ID, set)
+	}
+	if set {
+		d.bits |= markOf(field)
+	} else {
+		d.bits &^= markOf(field)
+	}
+	return nil
+}
+
+// joinTags adds the other paper's tags to those of d.
+func (e *editor) joinTags(d *docState, other int64) error {
+	l := ListFields["tags"]
+	list, err := e.list(l, d.id)
+	if err != nil {
+		return err
+	}
+	more, err := e.list(l, other)
+	if err != nil {
+		return err
+	}
+	for _, t := range more {
+		if !slices.ContainsFunc(list, func(x nameRef) bool { return x.ID == t.ID }) {
+			list = append(list, t)
+		}
+	}
+	return e.setList(d, l, list)
+}
+
+// joinNotes puts the note of d after the old paper's, cutting neither.
+func (e *editor) joinNotes(d *docState, old int64) error {
+	var first, second string
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT o.note, n.note FROM documents o, documents n WHERE o.id = ? AND n.id = ?", old, d.id).
+		Scan(&first, &second); err != nil {
+		return err
+	}
+	return e.setColumn(d, "note", appended(first, second))
+}
+
+func appended(first, second string) string {
+	switch {
+	case first == "" || first == second:
+		return second
+	case second == "":
+		return first
+	}
+	return first + "\n\n" + second
+}
+
+// carryOver adds to the old scan, which is kept, the note and tags a person had
+// put on the new one.
+func (e *editor) carryOver(neu, old int64, rec *copyDoc) error {
+	d, err := e.load(old, authz.Live)
+	if err != nil {
+		return err
+	}
+	changed := false
+	for _, field := range []string{"tags", "note"} {
+		theirs, err := e.marked(neu, field)
+		if err != nil {
+			return err
+		}
+		if !theirs {
+			continue
+		}
+		mine, err := e.marked(old, field)
+		if err != nil {
+			return err
+		}
+		was, err := e.value(old, field)
+		if err != nil {
+			return err
+		}
+		if field == "tags" {
+			err = e.joinTags(d, neu)
+		} else {
+			var first, second string
+			err = e.tx.QueryRowContext(e.ctx, "SELECT o.note, n.note FROM documents o, documents n WHERE o.id = ? AND n.id = ?", old, neu).Scan(&first, &second)
+			if err == nil && second != "" {
+				err = e.setColumn(d, "note", appended(first, second))
+			}
+		}
+		if err != nil {
+			return err
+		}
+		became, err := e.value(old, field)
+		if err != nil {
+			return err
+		}
+		if was == became {
+			continue
+		}
+		if err := e.mark(d, field, true); err != nil {
+			return err
+		}
+		changed = true
+		rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
+	}
+	if !changed {
+		return nil
+	}
+	return e.finish(d)
+}
+
+// takeStatus files the new scan as the old one was filed: ready, or waiting on
+// the same open question, unless a person answered that on the new one.
+func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
+	was, err := e.paperState(old)
+	if err != nil {
+		return err
+	}
+	asks := was.Status == "needs_look" && (was.Doubt || (was.Step == "date" || was.Step == "sender" || was.Step == "collection") && !kept[was.Step])
+	to := paperState{Status: "ready"}
+	if asks {
+		to = paperState{Status: was.Status, Step: was.Step, Reason: was.Reason, Doubts: was.Doubts, Doubt: was.Doubt}
+	}
+	if err := e.setPaperState(neu, to); err != nil {
+		return err
+	}
+	_, err = e.tx.ExecContext(e.ctx, "DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind IN ('extract', 'ocr', 'classify')", neu)
+	return err
+}
+
+// paperState is the status a paper has, apart from what is filed on it.
+type paperState struct {
+	Status  string `json:"status"`
+	Step    string `json:"step"`
+	Reason  string `json:"reason"`
+	Doubts  string `json:"doubts"`
+	Doubt   bool   `json:"doubt"`
+	Blocked int    `json:"blocked"`
+	Held    bool   `json:"held"`
+}
+
+func (e *editor) paperState(doc int64) (paperState, error) {
+	var s paperState
+	err := e.tx.QueryRowContext(e.ctx, "SELECT status, step, reason, doubts, doubt, ai_blocked, held FROM documents WHERE id = ?", doc).
+		Scan(&s.Status, &s.Step, &s.Reason, &s.Doubts, &s.Doubt, &s.Blocked, &s.Held)
+	return s, err
+}
+
+func (e *editor) setPaperState(doc int64, s paperState) error {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = ?, step = ?, reason = ?, doubts = ?, ai_blocked = ?, held = ?, updated_at = ? WHERE id = ?",
+		s.Status, s.Step, s.Reason, s.Doubts, s.Blocked, s.Held, e.now, doc); err != nil {
+		return err
+	}
+	// Set on its own: the change of status above would clear it.
+	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", s.Doubt, doc)
+	return err
+}
+
+// copyExtras is what a paper has pending about its added attributes.
+type copyExtras struct {
+	Fills    [][3]int64   `json:"fills,omitempty"` // attribute, tries, after
+	Question *keptOpening `json:"question,omitempty"`
+}
+
+type keptOpening struct {
+	Step   string `json:"step"`
+	Reason string `json:"reason"`
+	Doubts string `json:"doubts"`
+	Doubt  bool   `json:"doubt"`
+	At     int64  `json:"at"`
+}
+
+func (e *editor) extras(doc int64) (*copyExtras, error) {
+	out := &copyExtras{}
+	rows, err := e.tx.QueryContext(e.ctx, "SELECT attribute_id, tries, after FROM attribute_fills WHERE document_id = ?", doc)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var f [3]int64
+		if err := rows.Scan(&f[0], &f[1], &f[2]); err != nil {
+			return nil, err
+		}
+		out.Fills = append(out.Fills, f)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	var q keptOpening
+	err = e.tx.QueryRowContext(e.ctx, "SELECT step, reason, doubts, doubt, held_at FROM held_questions WHERE document_id = ?", doc).
+		Scan(&q.Step, &q.Reason, &q.Doubts, &q.Doubt, &q.At)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return out, nil
+	case err != nil:
+		return nil, err
+	}
+	out.Question = &q
+	return out, nil
+}
+
+func (e *editor) setExtras(doc int64, x copyExtras) error {
+	for _, q := range []string{"DELETE FROM attribute_fills", "DELETE FROM held_questions"} {
+		if _, err := e.tx.ExecContext(e.ctx, q+" WHERE document_id = ?", doc); err != nil {
+			return err
+		}
+	}
+	for _, f := range x.Fills {
+		if _, err := e.tx.ExecContext(e.ctx, "INSERT INTO attribute_fills (attribute_id, document_id, tries, after) VALUES (?, ?, ?, ?)", f[0], doc, f[1], f[2]); err != nil {
+			return err
+		}
+	}
+	if q := x.Question; q != nil {
+		_, err := e.tx.ExecContext(e.ctx, "INSERT INTO held_questions (document_id, step, reason, doubts, doubt, held_at) VALUES (?, ?, ?, ?, ?, ?)",
+			doc, q.Step, q.Reason, q.Doubts, q.Doubt, q.At)
+		return err
+	}
+	return nil
+}
+
+// raw is a history value as the undo of an answer holds it.
+func raw(v sql.NullString) json.RawMessage {
+	if !v.Valid {
+		return nil
+	}
+	return json.RawMessage(v.String)
+}
+
+// mayAnswerAny reports whether p has what answering takes, whatever the pair.
+func mayAnswerAny(p authz.Principal) bool {
+	return !p.ViaClaude && p.Has(authz.View|authz.Edit|authz.Trash)
+}

@@ -36,6 +36,16 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 		if err != nil {
 			return err
 		}
+		held, sees, err := heldFrom(ctx, tx, p, id)
+		if err != nil {
+			return err
+		}
+		if held {
+			if sees {
+				return invalid("Choose in Archive which scan to keep")
+			}
+			return invalid("this document does not need a look")
+		}
 		// Recorded as having none, or the next reading would ask for the date again.
 		if d.status == "needs_look" && d.step == "date" && !d.date.Valid && !d.awaiting {
 			if err := e.markReady(id); err != nil {
@@ -57,6 +67,11 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 // confirm settles d, loaded live in e's transaction.
 func (s *Store) confirm(e *editor, d *docState) error {
 	id := d.id
+	// Only an answer files a paper that waits for one.
+	var held bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT held FROM documents WHERE id = ?", id).Scan(&held); err != nil || held {
+		return err
+	}
 	if d.status != "needs_look" {
 		return invalid("this document does not need a look")
 	}

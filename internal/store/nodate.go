@@ -150,7 +150,7 @@ func (e *editor) askDate(doc, hid int64, n noDateNote) error {
 	if len(doubts) > 0 {
 		stored = marshal(doubts).String
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = 'date', reason = ?, doubts = ?, doubt = 0 WHERE id = ?",
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = 'date', reason = ?, doubts = ?, doubt = 0 WHERE id = ? AND held = 0",
 		cmp.Or(reason, classify.DateMissing), stored, doc); err != nil {
 		return err
 	}
@@ -187,6 +187,13 @@ func (e *editor) unaskDate(doc, hid int64) (bool, error) {
 // settleDate ends the wait of d for its date. What it waited for before Undo put
 // that question comes back, unless it was answered since.
 func (e *editor) settleDate(d *docState) error {
+	var held bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT held FROM documents WHERE id = ?", d.id).Scan(&held); err != nil {
+		return err
+	}
+	if held {
+		return invalid("this document is not waiting on a date")
+	}
 	var hid int64
 	var raw string
 	err := e.tx.QueryRowContext(e.ctx, `SELECT h.id, h.new ->> '$.was' FROM history h WHERE h.document_id = ? AND h.field = 'date'

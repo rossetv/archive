@@ -86,6 +86,7 @@ type docRow struct {
 	waiting   bool
 	textCut   bool
 	key       string
+	under     string // the cause a paper with a question of two scans has of its own
 }
 
 func ref(id sql.NullInt64, name sql.NullString) *api.Ref {

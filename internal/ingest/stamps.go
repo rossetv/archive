@@ -11,6 +11,10 @@ import (
 	"github.com/rossetv/archive/internal/stamps"
 )
 
+// hashing is held by whoever hashes a file: a small one can be built to take
+// hundreds of megabytes of memory, which many at once would use up.
+var hashing = make(chan struct{}, 1)
+
 // FillStamps gives every stored PDF without a current second hash one, oldest
 // first. What a stop or a file that cannot be read leaves is done at the next call.
 func (s *Service) FillStamps(ctx context.Context) {
@@ -46,7 +50,7 @@ func (s *Service) fillStamps(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		sum := s.stamp(d.sha)
+		sum := s.stamp(ctx, d.sha)
 		if sum == "" {
 			continue
 		}
@@ -58,8 +62,19 @@ func (s *Service) fillStamps(ctx context.Context) error {
 }
 
 // stamp is the second hash of a stored PDF, stamps.None where it can have none,
-// or empty where the file could not be read, so that a later start tries again.
-func (s *Service) stamp(sha string) string {
+// or empty where the file could not be read or ctx ended while others were
+// hashed, so that a later start tries again.
+func (s *Service) stamp(ctx context.Context, sha string) string {
+	select {
+	case hashing <- struct{}{}:
+	default:
+		select {
+		case hashing <- struct{}{}:
+		case <-ctx.Done():
+			return ""
+		}
+	}
+	defer func() { <-hashing }()
 	sum, err := s.readStamp(sha)
 	if err == nil {
 		return sum

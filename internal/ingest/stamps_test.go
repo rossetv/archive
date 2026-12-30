@@ -10,7 +10,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
@@ -272,6 +274,80 @@ func TestAFileThatCannotBeReadIsTriedAgain(t *testing.T) {
 		if got != hashOf(t, b) {
 			t.Errorf("%s: %q once it can be read", name, got)
 		}
+	}
+}
+
+// Not parallel, nor is the next: they hold up every other hash.
+func TestASenderThatLeavesWhileOthersAreHashedHasItsPaperFiled(t *testing.T) {
+	s, d := setup(t)
+	b := download(1, "Due 1 March")
+	sum := sha256.Sum256(b)
+	path, err := s.Files.Path(hex.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, leave := context.WithCancel(context.Background())
+	defer leave()
+	hashing <- struct{}{}
+	free := sync.OnceFunc(func() { <-hashing })
+	defer free()
+	filed := make(chan error, 1)
+	go func() {
+		_, err := s.Ingest(ctx, principal(1, 1), up("statement.pdf", b))
+		filed <- err
+	}()
+	for { // until the file is in: before that, leaving stops the upload
+		if _, err := os.Stat(path); err == nil {
+			break
+		}
+		select {
+		case err := <-filed:
+			t.Fatalf("done before its turn: %v", err)
+		case <-time.After(time.Millisecond):
+		}
+	}
+	leave()
+	if err := ended(t, filed); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, d, `SELECT count(*) FROM documents WHERE stamp_sha IS NULL`); n != 1 {
+		t.Error("not filed as a paper whose hash is not known yet")
+	}
+	free()
+	s.FillStamps(context.Background())
+	if n := count(t, d, `SELECT count(*) FROM documents WHERE stamp_sha = '`+hashOf(t, b)+`'`); n != 1 {
+		t.Error("the hash is not filled in later")
+	}
+}
+
+func TestFillStampsWaitsItsTurnAndNoLongerThanItsContext(t *testing.T) {
+	s, d := setup(t)
+	ingest(t, s, principal(1, 1), download(1, "Due 1 March"))
+	exec(t, d, `UPDATE documents SET stamp_sha = NULL`)
+	hashing <- struct{}{}
+	defer func() { <-hashing }()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	filled := make(chan error, 1)
+	go func() {
+		s.FillStamps(ctx)
+		filled <- nil
+	}()
+	_ = ended(t, filled)
+	if n := count(t, d, `SELECT count(*) FROM documents WHERE stamp_sha IS NULL`); n != 1 {
+		t.Error("something was stored")
+	}
+}
+
+// ended waits for what must not wait for its turn any more.
+func ended(t *testing.T, done <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(30 * time.Second):
+		t.Fatal("still waiting")
+		return nil
 	}
 }
 

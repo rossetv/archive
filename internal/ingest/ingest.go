@@ -149,7 +149,7 @@ func (s *Service) Ingest(ctx context.Context, p authz.Principal, in Input) (Resu
 		return Result{}, err
 	}
 	// A sender that goes away once the file is in must not leave it without its document.
-	res, err := s.record(context.WithoutCancel(ctx), p, in, mime, sha, size)
+	res, err := s.record(ctx, p, in, mime, sha, size)
 	if errors.Is(err, context.DeadlineExceeded) {
 		return Result{}, fmt.Errorf("ingest: the database was too busy: %w", err)
 	}
@@ -178,8 +178,10 @@ func compare(head []byte, in Input) error {
 	return nil
 }
 
-// record makes the document of a stored file.
-func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime, sha string, size int64) (res Result, err error) {
+// record makes the document of a stored file. The end of sender only ends the
+// wait for the second hash.
+func (s *Service) record(sender context.Context, p authz.Principal, in Input, mime, sha string, size int64) (res Result, err error) {
+	ctx := context.WithoutCancel(sender)
 	// Recorded before the row, so that a failure or a stop in between leaves a file the clean-up knows.
 	if err := MarkCleanable(ctx, s.DB, sha); err != nil {
 		return Result{}, err
@@ -188,7 +190,7 @@ func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime,
 	// Read before the writer is taken, so that a large file holds nobody up.
 	var stamp string
 	if mime == "application/pdf" {
-		stamp = s.stamp(sha)
+		stamp = s.stamp(sender, sha)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

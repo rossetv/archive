@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/query"
 )
 
 // Job is a claimed unit of work.
@@ -212,11 +213,14 @@ func (q *Queue) Recover(ctx context.Context) error {
 }
 
 // PruneDone deletes done jobs older than the given age, and failed ones older
-// than thirty days, and returns how many.
+// than thirty days, and returns how many. Those of a paper that waits for a
+// person stay, however long it waits: what they hold is carried on when it is filed.
 func (q *Queue) PruneDone(ctx context.Context, olderThan time.Duration) (int64, error) {
 	var n int64
 	err := q.db.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE (state = 'done' AND updated_at < ?) OR (state = 'failed' AND updated_at < ?)`,
+		//nolint:gosec // the predicate is query.Held
+		res, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE ((state = 'done' AND updated_at < ?) OR (state = 'failed' AND updated_at < ?))
+			AND document_id NOT IN (SELECT d.id FROM documents d WHERE `+query.Held("d")+`)`,
 			q.now().Add(-olderThan).Unix(), q.now().Add(-failedRetention).Unix())
 		if err == nil {
 			n, err = res.RowsAffected()

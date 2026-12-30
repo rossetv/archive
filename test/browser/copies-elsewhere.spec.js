@@ -1,0 +1,196 @@
+// What the Library, a paper's own page and the upload tray show of a possible second scan (the stand-in's -copies).
+const { test, expect } = require('./support/fixtures');
+const { bar } = require('./support/pile');
+const { ready } = require('./support/helpers');
+const { ASKS, asks, button, toast, writes } = require('./support/copies');
+
+test.use({ standinFlags: ['-copies'] });
+test.describe.configure({ mode: 'parallel' });
+
+const WAITS = 'Waiting for someone else to answer a question about it';
+
+const papers = async (page, query = '') => (await (await page.request.get(`/api/documents?limit=200${query}`)).json()).documents;
+const idOf = async (page, file) => {
+  const doc = (await papers(page, '&sort=added')).find((d) => d.file === file);
+  expect(doc, file).toBeTruthy();
+  return doc.id;
+};
+const notice = (page) => page.locator('.callout');
+
+// The notice of a paper's own page: on a phone it is behind the line on the tabs.
+async function openNotice(page, isMobile) {
+  if (isMobile) await page.getByRole('button', { name: 'Second copy Open' }).click();
+  await expect(notice(page)).toContainText('Second copy.');
+}
+
+async function seeBoth(page) {
+  await ready(page);
+  await button(page, 'See both').click();
+  await asks(page);
+  // A press that comes as the question does is not taken, so it has to have arrived.
+  await expect(page.locator('.dk-grown .rv-pair')).toBeVisible();
+  await ready(page);
+}
+
+async function onPaper(page, id, isMobile) {
+  await page.goto(`/#/doc/${id}`);
+  await openNotice(page, isMobile);
+}
+
+test('the note in the Library only leads to the question', async ({ page }) => {
+  await page.goto('/#/library');
+  const note = page.locator('.l-note-paper');
+  await expect(note.locator('.l-note-q')).toHaveText('Is this a second copy?');
+  await expect(note.locator('.l-note-why')).toHaveText('You already have this paper.');
+  // Nothing else to press on it: no "Looks right", nothing that keeps or drops a scan.
+  await expect(note.locator('.l-note-opts button')).toHaveText(['See both']);
+  const sent = writes(page);
+  await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+  await seeBoth(page);
+  await expect(bar(page)).toContainText('Window guarantee');
+  expect(sent).toEqual([]);
+});
+
+test('the note in the Library can be put off, and the next paper behind it comes', async ({ page }) => {
+  await page.goto('/#/library');
+  const note = page.locator('.l-note-paper');
+  await expect(page.getByRole('link', { name: 'Look at window-scan.pdf' })).toBeVisible();
+  await expect(page.locator('.l-note[aria-busy]')).toHaveCount(0);
+  await ready(page);
+  await note.getByRole('button', { name: 'Not now' }).click();
+  await expect(page.getByRole('link', { name: 'Look at back-door-scan.pdf' })).toBeVisible();
+});
+
+// No filed pair of the stand-in has a question of its own besides, so one is put on the answers read.
+for (const [file, which] of [['gutter-scan.pdf', 'the newer'], ['gutter-first-scan.pdf', 'the older']]) {
+  test(`${which} scan with a date to ask for as well asks neither on its page`, async ({ page, isMobile }) => {
+    await page.goto('/#/library');
+    const id = await idOf(page, file);
+    const changed = (change) => async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: change(await response.json()) });
+    };
+    await page.route(`**/api/documents/${id}`, changed((doc) => ({ ...doc, status: 'needs', cause: 'date', fix: 'date', date: '' })));
+    await page.route(`**/api/documents/${id}/review`, changed((review) => ({ ...review, doubts: [{ field: 'date', why: 'No date was found.', others: [] }] })));
+    await onPaper(page, id, isMobile);
+    await expect(notice(page).getByRole('button')).toHaveText(['See both']);
+    await expect(page.getByRole('textbox', { name: /date/i })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^(Looks right|Keep it as it is|No copy|It has no date|Set date)$/ })).toHaveCount(0);
+  });
+}
+
+test('the note beside the large paper is the same', async ({ page }) => {
+  await page.goto('/#/library');
+  await page.getByRole('link', { name: 'Look at window-scan.pdf' }).click();
+  const note = page.getByRole('dialog').locator('.l-note-paper');
+  await expect(note.locator('.l-note-opts button')).toHaveText(['See both']);
+  await expect(note).toContainText('Is this a second copy?');
+});
+
+for (const [file, which] of [['gutter-scan.pdf', 'the newer'], ['gutter-first-scan.pdf', 'the older']]) {
+  test(`${which} of two filed scans says so and leads to the question`, async ({ page, isMobile }) => {
+    await page.goto('/#/library');
+    await onPaper(page, await idOf(page, file), isMobile);
+    await expect(notice(page)).toContainText('You have this paper twice.');
+    await expect(notice(page).getByRole('button')).toHaveText(['See both']);
+    const sent = writes(page);
+    await seeBoth(page);
+    await expect(bar(page)).toContainText('Gutter guarantee');
+    expect(sent).toEqual([]);
+  });
+}
+
+test('a paper that waits to be filed offers nothing but to see both', async ({ page, isMobile }) => {
+  await page.goto('/#/library');
+  await onPaper(page, await idOf(page, 'window-scan.pdf'), isMobile);
+  // Neither "Looks right", "Keep it as it is" nor a question of its own.
+  await expect(page.getByRole('button', { name: /^(Looks right|Keep it as it is|Save answers|Review)$/ })).toHaveCount(0);
+  await expect(notice(page).getByRole('button')).toHaveText(['See both']);
+});
+
+test('where a number differs the page says so in the question’s words', async ({ page, isMobile }) => {
+  await page.goto('/#/library');
+  await onPaper(page, await idOf(page, 'skylight-scan.pdf'), isMobile);
+  await expect(notice(page)).toContainText('The two look alike, but a number differs, so Archive suggests both.');
+});
+
+test('an answer is taken back from the paper’s history, and both pages say so', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'the history of a phone is in a sheet, the same list');
+  await page.goto('/#/library');
+  const [kept, dropped] = [await idOf(page, 'window-scan.pdf'), await idOf(page, 'window-first-scan.pdf')];
+  await onPaper(page, dropped, isMobile);
+  await seeBoth(page);
+  await button(bar(page), 'Keep the new scan').click();
+  await expect(toast(page)).toContainText('New scan kept');
+
+  await page.goto(`/#/doc/${kept}`);
+  await page.getByRole('button', { name: 'History' }).click();
+  await expect(notice(page)).toHaveCount(0);
+  await page.locator('.history .ev', { hasText: 'Kept this scan instead of the old one' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(notice(page)).toContainText('Second copy.');
+  await expect(page.locator('.history .ev.undone', { hasText: 'Kept this scan' })).toBeVisible();
+
+  await onPaper(page, dropped, isMobile);
+  await expect(page.getByRole('link', { name: 'Library' }).first()).toBeVisible();
+  await seeBoth(page);
+});
+
+test.describe('somebody who may see both scans and not answer', () => {
+  test.use({ user: 'robin' });
+
+  test('is told that a paper waits for someone else, and no more', async ({ page }) => {
+    await page.goto('/#/library');
+    await page.goto(`/#/doc/${await idOf(page, 'window-scan.pdf')}`);
+    await expect(notice(page)).toHaveText(`${WAITS}. You can leave this page.`);
+    await expect(page.getByText(ASKS)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'See both' })).toHaveCount(0);
+  });
+
+  test('sees the lists count it apart from those waiting their turn', async ({ page }) => {
+    await page.goto('/#/library');
+    await expect(page.locator('.l-add-cap')).toContainText('waiting for someone else');
+    await expect(page.locator('.l-add-cap')).toContainText('1 waiting its turn');
+    await page.goto('/#/library?sort=added');
+    const card = (file) => page.locator('.l-card', { hasText: file });
+    await expect(card('window-scan.pdf')).toContainText(WAITS);
+    await expect(card('roof-scan.pdf')).toContainText('Waiting its turn');
+    await expect(card('roof-scan.pdf')).not.toContainText('someone else');
+  });
+
+  test('is told so in the tray', async ({ page }) => {
+    await page.goto('/#/activity');
+    const id = await idOf(page, 'window-scan.pdf');
+    const person = (await (await page.request.get('/api/me')).json()).user.id;
+    // What a reload leaves of an upload that was still being read.
+    await page.evaluate((kept) => sessionStorage.setItem('archive-tray', JSON.stringify(kept)),
+      { person, rows: [{ id, name: 'window-scan.pdf', state: 'read' }] });
+    await page.reload();
+    await expect(page.locator('.tray')).toContainText('window-scan.pdf is waiting for someone else to answer a question about it');
+  });
+});
+
+for (const who of ['sam', 'robin']) {
+  test.describe(`${who}, who may not see the older scan`, () => {
+    test.use({ user: who });
+
+    test('sees the newer one as any paper waiting its turn', async ({ page }) => {
+      await page.goto('/#/library');
+      await page.goto(`/#/doc/${await idOf(page, 'roof-scan.pdf')}`);
+      await expect(notice(page)).toHaveText('Waiting its turn. You can leave this page.');
+      await expect(page.locator('body')).not.toContainText(/someone else|second copy|roof-first/i);
+    });
+  });
+}
+
+test.describe('two filed scans', () => {
+  test.use({ user: 'robin' });
+
+  test('say nothing to somebody who may not answer', async ({ page }) => {
+    await page.goto('/#/library');
+    for (const file of ['gutter-scan.pdf', 'gutter-first-scan.pdf']) {
+      await page.goto(`/#/doc/${await idOf(page, file)}`);
+      await expect(page.getByRole('heading', { name: 'Gutter guarantee' })).toBeVisible();
+      await expect(notice(page)).toHaveCount(0);
+    }
+  });
+});

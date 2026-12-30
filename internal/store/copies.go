@@ -339,11 +339,12 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 
 	var err error
 	filed := false // the kept scan took over what was filed on the other
+	left := false  // a note or tag a person typed stays on the dropped one
 	switch answer {
 	case "new":
-		filed, err = e.takeOver(c.old, c.neu, docs[c.neu])
+		filed, left, err = e.takeOver(c.old, c.neu, docs[c.neu])
 	case "old":
-		err = e.carryOver(c.neu, c.old, docs[c.old])
+		left, err = e.carryOver(c.neu, c.old, docs[c.old])
 	}
 	if err != nil {
 		return none, err
@@ -392,7 +393,7 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET undo = ? WHERE id = ?", marshal(undo).String, c.id); err != nil {
 		return none, err
 	}
-	out := api.CopyAnswerResponse{Entry: entry, Kept: kept, Dropped: dropped}
+	out := api.CopyAnswerResponse{Entry: entry, Kept: kept, Dropped: dropped, Left: left}
 	if dropped != 0 {
 		out.GoesAt = stamp(now.Add(limits.TrashRetention).Unix())
 	}
@@ -429,36 +430,58 @@ func filled(v sql.NullString) bool {
 // takeOver files on the new scan what is filed on the old one, and reports
 // whether that one was filed. A field a person set on the new one stays, tags are
 // joined and both notes are kept.
-func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) {
+//
+// The new one goes to the old one's collection only if the old one was filed, or
+// a person chose it. Else it stays where it is, and takes what a person set on the
+// old one only if nobody would read that who could not. left says that a note or
+// tag of theirs then stayed behind.
+func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed, left bool, err error) {
 	filed, err = paperFiled(e.ctx, e.tx, old)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	d, err := e.load(neu, authz.Live)
+	chosen, err := e.marked(old, "collection")
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
 	fields, err := e.copyFields()
 	if err != nil {
-		return false, err
+		return false, false, err
+	}
+	if !filed && !chosen {
+		if all, err := copies.SeenWith(e.ctx, e.tx, neu, old); err != nil {
+			return false, false, err
+		} else if !all {
+			left, err = e.typed(old, neu, "tags", "note")
+			return false, left, err
+		}
+		fields = slices.DeleteFunc(fields, func(f string) bool { return f == "collection" })
+	}
+	return filed, false, e.takeFields(old, neu, rec, fields, filed)
+}
+
+func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed bool) error {
+	d, err := e.load(neu, authz.Live)
+	if err != nil {
+		return err
 	}
 	kept := map[string]bool{} // fields a person had set on the new one
 	for _, field := range fields {
 		mine, err := e.marked(neu, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		theirs, err := e.marked(old, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		was, err := e.value(neu, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		from, err := e.value(old, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		mark, take := mine, false
 		switch {
@@ -479,14 +502,14 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) 
 			err = e.joinNotes(d, old)
 		}
 		if err != nil {
-			return false, err
+			return err
 		}
 		if err := e.mark(d, field, mark); err != nil {
-			return false, err
+			return err
 		}
 		became, err := e.value(neu, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if was != became || mine != mark {
 			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
@@ -494,28 +517,28 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) 
 	}
 	if filed {
 		if rec.Extra, err = e.extras(neu); err != nil {
-			return false, err
+			return err
 		}
 		from, err := e.extras(old)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if err := e.setExtras(neu, *from); err != nil {
-			return false, err
+			return err
 		}
 		if err := e.takeStatus(old, neu, kept); err != nil {
-			return false, err
+			return err
 		}
 	}
 	if err := e.finish(d); err != nil || !filed {
-		return filed, err
+		return err
 	}
 	var indexed bool
 	if err := e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM embeddings WHERE document_id = ?)", neu).Scan(&indexed); err != nil || indexed {
-		return filed, err
+		return err
 	}
 	_, err = jobs.NewQueue(nil).Enqueue(e.ctx, e.tx, neu, embedKind, nil)
-	return filed, err
+	return err
 }
 
 // copyValue puts the old paper's value of a field on d.
@@ -624,67 +647,82 @@ func appended(first, second string) string {
 	return first + "\n\n" + second
 }
 
+// typed reports whether a person put on the scan from something in one of the
+// fields, the note or the tags, that the scan to lacks.
+func (e *editor) typed(from, to int64, fields ...string) (more bool, err error) {
+	for _, field := range fields {
+		lacks := "f.note <> '' AND f.note <> t.note"
+		if field == "tags" {
+			lacks = "EXISTS (SELECT tag_id FROM document_tags WHERE document_id = f.id EXCEPT SELECT tag_id FROM document_tags WHERE document_id = t.id)"
+		}
+		//nolint:gosec // lacks is one of two fixed texts
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT f.set_by_person & ? <> 0 AND "+lacks+" FROM documents f, documents t WHERE f.id = ? AND t.id = ?",
+			int64(markOf(field)), from, to).Scan(&more); err != nil || more {
+			return more, err
+		}
+	}
+	return false, nil
+}
+
 // carryOver adds to the old scan, which is kept, the note and tags a person had
-// put on the new one, unless that would show them to someone who could not see it.
-func (e *editor) carryOver(neu, old int64, rec *copyDoc) error {
-	if all, err := copies.SeenWith(e.ctx, e.tx, old, neu); err != nil || !all {
-		return err
+// put on the new one. They are left where that would show them to someone who
+// could not see it.
+func (e *editor) carryOver(neu, old int64, rec *copyDoc) (left bool, err error) {
+	if all, err := copies.SeenWith(e.ctx, e.tx, old, neu); err != nil {
+		return false, err
+	} else if !all {
+		return e.typed(neu, old, "tags", "note")
 	}
 	d, err := e.load(old, authz.Live)
 	if err != nil {
-		return err
+		return false, err
 	}
-	changed := false
 	for _, field := range []string{"tags", "note"} {
-		theirs, err := e.marked(neu, field)
-		if err != nil {
-			return err
-		}
-		if !theirs {
+		if more, err := e.typed(neu, old, field); err != nil {
+			return false, err
+		} else if !more {
 			continue
 		}
 		mine, err := e.marked(old, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		was, err := e.value(old, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if field == "tags" {
 			err = e.joinTags(d, neu)
 		} else {
 			var first, second string
 			err = e.tx.QueryRowContext(e.ctx, "SELECT o.note, n.note FROM documents o, documents n WHERE o.id = ? AND n.id = ?", old, neu).Scan(&first, &second)
-			if err == nil && second != "" {
+			if err == nil {
 				err = e.setColumn(d, "note", appended(first, second))
 			}
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		became, err := e.value(old, field)
 		if err != nil {
-			return err
-		}
-		if was == became {
-			continue
+			return false, err
 		}
 		if err := e.mark(d, field, true); err != nil {
-			return err
+			return false, err
 		}
-		changed = true
 		rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
 	}
-	if !changed {
-		return nil
+	if len(rec.Fields) == 0 {
+		return false, nil
 	}
-	return e.finish(d)
+	return false, e.finish(d)
 }
 
 // takeStatus files the new scan as the old one was filed: ready, or waiting on
 // the same open question, unless a person answered that on the new one. Pages
 // of its own that could not be read come before both, until a person accepts them.
+// One that still waits for the rules, which no job
+// will put to it, asks for its collection.
 func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	was, err := e.paperState(old)
 	if err != nil {
@@ -705,8 +743,10 @@ func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	if err := e.setPaperState(neu, to); err != nil {
 		return err
 	}
-	_, err = e.tx.ExecContext(e.ctx, "DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind IN ('extract', 'ocr', 'classify')", neu)
-	return err
+	if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind IN ('extract', 'ocr', 'classify')", neu); err != nil {
+		return err
+	}
+	return e.askForCollection(neu)
 }
 
 // unreadState is how a paper with pages left to read is filed, nil when it has

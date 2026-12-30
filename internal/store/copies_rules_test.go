@@ -148,7 +148,6 @@ func TestACopyKeptInsteadGoesWhereTheOldOneWas(t *testing.T) {
 	}{
 		"in another folder":        {"note = 'private'", "2|0|0"},
 		"not yet shared by a rule": {"note = 'private', awaiting_rules = 1", "2|1|0"},
-		"itself never filed":       {"note = 'private', held = 1, status = 'needs_look', step = 'copy'", "2|0|0"},
 	} {
 		s := copyStore(t)
 		kim, lee := oneFolder(t, s)
@@ -169,6 +168,93 @@ func TestACopyKeptInsteadGoesWhereTheOldOneWas(t *testing.T) {
 		undoKept(t, s, "new")
 		if got := folder(t, s, newScan); got != "1|0|1" {
 			t.Errorf("%s: after undo %s", name, got)
+		}
+	}
+}
+
+// unfiled makes the old scan the one that waits, never filed, beside a new one
+// that is filed.
+func unfiled(t *testing.T, s *Store) {
+	t.Helper()
+	exec(t, s, "UPDATE documents SET held = 1, status = 'needs_look', step = 'copy', reason = '' WHERE id = 1")
+	exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '' WHERE id = 30")
+	exec(t, s, "UPDATE copy_pairs SET asks_id = 1")
+}
+
+func TestAFiledScanMovesOnlyWhereAPersonPutTheUnfiledOne(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		old  string
+		want string
+	}{
+		"parked":                {"collection_id = 2", "1|0|0"},
+		"waiting for the rules": {"collection_id = 2, awaiting_rules = 1", "1|0|0"},
+		"put there by a person": {"collection_id = 2, set_by_person = 128", "2|0|1"},
+	} {
+		s := copyStore(t)
+		unfiled(t, s)
+		exec(t, s, "UPDATE documents SET "+c.old+" WHERE id = 1")
+		answerCopy(t, s, 7, "new")
+		if got := folder(t, s, newScan) + " " + flags(t, s, newScan); got != c.want+" 0|ready||0" {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		undoKept(t, s, "new")
+		if got := folder(t, s, newScan) + " " + flags(t, s, newScan); got != "1|0|0 0|ready||0" {
+			t.Errorf("%s: after undo %s", name, got)
+		}
+	}
+}
+
+func TestAKeptScanThatWaitsForTheRulesAsksForItsFolder(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (1, 50, 'title', '"beta"')`)
+	exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', awaiting_rules = 1 WHERE id = 1")
+	answerCopy(t, s, 7, "new")
+	if got := flags(t, s, newScan); got != "0|needs_look|collection|0" {
+		t.Errorf("new scan %s", got)
+	}
+}
+
+func TestATypedNoteGoesAlongOnlyWhereItsReadersCouldReadIt(t *testing.T) {
+	t.Parallel()
+	const (
+		apart    = "UPDATE documents SET collection_id = 2 WHERE id = 1"
+		together = "UPDATE documents SET collection_id = 1 WHERE id = 1"
+	)
+	typed := api.PatchRequest{Note: str("private"), AddTags: names("garden")}
+	for name, c := range map[string]struct {
+		answer string
+		set    string
+		on     int64 // the scan it was typed on, 0 for none
+		note   string
+		left   bool
+	}{
+		"old, where all could":                     {"old", together, newScan, "private", false},
+		"old, where not all could":                 {"old", apart, newScan, "", true},
+		"old, with nothing typed":                  {"old", apart, 0, "", false},
+		"old, which the rules may yet file":        {"old", "UPDATE documents SET awaiting_rules = 1 WHERE id = 1", newScan, "", true},
+		"old, with the same typed on it":           {"old", apart + "; UPDATE documents SET note = 'private' WHERE id = 1; INSERT INTO document_tags SELECT 1, id FROM tags WHERE name = 'garden'", newScan, "private", false},
+		"new, where all could":                     {"new", together, oldScan, "private", false},
+		"new, where not all could":                 {"new", apart, oldScan, "", true},
+		"new, the old one seen by its owner alone": {"new", "UPDATE documents SET awaiting_rules = 1 WHERE id = 1", oldScan, "", true},
+		"new, with nothing typed":                  {"new", apart, 0, "", false},
+	} {
+		s := copyStore(t)
+		oneFolder(t, s)
+		if c.answer == "new" {
+			unfiled(t, s)
+		} else {
+			exec(t, s, "UPDATE documents SET held = 1, status = 'needs_look', step = 'copy' WHERE id = 1")
+			exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '' WHERE id = 30")
+		}
+		if c.on != 0 {
+			do(t, s, c.on, typed)
+		}
+		exec(t, s, c.set)
+		out := answerCopy(t, s, 7, c.answer)
+		if got := get(t, s, answerer, out.Kept); got.Note != c.note || out.Left != c.left {
+			t.Errorf("%s: note %q, left %v", name, got.Note, out.Left)
 		}
 	}
 }
@@ -227,7 +313,9 @@ func TestTheOldCopyTakesNothingItsReadersCouldNotRead(t *testing.T) {
 	_, lee := oneFolder(t, s)
 	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
 	do(t, s, newScan, api.PatchRequest{Note: str("private"), AddTags: names("garden")})
-	answerCopy(t, s, 7, "old")
+	if !answerCopy(t, s, 7, "old").Left {
+		t.Error("does not say that the note stayed")
+	}
 	if got := get(t, s, lee, oldScan); got.Note != "" || len(got.Tags) != 2 {
 		t.Errorf("reads %q %v", got.Note, got.Tags)
 	}

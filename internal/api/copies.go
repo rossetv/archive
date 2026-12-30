@@ -69,4 +69,5 @@ type CopyAnswerResponse struct {
 	Kept    int64  `json:"kept"`              // the paper left, or the asking one after "both"
 	Dropped int64  `json:"dropped,omitempty"` // the scan put in the Trash, if any
 	GoesAt  string `json:"goes_at,omitempty"` // when the dropped scan leaves the Trash
+	Left    bool   `json:"left,omitempty"`    // a note or tag a person typed stayed on the dropped scan
 }

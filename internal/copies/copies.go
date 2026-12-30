@@ -125,9 +125,15 @@ func sees(ctx context.Context, q db.Queryer, p authz.Principal, ids ...int64) (n
 	return n, err
 }
 
-// SeenWith reports whether every active user who sees doc also sees other. Both
-// are out of the Trash.
+// SeenWith reports whether every active user who sees doc also sees other, and
+// goes on doing so: the rules may yet file a doc that waits for them where
+// others read it. Both are out of the Trash.
 func SeenWith(ctx context.Context, q db.Queryer, doc, other int64) (bool, error) {
+	var opens bool
+	if err := q.QueryRowContext(ctx, `SELECT d.awaiting_rules > o.awaiting_rules FROM documents d, documents o WHERE d.id = ? AND o.id = ?`, doc, other).
+		Scan(&opens); err != nil || opens {
+		return false, err
+	}
 	users, err := activeUsers(ctx, q)
 	if err != nil {
 		return false, err

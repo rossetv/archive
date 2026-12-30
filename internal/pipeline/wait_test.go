@@ -255,8 +255,13 @@ func TestAReadingThatGetsOnStartsItsWaitAnew(t *testing.T) {
 	var take atomic.Bool
 	e, _ := throttledEnv(t, 0, 30*time.Millisecond, func(int) bool { return !take.CompareAndSwap(true, false) })
 	id := e.upload(t, "scans.pdf", mixedPDF(slices.Repeat([]string{scanPage}, 8)...))
-	later := time.Now().Add(4 * time.Minute).Unix()
+	started := time.Now()
+	later := started.Add(4 * time.Minute).Unix()
 	e.until(t, `SELECT state FROM jobs WHERE kind = 'ocr' AND run_after >= ?`, []any{later}, "queued")
+	// A job woken inside the last pause is turned away without a call.
+	for e.p.Limiter.Paused("openai") {
+		time.Sleep(time.Millisecond)
+	}
 	// First put back seven hours ago, and due again; the next call is taken.
 	take.Store(true)
 	if _, err := e.db.W.Exec(`UPDATE jobs SET run_after = 0, payload = json_set(payload, '$.waiting_since', ?) WHERE kind = 'ocr'`,
@@ -264,7 +269,10 @@ func TestAReadingThatGetsOnStartsItsWaitAnew(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.p.Queue.Wake()
-	e.until(t, `SELECT state || ' ' || attempts FROM jobs WHERE kind = 'ocr' AND run_after >= ?`, []any{later}, "queued 0")
+	// Put back to wait from now on. Not by its tries: a page drawn too slowly on
+	// a busy machine uses one, whatever the wait.
+	e.until(t, `SELECT state FROM jobs WHERE kind = 'ocr' AND run_after >= ? AND payload ->> '$.waiting_since' >= ?`,
+		[]any{later, started.Unix()}, "queued")
 	if got := e.str(t, `SELECT status || ' ' || ai_blocked || reason FROM documents WHERE id = ?`, id); got != "processing 0" {
 		t.Errorf("the paper shows %q", got)
 	}

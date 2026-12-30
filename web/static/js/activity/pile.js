@@ -80,7 +80,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', ready: false, due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -171,7 +171,6 @@ export function grow(params) {
   layout();
   if (!S) return;
   moved();
-  V.ready = true;
   readied(() => move(params));
   // On from the page turned to on the desk, else at the one asked about.
   if (V.scrolled && V.at !== first()) toPage(V.at);
@@ -506,13 +505,14 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   // only if the person's own answer, an arrow key or opening the pile led here: after anything else an Enter may be
   // meant for what was there before. A settled paper, and one that could not be read, have nothing to answer.
   const stays = !V.typing && stands(at);
-  V.ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
+  const ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
   V.due = 0;
   const main = V.chips.querySelector('[data-main]');
-  if (field) opened(field, had && V.ready);
+  if (field) opened(field, had && ready);
   if (stays) at.focus({ preventScroll: true });
   else if (key) key.querySelector('input').focus({ preventScroll: true });
-  else if (had && !(V.ready && (field || main))) toQuestion();
+  else if (had && !(ready && (field || main))) toQuestion();
+  // Only an answer takes Enter. The bare page is where the keyboard lands once the person has pressed something else.
   else if (had && !field) putOn(main);
 }
 
@@ -540,7 +540,6 @@ export function putOn(el) {
 
 // On the question itself Enter answers nothing, and the next Tab leads to the answers.
 function toQuestion() {
-  V.ready = false;
   V.q.focus({ preventScroll: true });
 }
 
@@ -1310,7 +1309,6 @@ function onKey(e) {
   const typing = e.target.matches?.('input');
   // The key and the search among collections are theirs to handle.
   if (e.target.closest?.('.rv-key, .rv-find')) return;
-  const pressed = e.target.closest?.('button, a');
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   // Space on a button presses it and scrolls nothing.
   if (V.grown && SCROLL_KEYS.includes(e.key) && !(e.key === ' ' && e.target.closest?.('button'))) {
@@ -1337,9 +1335,6 @@ function onKey(e) {
   else if (!V.grown) {
     // The rest is the button's, or scrolls the desk.
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { take(); sheet()?.scrollBy({ top: e.key === 'ArrowDown' ? 120 : -120, behavior: calm() ? 'auto' : 'smooth' }); }
-  // About two scans only the answer itself takes Enter: a new question puts the keyboard on the suggested one, and the
-  // bare page is where it lands once the person has pressed something else.
-  else if (e.key === 'Enter' && !pressed && V.ready && !V.pair) { take(); V.chips.querySelector('[data-main]')?.click(); }
 }
 
 function onResize() {

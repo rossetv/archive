@@ -766,6 +766,7 @@ async function twelvePages(page, standin) {
   await filed(page, id);
   await asks(page, id, { field: 'title' });
   await rows(page, (docs) => docs.filter((d) => d.id === id));
+  return id;
 }
 
 test('Enter on "Next page" at the last page files nothing', async ({ page, standin }) => {
@@ -782,6 +783,24 @@ test('Enter on "Next page" at the last page files nothing', async ({ page, stand
   expect(sent).toEqual([]);
   await expect(grown(page).locator(':focus')).toBeVisible();
 });
+
+// Chromium takes the keyboard off the answer for a click on the page, and Safari for a click on a button of it too.
+for (const [what, press] of Object.entries({
+  '"Next page"': (page) => page.getByRole('button', { name: 'Next page' }).click(),
+  'the page itself': (page) => page.locator('.rv-sheet').click({ position: { x: 20, y: 200 } }),
+})) {
+  test(`Enter after a click on ${what} files nothing`, async ({ page, standin }) => {
+    const id = await twelvePages(page, standin);
+    await asks(page, id, { field: 'title', others: [{ value: 'Summer fair' }] });
+    const sent = answers(page);
+    await page.goto('/#/review');
+    await readIt(page);
+    await expect(bar(page).locator('[data-main]')).toBeFocused();
+    await press(page);
+    await enter(page);
+    expect(sent).toEqual([]);
+  });
+}
 
 // A browser can report a scroll after the screen that held it has gone.
 test('a scroll of the grown pile that is told of after it has been left does nothing', async ({ page, standin }) => {

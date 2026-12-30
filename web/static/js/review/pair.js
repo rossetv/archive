@@ -125,8 +125,7 @@ const phone = () => innerWidth < 900;
 const percent = (n) => `${n * 100}%`;
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
-// A button that goes off while it has the keyboard hands it to its partner: from the bare page the next Enter would
-// give the suggested answer.
+// A button that goes off while it has the keyboard hands it to its partner, or the keyboard would be left nowhere.
 function setOff(first, firstOff, second, secondOff) {
   const at = document.activeElement;
   first.disabled = firstOff;

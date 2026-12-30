@@ -97,6 +97,26 @@
   .dk-grown.of-two .rv-now { display: none; }
   .dk-grown.of-two.told .rv-now { display: block; }
 }
+/* A short phone held upright: the scan keeps a height at which a page can be made out, and the question scrolls under
+   it, with the answers held in sight and the warning above the reason. */
+@media (width < 900px) and (height < 760px) and (orientation: portrait) {
+  .dk .dk-grown.of-two .rv-stage { min-height: 290px; }
+  .dk .dk-grown.of-two .rv-bar.dk-col { flex: 0 1 auto; }
+  .dk-grown.of-two .rv-q { display: flex; flex-direction: column; }
+  .dk-grown.of-two .rv-why { order: 1; margin-top: var(--space-8); }
+  .dk-grown.of-two .rv-lab { display: none; }
+  .dk-grown.of-two .rv-answers { position: sticky; bottom: -4px; z-index: 1; margin-top: var(--space-8); padding-block: var(--space-8) var(--space-4); background: var(--dk-wood-up); }
+}
+/* Shorter still, or narrower, where they would stand one under another: the three in one row. */
+@media (width < 390px) and (height < 760px) and (orientation: portrait), (width < 900px) and (height < 600px) and (orientation: portrait) {
+  .dk .dk-grown.of-two .rv-bar:not(.editing) .rv-answers .btn { flex: 1 1 0; min-width: 0; padding-inline: var(--space-8); font-size: var(--font-size-callout); line-height: 18px; }
+}
+@media (width < 900px) and (height < 600px) and (orientation: portrait) {
+  .dk .dk-grown.of-two .rv-stage { min-height: 270px; }
+  .dk-grown.of-two .dk-col .rv-only { margin-top: var(--space-4); }
+  .dk-grown.of-two .rv-answers { margin-top: 0; padding-top: var(--space-4); }
+}
+@media (width < 360px) and (height < 600px) and (orientation: portrait) { .dk-grown.of-two .dk-col .dk-q:is(h2) { font-size: var(--font-size-headline); } }
 /* Wider papers are longer; and a small phone sets the answers under one another. */
 @media (480px <= width < 900px) { .dk .dk-main.dk-has-pile:has(.of-two) { height: 700px; } }
 @media (width < 390px) { .dk .dk-main.dk-has-pile:has(.of-two .rv-only) { height: 640px; } }

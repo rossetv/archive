@@ -1,12 +1,18 @@
-const { randomUUID } = require('node:crypto');
+const { randomInt, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { expect } = require('@playwright/test');
 
-// A sample PDF no other test has: the bytes after its end change its fingerprint, not its pages.
+const word = () => Array.from({ length: 3 }, () => 'bdfgklmnprstvz'[randomInt(14)] + 'aeiou'[randomInt(5)]).join('');
+
+// The sample letter followed by made-up paragraphs, so that no two read like two scans of one paper.
 function newPDF(standin) {
-  const sample = fs.readFileSync(path.join(standin.info.samples, 'born-digital-1page.pdf'));
-  return { name: `letter-${randomUUID().slice(0, 8)}.pdf`, mimeType: 'application/pdf', buffer: Buffer.concat([sample, Buffer.from(`\n%${randomUUID()}\n`)]) };
+  const sample = fs.readFileSync(path.join(standin.info.samples, 'born-digital-1page.pdf'), 'latin1');
+  const own = Array.from({ length: 14 }, () => `(${Array.from({ length: 8 }, word).join(' ')}) Tj T* `).join('');
+  // The text is the file's last object, so only its length and the start of the table after it move.
+  const longer = sample.replace(/\/Length \d+ >>\nstream\n([\s\S]*?)ET\nendstream/, (_, body) => `/Length ${body.length + own.length + 2} >>\nstream\n${body}${own}ET\nendstream`);
+  const pdf = longer.replace(/startxref\n\d+/, `startxref\n${longer.indexOf('\nxref\n') + 1}`);
+  return { name: `letter-${randomUUID().slice(0, 8)}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from(pdf, 'latin1') };
 }
 
 async function filed(page, id) {

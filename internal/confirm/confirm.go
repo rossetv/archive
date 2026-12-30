@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/letter"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
@@ -385,10 +386,10 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 			continue
 		}
 		var status, reason, title, date, collection string
-		var seen bool
-		err := s.DB.R.QueryRowContext(ctx, `SELECT d.status, d.reason, d.title, COALESCE(d.doc_date, ''), c.name, `+visible+`
+		var seen, held bool
+		err := s.DB.R.QueryRowContext(ctx, `SELECT d.status, d.reason, d.title, COALESCE(d.doc_date, ''), c.name, `+visible+`, `+query.Held("d")+`
 			FROM documents d JOIN collections c ON c.id = d.collection_id WHERE d.id = ? AND d.trashed_at IS NULL`,
-			append(slices.Clone(args), f.Document)...).Scan(&status, &reason, &title, &date, &collection, &seen)
+			append(slices.Clone(args), f.Document)...).Scan(&status, &reason, &title, &date, &collection, &seen, &held)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -397,6 +398,12 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 		}
 		if status == "processing" || status == "needs_look" && reason == store.ReasonProviderDown {
 			return nil, true, nil
+		}
+		// A paper that waits for an answer is told as filed, under the name it came
+		// with: the sender of the message learns nothing of the question.
+		if held {
+			entries = append(entries, e)
+			continue
 		}
 		if status == "needs_look" {
 			e.NeedsLook = true

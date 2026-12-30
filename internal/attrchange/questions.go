@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/pipeline"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -33,6 +34,7 @@ type waiting struct {
 	reason       string
 	doubt        bool
 	doubts       []classify.Doubt
+	pages        bool // it asks about its unread pages, whatever else it asks
 }
 
 // questions makes every document's questions match the attributes that are on.
@@ -56,8 +58,10 @@ func parse(stored string) ([]classify.Doubt, error) {
 }
 
 func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id, status, step, reason, doubt, doubts FROM documents
-		WHERE status = 'needs_look' AND (doubt = 1 OR step IN ('sender', 'date'))`)
+	// A held paper is left alone: with nothing more to ask it would be filed.
+	//nolint:gosec // the predicate is query.Held
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status, d.step, d.reason, d.doubt, d.doubts, d.missed_pages FROM documents d
+		WHERE d.status = 'needs_look' AND (d.doubt = 1 OR d.step IN ('sender', 'date')) AND NOT `+query.Held("d"))
 	if err != nil {
 		return err
 	}
@@ -65,8 +69,11 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 	var all []waiting
 	for rows.Next() {
 		var w waiting
-		var stored string
-		if err := rows.Scan(&w.id, &w.status, &w.step, &w.reason, &w.doubt, &stored); err != nil {
+		var stored, missed string
+		if err := rows.Scan(&w.id, &w.status, &w.step, &w.reason, &w.doubt, &stored, &missed); err != nil {
+			return err
+		}
+		if w.pages, err = store.AsksPages(missed, w.reason); err != nil {
 			return err
 		}
 		if w.doubts, err = parse(stored); err != nil {
@@ -99,7 +106,11 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 		if len(hidden) == 0 {
 			continue
 		}
-		if err := s.keep(ctx, tx, w, asked); err != nil {
+		was := w
+		if w.pages { // accepted by then, they are not to come back with the question
+			was.reason = reasonFor(w.step, "", asked)
+		}
+		if err := s.keep(ctx, tx, was, asked); err != nil {
 			return err
 		}
 		next := w
@@ -107,10 +118,13 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 		if noSender {
 			next.step, next.doubt = stepRetry, true
 		}
-		// A missing date or sender holds the document by itself.
-		if len(kept) == 0 && next.step == stepRetry {
+		// A missing date or sender holds the document by itself, as unread pages do.
+		switch {
+		case w.pages:
+			next.doubt = len(kept) > 0
+		case len(kept) == 0 && next.step == stepRetry:
 			next.status, next.step, next.reason, next.doubt = "ready", "", "", false
-		} else {
+		default:
 			next.reason = reasonFor(next.step, w.reason, kept)
 		}
 		if err := s.put(ctx, tx, next); err != nil {
@@ -205,7 +219,7 @@ type held struct {
 }
 
 func (s *Service) bringBack(ctx context.Context, tx *sql.Tx, set attributes.Set) error {
-	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status, d.step, d.reason, d.doubt, d.doubts, h.step, h.reason, h.doubts, h.doubt,
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status, d.step, d.reason, d.doubt, d.doubts, h.step, h.reason, h.doubts, h.doubt, d.missed_pages,
 		d.status = 'processing' OR EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field IN ('reread', 'reclassify') AND r.at >= h.held_at)
 		FROM held_questions h JOIN documents d ON d.id = h.document_id`)
 	if err != nil {
@@ -215,8 +229,11 @@ func (s *Service) bringBack(ctx context.Context, tx *sql.Tx, set attributes.Set)
 	var all []held
 	for rows.Next() {
 		var h held
-		var stored string
-		if err := rows.Scan(&h.id, &h.status, &h.step, &h.reason, &h.doubt, &stored, &h.was.step, &h.was.reason, &h.was.doubts, &h.was.doubt, &h.filed); err != nil {
+		var stored, missed string
+		if err := rows.Scan(&h.id, &h.status, &h.step, &h.reason, &h.doubt, &stored, &h.was.step, &h.was.reason, &h.was.doubts, &h.was.doubt, &missed, &h.filed); err != nil {
+			return err
+		}
+		if h.pages, err = store.AsksPages(missed, h.reason); err != nil {
 			return err
 		}
 		if h.doubts, err = parse(stored); err != nil {
@@ -272,14 +289,17 @@ func (s *Service) bringBackOne(ctx context.Context, tx *sql.Tx, set attributes.S
 		}
 	}
 	// A document now waiting for something else keeps what is held for later.
-	asking := h.status == "needs_look" && (h.doubt || h.step == stepSender || h.step == stepDate)
+	asking := h.status == "needs_look" && (h.doubt || h.pages || h.step == stepSender || h.step == stepDate)
 	if len(back) > 0 && h.status != "ready" && !asking {
 		return nil
 	}
 	if len(back) > 0 {
 		now := h.waiting
 		now.doubts = next
-		if now.status == "ready" {
+		switch {
+		case h.pages:
+			now.doubt = true
+		case now.status == "ready":
 			now.status, now.step, now.doubt = "needs_look", stepRetry, true
 			// With nothing of it answered in between, it waits as it did.
 			if len(h.doubts) == 0 && !still && h.was.step == stepRetry {
@@ -287,10 +307,10 @@ func (s *Service) bringBackOne(ctx context.Context, tx *sql.Tx, set attributes.S
 			} else {
 				now.reason = cmp.Or(pipeline.StoredReason(back[0].Why), unsure)
 			}
-		} else if !still && h.was.step != stepSender {
+		case !still && h.was.step != stepSender:
 			now.reason = h.was.reason
 		}
-		if h.was.step == stepSender && asks(back, "sender") && now.step != stepDate {
+		if h.was.step == stepSender && asks(back, "sender") && now.step != stepDate && !h.pages {
 			now.step, now.reason, now.doubt = stepSender, h.was.reason, false
 		}
 		if err := s.put(ctx, tx, now); err != nil {

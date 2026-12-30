@@ -106,6 +106,7 @@ type docState struct {
 	status     string
 	step       string
 	awaiting   bool // not yet shared through its collection
+	held       bool // waiting for which scan to keep: nothing settles or confirms it
 	doubt      bool // waiting because the AI was unsure of its details
 	reason     string
 }
@@ -141,6 +142,8 @@ type editor struct {
 	wrote []int64
 	// trashed is set while the undo of a reprocessing is at a document in the Trash.
 	trashed bool
+	// stayed is the document that the undo of an answer about two scans left in the other one's collection.
+	stayed int64
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -173,9 +176,9 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
 	var s, t sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason, d.held
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason, &d.held)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -549,12 +552,22 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	e.kept = nil
 	var gaveDate, gaveSender, gaveCollection bool
 	var corrected []string // changed fields that can answer the AI's doubt
-	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
+	// Two notes joined by an answer can be over the limit: they may be corrected, not made longer.
+	text := func(field string, in *string, cur string, limit int, nonEmpty bool) error {
 		if in == nil {
 			return nil
 		}
 		v := strings.TrimSpace(*in)
-		if (nonEmpty && v == "") || utf8.RuneCountInString(v) > max {
+		over := utf8.RuneCountInString(v) - max(limit, utf8.RuneCountInString(cur))
+		// A note over the limit can be typed into its box, so its refusal is worded for the reader.
+		if field == "note" && over > 0 {
+			characters := "characters"
+			if over == 1 {
+				characters = "character"
+			}
+			return invalid("The note is %d %s too long. Shorten it first.", over, characters)
+		}
+		if (nonEmpty && v == "") || over > 0 {
 			return invalid("bad %s", field)
 		}
 		if v == cur {
@@ -746,9 +759,17 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if !changed {
 		return false, nil
 	}
+	if d.held {
+		return true, e.finish(d)
+	}
 	// An edit settles a document waiting on a date, sender or collection only by supplying
 	// that field, and one the AI doubted by correcting what it could have got wrong,
 	// on this document alone: a bulk change says nothing about its other details.
+	// Neither says anything about pages that could not be read.
+	pages, err := e.asksPages(id, d.reason)
+	if err != nil {
+		return false, err
+	}
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if d.step == "date" {
 			err = e.settleDate(d)
@@ -761,7 +782,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err := e.logSettled(id, d.step, nil); err != nil {
 			return false, err
 		}
-	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && !e.bulk {
+	} else if d.status == "needs_look" && d.doubt && !pages && len(corrected) > 0 && !e.bulk {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}
@@ -885,7 +906,7 @@ func (s *Store) save(e *editor, id int64, r api.PatchRequest) error {
 	switch {
 	case err != nil:
 		return err
-	case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
+	case d.status != "needs_look" || d.held || d.awaiting || d.reason == ReasonProviderDown:
 		return nil
 	case d.step == "date" && !d.date.Valid:
 		if r.Date != nil && *r.Date == "" {

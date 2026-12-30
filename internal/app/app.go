@@ -29,6 +29,7 @@ import (
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/confirm"
+	"github.com/rossetv/archive/internal/copycheck"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/handover"
@@ -106,6 +107,7 @@ type App struct {
 	Heavy       imaging.Heavy
 	PDF         *pdf.Engine
 	Pipeline    *pipeline.Pipeline
+	Copies      *copycheck.Service
 	Mail        *mail.Service
 	Confirm     *confirm.Service
 	Maintenance *maintenance.Service
@@ -191,7 +193,6 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.Queue = jobs.NewQueue(d)
 	a.Ingest = &ingest.Service{DB: d, Files: a.Files, Queue: a.Queue, Now: a.now, IndexMeta: search.IndexMeta}
 	a.Store = store.New(d)
-	a.Store.Wake = a.Queue.Wake
 	a.Store.Search, a.Store.Snippet = searchFunc(d), snippetFunc(d)
 	a.Taxonomy = &taxonomy.Service{DB: d, Now: a.now, Reindex: store.Reindex}
 
@@ -203,6 +204,12 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	attrs := &attrchange.Service{DB: d, Now: a.now, Client: ruleClient(a.Settings, clients)}
 	a.Pipeline = pipeline.New(pipeline.Deps{DB: d, Settings: a.Settings, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy,
 		Queue: a.Queue, Client: clients, Health: a.Health, Now: a.now})
+	a.Copies = &copycheck.Service{DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Queue: a.Queue, Now: a.now, Ask: a.Pipeline.AskCopies}
+	a.Pipeline.Copies = a.Copies
+	a.Store.Wake = func() {
+		a.Queue.Wake()
+		a.Copies.Wake()
+	}
 	a.life, a.stop = context.WithCancel(context.WithoutCancel(ctx))
 	// The form that asks for the attributes is tried again when they change, and
 	// with another provider, model or key. It runs on its own.
@@ -629,14 +636,19 @@ func (a *App) warnings(_ context.Context, p authz.Principal) []api.HealthPart {
 	return out
 }
 
-// Run starts the job workers, the inbox poller, the confirmation sender and the nightly maintenance,
-// and returns when ctx ends and running jobs have returned.
+// Run starts the job workers, the inbox poller, the confirmation sender, the check for second scans
+// and the nightly maintenance, and returns when ctx ends and running jobs have returned.
 func (a *App) Run(ctx context.Context) error {
 	if err := a.Pipeline.Resume(ctx); err != nil {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.reprocess.Run, a.checkRules} {
+	// The check of the papers already here goes by their second hashes.
+	copyCheck := func(ctx context.Context) {
+		a.Ingest.FillStamps(ctx)
+		a.Copies.Run(ctx)
+	}
+	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.reprocess.Run, a.checkRules, copyCheck} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

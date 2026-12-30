@@ -6,6 +6,14 @@ Press **Upload** (**Add** on a phone), drop files on the page, [send them from C
 
 Several papers are read at once, the newest first, so one you just added does not wait behind a large batch. One still in the queue says **Waiting its turn**. If your AI provider asks Archive to slow down, it waits and carries on by itself; a paper needs a look only if that goes on for more than 6 hours. A spend limit or an empty account at the provider stops the work until you sort it out there and press **Test** in **Settings, AI**.
 
+When a paper comes in that you already have:
+
+- The same file as a paper you can see is not added, and Archive says it is there already.
+- Nor, as a rule, is the same PDF downloaded again, where only the date and ID stamps inside the file differ. A signed, encrypted or unusually built PDF is added, and may then be treated as a second scan.
+- A second scan is added, and may wait unfiled until you [choose which to keep](#two-scans-of-one-paper).
+
+A paper in the Trash does not count.
+
 On a phone, **Trash** and **Settings** are under your initials.
 
 ## Browse
@@ -48,6 +56,26 @@ Or open the document: its questions are with its details, and where Archive know
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
   <img alt="A paper grown large in Activity: the pointer rests on the answer Form, so the paper shows page 3 with the words Booking form marked; beside it the question what kind of paper it is, the answers as buttons, the paper’s details, Back and Skip" src="images/review-light.webp">
 </picture>
+
+### Two scans of one paper
+
+When a paper has nearly the same words and the same numbers as one you have, Archive asks **Which scan do you want to keep?** in **Activity**, and shows both. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. Finding the two uses no AI; then, where it can, AI suggests an answer and says why, from one small look at both scans on your AI key. Of a paper longer than 4 pages it looks at no more than 4 pages of each, so look through long ones yourself.
+
+| Answer | What happens |
+|---|---|
+| **Keep the new scan** | It takes over the old one's title, collection, tags, notes, people, dates, sender, type and other attributes, and AI does not file it again. What you set on it by hand is not lost. The old scan goes to the Trash. |
+| **Keep the old scan** | It stays as it is, and gets any note or tags you put on the new one. The new scan goes to the Trash. |
+| **Keep both** | Both stay, the new one is filed as usual, and Archive does not ask about these two again. |
+
+Only what the table names goes over, so a title or date typed on the dropped scan can stay behind, and so can notes and tags where someone who sees the kept scan could not see the dropped one. The message after your answer says when something did.
+
+The scan you drop stays in the [Trash](#delete) for 30 days. **Undo** in the message, or **Back** in **Activity**, takes the answer back. Later, use **Undo** in the paper's **History**, while the dropped scan is still in the Trash.
+
+Only someone who may edit and delete both papers can answer; until then a new one not filed yet waits. Where whoever added it can see the older paper but may not do that, they see **Waiting for someone else to answer a question about it.** Where they can't see the older paper, or nobody may answer, theirs is filed as usual and nothing is said. If one of the two is deleted first, the question goes and the other is filed as usual.
+
+Monthly or yearly papers that differ in their date or numbers are filed as usual. So are papers alike but for a name (one letter for each of two children) or for one digit that could be a misread, where the AI's look tells them apart; where it can't, or AI is not set up, you are asked. Archive does not catch photos with almost no text, very bad scans, a scan with a page missing, or newer versions of a document.
+
+Papers that were in Archive before it compared scans are checked once, in the background, after the upgrade, with that same look for each pair found; those already filed stay filed while you are asked. A paper added while that runs may be filed before its question comes.
 
 ## Filing
 
@@ -140,7 +168,7 @@ A new instruction or attribute holds for documents filed from then on. To go thr
 
 With OpenAI it says **It is usually done within a day** instead.
 
-- Archive goes through everything except the Trash, in the background. Values you set by hand stay as they are.
+- Archive goes through everything except the Trash and scans still waiting for [your choice](#two-scans-of-one-paper), in the background. Values you set by hand stay as they are.
 - A new attribute, or one turned on with its rule unchanged, fills only empty values. A new or edited instruction redoes the details it can change: titles, dates, types, tags, notes and other attributes. An edited rule redoes its attribute. Neither moves a document to another collection; only a collection's own rule decides that. A redo can also empty an attribute the AI filled in, where the new rule clearly leaves it nothing; where the AI is unsure, the old value stays.
 - After **Add as written**, an edit or an attribute you switch on, a message offers the same. Later, open the instruction and press **Check filed ones too**. An attribute's page has a button, **Fill in older documents** until you edit its rule. After that, **Check the 218 filed ones too** goes through all of them, and **Fill in older ones** fills only those that have no value yet.
 - The cost is rough and usually a little high. Without a price for your model it says **Cost not known**, with the tokens it would send. Without the half price, it gives the full price. For an instruction, working it out asks the AI one small question that costs up to about a cent and isn't in the figure.
@@ -176,6 +204,6 @@ Archive files what people you list send or forward to an address of its own, thr
 
 ![A deleted document stays in the Trash for 30 days, where anyone allowed to can put it back. Then its file is set aside in orphans/ for 30 more. After 60 days it is gone, except in your own backups. Delete for good and Empty Trash skip the first 30 days. What Claude moved to the Trash waits for your answer: Yes, let go starts its 30 days.](images/deleted.svg)
 
-What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. What Claude moved there waits for your answer. **Yes, let go** starts its 30 days and needs no passkey; until they end you can undo it, with **Undo** in the message or **Ask again** on the document in the Trash or on its own page. Claude can't say yes to it, only put the document back.
+What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. The [scan you did not keep](#two-scans-of-one-paper) goes there too; if you **Put back** that one by hand, you have kept both. What Claude moved there waits for your answer. **Yes, let go** starts its 30 days and needs no passkey; until they end you can undo it, with **Undo** in the message or **Ask again** on the document in the Trash or on its own page. Claude can't say yes to it, only put the document back.
 
 Deleting a document now, or emptying the Trash, needs a passkey.

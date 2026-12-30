@@ -735,6 +735,30 @@ test('a paper brought back from Trash with no answer is not said to have failed'
   await expect(toast(page, 'No answer came back, so it may or may not have been saved.')).toBeVisible();
 });
 
+test('whoever goes to search while the next question loads stays there', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no search box on the desk');
+  // The paper asked about first is read at once, those after it only when let through.
+  let first;
+  let through;
+  const held = new Promise((resolve) => { through = resolve; });
+  await page.route(/\/api\/documents\/\d+$/, async (route) => {
+    first ??= route.request().url();
+    if (route.request().url() !== first) await held;
+    await route.fallback();
+  });
+  await page.goto('/#/library');
+  await expect(note(page)).toBeVisible();
+  const asked = await note(page).elementHandle();
+  await press(page, 'Not now');
+  const search = page.getByRole('combobox', { name: 'Search' });
+  await search.click();
+  expect(await asked.isVisible(), 'the next question is still to come').toBe(true);
+  through();
+  await expect.poll(() => asked.isVisible()).toBe(false);
+  await ready(page);
+  await expect(search).toBeFocused();
+});
+
 test('a press with the pointer does not put the cursor in the next question’s field', async ({ page }) => {
   await goTo(page, 'Scan 27 December');
   // Round the three, back to the one with a date to type.

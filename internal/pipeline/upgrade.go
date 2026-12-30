@@ -18,6 +18,7 @@ import (
 	"github.com/rossetv/archive/internal/authz/system"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -105,9 +106,10 @@ func releaseMissing(ctx context.Context, d *db.DB, now time.Time) error {
 		if err != nil {
 			return err
 		}
+		//nolint:gosec // conditions are fixed text
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.reason, d.doubts, d.sender_id IS NULL, COALESCE(d.collection_id, 0), d.set_by_person
 			FROM documents d WHERE d.status = 'needs_look' AND d.step = ? AND d.doc_date IS NULL AND d.missed_pages = '[]'
-				AND d.ai_blocked = 0 AND d.awaiting_rules = 0
+				AND d.ai_blocked = 0 AND d.awaiting_rules = 0 AND NOT `+query.Held("d")+`
 				AND `+dateUntouched, fixDate, int64(classify.FieldDate))
 		if err != nil {
 			return err

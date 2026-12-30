@@ -46,7 +46,9 @@ function box(mail) {
   if (paper) {
     const step = paper.step ?? 1;
     const more = data.processing_total - 1;
-    const says = { text: more > 0 ? `${stepSays(paper)}, ${more} more` : stepSays(paper), step };
+    // Words that end on "it" would have the count after them count its questions, so there it goes first.
+    const counted = paper.waits ? `${more} more · ${stepSays(paper)}` : `${stepSays(paper)}, ${more} more`;
+    const says = { text: more > 0 ? counted : stepSays(paper), step };
     el = letterbox(paper, { ...says, bad: Boolean(mail) });
     // Kept, so that the paper slides on to its new step.
     Object.assign(el.dataset, { key: `box-${paper.id}${mail ? '-bad' : ''}`, own: '', paper: paper.id });

@@ -491,6 +491,13 @@ func (d *Doc) HasImage(ctx context.Context, n int) (bool, error) {
 	return a.HasImage, err
 }
 
+// ImageSize is the width and height in pixels of the picture on page n that has
+// the most of them, both 0 for a page without one.
+func (d *Doc) ImageSize(ctx context.Context, n int) (w, h int, err error) {
+	a, err := d.use(ctx, request{Op: opImageSize, Page: n, Plain: true})
+	return a.Width, a.Height, err
+}
+
 // RenderPage renders page n (1-based) as a JPEG whose long side is
 // limits.PageRenderLongSide pixels, whatever the page's physical size.
 func (d *Doc) RenderPage(ctx context.Context, n int) (data []byte, w, h int, err error) {

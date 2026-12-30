@@ -91,7 +91,10 @@ func (s *Store) dress(ctx context.Context, p authz.Principal, rows []docRow) err
 			return err
 		}
 	}
-	return s.fillOwn(ctx, p, set, rows)
+	if err := s.fillOwn(ctx, p, set, rows); err != nil {
+		return err
+	}
+	return s.showCopies(ctx, p, rows)
 }
 
 // fillOwn sets on rows the value of the one attribute that shows on them, and
@@ -761,25 +764,32 @@ func canSeeTrash(p authz.Principal) bool {
 	return p.Has(authz.View) && (p.Has(authz.Trash) || p.Has(authz.Restore) || p.Has(authz.EmptyTrash))
 }
 
-// find loads one document that p may see, live first and then in the Trash.
+// visible is the condition for the documents (table alias d) p may see, out of the
+// Trash and, for those who may see it, in it. It is one condition, since a document
+// that moves between two reads would be missed by both.
+func visible(p authz.Principal) (string, []any) {
+	where, args := authz.Visible(p, "d", authz.Live)
+	if canSeeTrash(p) {
+		trash, trashArgs := authz.Visible(p, "d", authz.InTrash)
+		where, args = "("+where+" OR "+trash+")", append(args, trashArgs...)
+	}
+	return where, args
+}
+
+// find loads one document that p may see, in the Trash or out of it.
 func (s *Store) find(ctx context.Context, p authz.Principal, id int64) (docRow, error) {
 	if !p.Has(authz.View) {
 		return docRow{}, ErrNotFound
 	}
-	for _, which := range []authz.Which{authz.Live, authz.InTrash} {
-		if which == authz.InTrash && !canSeeTrash(p) {
-			break
-		}
-		where, args := query.Where(p, query.Filter{Which: which}, "d", query.FacetNone)
-		rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id = ?", append(args, id), false)
-		if err != nil {
-			return docRow{}, err
-		}
-		if len(rows) == 1 {
-			return rows[0], nil
-		}
+	where, args := visible(p)
+	rows, err := s.queryRows(ctx, p, "SELECT "+rowSelect+rowFrom+" WHERE "+where+" AND d.id = ?", append(args, id), false)
+	if err != nil {
+		return docRow{}, err
 	}
-	return docRow{}, ErrNotFound
+	if len(rows) == 0 {
+		return docRow{}, ErrNotFound
+	}
+	return rows[0], nil
 }
 
 // Get returns one document with its history and the actions p may take on it.
@@ -836,6 +846,14 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 		return api.DocumentResponse{}, err
 	}
 	if resp.DateOrder, err = s.dateOrder(ctx, p, id); err != nil {
+		return api.DocumentResponse{}, err
+	}
+	if inTrash {
+		resp.Kept, err = s.keptScan(ctx, p, id)
+	} else {
+		resp.SecondCopy, err = s.secondCopy(ctx, p, id)
+	}
+	if err != nil {
 		return api.DocumentResponse{}, err
 	}
 	return resp, nil
@@ -981,6 +999,9 @@ func describe(kind, field string, oldV, newV sql.NullString) string {
 		return "Read the pages again"
 	case "reclassify":
 		return "Classified again"
+	}
+	if field == fieldCopy {
+		return readCopyNote(newV).words()
 	}
 	if field == "trash" {
 		return "Moved to Trash"
@@ -1145,8 +1166,16 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 	if err != nil {
 		return nil, err
 	}
+	seen, seenArgs := CopyEntryVisible(p, "h")
+	shown, err := s.ids(ctx, "SELECT h.id FROM history h WHERE h.document_id = ? AND h.field = '"+fieldCopy+"' AND "+seen, append([]any{id}, seenArgs...)...)
+	if err != nil {
+		return nil, err
+	}
 	out := []api.HistoryEntry{}
 	for _, h := range log.entries {
+		if h.field == fieldCopy && !slices.Contains(shown, h.id) {
+			continue
+		}
 		of := h.field
 		if of == fieldSplit {
 			var s splitRef
@@ -1190,8 +1219,24 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 				e.What = strings.TrimSuffix(TookBackAnswer, "people") + log.attrs.Word(h.field)
 			}
 		}
+		if h.field == fieldCopy {
+			n := readCopyNote(h.new)
+			e.Answer, e.Left = n.Answer, n.Left
+		}
 		hideCollections(p, h.field, h.old, h.new, &e)
 		out = append(out, e)
 	}
 	return out, nil
+}
+
+// ids reads a query of one column of ids.
+func (s *Store) ids(ctx context.Context, q string, args ...any) ([]int64, error) {
+	var out []int64
+	err := s.each(ctx, q, args, func(scan func(...any) error) error {
+		var id int64
+		err := scan(&id)
+		out = append(out, id)
+		return err
+	})
+	return out, err
 }

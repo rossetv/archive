@@ -16,7 +16,10 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 	// Some filler, as a start by hand has: what of it waits must not show.
 	s := start(t, t.TempDir(), "-desk", "-docs", "20")
 	// Gone before its folder is removed, or it writes into it meanwhile.
-	defer s.stop()
+	defer func() {
+		s.stop()
+		alikeAreNotAsked(t, s.data)
+	}()
 
 	var act api.ActivityResponse
 	s.send("GET", s.info.URL+"/api/activity", "", &act)

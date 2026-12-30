@@ -139,6 +139,33 @@ func TestReleasingAWaitingDocumentAnswersItsRequestForACollection(t *testing.T) 
 	}
 }
 
+func TestReleasingAWaitingDocumentDoesNotFileAHeldPaper(t *testing.T) {
+	ctx := context.Background()
+	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	for _, q := range []string{
+		`INSERT INTO users (id, email, created_at) VALUES (1, 'alex@example.com', 1)`,
+		`INSERT INTO collections (id, name, is_default) VALUES (1, 'Home', 1)`,
+		`INSERT INTO documents (id, collection_id, owner_id, sha256, source, awaiting_rules, status, step, reason, held, created_at, updated_at) VALUES
+			(1, 1, 1, printf('%064d', 1), 'upload', 1, 'needs_look', 'collection', 'Choose a collection', 1, 1, 1)`,
+	} {
+		if _, err := d.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.Write(ctx, func(tx *sql.Tx) error { return ReleaseWaiting(ctx, tx, time.Unix(2, 0)) }); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	err = d.R.QueryRow(`SELECT concat_ws('|', held, status, step, awaiting_rules) FROM documents`).Scan(&got)
+	if want := "1|needs_look|collection|0"; err != nil || got != want {
+		t.Fatalf("got %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestReleasingAWaitingDocumentStillHonoursTheSenderRule(t *testing.T) {
 	ctx := context.Background()
 	d, err := db.Open(ctx, filepath.Join(t.TempDir(), "a.db"))

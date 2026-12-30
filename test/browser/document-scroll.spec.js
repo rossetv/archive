@@ -399,12 +399,29 @@ test('an ask that is due as the reader flies on is not made', async ({ page, sam
   expect(seen.pages.filter((p) => p > 50 && p < 290)).toEqual([]);
 });
 
-test('a flick is not taken for a stop when the frame that tells of it is slow', async ({ page, samples }) => {
+for (const late of [false, true]) test(`a flick is not taken for a stop when the frame that tells of it is slow${late ? ', and a picture comes in before it' : ''}`, async ({ page, samples }) => {
   await noScrollend(page);
+  // Page 3's picture is fetched, and drawn only when let in.
+  if (late) await page.addInitScript(() => {
+    const { decode } = HTMLImageElement.prototype;
+    HTMLImageElement.prototype.decode = async function held() {
+      await decode.call(this);
+      if (this.src.includes('/pages/3?')) await new Promise((done) => { window.letIn = done; });
+    };
+  });
   const seen = asked(page);
   await open(page, samples.book);
   await expect(picture(page, 1, 500)).toBeVisible();
+  if (late) await page.waitForFunction(() => window.letIn);
   await expect.poll(() => seen.pages.length > 2 && seen.open.size === 0).toBe(true);
+  // Under way already, and for longer than a slow scroll is judged by, when the flick comes.
+  if (late) {
+    await page.evaluate(async () => {
+      window.scrollBy(0, 5);
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+    });
+    await page.waitForTimeout(260);
+  }
   await page.evaluate(() => new Promise((done) => {
     const to = (n) => window.scrollTo(0, document.querySelectorAll('.slot')[n - 1].offsetTop);
     // Heard after the pages have heard of it, and before they look: longer than the time slow scrolling is judged by.
@@ -415,6 +432,7 @@ test('a flick is not taken for a stop when the frame that tells of it is slow', 
       requestAnimationFrame(() => { to(300); done(); });
     }, { once: true });
     to(100);
+    window.letIn?.();
   }));
   await expect(picture(page, 300, 500)).toBeVisible();
   expect(seen.pages.filter((p) => p > 50 && p < 290)).toEqual([]);

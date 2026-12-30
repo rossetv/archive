@@ -889,3 +889,17 @@ func TestAFormUploadIsToldToSendTheFileItself(t *testing.T) {
 		t.Fatalf("log: %q", got)
 	}
 }
+
+func TestTheSenderOfAPaperThatWaitsIsNotToldOfAQuestion(t *testing.T) {
+	e := setup(t)
+	if rec := e.post(e.link(t), pdf("waits")); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if _, err := e.d.W.Exec(`UPDATE documents SET status = 'needs_look', step = 'copy', held = 1`); err != nil {
+		t.Fatal(err)
+	}
+	rec := e.post(e.link(t), pdf("waits"))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"status":"processing"`) {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}

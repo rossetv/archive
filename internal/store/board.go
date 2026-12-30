@@ -37,7 +37,7 @@ func (s *Store) LastLetter(ctx context.Context, p authz.Principal) (api.LetterRe
 	)
 	err := s.db.R.QueryRowContext(ctx, `SELECT d.id, d.title, COALESCE(d.created_at, 0), d.collection_id, c.name,
 		d.sender_id, s.name, o.id, o.name, o.email, d.note`+rowFrom+`
-		WHERE d.source = 'email' AND d.status <> 'processing' AND `+vis+newestFirst, visArgs...).Scan(
+		WHERE d.source = 'email' AND d.status <> 'processing' AND d.held = 0 AND `+vis+newestFirst, visArgs...).Scan(
 		&l.ID, &l.Title, &created, &l.Collection.ID, &l.Collection.Name, &sender, &senderName, &l.By.ID, &owner, &email, &note)
 	found := err == nil
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -50,7 +50,7 @@ func (s *Store) LastLetter(ctx context.Context, p authz.Principal) (api.LetterRe
 		args = append(slices.Clone(visArgs), created, l.ID)
 	}
 	if err := s.db.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents d
-		WHERE d.source = 'email' AND d.status = 'processing' AND `+vis+newer+`)`, args...).Scan(&out.Reading); err != nil {
+		WHERE d.source = 'email' AND (d.status = 'processing' OR d.held = 1) AND `+vis+newer+`)`, args...).Scan(&out.Reading); err != nil {
 		return api.LetterResponse{}, err
 	}
 	if !found {
@@ -176,7 +176,7 @@ func (s *Store) newestWith(ctx context.Context, p authz.Principal, a attributes.
 	}
 	vis, visArgs := authz.Visible(p, "d", authz.Live)
 	var doc int64
-	err := s.db.R.QueryRowContext(ctx, "SELECT d.id FROM documents d WHERE d.status <> 'processing' AND "+has+" AND "+vis+newestFirst,
+	err := s.db.R.QueryRowContext(ctx, "SELECT d.id FROM documents d WHERE d.status <> 'processing' AND d.held = 0 AND "+has+" AND "+vis+newestFirst,
 		append(args, visArgs...)...).Scan(&doc)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil

@@ -2,7 +2,7 @@
 // stranger or a document, so it is only ever set as text.
 import { h, svg } from '../dom.js';
 import { icon } from '../icons.js';
-import { showFirstPage } from '../common.js';
+import { showFirstPage, WAITS } from '../common.js';
 import { colour, face as drawnFace, folder as drawnFolder } from '../art.js';
 
 export { colour };
@@ -11,7 +11,7 @@ export { colour };
 export const STEPS = ['Just arrived', 'Reading it', 'Working out what it is', 'Putting it away'];
 const OUT = ['62%', '38%', '16%', '3%'];
 // The words for a paper still on its way.
-export const stepSays = (d) => (d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
+export const stepSays = (d) => (d.waits ? WAITS : d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
 
 // A time of today, else the day: "Yesterday", a weekday, or the date.
 export function shortWhen(iso, now = new Date()) {

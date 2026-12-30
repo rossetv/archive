@@ -258,7 +258,7 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 // date is day or month first, else nil. With only, it waits for nothing else.
 func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 	other, ok := swapped(d.date.String)
-	if !ok || d.status != "needs_look" || d.awaiting || !d.doubt && d.step != "sender" {
+	if !ok || d.status != "needs_look" || d.held || d.awaiting || !d.doubt && d.step != "sender" {
 		return nil, nil
 	}
 	var stored, missed string

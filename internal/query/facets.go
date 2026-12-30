@@ -22,6 +22,7 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 	// itself reads only an index.
 	var names, value string
 	from := "documents d"
+	var valueArgs []any
 	switch facet {
 	case FacetSender:
 		names, value = "senders", "d.sender_id"
@@ -40,7 +41,7 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 		names, value = "tags", "dt.tag_id"
 		from += " JOIN document_tags dt ON dt.document_id = d.id"
 	case FacetStatus:
-		value = "d.status"
+		value, valueArgs = statusSeen(p, "d")
 	case FacetYear:
 		value = "strftime('%Y', d.doc_date)"
 	default:
@@ -55,7 +56,7 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 	if facet == FacetYear {
 		extra = append(slices.Clone(extra), Clause{SQL: "d.doc_date IS NOT NULL"})
 	}
-	count, args, err := counts(p, f, skip, from, value, extra)
+	count, args, err := countsOf(p, f, skip, from, value, valueArgs, extra)
 	if err != nil {
 		return "", nil, err
 	}
@@ -73,18 +74,27 @@ func FacetSQL(p authz.Principal, f Filter, facet Facet, extra ...Clause) (string
 // is alone of its pile depends on the value chosen, so under Loose, which needs
 // Stands, each value is counted as if it were.
 func counts(p authz.Principal, f Filter, skip Facet, from, value string, extra []Clause) (string, []any, error) {
+	return countsOf(p, f, skip, from, value, nil, extra)
+}
+
+// countsOf is counts for a value with arguments of its own.
+func countsOf(p authz.Principal, f Filter, skip Facet, from, value string, valueArgs []any, extra []Clause) (string, []any, error) {
+	// The + keeps SQLite from walking a one-column index in group order, which
+	// opens every row. A value with arguments is grouped by its name instead.
+	group := "+" + value
+	if len(valueArgs) > 0 {
+		group = "v"
+	}
 	if !f.Loose {
 		w, args := Where(p, f, "d", skip, extra...)
-		// The + keeps SQLite from walking a one-column index in group order, which
-		// opens every row.
-		return "SELECT " + value + " AS v, COUNT(*) AS n FROM " + from + " WHERE " + w + " GROUP BY +" + value, args, nil
+		return "SELECT " + value + " AS v, COUNT(*) AS n FROM " + from + " WHERE " + w + " GROUP BY " + group, append(slices.Clone(valueArgs), args...), nil
 	}
 	if f.Stands == nil {
 		return "", nil, errors.New("query: no piles to count the loose documents by")
 	}
 	f.Loose = false
 	matches := "1"
-	args := []any{f.Stands}
+	args := append(slices.Clone(valueArgs), f.Stands)
 	// Extra clauses do not say what is alone of its pile, as in PiledIn.
 	for _, c := range extra {
 		matches += " AND (" + c.SQL + ")"
@@ -94,7 +104,7 @@ func counts(p authz.Principal, f Filter, skip Facet, from, value string, extra [
 	// Reading the place of each document is far quicker than a join to a list, whose
 	// plan SQLite may also get wrong. A document filed since is past the end.
 	return "SELECT v, SUM(matching) AS n FROM (SELECT " + value + " AS v, substr(?, d.id * 4 + 1, 4) AS stands, COUNT(*) AS here, SUM(" +
-		matches + ") AS matching FROM " + from + " WHERE " + w + " GROUP BY +" + value +
+		matches + ") AS matching FROM " + from + " WHERE " + w + " GROUP BY " + group +
 		", stands) WHERE stands <= x'00000000' OR here = 1 GROUP BY v HAVING SUM(matching) > 0", append(args, a...), nil
 }
 

@@ -20,6 +20,7 @@ import (
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -201,7 +202,8 @@ func (p *Pipeline) nextFill(ctx context.Context) (f filling, wait time.Duration,
 	// Those put off longest ago come after those never tried, so that no one
 	// document holds up the rest.
 	err = p.DB.R.QueryRowContext(ctx, `SELECT f.attribute_id, f.document_id, f.tries FROM attribute_fills f JOIN documents d ON d.id = f.document_id
-		WHERE f.after <= ? AND d.trashed_at IS NULL AND d.status <> 'processing' ORDER BY f.after, f.attribute_id, f.document_id LIMIT 1`,
+		WHERE f.after <= ? AND d.trashed_at IS NULL AND d.status <> 'processing' AND NOT `+query.Held("d")+`
+		ORDER BY f.after, f.attribute_id, f.document_id LIMIT 1`,
 		now).Scan(&attribute, &f.document, &f.tries)
 	if errors.Is(err, sql.ErrNoRows) {
 		var at sql.NullInt64

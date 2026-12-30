@@ -1,7 +1,8 @@
 // The notice above the details: trashed, needs a look or still processing.
 import { h, onceSeen } from '../dom.js';
 import { icon } from '../icons.js';
-import { pageSrc, pageWidth, reasonText, sameName, stepLabel, steps } from '../common.js';
+import { firstSentence, pageSrc, pageWidth, reasonText, sameName, stepLabel, steps } from '../common.js';
+import { reason } from '../review/pair.js';
 import { attributes } from '../attributes.js';
 import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
@@ -415,7 +416,10 @@ function typedAnswer(field) {
   const kind = isAdded(field) ? attributeOf(field).kind : null;
   const date = field === 'date' || kind === 'date';
   const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? (ask.how[field]?.adds ? 'Add a name' : 'Name');
-  const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
+  // Two joined notes, given back into it, can be over the note's limit, where any maxlength cuts what is typed without
+  // a word: the server refuses a longer one and says by how much.
+  const maxlength = field !== 'note' ? '300' : (ask.typed.note?.length ?? 0) <= 2000 && '2000';
+  const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength, autocomplete: 'off',
     ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', placeholder, inputmode: kind === 'amount' && 'decimal' }) });
   if (ask.typed[field]) input.value = ask.typed[field];
   // On its way: a redraw need not keep the box for the typing in it.
@@ -760,6 +764,9 @@ function folderHome(d) {
   return f && h('div', { class: 'td-home-fold', 'data-key': `home-${f.id}-${f.count}-${f.papers.length}` }, folderCard(f, { size: 'small' }));
 }
 
+// On a scan dropped as the second of two. "Put it back" keeps both: the answer itself is undone on the kept scan's page.
+export const otherKept = (d) => Boolean(d.kept) && h('p', { class: 'td-say', 'data-key': 'kept' }, 'The other scan was kept. ', h('a', { href: `#/doc/${d.kept}` }, 'Open the kept scan'));
+
 // In the Trash: when it goes, or Claude's question, then its folder and the way back.
 function keptHere(d) {
   const mine = st;
@@ -778,9 +785,35 @@ function keptHere(d) {
     h('span', { class: 'vh' }, IN_TRASH),
     asks ? claudeNote(d) : leafRow(d),
     d.status === 'processing' && h('p', { class: 'td-say' }, 'Filing paused while in the Trash.'),
+    otherKept(d),
     h('div', { class: 'td-home' }, folderHome(d), !asks && (can('restore')
       ? putItBack('btn primary')
       : h('p', { class: 'td-say' }, 'Someone allowed to put papers back can bring it back.'))));
+}
+
+// A paper being read says that first, and the question after.
+const asksWhichScan = (d) => Boolean(d.second_copy) && d.status !== 'processing';
+
+// The question of which of two scans to keep is answered with both in sight, so the card only leads there.
+function secondCopy(d) {
+  const mine = st;
+  const { asks, twice, judged } = d.second_copy;
+  const key = JSON.stringify(d.second_copy);
+  if (mine.twin?.key !== key) {
+    const twin = mine.twin = { key, why: firstSentence(reason({ twice, look: { suggest: judged ? 'both' : '', new: {}, old: {} } })) };
+    // Only the question itself says that a number differs.
+    if (judged) {
+      mine.ctx.api.get(`/api/documents/${asks}/review`).then(({ copy }) => {
+        // The asking paper's first question may be about another scan than this one.
+        if (!copy || ![copy.new.id, copy.old.id].includes(d.id)) return;
+        twin.why = firstSentence(reason(copy));
+        if (st === mine && mine.twin === twin) draw();
+      }, () => {});
+    }
+  }
+  return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
+    h('strong', null, 'Second copy.'), ' ', mine.twin.why,
+    h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(mine.ctx.navigate, asks) }, 'See both'))));
 }
 
 // What a phone's page asks, of what stands there: 'trash', 'questions', 'look', or null for a notice that asks nothing.
@@ -788,7 +821,7 @@ export function kindOf(card) {
   if (!card) return null;
   if (st.doc.in_trash) return claudeAsks(st.doc) ? 'claude' : 'trash';
   if (card.matches('.questions')) return 'questions';
-  return st.doc.status === 'needs' ? 'look' : null;
+  return st.doc.status === 'needs' || asksWhichScan(st.doc) ? 'look' : null;
 }
 
 const noticeTitle = (card) => card.querySelector('strong').textContent.replace(/\.$/, '');
@@ -825,7 +858,7 @@ export function askLine(card) {
     // While it is being saved the line says what it said before.
     if (!st.confirming && (doubts.length > 1 || heading === 'Not saved yet')) text = heading;
     said = `Needs a look. ${heading}`;
-  } else if (d.fix === 'date' && !d.date && can('edit')) {
+  } else if (d.fix === 'date' && !d.date && can('edit') && !asksWhichScan(d)) {
     text = SHORT_DATE;
   } else {
     text = noticeTitle(card);
@@ -875,6 +908,11 @@ export function callout() {
 function notice(marked) {
   const d = st.doc;
   if (d.in_trash) return keptHere(d);
+  // It comes before the paper's other questions, which are asked of one that is kept.
+  if (asksWhichScan(d)) {
+    delete st.ask;
+    return secondCopy(d);
+  }
   if (st.ask?.pressed && st.ask.data) {
     st.ask.behind = true;
     return questions(d, marked);
@@ -953,7 +991,7 @@ function notice(marked) {
   if (d.status === 'processing') {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('clock'), h('div', null,
       h('strong', null, stepLabel(d) + '.'), d.queued ? ' You can leave this page.' : ' Usually ready within a minute. You can leave this page.',
-      h('div', { class: 'c-actions' }, steps(d.step, d.queued))));
+      h('div', { class: 'c-actions' }, steps(d))));
   }
   if (d.text_cut) {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('paragraph'), h('div', null,

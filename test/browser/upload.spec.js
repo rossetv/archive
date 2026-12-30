@@ -61,7 +61,8 @@ async function posted(page) {
 test('a file pasted outside a text field is added, and words or a paste into a field are not', async ({ page }) => {
   const sent = await posted(page);
   await page.goto('/#/library?sort=newest');
-  await expect(account(page)).toBeVisible();
+  // Not the account button, which a phone hides while the Library is open.
+  await expect(addButton(page)).toBeVisible();
   await paste(page.locator('body'), 'words');
   await paste(page.locator('#q'), { name: 'field', text: {} });
   await paste(page.locator('body'), 'file');
@@ -379,6 +380,8 @@ test.describe('a document the tray says needs a look', () => {
   }
 });
 
+const waitsSet = (page) => page.evaluate(() => window.waitsSet);
+
 // Papers sent here, the server answering as `server.docs` has them, which a test may change between two asks.
 async function onTheWay(page, ...docs) {
   const server = { docs: docs.map((more, i) => ({ id: 901 + i, title: '', status: 'processing', step: 1, ...more })), asked: 0 };
@@ -391,18 +394,30 @@ async function onTheWay(page, ...docs) {
     return route.fulfill({ json: id ? server.docs.find((d) => d.id === id) : { documents: server.docs } });
   });
   await page.clock.install();
+  // Counts the waits the tray sets between its asks (SOON, OFTEN and SELDOM in upload.js).
+  await page.addInitScript(() => {
+    const set = window.setTimeout;
+    window.waitsSet = 0;
+    window.setTimeout = (run, ms, ...args) => {
+      if ([2000, 4000, 30_000].includes(ms)) window.waitsSet++;
+      return set(run, ms, ...args);
+    };
+  });
   // A page that reads nothing of what is being filed, or its news would have the tray ask between its own times.
   await page.goto('/#/trash');
   await expect(account(page)).toBeVisible();
   await page.evaluate(async (n) => (await window.appModule('upload.js')).uploadFiles(Array.from({ length: n }, (_, i) => new File(['x'], `paper-${i + 1}.pdf`))), docs.length);
+  await expect.poll(() => waitsSet(page)).toBeGreaterThan(0);
   return server;
 }
 
-// Lets `ms` pass and waits for the ask that falls in it.
+// Lets `ms` pass and waits for the ask that falls in it, and for the page to have set the wait for the next one:
+// time let pass before that would bring none.
 async function nextAsk(page, server, ms) {
-  const before = server.asked;
+  const [before, waits] = [server.asked, await waitsSet(page)];
   await page.clock.runFor(ms);
   await expect.poll(() => server.asked).toBeGreaterThan(before);
+  await expect.poll(() => waitsSet(page)).toBeGreaterThan(waits);
 }
 
 test('a paper that only waits in the queue is said to wait its turn, until it is read', async ({ page }) => {

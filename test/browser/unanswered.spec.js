@@ -596,6 +596,25 @@ test.describe('in Review', () => {
     await button(sheet, 'Save and test').click();
     await expect(sheet).toContainText(DOUBT);
   });
+
+  for (const [went, ways] of [['went to the Trash', ['trash']], ['went to the Trash and came back', ['trash', 'restore']]]) test(`an answer that never arrived is not said to be saved because its paper ${went}`, async ({ page, standin, expectError }) => {
+    const [id] = await waiting(page, standin, 1);
+    // The title it has already is what is picked, so that only the history can tell whether it was saved.
+    const { title, file } = await read(page, id);
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`, { made: false });
+    page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
+    await page.goto(`/#/review/${id}`);
+    await settle(page);
+    await keep(page).click();
+    await expect(bar(page)).toContainText(DOUBT);
+    for (const way of ways) {
+      const moved = await page.request.post(`/api/documents/${id}/${way}`, { headers: headers(standin) });
+      expect(moved.ok(), await moved.text()).toBe(true);
+    }
+    await line.back();
+    await expect(bar(page)).toContainText(`Not saved: “${title || file}”`);
+    await expect(bar(page)).not.toContainText('Your answer was saved.');
+  });
 });
 
 test.describe('in Review, an answer that had gone through and leaves more to ask', () => {
@@ -637,15 +656,26 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     await expect(bar(page)).toContainText('Two titles fit it');
   });
 
+  test('and is in the Trash once the line is back, stays on show and is said to be sorted out', async ({ page, standin, expectError }) => {
+    const { ids: [first], line } = await half(page, standin, expectError, { in_trash: true });
+    await line.back();
+    await expect(bar(page)).toContainText('already sorted out');
+    await expect(bar(page)).toContainText('Your answer was saved.');
+    await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+    await expect(toast(page)).not.toContainText('Filed', SOON);
+  });
+
   test('and is in the Trash on coming back to it, is not said to be filed', async ({ page, standin, expectError }) => {
     const { ids: [, second], line } = await half(page, standin, expectError, { in_trash: true });
-    line.down = false;
     await ready(page);
     await button(bar(page), 'Skip').click();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    // Back only now, or the paper is found in the Trash before it is left.
+    line.down = false;
     await ready(page);
     await page.keyboard.press('ArrowLeft');
     await expect(bar(page)).toContainText('already sorted out');
+    await expect(bar(page)).toContainText('Your answer was saved.');
     await expect(toast(page)).not.toContainText('Filed', SOON);
   });
 });

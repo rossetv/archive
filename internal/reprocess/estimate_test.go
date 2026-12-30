@@ -61,6 +61,7 @@ func TestEstimateSaysWhatItWouldTake(t *testing.T) {
 			setup: func(w *world) {
 				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'fill', 5, 1000, 500, 5000000)`)
 				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'filing', 1, 0, 0, 9000000)`)
+				w.exec(`INSERT INTO ai_use VALUES ('openai', 'gpt-6-luna', 'copy', 5, 100, 100000, 1)`)
 			},
 			subjects: []Subject{fillCountry},
 			want:     with(func(w *want) { w.tokens, w.cost = 6_600_000, "$1.40" }),

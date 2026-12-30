@@ -17,27 +17,94 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/copies"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 )
 
+// WhyWaitingPair is why Claude may not move a scan to the Trash.
+const WhyWaitingPair = "it is one of two scans waiting for a person to choose in Archive which to keep, so both stay until they have"
+
+var refusedWaitingPair = invalid(WhyWaitingPair)
+
+// claudeMayTrash keeps Claude from ending a question that is a person's to
+// answer. With the other scan out of sight it may: a refusal would tell of it.
+func (e *editor) claudeMayTrash(id int64) error {
+	if !e.p.ViaClaude {
+		return nil
+	}
+	seen, args := authz.Visible(e.p, "co", authz.Live)
+	var waits bool
+	//nolint:gosec // seen is built by authz.Visible
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM copy_pairs cp JOIN documents co ON co.id = IIF(cp.old_id = ?, cp.new_id, cp.old_id)
+		WHERE (cp.old_id = ? OR cp.new_id = ?) AND cp.state IN ('finding', 'open') AND `+seen+`)`, append([]any{id, id, id}, args...)...).Scan(&waits); err != nil {
+		return err
+	}
+	if waits {
+		return refusedWaitingPair
+	}
+	return nil
+}
+
+// claudeMayRestore keeps Claude from overruling a person's choice of scan:
+// taking the one not kept out of the Trash would turn the answer into "both".
+func (e *editor) claudeMayRestore(id int64) error {
+	if !e.p.ViaClaude {
+		return nil
+	}
+	var kept int64
+	err := e.tx.QueryRowContext(e.ctx, `SELECT IIF(answer = 'new', new_id, old_id) FROM copy_pairs
+		WHERE state = 'answered' AND (answer = 'new' AND old_id = ? OR answer = 'old' AND new_id = ?)`, id, id).Scan(&kept)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// With the kept one out of sight it may: a refusal would tell of it.
+	places := []authz.Which{authz.Live}
+	if canSeeTrash(e.p) {
+		places = append(places, authz.InTrash)
+	}
+	for _, which := range places {
+		switch _, err := e.load(kept, which); {
+		case err == nil:
+			return invalid("a person chose to keep the other scan of this paper, so only a person can put this one back, from the Trash in Archive")
+		case !errors.Is(err, ErrNotFound):
+			return err
+		}
+	}
+	return nil
+}
+
 // moveToTrash trashes one live document p may see, as the caller's own act.
 func (e *editor) moveToTrash(id int64) error {
 	if _, err := e.load(id, authz.Live); err != nil {
 		return err
 	}
+	if err := e.claudeMayTrash(id); err != nil {
+		return err
+	}
+	if err := e.toTrash(id); err != nil {
+		return err
+	}
+	if err := copies.Left(e.ctx, e.tx, id, time.Unix(e.now, 0)); err != nil {
+		return err
+	}
+	return e.log(id, fieldTrash, nil, jsonString("trashed"))
+}
+
+// toTrash puts the document in the Trash as the caller's act, telling nobody.
+func (e *editor) toTrash(id int64) error {
 	var by any
 	if e.p.UserID != 0 {
 		by = e.p.UserID
 	}
 	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = ?, trashed_by = ?, trashed_via_claude = ?, agreed_at = NULL, agreed_by = NULL, updated_at = ? WHERE id = ?",
 		e.now, by, e.p.ViaClaude, e.now, id)
-	if err != nil {
-		return err
-	}
-	return e.log(id, fieldTrash, nil, jsonString("trashed"))
+	return err
 }
 
 // MoveToTrash puts a live document in the Trash; Restore brings it back.
@@ -45,13 +112,20 @@ func (s *Store) MoveToTrash(ctx context.Context, p authz.Principal, id int64) er
 	if err := need(p, authz.Trash); err != nil {
 		return err
 	}
-	return s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").moveToTrash(id) })
+	err := s.db.Write(ctx, func(tx *sql.Tx) error { return s.newEditor(ctx, tx, p, "").moveToTrash(id) })
+	if err == nil {
+		s.wake()
+	}
+	return err
 }
 
 // untrash takes a document out of the Trash, makes the jobs that waited for
 // that due and uses up its history's record of the trashing, so that undoing
 // that cannot reverse a later one.
 func (e *editor) untrash(id int64) error {
+	if err := e.claudeMayRestore(id); err != nil {
+		return err
+	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, agreed_at = NULL, agreed_by = NULL, updated_at = ? WHERE id = ?",
 		e.now, id); err != nil {
 		return err
@@ -60,7 +134,10 @@ func (e *editor) untrash(id int64) error {
 		e.now, id, fieldTrash); err != nil {
 		return err
 	}
-	return jobs.Unpark(e.ctx, e.tx, id)
+	if err := jobs.Unpark(e.ctx, e.tx, id); err != nil {
+		return err
+	}
+	return copies.Back(e.ctx, e.tx, id, time.Unix(e.now, 0))
 }
 
 func (s *Store) wake() {

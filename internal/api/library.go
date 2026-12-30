@@ -49,12 +49,15 @@ type DocumentRow struct {
 	Queued     bool   `json:"queued,omitempty"`
 	Reason     string `json:"reason,omitempty"`
 	Fix        string `json:"fix,omitempty"`
-	// Cause says why a document needs a look: "doubt", "no_date", "no_sender",
+	// Cause says why a document needs a look: "copy" (which of two scans to
+	// keep, for who may answer; also on a paper whose status is "ready"), "doubt", "no_date", "no_sender",
 	// "no_collection", "unread_pages", "no_text", "no_key", "key_refused",
 	// "no_credit", "ai_down", "ai_refused", "too_large", "locked",
 	// "unreadable" or "failed". CanRetry is set when reading it again may help.
 	Cause    string `json:"cause,omitempty"`
 	CanRetry bool   `json:"can_retry,omitempty"`
+	// Waits is set while it waits for someone else to answer a question about it.
+	Waits bool `json:"waits,omitempty"`
 	// Retried is set once a person has had its unread pages read again.
 	Retried   bool   `json:"retried,omitempty"`
 	Photo     bool   `json:"photo"`

@@ -2,6 +2,7 @@
 import { h } from './dom.js';
 import { icon } from './icons.js';
 import { pin, takeOut } from './toast.js';
+import { WAITS } from './common.js';
 
 const LEAVE_MS = 7000;
 const GOING = new Set(['wait', 'send']);
@@ -33,6 +34,7 @@ function ofOne(r) {
     case 'wait':
     case 'send': return `Uploading ${short(r.name)}…`;
     case 'read':
+      if (r.waits) return `${short(r.name)} is waiting for someone else to answer a question about it`;
       if (r.queued) return `${short(r.name)} is waiting its turn`;
       return r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`;
     case 'added': return `${short(r.name)} added`;
@@ -49,6 +51,7 @@ function ofRow(r) {
     case 'wait': return 'Waiting';
     case 'send': return 'Uploading';
     case 'read':
+      if (r.waits) return WAITS;
       if (r.queued) return 'Waiting its turn';
       return r.slow ? 'Still being read' : 'Being read';
     case 'added': return 'Added';
@@ -68,14 +71,16 @@ export function words(rows) {
   if (going) return `Uploading ${files(going)}…`;
   const failed = count(rows, 'failed');
   if (reading) {
-    // Those that only wait in the queue are counted apart: nothing is being read of them.
-    const queued = rows.filter((r) => r.state === 'read' && r.queued).length;
-    const busy = reading - queued;
+    // Those that only wait are counted apart: nothing is being read of them.
+    const waits = rows.filter((r) => r.state === 'read' && r.waits).length;
+    const queued = rows.filter((r) => r.state === 'read' && r.queued && !r.waits).length;
+    const busy = reading - queued - waits;
     const slow = rows.some((r) => r.slow);
-    const turns = `waiting ${queued === 1 ? 'its' : 'their'} turn`;
-    let said = `${files(queued)} ${turns}`;
-    if (busy) said = (slow ? `${files(busy)} still being read` : `Reading ${files(busy)}`) + (queued ? `, ${queued} ${turns}` : '');
-    return said + (failed ? `, ${failed} not added` : slow || queued ? '' : '…');
+    const held = [[queued, `waiting ${queued === 1 ? 'its' : 'their'} turn`], [waits, 'waiting for someone else']].filter(([n]) => n);
+    const read = busy ? [slow ? `${files(busy)} still being read` : `Reading ${files(busy)}`] : [];
+    // The first count of the line names its files.
+    const said = [...read, ...held.map(([n, what], i) => `${busy || i ? n : files(n)} ${what}`)].join(', ');
+    return said + (failed ? `, ${failed} not added` : slow || held.length ? '' : '…');
   }
   return [
     [count(rows, 'filed'), 'filed'], [count(rows, 'added'), 'added'], [needs, needs === 1 ? 'needs a look' : 'need a look'],
@@ -114,7 +119,7 @@ function button({ label, href, fn, name }, key) {
 function drawRow(row, act) {
   row.li ||= h('li');
   row.li.className = row.state;
-  fill(row.li, JSON.stringify([row.state, row.title, row.reason, row.slow, row.queued, act?.label]), () => [
+  fill(row.li, JSON.stringify([row.state, row.title, row.reason, row.slow, row.queued, row.waits, act?.label]), () => [
     mark(row.queued ? 'wait' : row.state),
     h('div', null, h('div', { class: 't' }, row.title || row.name), h('div', { class: 'fn t2' }, ofRow(row), row.state === 'send' && h('span', { class: 'pct' }))),
     act && (act.icon ? h('button', { type: 'button', class: 'icon-btn small', 'data-key': 'act', 'aria-label': act.name, onclick: act.fn }, icon(act.icon, 's')) : button(act, 'act')),

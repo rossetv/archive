@@ -27,6 +27,35 @@ func alexHistory(f *sweepFixture) int64 {
 	return id
 }
 
+// alexPair asks which to keep of Alex's document and a second scan of it, and
+// returns the pair's id.
+func alexPair(f *sweepFixture) int64 {
+	ctx := context.Background()
+	var id int64
+	err := f.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, status, filename, mime, sha256, source, created_at, updated_at)
+			SELECT collection_id, owner_id, title, status, filename, mime, sha256, source, 2, 2 FROM documents WHERE id = ?`, f.AlexDoc)
+		if err != nil {
+			return err
+		}
+		second, err := res.LastInsertId()
+		if err != nil {
+			return err
+		}
+		res, err = tx.ExecContext(ctx, `INSERT INTO copy_pairs (old_id, new_id, asks_id, state, look, created_at) VALUES (?1, ?2, ?2, 'open', '{}', 2)`,
+			f.AlexDoc, second)
+		if err != nil {
+			return err
+		}
+		id, err = res.LastInsertId()
+		return err
+	})
+	if err != nil {
+		panic(err)
+	}
+	return id
+}
+
 func alexDocPath(f *sweepFixture, suffix string) string {
 	return fmt.Sprintf("/api/documents/%d%s", f.AlexDoc, suffix)
 }
@@ -121,6 +150,11 @@ var sweepDocument = []sweepCase{
 		return f.as(f.Sam, "POST", alexDocPath(f, "/confirm"), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", missingDocPath("/confirm"), nil)
+	}},
+	{Route: "POST /api/copies/{id}/answer", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", fmt.Sprintf("/api/copies/%d/answer", alexPair(f)), alexBody(`{"answer":"new"}`))
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", fmt.Sprintf("/api/copies/%d/answer", missingID), alexBody(`{"answer":"new"}`))
 	}},
 	{Route: "POST /api/history/{hid}/undo", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", fmt.Sprintf("/api/history/%d/undo", alexHistory(f)), nil)

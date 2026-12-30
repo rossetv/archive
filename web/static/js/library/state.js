@@ -3,12 +3,13 @@ import { clear } from '../dom.js';
 import { ENTRY } from '../api.js';
 import { getSort, setSort } from './context.js';
 import { attributes, byKey } from '../attributes.js';
+import { WAITS } from '../common.js';
 
 export const PAGE = 60;
 export const BULK_CAP = 500;
 export const WIDE = 1400;
 const STEPS = ['Arrived', 'Reading text', 'Classifying', 'Indexing'];
-export const stepLabel = (d) => (d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
+export const stepLabel = (d) => (d.waits ? WAITS : d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const MON3 = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const PAPER = ['#2f7d6b', '#5b4bb0', '#d0582f', '#2a6fb0', '#1f6b3f', '#394a5c', '#8a3550', '#7a5d2a', '#1d4a5f', '#b23a2e'];

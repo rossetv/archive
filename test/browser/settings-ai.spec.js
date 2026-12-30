@@ -62,6 +62,8 @@ async function addKey(page, provider, label, text = 'sk-made-up') {
 test('a choice of model is saved at once, and each job can be tried', async ({ page, standin }) => {
   const calls = sent(page);
   await page.goto('/#/settings/ai');
+  // The list is in. The models chosen are named without it.
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
   await expect(menu(page, SEARCHES).getByRole('option', { name: 'OpenAI · text-embedding-3-small' })).toBeAttached();
   await expect(menu(page, SEARCHES).getByRole('option', { name: /ada-002/ })).toHaveCount(0);
   await expect(panel(page)).toContainText('Test and Try it each send one very small paid request.');
@@ -179,6 +181,8 @@ test('a key that could not be tried can be saved anyway, and is never shown agai
   const calls = sent(page);
   await page.goto('/#/settings/ai');
   await expect(chosen(page, FILES)).toHaveText('OpenAI · gpt-5-mini');
+  // The list is in. The model chosen is named without it.
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
   await standin.control('/ai', { mode: 'error500' });
   await key(page, 'openai').getByRole('button', { name: 'Replace the OpenAI key' }).click();
   await key(page, 'openai').getByLabel('OpenAI key', { exact: true }).fill('sk-made-up-other');
@@ -384,8 +388,8 @@ test('what a job was tried with is forgotten when its key is removed', async ({ 
 
 test('a refused key stops the tile and the panel, and a test says what was started again', async ({ page, standin }) => {
   await page.goto('/#/settings/ai');
-  // The model lists are in before the provider starts refusing.
-  await expect(menu(page, SEARCHES).getByRole('option', { name: 'OpenAI · text-embedding-3-small' })).toBeAttached();
+  // The list is in before the provider starts refusing. The models chosen are named without it.
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
   await standin.control('/ai', { mode: 'badkey' });
   await key(page, 'openai').getByRole('button', { name: 'Test the OpenAI key' }).click();
   await expect(panel(page).locator('.trouble')).toContainText('OpenAI refused the key');

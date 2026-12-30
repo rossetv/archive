@@ -36,9 +36,12 @@ type logged struct {
 type docLog struct {
 	status, step string
 	doubt        bool
+	pages        bool // it asks about its unread pages
 	trashed      sql.NullInt64
 	entries      []logged
 	attrs        attributes.Set
+	// why an answer about two scans cannot be undone, by entry
+	copyMoved map[int64]error
 }
 
 type querier interface {
@@ -48,10 +51,15 @@ type querier interface {
 
 func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	var d docLog
-	if err := q.QueryRowContext(ctx, "SELECT status, step, doubt, trashed_at FROM documents WHERE id = ?", doc).Scan(&d.status, &d.step, &d.doubt, &d.trashed); err != nil {
+	var reason, missed string
+	err := q.QueryRowContext(ctx, "SELECT status, step, doubt, trashed_at, reason, missed_pages FROM documents WHERE id = ?", doc).
+		Scan(&d.status, &d.step, &d.doubt, &d.trashed, &reason, &missed)
+	if err != nil {
 		return d, err
 	}
-	var err error
+	if d.pages, err = AsksPages(missed, reason); err != nil {
+		return d, err
+	}
 	if d.attrs, err = attributes.Load(ctx, q); err != nil {
 		return d, err
 	}
@@ -72,7 +80,18 @@ func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 		}
 		d.entries = append(d.entries, h)
 	}
-	return d, rs.Err()
+	if err := errors.Join(rs.Err(), rs.Close()); err != nil {
+		return d, err
+	}
+	d.copyMoved = map[int64]error{}
+	for _, h := range d.entries {
+		if h.field == fieldCopy {
+			if d.copyMoved[h.id], err = copyMoved(ctx, q, h.id, h.new); err != nil {
+				return d, err
+			}
+		}
+	}
+	return d, nil
 }
 
 // refusal is why an entry cannot be undone: in the short words a batch undo gives
@@ -99,6 +118,16 @@ var (
 // refuse is why p may not undo h now, or nil. Undo and the history's can_undo
 // both go by it, so that what is offered is what is accepted.
 func (d docLog) refuse(p authz.Principal, h logged) error {
+	// An answer is undone on both papers, in Trash or out of it.
+	if h.field == fieldCopy {
+		switch {
+		case !mayAnswerAny(p):
+			return ErrForbidden
+		case h.undone.Valid:
+			return refusedUndone
+		}
+		return d.copyMoved[h.id]
+	}
 	trash := h.field == fieldTrash
 	// The Trash entry wants the document in the Trash, every other one out of it.
 	if d.trashed.Valid != trash {
@@ -196,6 +225,9 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	}
 	if err != nil {
 		return 0, err
+	}
+	if field == fieldCopy {
+		return e.undoCopy(hid, doc)
 	}
 	which := authz.Live
 	if e.trashed {
@@ -428,7 +460,7 @@ func (e *editor) unconfirm(d *docState, hid int64, old string) error {
 			was.Reason = "The AI provider was unavailable"
 		}
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ? WHERE id = ?",
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'needs_look', step = ?, reason = ?, ai_blocked = ? WHERE id = ? AND held = 0",
 		was.Step, was.Reason, was.Blocked, d.id); err != nil {
 		return err
 	}
@@ -538,7 +570,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 // the undo's own doing, so there only a reading after the undo counts.
 func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 	var yes bool
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ? AND d.status = 'needs_look' AND (
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ? AND d.status = 'needs_look' AND d.held = 0 AND (
 		? = 'collection' AND d.step = 'collection' AND d.awaiting_rules = 0
 		OR EXISTS (SELECT 1 FROM history h
 			JOIN history o ON o.document_id = h.document_id AND o.field = h.field AND o.id < h.id AND o.undone_at = h.at
@@ -688,7 +720,7 @@ func (e *editor) restoreDate(d *docState, old sql.NullString) error {
 	d.bits &^= classify.FieldDate
 	// Unread pages outrank a bad date, and a running job sets its own status.
 	_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET status = 'needs_look', step = 'date', reason = 'The date on this document could not be used'
-		WHERE id = ? AND status IN ('ready', 'needs_look') AND step <> 'retry'`, d.id)
+		WHERE id = ? AND status IN ('ready', 'needs_look') AND step <> 'retry' AND held = 0`, d.id)
 	return err
 }
 
@@ -839,7 +871,7 @@ func Renamed(ctx context.Context, tx *sql.Tx, field, batch string, fromID int64,
 	if err != nil {
 		return err
 	}
-	return rewriteRefs(ctx, tx, "old", field, key, "", func(v *notedRef) {
+	change := func(v *notedRef) {
 		cur := *v
 		if v.Now != nil {
 			cur = *v.Now
@@ -848,7 +880,8 @@ func Renamed(ctx context.Context, tx *sql.Tx, field, batch string, fromID int64,
 			// The note it replaces stays inside it.
 			v.Now = &notedRef{ID: toID, Name: to, Batch: batch, Now: v.Now}
 		}
-	})
+	}
+	return errors.Join(rewriteRefs(ctx, tx, "old", field, key, "", change), rewriteCopies(ctx, tx, field, change))
 }
 
 // Unrenamed removes the notes Renamed made under batch.
@@ -857,11 +890,12 @@ func Unrenamed(ctx context.Context, tx *sql.Tx, field, batch string) error {
 	if err != nil {
 		return err
 	}
-	return rewriteRefs(ctx, tx, "old", field, `"batch":`+string(key), "", func(v *notedRef) {
+	change := func(v *notedRef) {
 		if v.Now != nil && v.Now.Batch == batch {
 			v.Now = v.Now.Now
 		}
-	})
+	}
+	return errors.Join(rewriteRefs(ctx, tx, "old", field, `"batch":`+string(key), "", change), rewriteCopies(ctx, tx, field, change))
 }
 
 // Revived points what the entries of field say of a value that was made again at
@@ -878,13 +912,39 @@ func Revived(ctx context.Context, tx *sql.Tx, field, batch string, wasID int64, 
 			}
 		}
 	}
-	return errors.Join(rewriteRefs(ctx, tx, "old", field, key, batch, move), rewriteRefs(ctx, tx, "new", field, key, batch, move))
+	return errors.Join(rewriteRefs(ctx, tx, "old", field, key, batch, move), rewriteRefs(ctx, tx, "new", field, key, batch, move),
+		rewriteCopies(ctx, tx, field, move))
 }
 
 // refKey is how a reference to the value begins in a history entry.
 func refKey(id int64, name string) (string, error) {
 	b, err := json.Marshal(notedRef{ID: id, Name: name})
 	return strings.TrimSuffix(string(b), "}"), err
+}
+
+// changeRefs applies change to the values a history value holds, and reports
+// whether that altered it.
+func changeRefs(value string, change func(*notedRef)) (string, bool) {
+	var v any
+	var list []notedRef
+	var one notedRef
+	if strings.HasPrefix(value, "[") {
+		if json.Unmarshal([]byte(value), &list) != nil {
+			return "", false // an unreadable entry cannot be undone anyway
+		}
+		for i := range list {
+			change(&list[i])
+		}
+		v = list
+	} else {
+		if json.Unmarshal([]byte(value), &one) != nil {
+			return "", false
+		}
+		change(&one)
+		v = one
+	}
+	out, err := json.Marshal(v)
+	return string(out), err == nil && string(out) != value
 }
 
 // rewriteRefs applies change to every value recorded in one side, old or new, of
@@ -904,30 +964,8 @@ func rewriteRefs(ctx context.Context, tx *sql.Tx, side, field, key, batch string
 		if err := rs.Scan(&id, &old); err != nil {
 			return err
 		}
-		var v any
-		var list []notedRef
-		var one notedRef
-		if strings.HasPrefix(old, "[") {
-			if err := json.Unmarshal([]byte(old), &list); err != nil {
-				continue // an unreadable entry cannot be undone anyway
-			}
-			for i := range list {
-				change(&list[i])
-			}
-			v = list
-		} else {
-			if err := json.Unmarshal([]byte(old), &one); err != nil {
-				continue
-			}
-			change(&one)
-			v = one
-		}
-		out, err := json.Marshal(v)
-		if err != nil {
-			return err
-		}
-		if string(out) != old {
-			changed = append(changed, [2]any{id, string(out)})
+		if out, ok := changeRefs(old, change); ok {
+			changed = append(changed, [2]any{id, out})
 		}
 	}
 	if err := errors.Join(rs.Err(), rs.Close()); err != nil || len(changed) == 0 {
@@ -1011,9 +1049,11 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	if !p.Has(authz.View) {
 		return api.DocumentResponse{}, ErrNotFound
 	}
-	var doc int64
+	var doc, stayed int64
 	err := s.db.Write(ctx, func(tx *sql.Tx) (err error) {
-		doc, err = s.UndoIn(ctx, tx, p, historyID)
+		e := s.newEditor(ctx, tx, p, "")
+		doc, err = e.undoRow(historyID)
+		stayed = e.stayed
 		return err
 	})
 	if err != nil {
@@ -1025,5 +1065,6 @@ func (s *Store) Undo(ctx context.Context, p authz.Principal, historyID int64) (a
 	if errors.Is(err, ErrNotFound) {
 		return api.DocumentResponse{}, nil
 	}
+	out.Stayed = err == nil && stayed == doc
 	return out, err
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/collections"
+	"github.com/rossetv/archive/internal/db"
 )
 
 // User is an account. Secrets are never part of it.
@@ -194,6 +195,10 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 		err = keepAccess(ctx, tx, func() error {
 			if owned > 0 {
 				return retireUser(ctx, tx, id)
+			}
+			// Their entries lose the user with the row, and would read as Archive's own.
+			if _, err := tx.ExecContext(ctx, `UPDATE history SET user_gone = 1 WHERE user_id = ?`, id); err != nil {
+				return err
 			}
 			res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
 			if err != nil {
@@ -392,6 +397,12 @@ const adminCountSQL = `SELECT COUNT(*) FROM users u WHERE ` + holdsBoth
 // PrincipalFor builds the acting principal from the user's groups.
 func (s *Service) PrincipalFor(ctx context.Context, userID int64) (authz.Principal, error) {
 	return principalFor(ctx, s.DB.R, userID)
+}
+
+// PrincipalIn is PrincipalFor read through q, so that a transaction judges by
+// the access that holds inside it.
+func PrincipalIn(ctx context.Context, q db.Queryer, userID int64) (authz.Principal, error) {
+	return principalFor(ctx, q, userID)
 }
 
 // reader is what both the pool and a transaction offer.

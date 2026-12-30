@@ -3,7 +3,7 @@ import { h, svg, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { face, folder } from '../art.js';
 import { amountText, attributes, valueText } from '../attributes.js';
-import { pageSrc, pageWidth, standIn } from '../common.js';
+import { pageSrc, pageWidth, standIn, WAITS } from '../common.js';
 import { getList, setList } from './context.js';
 import { MOTION, still, grow, shrink } from './fly.js';
 import { T, M, S, MONTHS, title, pageOf, fmtN, open, layer } from './state.js';
@@ -638,7 +638,7 @@ function fill() {
       h('a', { class: ['btn', 'large', !can('download') && 'primary'], href: hrefOf(v, d), 'data-nav': true, 'data-key': 'open' }, 'Open')),
     came(d),
   ].filter(Boolean);
-  const when = d.status === 'processing' ? 'Being read'
+  const when = d.status === 'processing' ? (d.waits ? WAITS : d.queued ? 'Waiting its turn' : 'Being read')
     : d.in_trash ? 'In Trash'
       // Who may not answer is asked no question below, and is told here.
       : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name, d.status === 'needs' && !can('edit') && 'Needs a look'].filter(Boolean).join(' · ');

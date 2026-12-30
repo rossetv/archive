@@ -12,8 +12,9 @@ import { pageScroll } from './scroll.js';
 import { can, st, url } from './state.js';
 import { words, textStore, finder } from './words.js';
 
-// A trashed document is not being read any further: its pages are shown as they are.
-export const beingRead = (d) => d.status === 'processing' && !d.in_trash;
+// A trashed document is not being read any further: its pages are shown as they are. So are those of one that waits for
+// someone's answer, which the server sends to whoever may see what it waits on.
+export const beingRead = (d) => d.status === 'processing' && !d.in_trash && !(d.waits && d.pages);
 
 // Read as far as it can be, and no page came of it: a locked or damaged file.
 export const pageless = (d) => !beingRead(d) && !d.pages;

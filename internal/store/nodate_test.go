@@ -185,3 +185,68 @@ func TestNoDateNamesTheEntryItWroteForUndo(t *testing.T) {
 		t.Errorf("wrote %v, want [%d]", doc.Wrote, want)
 	}
 }
+
+// keptWithUnreadPages is a store whose scan 30, filed without a date in the
+// entry 900, was kept, and asks about its page 2 beside a doubt of the old one's.
+func keptWithUnreadPages(t *testing.T, before func(s *Store)) *Store {
+	t.Helper()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '', missed_pages = '[2]' WHERE id = 30")
+	exec(t, s, `INSERT INTO history (id, document_id, at, field, new) VALUES (900, 30, 50, 'date', '{"name":"no date","reason":"The date is unclear"}')`)
+	exec(t, s, "INSERT INTO history (id, document_id, at, field, new) VALUES (901, 30, 50, 'settled', 900)")
+	before(s)
+	exec(t, s, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Two titles fit', doubts = '[{"field":"title","why":"Two titles fit"}]', doc_date = NULL WHERE id = 1`)
+	exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 1")
+	answerCopy(t, s, 7, "new")
+	if got := asksOf(t, s); got != unreadAsked {
+		t.Fatalf("kept, it is %s", got)
+	}
+	return s
+}
+
+const unreadAsked = "needs_look|retry|Page 2 could not be read|1"
+
+func asksOf(t *testing.T, s *Store) string {
+	t.Helper()
+	return one[string](t, s, "SELECT concat_ws('|', status, step, reason, doubt) FROM documents WHERE id = 30")
+}
+
+func TestUndoingNoDateWaitsUntilTheUnreadPagesAreAccepted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := keptWithUnreadPages(t, func(*Store) {})
+	if _, err := s.Undo(ctx, answerer, 900); !errors.Is(err, refusedMovedOn) {
+		t.Errorf("undone while it asks about its pages: %v", err)
+	}
+	if got := asksOf(t, s); got != unreadAsked {
+		t.Fatalf("after the undo it is %s", got)
+	}
+	if _, err := s.Confirm(ctx, answerer, newScan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, answerer, 900); err != nil {
+		t.Fatal(err)
+	}
+	if got := asksOf(t, s); got != "needs_look|date|The date is unclear|0" {
+		t.Errorf("undone once they are accepted, it is %s", got)
+	}
+}
+
+func TestUndoingAnAnswerToNoDateLeavesUnreadPagesAsked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	var answer int64
+	s := keptWithUnreadPages(t, func(s *Store) {
+		if _, err := s.Undo(ctx, answerer, 900); err != nil {
+			t.Fatal(err)
+		}
+		do(t, s, newScan, api.PatchRequest{Date: str("2026-02-03")})
+		answer = entry(t, s, newScan, "date")
+	})
+	if _, err := s.Undo(ctx, answerer, answer); err != nil {
+		t.Fatal(err)
+	}
+	if got := asksOf(t, s); got != unreadAsked {
+		t.Errorf("it is %s", got)
+	}
+}

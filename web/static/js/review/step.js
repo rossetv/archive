@@ -13,7 +13,7 @@ export const unpaidTitle = (reason = '') => `The AI account ${reason.includes('h
 export const LABEL = { date: 'Date', sender: 'Sender', title: 'Title', type: 'Type', person: 'Person', collection: 'Collection', tag: 'Tags', note: 'Note' };
 
 // The fields a question can be about that are no attribute the household added.
-const BUILT_IN = new Set([...Object.keys(LABEL), 'none', 'read']);
+const BUILT_IN = new Set([...Object.keys(LABEL), 'none', 'read', 'copy']);
 export const isAdded = (field) => !BUILT_IN.has(field);
 // The names the attributes of the five fixed places come with.
 const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note' };
@@ -67,6 +67,8 @@ export async function read(id, context) {
     throw e;
   }
   if (settled(doc)) return null;
+  // Which of two scans to keep comes first: the paper's other questions are asked only of one that is kept.
+  if (review.copy) return { doc, review, doubts: [{ field: 'copy' }], known: {}, copy: review.copy };
   // A document a collection rule may still claim takes no other answer until it has one.
   const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: reasonText(doc.reason) }] : [];
   const doubts = first.concat(review.doubts.filter((q) => q.field !== 'collection'));
@@ -253,8 +255,9 @@ async function twins(picks, names, known) {
 // Whether a save of these answers has reached the document. had names the history from before it.
 export function made(doc, picks, had, strict) {
   if (!Object.entries(picks).every(([field, value]) => alike(field, current(doc, field), value, strict))) return false;
-  // Holding what was picked is not enough where that was already there: the save also has to have left a mark.
-  return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id)));
+  // Holding what was picked is not enough where that was already there: the save also has to have left a mark. The way
+  // to the Trash and back is not one of its marks.
+  return doc.status !== 'needs' || (Object.keys(picks).length > 0 && doc.history.some((e) => !had.has(e.id) && !['trash', 'restored'].includes(e.field)));
 }
 
 // Whether a history entry is this person's own doing, not Claude's and not somebody else's. context is for a page that
@@ -338,11 +341,15 @@ export async function file(id, picks, seen, lost, filed) {
 }
 
 // Newest first, so that each entry is still the latest of its field when it is undone. after: only those newer than it.
+// Answers the scan that stays in the other one's collection, where the server says so of an answer about two.
 export async function takeBack(entries, after = 0) {
+  let stayed;
   for (const id of entries.filter((entry) => entry > after).sort((a, b) => b - a)) {
-    await api.post(`/api/history/${id}/undo`);
+    const doc = await api.post(`/api/history/${id}/undo`);
+    if (doc?.stayed) stayed = doc;
     entries.splice(entries.indexOf(id), 1);
   }
+  return stayed;
 }
 
 const undoneIn = (doc) => new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));

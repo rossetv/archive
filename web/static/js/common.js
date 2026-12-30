@@ -39,12 +39,17 @@ export function viaText(v) {
 
 export const STEPS = ['Arrived', 'Reading text', 'Classifying', 'Indexing'];
 
-// A document still being read has no step yet; that is the reading step.
-export const stepLabel = (d) => (d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
+// Said of a paper that waits for somebody else, without the full stop, which each place adds as it does to a step.
+export const WAITS = 'Waiting for someone else to answer a question about it';
 
-export function steps(n, queued) {
-  const at = Math.min(Math.max(n ?? 1, 0), STEPS.length - 1);
-  return h('span', { class: 'steps', 'aria-label': queued ? 'Waiting its turn' : `Step ${at + 1} of 4: ${STEPS[at]}` },
+// A document still being read has no step yet; that is the reading step.
+export const stepLabel = (d) => (d.waits ? WAITS : d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
+
+export const firstSentence = (text) => text.slice(0, text.indexOf('.') + 1);
+
+export function steps(d) {
+  const at = Math.min(Math.max(d.step ?? 1, 0), STEPS.length - 1);
+  return h('span', { class: 'steps', 'aria-label': d.queued ? stepLabel(d) : `Step ${at + 1} of 4: ${STEPS[at]}` },
     STEPS.map((_, i) => h('i', { class: i < at ? 'done' : i === at ? 'now' : null })));
 }
 

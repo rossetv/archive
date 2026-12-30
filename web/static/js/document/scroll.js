@@ -306,7 +306,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     notice();
     frame ||= requestAnimationFrame(() => {
       frame = 0;
-      look();
+      look(true);
     });
   }
 
@@ -394,7 +394,8 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   // A phone's window grows as its bars slide away, which the root element's height does not tell.
   const atEnd = () => port.scrollTop > 1 && atFoot();
 
-  function look() {
+  // told: whether for a scroll that the browser has told of.
+  function look(told = false) {
     if (over || paper.matches || !provider) return;
     notice();
     const v = view();
@@ -423,7 +424,7 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
     }
     seen = { first: first.s.n, last: last.s.n, from: into(first, v.top), to: into(last, v.bottom) };
     tell('move');
-    schedule(v);
+    schedule(v, told);
   }
 
   function fill(s) {
@@ -451,13 +452,15 @@ export function pageScroll({ doc, scroller = null, inset, fit, room }) {
   /* ---------- asking for pages ---------- */
 
   // Pages flown past are not asked for: only those where the reader stops, or that go by slowly.
-  function schedule(v) {
+  function schedule(v, told) {
     clearTimeout(asking);
     cancelAnimationFrame(settling);
     // A frame later: on a busy machine the time may be up with the next stretch of the scroll not yet told of.
     asking = setTimeout(() => { settling = requestAnimationFrame(ask); }, ASK_MS);
+    // How fast it goes shows only between two tellings: from a look in between, as a picture comes in, one slow frame
+    // on, it would seem to stand.
     const t = performance.now();
-    if (!moving || t - sample.t < STEADY_MS) return;
+    if (!moving || !told || t - sample.t < STEADY_MS) return;
     const y = port.scrollTop;
     if (Math.abs(y - sample.y) < (v.bottom - v.top) / 2) ask();
     sample = { t, y };

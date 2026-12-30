@@ -10,6 +10,8 @@ import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
 import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, unpaidTitle, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
+import { reason } from '../review/pair.js';
+import { firstSentence } from '../common.js';
 import * as words from '../trash/words.js';
 import { T, M, S, layer } from './state.js';
 import { redrawDesk } from './desk.js';
@@ -277,6 +279,12 @@ function rise() {
 
 function follow() {
   if (!refocus || !box) return;
+  // Whoever has gone elsewhere meanwhile, such as to search or to an Undo, stays there.
+  const now = document.activeElement;
+  if (now && now !== document.body && now.id !== 'page' && !box.contains(now)) {
+    refocus = null;
+    return;
+  }
   const { step, at, keys } = refocus;
   // The same question can be drawn anew under the focus, which then has nowhere to be.
   if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;
@@ -379,6 +387,8 @@ function content(step) {
   if (step.key) return keyNote(step);
   if (!step.data) return { title: 'This paper didn’t load', why: sit.problem.message, hard: true, opts: [other('Try again', () => sit.reload(), 'go')] };
   const { data } = step;
+  // Which of two scans to keep is chosen with both in sight, so nothing here answers it.
+  if (data.copy) return { title: 'Is this a second copy?', why: firstSentence(reason(data.copy)), hard: true, opts: [toReview('See both', step)] };
   const q = data.doubts[step.at];
   if (q.field === 'none' || q.field === 'read') return hardNote(step, q);
   if (q.field === 'collection') return folderNote(step);

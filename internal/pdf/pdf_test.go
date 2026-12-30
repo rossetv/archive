@@ -620,3 +620,40 @@ func TestPageSizesHaveTheShapeOfTheDrawnPages(t *testing.T) {
 		}
 	}
 }
+
+func TestImageSizeIsThatOfTheLargestPicture(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	img := func(w, h int) string {
+		return stream(fmt.Sprintf("/Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace /DeviceGray /BitsPerComponent 8", w, h), strings.Repeat("\x80", w*h))
+	}
+	page := func(content string) []byte {
+		return build([]string{
+			"<< /Type /Catalog /Pages 2 0 R >>",
+			"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+			"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /XObject << /Small 5 0 R /Fm 6 0 R >> >> >>",
+			stream("", content),
+			img(4, 3),
+			stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Big 7 0 R >> >>", "/Big Do"),
+			img(30, 40),
+		}, "")
+	}
+	for name, c := range map[string]struct {
+		content string
+		w, h    int
+	}{
+		"a small one drawn large, and a large one in a form": {"q 612 0 0 792 0 0 cm /Small Do Q q 10 0 0 10 0 0 cm /Fm Do Q", 30, 40},
+		"one picture": {"q 100 0 0 100 0 0 cm /Small Do Q", 4, 3},
+		"none":        {"", 0, 0},
+	} {
+		e := newEngine(t, time.Minute)
+		d, err := e.Open(ctx, write(t, page(c.content)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w, h, err := d.ImageSize(ctx, 1)
+		if err != nil || w != c.w || h != c.h {
+			t.Errorf("%s: ImageSize = %d, %d, %v; want %d, %d", name, w, h, err, c.w, c.h)
+		}
+	}
+}

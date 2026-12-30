@@ -100,6 +100,13 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 		return out, nil
 	}
 	out.Cause, out.CanRetry, out.Reason = r.Cause, r.CanRetry, r.Reason
+	own := r.Cause
+	if r.Cause == "copy" {
+		own = r.under
+		if out.Copy, err = s.copyQuestion(ctx, p, id); err != nil {
+			return out, err
+		}
+	}
 	var stored, missed string
 	var doubted bool
 	if err := s.db.R.QueryRowContext(ctx, `SELECT doubts, missed_pages, doubt FROM documents WHERE id = ?`, id).Scan(&stored, &missed, &doubted); err != nil {
@@ -200,7 +207,7 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 	if err := json.Unmarshal([]byte(missed), &pages); err != nil {
 		return out, err
 	}
-	if out.Cause == "unread_pages" && len(pages) > 0 {
+	if own == "unread_pages" && len(pages) > 0 {
 		out.Doubts = append(out.Doubts, api.Doubt{Field: "read", Why: r.Reason, Page: pages[0], Others: []api.Candidate{}})
 	}
 	if err := s.locate(ctx, id, set, len(pages) == 0, &out); err != nil {

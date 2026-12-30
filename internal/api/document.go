@@ -20,6 +20,10 @@ type HistoryEntry struct {
 	At       string `json:"at"`
 	Undone   bool   `json:"undone"`
 	CanUndo  bool   `json:"can_undo"`
+	// Answer and Left are of an answer to which of two scans to keep, an entry on
+	// both papers: "new", "old" or "both", and CopyAnswerResponse.Left.
+	Answer string `json:"answer,omitempty"`
+	Left   bool   `json:"left,omitempty"`
 }
 
 // DocumentResponse answers GET /api/documents/{id} (perm view), and is also
@@ -50,6 +54,16 @@ type DocumentResponse struct {
 	// DateOrder is set for an editor while documents filed along with the last
 	// answer about this one's date still are.
 	DateOrder *DateOrder `json:"date_order,omitempty"`
+	// SecondCopy is set while a question of which of two scans to keep is open
+	// about it, for who may answer.
+	SecondCopy *SecondCopy `json:"second_copy,omitempty"`
+	// Kept is set while the document is in the Trash as the scan such an answer
+	// dropped: the scan kept instead, for who may see that one.
+	Kept int64 `json:"kept,omitempty"`
+	// Stayed is set on the answer to an Undo of such an answer where this scan,
+	// the kept one, stays in the other one's collection, something having been
+	// changed on it since.
+	Stayed bool `json:"stayed,omitempty"`
 }
 
 // DateOrder is what a person's answer about a date printed in figures alone,
@@ -159,6 +173,8 @@ type ReviewResponse struct {
 	CanRetry bool    `json:"can_retry"`
 	Reason   string  `json:"reason"`
 	Doubts   []Doubt `json:"doubts"`
+	// Copy is the question of which of two scans to keep, asked before the doubts.
+	Copy *CopyQuestion `json:"copy,omitempty"`
 }
 
 // Doubt is one thing to settle. Field is "title", "date", "sender", "type",

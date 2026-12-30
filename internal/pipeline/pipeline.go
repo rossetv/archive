@@ -19,6 +19,8 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
+	"github.com/rossetv/archive/internal/copies"
+	"github.com/rossetv/archive/internal/copycheck"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
@@ -26,6 +28,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/secrets"
@@ -120,6 +123,8 @@ type Deps struct {
 	// Client returns the client for a provider ("anthropic" or "openai"), or
 	// an error wrapping ErrNoKey when no key is set.
 	Client func(ctx context.Context, provider string) (*ai.Client, error)
+	// Copies holds a second scan of a paper before it is filed; nil checks nothing.
+	Copies *copycheck.Service
 	// Health, when set, shows a provider as failing while its calls fail.
 	Health *health.Registry
 	Now    func() time.Time
@@ -434,6 +439,7 @@ type document struct {
 	receivedAt string
 	owner      int64
 	bits       classify.Field
+	held       bool // waits for a person to choose between two scans
 }
 
 // load reads a document; ok is false when it no longer exists.
@@ -441,8 +447,8 @@ func (p *Pipeline) load(ctx context.Context, id int64) (d document, ok bool, err
 	d.id = id
 	var owner sql.NullInt64
 	var bits int64
-	err = p.DB.R.QueryRowContext(ctx, `SELECT sha256, mime, filename, received_at_address, owner_id, set_by_person
-		FROM documents WHERE id = ?`, id).Scan(&d.sha, &d.mime, &d.filename, &d.receivedAt, &owner, &bits)
+	err = p.DB.R.QueryRowContext(ctx, `SELECT sha256, mime, filename, received_at_address, owner_id, set_by_person, held
+		FROM documents WHERE id = ?`, id).Scan(&d.sha, &d.mime, &d.filename, &d.receivedAt, &owner, &bits, &d.held)
 	if errors.Is(err, sql.ErrNoRows) {
 		return d, false, nil
 	}
@@ -698,15 +704,25 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 			// A document still 'processing' has a chain queued or running: a second
 			// rerun must not delete it. A queued embed alone leaves it 'ready'.
 			var running bool
+			var held bool
 			var sha string
-			err := tx.QueryRowContext(ctx, `SELECT d.status = 'processing' OR EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running'), d.sha256
+			err := tx.QueryRowContext(ctx, `SELECT d.status = 'processing' OR EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state = 'running'), `+query.Held("d")+`, d.sha256
 				FROM documents d WHERE d.id = ? AND `+vis,
-				append([]any{id}, args...)...).Scan(&running, &sha)
+				append([]any{id}, args...)...).Scan(&running, &held, &sha)
 			if errors.Is(err, sql.ErrNoRows) {
 				continue
 			}
 			if err != nil {
 				return err
+			}
+			// To whoever may not answer it, a paper that waits is one still being
+			// processed.
+			if held && !running {
+				pair, err := copies.Asked(ctx, tx, pr, id)
+				if err != nil {
+					return err
+				}
+				running = pair == nil
 			}
 			if running {
 				busy++
@@ -758,8 +774,7 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 }
 
 // filedByAI holds once the AI has set something on the document d.
-const filedByAI = `EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
-	AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled'))`
+const filedByAI = `EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND ` + copies.ByAI + `)`
 
 // rerunPlan says which job starts a rerun of the document. "retry" picks the
 // step that failed: reading when the pages are missing or incomplete,
@@ -808,6 +823,26 @@ func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what str
 		}
 	}
 	return KindClassify, stepClassifying, "reclassify", nil, nil
+}
+
+// AskCopies makes the one call that compares two scans, with the model that
+// reads them. A failure is the caller's to bear: it is shown on no paper.
+func (p *Pipeline) AskCopies(ctx context.Context, bytes int, call func(*ai.Client, string) (ai.Usage, error)) error {
+	cfg, err := p.Settings.AI(ctx)
+	if err != nil {
+		return err
+	}
+	c, err := p.client(ctx, cfg.OCR)
+	if err != nil {
+		return err
+	}
+	var used ai.Usage
+	err = p.request(ctx, cfg.OCR.Provider, 0, func() (err error) {
+		used, err = call(c, cfg.OCR.Model)
+		return err
+	})
+	p.used(ctx, ai.Provider(cfg.OCR.Provider), cfg.OCR.Model, "copy", bytes, used)
+	return err
 }
 
 // payloadOf decodes a job's payload, ignoring a missing or empty one.

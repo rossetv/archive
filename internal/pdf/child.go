@@ -28,16 +28,17 @@ const startWait = 2 * time.Minute
 type op int
 
 const (
-	opCount    op = iota // the number of pages
-	opText               // a page's text layer
-	opHasImage           // whether images cover a page
-	opRender             // a page as one picture
-	opRead               // a page as pictures to read
-	opView               // a page for the screen
-	opLarge              // a page for the screen, zoomed
-	opThumb              // the top of a page, small
-	opFind               // where a text stands on a page
-	opSizes              // every page's size
+	opCount     op = iota // the number of pages
+	opText                // a page's text layer
+	opHasImage            // whether images cover a page
+	opRender              // a page as one picture
+	opRead                // a page as pictures to read
+	opView                // a page for the screen
+	opLarge               // a page for the screen, zoomed
+	opThumb               // the top of a page, small
+	opFind                // where a text stands on a page
+	opSizes               // every page's size
+	opImageSize           // the size of the largest picture on a page
 )
 
 type request struct {

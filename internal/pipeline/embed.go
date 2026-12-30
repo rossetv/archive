@@ -9,6 +9,7 @@ import (
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/search"
 	"github.com/rossetv/archive/internal/settings"
 )
@@ -32,7 +33,8 @@ func embedModel(cfg settings.AI) string {
 // that was still processing as ready.
 func (p *Pipeline) embed(ctx context.Context, job jobs.Job) error {
 	id := job.DocumentID
-	if _, ok, err := p.load(ctx, id); err != nil || !ok {
+	// Nothing is paid for a paper that waits: it is filed, and embedded, later.
+	if d, ok, err := p.load(ctx, id); err != nil || !ok || d.held {
 		return err
 	}
 	cfg, err := p.Settings.AI(ctx)
@@ -136,9 +138,10 @@ func (p *Pipeline) finish(ctx context.Context, id int64, chunks []search.Chunk, 
 				return err
 			}
 		}
+		//nolint:gosec // conditions are fixed text
 		_, err := tx.ExecContext(ctx, `UPDATE documents SET status = iif(awaiting_rules, 'needs_look', 'ready'),
 				step = iif(awaiting_rules, 'collection', ''), reason = iif(awaiting_rules, 'Choose a collection', ''), ai_blocked = 0, updated_at = ?
-			WHERE id = ? AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
+			WHERE id = ? AND NOT `+query.Held("documents")+` AND (status = 'processing' OR (status = 'needs_look' AND reason = ?))`,
 			p.Now().Unix(), id, reasonProviderDown)
 		return err
 	})
@@ -205,8 +208,9 @@ const withText = `EXISTS (SELECT 1 FROM pages g WHERE g.document_id = d.id AND t
 const withVectors = `EXISTS (SELECT 1 FROM embeddings e WHERE e.document_id = d.id AND e.model = ? AND e.prep = ?)`
 
 func (p *Pipeline) pending(ctx context.Context, model string, finished bool, after int64, n int) ([]int64, error) {
+	//nolint:gosec // conditions are fixed text
 	rows, err := p.DB.R.QueryContext(ctx, `SELECT d.id FROM documents d WHERE d.id > ? AND `+withText+` AND NOT `+withVectors+`
-		AND (NOT ? OR d.status = 'ready' AND d.ai_blocked = 0) ORDER BY d.id LIMIT ?`, after, model, search.Prep, finished, n)
+		AND NOT `+query.Held("d")+` AND (NOT ? OR d.status = 'ready' AND d.ai_blocked = 0) ORDER BY d.id LIMIT ?`, after, model, search.Prep, finished, n)
 	if err != nil {
 		return nil, err
 	}
@@ -235,12 +239,12 @@ func (p *Pipeline) ReindexStatus(ctx context.Context) (api.Reindex, error) {
 		return api.Reindex{}, nil
 	}
 	var total, done, queued int
-	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE d.trashed_at IS NULL AND `+withText, model, search.Prep).Scan(&total, &done)
+	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(`+withVectors+`), 0) FROM documents d WHERE d.trashed_at IS NULL AND NOT `+query.Held("d")+` AND `+withText, model, search.Prep).Scan(&total, &done)
 	if err != nil {
 		return api.Reindex{}, err
 	}
 	err = p.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs j JOIN documents d ON d.id = j.document_id
-		WHERE j.kind = ? AND j.state IN ('queued', 'running') AND d.trashed_at IS NULL`, KindEmbed).Scan(&queued)
+		WHERE j.kind = ? AND j.state IN ('queued', 'running') AND d.trashed_at IS NULL AND NOT `+query.Held("d"), KindEmbed).Scan(&queued)
 	if err != nil {
 		return api.Reindex{}, err
 	}

@@ -9,6 +9,7 @@ import { likeliest, placeOfValue } from '../review/answers.js';
 import { clearer } from '../review/clearer.js';
 import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
+import { pairView, versus } from '../review/pair.js';
 import { keyless, cameFrom, reviewable } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
@@ -79,7 +80,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', ready: false, due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -128,6 +129,15 @@ export function mount(box, ctx) {
   part.bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') point(null); });
   part.bar.addEventListener('focusin', (e) => { if (!mine.putting && answerAt(e) && e.target.matches(':focus-visible')) focused(answerAt(e)); });
   part.bar.addEventListener('focusout', (e) => { if (answerAt(e) && !answerAt({ target: e.relatedTarget }) && mine.focused) unsee(); });
+  // Pointed at, or come to by Tab, an answer about two scans shows which paper it keeps.
+  for (const [type, on] of [['pointerover', true], ['pointerout', false], ['focusin', true], ['focusout', false]]) {
+    part.bar.addEventListener(type, (e) => {
+      const answer = e.target.closest('[data-answer]');
+      if (!answer || (e.pointerType && e.pointerType !== 'mouse')) return;
+      if (type === 'focusin' && (mine.putting || !answer.matches(':focus-visible'))) return;
+      mine.pair?.keep(on ? answer.dataset.answer : null);
+    });
+  }
 }
 
 // After each read of /api/activity. asked: performance.now() as it was asked for.
@@ -161,7 +171,6 @@ export function grow(params) {
   layout();
   if (!S) return;
   moved();
-  V.ready = true;
   readied(() => move(params));
   // On from the page turned to on the desk, else at the one asked about.
   if (V.scrolled && V.at !== first()) toPage(V.at);
@@ -227,8 +236,9 @@ export function shrink() {
     el.scrollTop = 0;
     el.classList.remove('close');
     el.querySelector('.rv-pages')?.removeAttribute('style');
-    lay1(V.at);
+    if (!V.pair) lay1(V.at);
   }
+  V.pair?.reset();
   layout();
   paged();
   clearOfCard();
@@ -247,6 +257,7 @@ export function unmount() {
   clearTimeout(V.slow);
   clearTimeout(V.wait);
   V.sizes.disconnect();
+  V.pair?.destroy();
   V.clearer.stop();
   if (S && V.grown && V.from && location.hash === V.from) tellCount();
   S?.end();
@@ -278,6 +289,8 @@ function layout() {
   // On the desk a card with nowhere to go to from it has no foot.
   foot.hidden = !S || footless();
   V.look.hidden = grown || !V.looks;
+  // The card asks without the small print.
+  V.now.hidden = !grown && box.classList.contains('of-two');
 }
 
 // Nor has one with a box open in it, or one being typed in: the card grows upwards, so a foot that comes would move the box.
@@ -329,6 +342,10 @@ function draw(how) {
   const more = how === 'filed' && V.shown === step;
   V.shown = step;
   V.keyFor = V.keyed = null;
+  // Two scans of one paper lie side by side in place of its page.
+  V.pair?.destroy();
+  V.pair = !S.ended && !S.problem && !step.done && step.data?.copy ? pairView(step.data.copy) : null;
+  V.box.classList.toggle('of-two', Boolean(V.pair));
   if (S.ended) {
     clear(V.stage);
     clear(V.field);
@@ -343,12 +360,13 @@ function draw(how) {
     }
     const [doc, doubts] = step.data ? [step.data.doc, step.data.doubts] : [{ ...step.docs[0], pages: Math.min(1, step.docs[0].pages) }, [{}]];
     // One more question about the same paper leaves its page alone.
-    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how === 'to' ? 'next' : how, !V.grown && angleOf(step));
+    swap(V.stage, V.pair?.el ?? pagesOf(doc, doubts), more ? undefined : how === 'to' ? 'next' : how, !V.grown && angleOf(step));
+    if (V.pair) V.stage.append(V.pair.which, V.pair.over);
     question(how);
     show();
-    warm();
+    if (!V.pair) warm();
     // The doubt is found once its page has a size; pages that load after that one move nothing.
-    for (const img of V.stage.querySelectorAll('img:not(.page-soft)')) {
+    for (const img of V.pair ? [] : V.stage.querySelectorAll('img:not(.page-soft)')) {
       img.addEventListener('load', () => {
         if (!V || S?.step !== step || !img.isConnected) return;
         // The place looked at is known once its page has a size.
@@ -362,7 +380,8 @@ function draw(how) {
     }
     // What is left waits for somebody else.
     if (V.grown && step.others && how) shut();
-    pages();
+    if (V.pair) V.pager.hidden = V.unsure.hidden = true;
+    else pages();
     if (step.done === 'gone') whoSettled(step);
   }
   address();
@@ -400,6 +419,7 @@ function question(how) {
       skip: forward,
       undo: () => S.undo(step),
       pick: (value, e) => S.answer(on, value, false, e),
+      keep: (scan, e) => S.keep(on, scan, e),
       asIs: (e) => S.asIs(on, e),
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
@@ -435,7 +455,7 @@ function question(how) {
   }), how);
 }
 
-function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
+function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
   const { bar } = V;
   const at = document.activeElement;
   // Undone in the message at the foot, the question it brings back has the keyboard, which goes with the message.
@@ -448,11 +468,16 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   V.onQuestion = questionOf(step);
   V.asks = step;
   bar.hidden = false;
+  // Another question, also the next one about the same paper, is read from its top. The same one drawn again stays
+  // where the person scrolled it.
+  const reads = `${questionOf(step)} ${step?.data?.copy?.id} ${step?.data?.doubts[step.at]?.field}`;
+  if (V.reads !== reads) bar.querySelector('.rv-body').scrollTop = 0;
+  V.reads = reads;
   bar.classList.toggle('editing', Boolean(field));
   named(title);
   V.looks = Boolean(step && !step.others && !bad);
-  V.look.setAttribute('aria-label', `See ${title.split(' · ')[0]} larger`);
-  put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: (bad || told) && 'alert' }, why) : null);
+  V.look.setAttribute('aria-label', V.pair ? 'See both larger' : `See ${title.split(' · ')[0]} larger`);
+  put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: (bad || told) && 'alert' }, why) : null, warn || null);
   V.group = step?.docs.length ?? 0;
   V.extras = extras;
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
@@ -467,7 +492,9 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   V.now.textContent = now || '';
   V.hint.textContent = '';
   clear(V.wrong);
-  put(V.facts, step?.data && !bad ? facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
+  // The table of the two scans stands in the place of the paper's facts.
+  const two = step?.data?.copy && !step.done;
+  put(V.facts, step?.data && !bad ? two ? versus(step.data.copy.look) : facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
   V.told.hidden = !V.facts.firstChild;
   // An offer that comes while a box of this question is open waits for it to close: the foot it brings would move the box.
   const boxed = !V.grown && asking && Boolean(field || at?.matches?.('.rv-find'));
@@ -478,13 +505,14 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   // only if the person's own answer, an arrow key or opening the pile led here: after anything else an Enter may be
   // meant for what was there before. A settled paper, and one that could not be read, have nothing to answer.
   const stays = !V.typing && stands(at);
-  V.ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
+  const ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
   V.due = 0;
   const main = V.chips.querySelector('[data-main]');
-  if (field) opened(field, had && V.ready);
+  if (field) opened(field, had && ready);
   if (stays) at.focus({ preventScroll: true });
   else if (key) key.querySelector('input').focus({ preventScroll: true });
-  else if (had && !(V.ready && (field || main))) toQuestion();
+  else if (had && !(ready && (field || main))) toQuestion();
+  // Only an answer takes Enter. The bare page is where the keyboard lands once the person has pressed something else.
   else if (had && !field) putOn(main);
 }
 
@@ -512,7 +540,6 @@ export function putOn(el) {
 
 // On the question itself Enter answers nothing, and the next Tab leads to the answers.
 function toQuestion() {
-  V.ready = false;
   V.q.focus({ preventScroll: true });
 }
 
@@ -662,12 +689,13 @@ async function whoSettled(step) {
   // Activity may have been left meanwhile.
   if (!V || !doc) return;
   const had = new Set(step.data.doc.history.map((e) => e.id));
-  // Whoever put it back from the Trash since did not settle it.
-  const last = doc?.history.find((e) => !had.has(e.id) && !e.undone && e.field !== 'restored');
+  // Whoever put it back from the Trash since did not settle it, nor did whoever filed it after an answer about two scans.
+  const since = doc.history.filter((e) => !had.has(e.id) && !e.undone && e.field !== 'restored');
+  const last = (step.data.copy && since.find((e) => e.answer)) || since[0];
   if (!last || last.who === V.ctx.me().user.name && !last.by_claude) return;
   const field = step.data.doubts[step.at]?.field;
   const value = field && field !== 'none' && field !== 'read' && field !== 'collection' ? current(doc, field) : null;
-  const how = value ? said(doc.title || doc.file, { [field]: value }) : doc.collection?.name ? `Filed in ${doc.collection.name}` : '';
+  const how = doc.in_trash ? 'In the Trash' : value ? said(doc.title || doc.file, { [field]: value }) : doc.collection?.name ? `Filed in ${doc.collection.name}` : '';
   step.by = { who: last.by_claude ? 'Claude' : last.who, how: how && `${how}, ${when(last.at).replace(/^Today/, 'today')}` };
   if (V && S?.step === step && step.done === 'gone' && !S.ended) question();
 }
@@ -896,6 +924,8 @@ function show(value) {
   const { step } = S;
   // Nothing is marked for a question that is not about one paper.
   if (!step.data) return mark(V.stage, '');
+  // The marks of two scans are their own, and stay.
+  if (V.pair) return clearOfCard();
   const q = S.doubt();
   const meant = step.done ? step.picks[q.field] : value ?? likeliest(step.data.doc, q);
   mark(V.stage, step.done ? '' : q.field, meant == null ? undefined : String(meant));
@@ -904,6 +934,7 @@ function show(value) {
 
 // Brings the place asked about into sight.
 function settle() {
+  if (V.pair) return clearOfCard();
   if (V.grown && !S.editing && !S.ended && S.step.data) V.zoomed = frame(sheet(), S.doubt());
   else if (!V.grown && !V.scrolled && !V.home && figures().length > 1 && V.at !== first()) flipTo(first());
   clearOfCard();
@@ -1025,7 +1056,7 @@ function ways() {
   const to = S.behind;
   V.back.disabled = !to;
   // What it does is said before it is pressed.
-  const filed = to && to.question === undefined && to.step.done === 'filed' && to.step.undo.length > 0;
+  const filed = to && to.question === undefined && (to.takes || to.step.done === 'filed' && to.step.undo.length > 0);
   const name = to && (to.step.docs.length > 1 ? plural(to.step.docs.length, 'paper') : `“${to.step.data?.doc.title || to.step.docs[0].title || to.step.docs[0].file}”`);
   V.back.title = !to ? '' : to.question !== undefined ? 'Back to the question before' : filed ? `Take back the answer for ${name}` : `Back to ${name}`;
 }
@@ -1162,6 +1193,8 @@ const outOfReach = () => Boolean(V.bar.closest('[inert], [hidden]'));
 // Somebody's answer has filed the paper, which leaves for the folder in the message.
 function filed(step, doc, picks) {
   settled(1);
+  // An answer about two scans alone says what it did, and no folder.
+  if (step.copy && !Object.keys(picks).length) return { undone: () => settled(-1) };
   const folderOf = folder(doc.collection);
   // The message comes with the next paper, right after this.
   if (S.step === step && !S.ended) flyTo(folderOf);
@@ -1277,7 +1310,6 @@ function onKey(e) {
   const typing = e.target.matches?.('input');
   // The key and the search among collections are theirs to handle.
   if (e.target.closest?.('.rv-key, .rv-find')) return;
-  const pressed = e.target.closest?.('button, a');
   const take = () => { e.preventDefault(); e.stopPropagation(); };
   // Space on a button presses it and scrolls nothing.
   if (V.grown && SCROLL_KEYS.includes(e.key) && !(e.key === ' ' && e.target.closest?.('button'))) {
@@ -1297,15 +1329,21 @@ function onKey(e) {
     if (e.key === 'Enter') { take(); S.save(V.on, e); }
   } else if (S.ended || S.pos < 0) {
     // Nothing is on show.
+  } else if (V.grown && V.pair?.pan(e.key)) {
+    take();
   } else if (e.key === 'ArrowRight') { take(); readied(() => forward()); }
   else if (e.key === 'ArrowLeft') { take(); readied(() => backward()); }
   else if (!V.grown) {
     // The rest is the button's, or scrolls the desk.
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { take(); sheet()?.scrollBy({ top: e.key === 'ArrowDown' ? 120 : -120, behavior: calm() ? 'auto' : 'smooth' }); }
-  else if (e.key === 'Enter' && !pressed && V.ready) { take(); V.chips.querySelector('[data-main]')?.click(); }
 }
 
 function onResize() {
+  // A narrower window puts away buttons of a pair, and the keyboard goes on from the question where it was on one of
+  // them. Chromium may have taken it off the hidden button by now, or not yet.
+  const at = document.activeElement;
+  if (V.pair && (onPage() || V.box.contains(at) && !at.getClientRects().length)) toQuestion();
+  V.pair?.resize();
   if (!S || S.ended || S.pos < 0 || !sheet()) return;
   const turned = innerWidth !== V.width;
   if (turned) unsee();

@@ -353,6 +353,22 @@ func TestPruneDoneKeepsRecentAndUnfinished(t *testing.T) {
 	}
 }
 
+func TestPruneDoneLeavesTheJobsOfAPaperThatWaits(t *testing.T) {
+	q := setup(t, 1)
+	ctx := context.Background()
+	if _, err := q.Enqueue(ctx, nil, 1, "k", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range []string{"UPDATE documents SET held = 1", "UPDATE jobs SET state = 'done', updated_at = 0"} {
+		if _, err := q.db.W.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := q.PruneDone(ctx, time.Hour); err != nil || n != 0 {
+		t.Fatal(n, err)
+	}
+}
+
 func TestLimiterCapsConcurrencyAndResizes(t *testing.T) {
 	l := NewLimiter(2)
 	ctx := context.Background()

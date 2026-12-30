@@ -277,8 +277,10 @@ func (s *Service) rate(ctx context.Context, provider ai.Provider, model string, 
 // output tokens of a call of the way, or else what to assume.
 func (s *Service) used(ctx context.Context, provider ai.Provider, model, way string, price ai.Prices) (perToken, perCall float64, err error) {
 	var calls, bytes, input int64
+	// A "copy" call sends pictures and records only its text's bytes, so it tells
+	// nothing about the bytes a token holds.
 	if err := s.DB.R.QueryRowContext(ctx, `SELECT COALESCE(sum(calls), 0), COALESCE(sum(bytes), 0), COALESCE(sum(input_tokens), 0)
-		FROM ai_use WHERE provider = ? AND model = ?`, provider, model).Scan(&calls, &bytes, &input); err != nil {
+		FROM ai_use WHERE provider = ? AND model = ? AND way <> 'copy'`, provider, model).Scan(&calls, &bytes, &input); err != nil {
 		return 0, 0, err
 	}
 	perToken = bytesAToken

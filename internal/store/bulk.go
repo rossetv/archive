@@ -219,7 +219,11 @@ const whyGone = "no longer here"
 // and changes nothing. A document whose collection the attribute does not cover
 // is listed as skipped too.
 func (s *Store) Bulk(ctx context.Context, p authz.Principal, req api.BulkRequest, limit int) (api.BulkResponse, error) {
-	return s.bulk(ctx, p, req, limit, nil)
+	out, err := s.bulk(ctx, p, req, limit, nil)
+	if err == nil {
+		s.wake()
+	}
+	return out, err
 }
 
 // Replaced is what a change of an account, date, amount or text would take from
@@ -369,6 +373,10 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 			}
 			if errors.Is(err, ErrNotFound) {
 				skip(id, whyGone)
+				continue
+			}
+			if errors.Is(err, refusedWaitingPair) {
+				skip(id, WhyWaitingPair)
 				continue
 			}
 			if err != nil {

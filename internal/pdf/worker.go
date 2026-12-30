@@ -35,9 +35,6 @@ import (
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
-// opImageSize asks for the size of the largest picture on a page.
-const opImageSize = opSizes + 1
-
 const (
 	jpegQuality = 80
 	lineHyphen  = "\x02"

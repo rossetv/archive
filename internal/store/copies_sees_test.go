@@ -184,12 +184,17 @@ func TestAKeptPaperDoesNotTellOfADroppedScanTheReaderMayNotSee(t *testing.T) {
 	t.Parallel()
 	s := copyStore(t)
 	answerCopy(t, s, 7, "new")
-	for who, want := range map[*authz.Principal]bool{&viewer: false, &answerer: true} {
-		told := slices.ContainsFunc(get(t, s, *who, newScan).History, func(h api.HistoryEntry) bool { return h.Field == "copy" })
-		if told != want {
-			t.Errorf("user %d told of the answer: %v", who.UserID, told)
+	check := func(when string) {
+		for who, want := range map[*authz.Principal]bool{&viewer: false, &noTrash: false, &answerer: true} {
+			told := slices.ContainsFunc(get(t, s, *who, newScan).History, func(h api.HistoryEntry) bool { return h.Field == "copy" })
+			if told != want {
+				t.Errorf("%s, user %d told of the answer: %v", when, who.UserID, told)
+			}
 		}
 	}
+	check("in the Trash")
+	exec(t, s, "DELETE FROM documents WHERE id = 1")
+	check("deleted for good")
 }
 
 func TestAWaitingScanInTheTrashKeepsItsPages(t *testing.T) {

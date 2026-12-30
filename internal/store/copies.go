@@ -155,7 +155,8 @@ func heldFrom(ctx context.Context, q db.Queryer, p authz.Principal, doc int64) (
 
 // CopyEntryVisible is the condition for a history entry (table alias h) that p
 // may be shown: any but an answer about a scan p may not see. Where the other
-// scan is gone for good, the answer stays for who sees every collection or gave it.
+// scan is gone for good, the answer stays for who gave it, or sees every
+// collection and the Trash.
 func CopyEntryVisible(p authz.Principal, h string) (string, []any) {
 	other, args := authz.Visible(p, "co", authz.Live)
 	if canSeeTrash(p) {
@@ -164,7 +165,7 @@ func CopyEntryVisible(p authz.Principal, h string) (string, []any) {
 	}
 	pair := h + ".new ->> '$.pair'"
 	gone := "1"
-	if !p.AllCollections {
+	if !p.AllCollections || !canSeeTrash(p) {
 		gone = h + ".user_id = ?"
 		args = append(args, p.UserID)
 	}

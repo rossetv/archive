@@ -125,6 +125,33 @@ func sees(ctx context.Context, q db.Queryer, p authz.Principal, ids ...int64) (n
 	return n, err
 }
 
+// SeenWith reports whether every active user who sees doc also sees other. Both
+// are out of the Trash.
+func SeenWith(ctx context.Context, q db.Queryer, doc, other int64) (bool, error) {
+	users, err := activeUsers(ctx, q)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range users {
+		p, err := auth.PrincipalIn(ctx, q, id)
+		if err != nil {
+			return false, err
+		}
+		if !p.Has(authz.View) {
+			continue
+		}
+		if n, err := sees(ctx, q, p, doc); err != nil {
+			return false, err
+		} else if n == 0 {
+			continue
+		}
+		if n, err := sees(ctx, q, p, other); err != nil || n == 0 {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 func activeUsers(ctx context.Context, q db.Queryer) ([]int64, error) {
 	return column(ctx, q, `SELECT id FROM users WHERE disabled = 0 ORDER BY id`)
 }

@@ -6,7 +6,128 @@ import (
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/authz"
 )
+
+// oneFolder lets Kim read collection 1 only and Lee collection 2 only.
+func oneFolder(t *testing.T, s *Store) (kim, lee authz.Principal) {
+	t.Helper()
+	run(t, s, "INSERT INTO groups (id, name, perms) VALUES (102, 'First', ?), (103, 'Second', ?)", int64(authz.View), int64(authz.View))
+	exec(t, s, "INSERT INTO group_members (group_id, user_id) VALUES (102, 3), (103, 4)")
+	exec(t, s, "INSERT INTO group_collections (group_id, collection_id) VALUES (102, 1), (103, 2)")
+	return authz.Principal{UserID: 3, Collections: []int64{1}, Perms: authz.View}, authz.Principal{UserID: 4, Collections: []int64{2}, Perms: authz.View}
+}
+
+func hidden(t *testing.T, s *Store, p authz.Principal, id int64) bool {
+	t.Helper()
+	_, err := s.Get(context.Background(), p, id)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	return err != nil
+}
+
+func folder(t *testing.T, s *Store, id int) string {
+	t.Helper()
+	return one[string](t, s, "SELECT collection_id || '|' || awaiting_rules || '|' || (set_by_person & ? <> 0) FROM documents WHERE id = ?",
+		int64(markOf("collection")), id)
+}
+
+func TestACopyKeptInsteadGoesWhereTheOldOneWas(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		set  string
+		want string
+	}{
+		"in another folder":        {"note = 'private'", "2|0|0"},
+		"not yet shared by a rule": {"note = 'private', awaiting_rules = 1", "2|1|0"},
+		"itself never filed":       {"note = 'private', held = 1, status = 'needs_look', step = 'copy'", "2|0|0"},
+	} {
+		s := copyStore(t)
+		kim, lee := oneFolder(t, s)
+		exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
+		exec(t, s, "UPDATE documents SET "+c.set+" WHERE id = 1")
+		exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 30")
+		do(t, s, newScan, api.PatchRequest{Collection: new(int64(1))})
+		answerCopy(t, s, 7, "new")
+		if got := folder(t, s, newScan); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		if !hidden(t, s, kim, newScan) {
+			t.Errorf("%s: read by who could not read the old one", name)
+		}
+		if waits := c.want == "2|1|0"; hidden(t, s, lee, newScan) != waits {
+			t.Errorf("%s: hidden from the old one's readers: %v", name, !waits)
+		}
+		undoKept(t, s, "new")
+		if got := folder(t, s, newScan); got != "1|0|1" {
+			t.Errorf("%s: after undo %s", name, got)
+		}
+	}
+}
+
+func TestUndoPutsAScanBackToWaitingForTheRules(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET awaiting_rules = 1 WHERE id = 30")
+	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
+	answerCopy(t, s, 7, "new")
+	undoKept(t, s, "new")
+	if got := folder(t, s, newScan); got != "1|1|0" {
+		t.Errorf("after undo %s", got)
+	}
+}
+
+func TestUndoGivesNobodyWhatWasEditedOutOfTheOldScan(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		readers bool // someone reads the new scan's folder and not the old one's
+		want    string
+	}{"others read the first folder": {true, "2|0|0"}, "nobody else does": {false, "1|0|0"}} {
+		s := copyStore(t)
+		if c.readers {
+			oneFolder(t, s)
+		}
+		exec(t, s, "UPDATE documents SET collection_id = 2, note = 'private' WHERE id = 1")
+		answerCopy(t, s, 7, "new")
+		do(t, s, newScan, api.PatchRequest{Note: str("private, and paid")})
+		undoKept(t, s, "new")
+		if got := folder(t, s, newScan); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
+func TestUndoTakesEverythingBackForWhoSeesOnlyTheOldFolder(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
+	do(t, s, oldScan, api.PatchRequest{Attributes: map[string]api.AttributeChange{"number": {Text: str("INV-9")}}})
+	before := filedAs(t, s, newScan)
+	out := answerCopy(t, s, 7, "new")
+	p := authz.Principal{UserID: 5, Collections: []int64{2}, Perms: answerer.Perms}
+	if _, err := s.Undo(context.Background(), p, out.Entry); err != nil && !errors.Is(err, ErrNotFound) {
+		t.Fatal(err)
+	}
+	if got := filedAs(t, s, newScan); got != before {
+		t.Errorf("after undo\n%s\nwant\n%s", got, before)
+	}
+}
+
+func TestTheOldCopyTakesNothingItsReadersCouldNotRead(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	_, lee := oneFolder(t, s)
+	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
+	do(t, s, newScan, api.PatchRequest{Note: str("private"), AddTags: names("garden")})
+	answerCopy(t, s, 7, "old")
+	if got := get(t, s, lee, oldScan); got.Note != "" || len(got.Tags) != 2 {
+		t.Errorf("reads %q %v", got.Note, got.Tags)
+	}
+	if got := one[string](t, s, "SELECT note FROM documents WHERE id = 30"); got != "private" {
+		t.Errorf("the dropped scan holds %q", got)
+	}
+}
 
 func TestUndoDoesNotTellOfALaterAnswerAboutAnotherScan(t *testing.T) {
 	t.Parallel()

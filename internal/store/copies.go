@@ -399,13 +399,14 @@ func (e *editor) copyFields() ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := []string{"title", "date", "sender", "type", "person", "tags", "note", "collection"}
+	out := []string{"title", "date", "sender", "type", "person", "tags", "note"}
 	for _, a := range set {
 		if added(a) {
 			out = append(out, attributes.HistoryField(a.Key))
 		}
 	}
-	return out, nil
+	// Last: once an undo has moved the paper, whoever undoes it may not see it.
+	return append(out, "collection"), nil
 }
 
 // value is what the paper holds in a field, as history records it.
@@ -455,6 +456,9 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) 
 		}
 		mark, take := mine, false
 		switch {
+		// Elsewhere, what was written on the old one would reach other readers.
+		case field == "collection":
+			mark, take = theirs, true
 		case mine:
 			kept[field] = true
 		case theirs || filed && filled(from):
@@ -516,9 +520,11 @@ func (e *editor) copyValue(d *docState, old int64, field string) error {
 		_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET "+col+" = (SELECT "+col+" FROM documents WHERE id = ?) WHERE id = ?", old, d.id) //nolint:gosec // columns come from a fixed map
 		return err
 	case "collection":
-		_, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET (collection_id, awaiting_rules) =
-			(SELECT collection_id, awaiting_rules FROM documents WHERE id = ?) WHERE id = ?`, old, d.id)
-		return err
+		var to nameRef
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT collection_id, awaiting_rules FROM documents WHERE id = ?", old).Scan(&to.ID, &to.Waiting); err != nil {
+			return err
+		}
+		return e.putCollection(d.id, to)
 	case "tags", "person":
 		list, err := e.list(ListFields[field], old)
 		if err != nil {
@@ -543,6 +549,17 @@ func (e *editor) copyValue(d *docState, old int64, field string) error {
 		}
 	}
 	return nil
+}
+
+// putCollection files the paper in a collection, shared through it or still
+// waiting for the rules as it says.
+func (e *editor) putCollection(doc int64, to nameRef) error {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET collection_id = ? WHERE id = ?", to.ID, doc); err != nil {
+		return err
+	}
+	// Set on its own: the move above would end the wait.
+	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET awaiting_rules = ? WHERE id = ?", to.Waiting, doc)
+	return err
 }
 
 // mark sets whether a person set the field on d; finish saves the built-in ones.
@@ -602,8 +619,11 @@ func appended(first, second string) string {
 }
 
 // carryOver adds to the old scan, which is kept, the note and tags a person had
-// put on the new one.
+// put on the new one, unless that would show them to someone who could not see it.
 func (e *editor) carryOver(neu, old int64, rec *copyDoc) error {
+	if all, err := copies.SeenWith(e.ctx, e.tx, old, neu); err != nil || !all {
+		return err
+	}
 	d, err := e.load(old, authz.Live)
 	if err != nil {
 		return err

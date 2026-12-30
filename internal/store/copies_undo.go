@@ -170,7 +170,7 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 		}
 	}
 	for _, d := range u.Docs {
-		if err := e.undoPaper(d); err != nil {
+		if err := e.undoPaper(d, u.Dropped, slices.Max(u.Entries)); err != nil {
 			return 0, err
 		}
 	}
@@ -202,8 +202,9 @@ func (e *editor) reopenPair(g gonePair) error {
 }
 
 // undoPaper puts back what an answer changed on one paper. What was changed
-// since stays, and so does a filing made since.
-func (e *editor) undoPaper(rec copyDoc) error {
+// since stays, and so does a filing made since. dropped is the scan the answer dropped, 0 for none, and entry the
+// last history entry it wrote.
+func (e *editor) undoPaper(rec copyDoc, dropped, entry int64) error {
 	var trashed bool
 	if err := e.tx.QueryRowContext(e.ctx, "SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?", rec.Doc).Scan(&trashed); errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -219,7 +220,12 @@ func (e *editor) undoPaper(rec copyDoc) error {
 		return err
 	}
 	for _, f := range rec.Fields {
-		if err := e.undoField(rec.Doc, f); err != nil {
+		if f.Field == "collection" {
+			err = e.undoCollection(rec.Doc, dropped, entry, f)
+		} else {
+			err = e.undoField(rec.Doc, f)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -253,6 +259,47 @@ func (e *editor) undoPaper(rec copyDoc) error {
 	return Reindex(e.ctx, e.tx, []int64{rec.Doc})
 }
 
+// undoCollection moves the paper back to where it was. It stays where the answer
+// put it if it holds, or its history tells, what was edited since out of the
+// dropped scan's details, and someone would then read that who does not see the
+// dropped scan.
+func (e *editor) undoCollection(doc, dropped, entry int64, f copyField) error {
+	was, err := e.value(doc, "collection")
+	if err != nil {
+		return err
+	}
+	mark, err := e.marked(doc, "collection")
+	if err != nil {
+		return err
+	}
+	if err := e.undoField(doc, f); err != nil {
+		return err
+	}
+	var edited bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
+		AND field NOT IN ('copy', 'settled', 'collection'))`, doc, entry).Scan(&edited); err != nil || !edited {
+		return err
+	}
+	if all, err := copies.SeenWith(e.ctx, e.tx, doc, dropped); err != nil || all {
+		return err
+	}
+	var to nameRef
+	if err := json.Unmarshal([]byte(was.String), &to); err != nil {
+		return err
+	}
+	if err := e.putCollection(doc, to); err != nil {
+		return err
+	}
+	d, err := e.load(doc, authz.Live)
+	if err != nil {
+		return err
+	}
+	if err := e.mark(d, "collection", mark); err != nil {
+		return err
+	}
+	return e.finish(d)
+}
+
 func (e *editor) undoField(doc int64, f copyField) error {
 	a, ok, err := e.attr(f.Field)
 	if err != nil {
@@ -282,8 +329,11 @@ func (e *editor) undoField(doc int64, f copyField) error {
 			return invalid("bad history entry")
 		}
 		// Written as it was: the paper may have been shared by rules that have not run yet.
-		if _, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET collection_id = ?1, awaiting_rules = ?2
-			WHERE id = ?3 AND EXISTS (SELECT 1 FROM collections WHERE id = ?1)`, to.ID, to.Waiting, doc); err != nil {
+		var there bool
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM collections WHERE id = ?)", to.ID).Scan(&there); err != nil || !there {
+			return err
+		}
+		if err := e.putCollection(doc, to); err != nil {
 			return err
 		}
 	} else if err := e.restore(d, f.Field, sql.NullString{String: string(f.Was), Valid: f.Was != nil}); err != nil {

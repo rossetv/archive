@@ -412,7 +412,9 @@ function typedAnswer(field) {
   const kind = isAdded(field) ? attributeOf(field).kind : null;
   const date = field === 'date' || kind === 'date';
   const placeholder = ({ title: 'Title', note: 'Note' }[field] ?? { id: 'ID', amount: 'Amount', text: '' }[kind]) ?? (ask.how[field]?.adds ? 'Add a name' : 'Name');
-  const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: '300', autocomplete: 'off',
+  // What is given back into it, such as two joined notes, may be longer than can be typed: a shorter limit would
+  // delete a word typed over and take nothing.
+  const input = h('input', { class: 'field compact auto', 'aria-label': askOf(field), 'data-field': `answer-${field}`, maxlength: String(Math.max(300, ask.typed[field]?.length ?? 0)), autocomplete: 'off',
     ...(date ? { type: 'date', ...(kind && { min: '1900-01-01', max: '2199-12-31' }) } : { type: 'text', placeholder, inputmode: kind === 'amount' && 'decimal' }) });
   if (ask.typed[field]) input.value = ask.typed[field];
   // On its way: a redraw need not keep the box for the typing in it.

@@ -1,8 +1,8 @@
 // What the Library, a paper's own page and the upload tray show of a possible second scan (the stand-in's -copies).
 const { test, expect } = require('./support/fixtures');
 const { bar } = require('./support/pile');
-const { ready } = require('./support/helpers');
-const { ASKS, asks, button, toast, writes } = require('./support/copies');
+const { ready, openDetails } = require('./support/helpers');
+const { ASKS, answerPath, asking, asks, button, toast, writes } = require('./support/copies');
 
 test.use({ standinFlags: ['-copies'] });
 test.describe.configure({ mode: 'parallel' });
@@ -191,6 +191,90 @@ for (const who of ['sam', 'robin']) {
     });
   });
 }
+
+// Signed in as who may answer, on a stand-in of the test's own.
+const sent = (standin) => ({ 'X-Archive': '1', Origin: standin.url });
+
+async function keepNew(page, standin, slug) {
+  await page.goto('/#/library');
+  const id = await asking(page, slug);
+  const done = await page.request.post(await answerPath(page, id), { headers: sent(standin), data: { answer: 'new' } });
+  expect(done.ok(), await done.text()).toBe(true);
+  return { id, ...await done.json() };
+}
+
+test.describe('the notes of two scans, joined by the answer', () => {
+  test.use({ ownStandin: true });
+
+  test('longer than a note may be typed, can have a word replaced', async ({ page, standin }) => {
+    await page.goto('/#/library');
+    for (const [file, word] of [['window-first-scan.pdf', 'old '], ['window-scan.pdf', 'new ']]) {
+      const done = await page.request.patch(`/api/documents/${await idOf(page, file)}`, { headers: sent(standin), data: { note: word.repeat(300) } });
+      expect(done.ok(), await done.text()).toBe(true);
+    }
+    const { id } = await keepNew(page, standin, 'window');
+    const saved = async () => (await (await page.request.get(`/api/documents/${id}`)).json()).note;
+    const was = await saved();
+    expect(was.length).toBeGreaterThan(2000);
+
+    await page.goto(`/#/doc/${id}`);
+    await openDetails(page);
+    const box = page.getByRole('textbox', { name: 'Note' });
+    await box.evaluate((el) => { el.focus(); el.setSelectionRange(0, 3); });
+    await box.pressSequentially('one');
+    await expect(box).toHaveValue(`one${was.slice(3)}`);
+    await box.blur();
+    await expect.poll(saved).toBe(`one${was.slice(3)}`);
+  });
+
+  test('that arrive while the box is being typed in, can have a word replaced too', async ({ page }) => {
+    await page.goto('/#/library');
+    const id = await idOf(page, 'window-scan.pdf');
+    const joined = 'old '.repeat(600);
+    let answered = false;
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...await response.json(), ...(answered && { note: joined }) } });
+    });
+    await page.goto(`/#/doc/${id}`);
+    await openDetails(page);
+    const box = page.getByRole('textbox', { name: 'Note' });
+    await box.click();
+    answered = true;
+    await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+    await expect(box).toHaveValue(joined);
+    await box.evaluate((el) => el.setSelectionRange(0, 3));
+    await box.pressSequentially('one');
+    await expect(box).toHaveValue(`one${joined.slice(3)}`);
+  });
+
+  test('given back into the box of a question about the note, can have a word replaced too', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'a phone shows the same box in a sheet');
+    await page.goto('/#/library');
+    const id = await idOf(page, 'window-scan.pdf');
+    const picked = 'old '.repeat(600);
+    let note = picked;
+    const changed = (change) => async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: change(await response.json()) });
+    };
+    await page.route(`**/api/documents/${id}`, changed((doc) => ({ ...doc, status: 'needs', cause: 'doubt', fix: '', second_copy: undefined, note })));
+    const doubts = ['note', 'title'].map((field) => ({ field, why: 'The AI is not sure.', others: [] }));
+    await page.route(`**/api/documents/${id}/review`, changed((review) => ({ ...review, copy: undefined, doubts })));
+    await page.goto(`/#/doc/${id}`);
+    // A press that comes as the question does is not taken.
+    await ready(page);
+    await notice(page).locator('.answers [data-main]').first().click();
+    await expect(notice(page)).toContainText('1 left');
+    note = 'Changed elsewhere';
+    await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+    const box = notice(page).locator('[data-field="answer-note"]');
+    await expect(box).toHaveValue(picked);
+    await box.evaluate((el) => { el.focus(); el.setSelectionRange(0, 3); });
+    await box.pressSequentially('one');
+    await expect(box).toHaveValue(`one${picked.slice(3)}`);
+  });
+});
 
 test.describe('two filed scans', () => {
   test.use({ user: 'robin' });

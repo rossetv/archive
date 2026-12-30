@@ -108,10 +108,21 @@ func usable(print []byte) bool {
 	return len(print) > 8 && print[0] == printVersion && len(print)%8 == 1
 }
 
+// Text is a paper's reading taken apart, to be compared with many others.
+type Text struct{ r reading }
+
+// Read takes the full text of a paper apart, page by page.
+func Read(pages []string) Text { return Text{read(pages)} }
+
 // Same compares the full texts of two papers, page by page. digits are the
 // numbers taken for misreads, and only set with same.
-func Same(a, b []string) (same bool, digits []Digit) {
-	x, y := read(a), read(b)
+func Same(a, b []string) (same bool, digits []Digit) { return Compare(Read(a), Read(b)) }
+
+// Compare is Same for two papers already taken apart, which it leaves as they are.
+func Compare(a, b Text) (same bool, digits []Digit) {
+	x, y := a.r, b.r
+	// setPlaces writes into the numbers.
+	x.numbers, y.numbers = slices.Clone(x.numbers), slices.Clone(y.numbers)
 	if len(x.words) < minWords || len(y.words) < minWords {
 		return false, nil
 	}

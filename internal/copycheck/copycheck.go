@@ -94,9 +94,14 @@ func (s *Service) find(ctx context.Context, doc int64) error {
 	if err != nil || blank(texts) {
 		return err
 	}
-	print := printOf(texts)
+	c := newComparison(doc, texts)
+	// Comparing takes long with many alike papers, and no other save gets in
+	// while a transaction writes: inside it only those printed since are left.
+	if _, err := c.matches(ctx, s.DB.R); err != nil {
+		return err
+	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE copy_prints SET print = ? WHERE document_id = ?`, print, doc)
+		res, err := tx.ExecContext(ctx, `UPDATE copy_prints SET print = ? WHERE document_id = ?`, c.print, doc)
 		if err != nil {
 			return err
 		}
@@ -114,7 +119,7 @@ func (s *Service) find(ctx context.Context, doc int64) error {
 		if trashed {
 			return nil
 		}
-		found, err := matches(ctx, tx, doc, texts, print)
+		found, err := c.matches(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -123,7 +128,7 @@ func (s *Service) find(ctx context.Context, doc int64) error {
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO copy_prints (document_id, print) VALUES (?, ?)`, doc, print); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO copy_prints (document_id, print) VALUES (?, ?)`, doc, c.print); err != nil {
 			return err
 		}
 		if len(found) == 0 {
@@ -143,42 +148,71 @@ func (s *Service) find(ctx context.Context, doc int64) error {
 // in later.
 type match struct{ other, newer int64 }
 
-func matches(ctx context.Context, tx *sql.Tx, doc int64, texts []string, print []byte) ([]match, error) {
-	near, err := nearIDs(ctx, tx, doc, print)
+// comparison is a paper's reading, taken apart once for all it is compared with.
+type comparison struct {
+	doc   int64
+	text  samepaper.Text
+	print []byte
+	// alike keeps what each comparison said.
+	alike map[int64]bool
+}
+
+func newComparison(doc int64, texts []string) *comparison {
+	return &comparison{doc: doc, text: samepaper.Read(texts), print: printOf(texts), alike: map[int64]bool{}}
+}
+
+// matches are the papers that read like this one and may be asked about with it.
+// Those compared before are not compared again.
+func (c *comparison) matches(ctx context.Context, q db.Queryer) ([]match, error) {
+	near, err := nearIDs(ctx, q, c.doc, c.print)
 	if err != nil {
 		return nil, err
 	}
 	var out []match
 	for _, other := range near {
-		ok, err := copies.Eligible(ctx, tx, doc, other)
+		same, compared := c.alike[other]
+		if compared && !same {
+			continue
+		}
+		m, ok, err := eligible(ctx, q, c.doc, other)
 		if err != nil {
 			return nil, err
 		}
 		if !ok {
 			continue
 		}
-		var newer int64
-		if err := tx.QueryRowContext(ctx, `SELECT id FROM documents WHERE id IN (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1`,
-			doc, other).Scan(&newer); err != nil {
-			return nil, err
+		if !compared {
+			texts, err := pageTexts(ctx, q, other)
+			if err != nil {
+				return nil, err
+			}
+			a, b := c.text, samepaper.Read(texts)
+			if m.newer != c.doc {
+				a, b = b, a
+			}
+			same, _ = samepaper.Compare(a, b)
+			c.alike[other] = same
 		}
-		theirs, err := pageTexts(ctx, tx, other)
-		if err != nil {
-			return nil, err
-		}
-		a, b := texts, theirs
-		if newer != doc {
-			a, b = theirs, texts
-		}
-		if same, _ := samepaper.Same(a, b); same {
-			out = append(out, match{other, newer})
+		if same {
+			out = append(out, m)
 		}
 	}
 	return out, nil
 }
 
-func nearIDs(ctx context.Context, tx *sql.Tx, doc int64, print []byte) ([]int64, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT document_id, print FROM copy_prints WHERE document_id <> ? ORDER BY document_id`, doc)
+// eligible is the match of two papers, where they may be asked about.
+func eligible(ctx context.Context, q db.Queryer, doc, other int64) (m match, ok bool, err error) {
+	if ok, err = copies.Eligible(ctx, q, doc, other); err != nil || !ok {
+		return match{}, false, err
+	}
+	m.other = other
+	err = q.QueryRowContext(ctx, `SELECT id FROM documents WHERE id IN (?, ?) ORDER BY created_at DESC, id DESC LIMIT 1`,
+		doc, other).Scan(&m.newer)
+	return m, err == nil, err
+}
+
+func nearIDs(ctx context.Context, q db.Queryer, doc int64, print []byte) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, `SELECT document_id, print FROM copy_prints WHERE document_id <> ? ORDER BY document_id`, doc)
 	if err != nil {
 		return nil, err
 	}
@@ -317,14 +351,28 @@ func (s *Service) Upgrade(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.DB.Write(ctx, func(tx *sql.Tx) error { return s.check(ctx, tx, doc) }); err != nil {
+		if err := s.checkOne(ctx, doc); err != nil {
 			slog.Error("could not check a paper for second scans", "document", doc, "err", err)
 		}
 	}
 }
 
+func (s *Service) checkOne(ctx context.Context, doc int64) error {
+	texts, err := pageTexts(ctx, s.DB.R, doc)
+	if err != nil {
+		return err
+	}
+	c := newComparison(doc, texts)
+	// As in find, the long work is done before anyone is made to wait.
+	if _, err := c.matches(ctx, s.DB.R); err != nil {
+		return err
+	}
+	return s.DB.Write(ctx, func(tx *sql.Tx) error { return s.check(ctx, tx, c) })
+}
+
 // check is Upgrade's work on one paper.
-func (s *Service) check(ctx context.Context, tx *sql.Tx, doc int64) error {
+func (s *Service) check(ctx context.Context, tx *sql.Tx, c *comparison) error {
+	doc := c.doc
 	if _, err := tx.ExecContext(ctx, `DELETE FROM copy_check_due WHERE document_id = ?`, doc); err != nil {
 		return err
 	}
@@ -343,13 +391,8 @@ func (s *Service) check(ctx context.Context, tx *sql.Tx, doc int64) error {
 			return err
 		}
 	}
-	texts, err := pageTexts(ctx, tx, doc)
-	if err != nil {
-		return err
-	}
-	print := printOf(texts)
 	if !trashed {
-		found, err := matches(ctx, tx, doc, texts, print)
+		found, err := c.matches(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -363,7 +406,7 @@ func (s *Service) check(ctx context.Context, tx *sql.Tx, doc int64) error {
 			}
 		}
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO copy_prints (document_id, print) VALUES (?, ?)`, doc, print)
+	_, err = tx.ExecContext(ctx, `INSERT INTO copy_prints (document_id, print) VALUES (?, ?)`, doc, c.print)
 	return err
 }
 
@@ -434,7 +477,11 @@ func (s *Service) sweep(ctx context.Context) {
 }
 
 func (s *Service) ids(ctx context.Context, query string, args ...any) ([]int64, error) {
-	rows, err := s.DB.R.QueryContext(ctx, query, args...)
+	return column(ctx, s.DB.R, query, args...)
+}
+
+func column(ctx context.Context, q db.Queryer, query string, args ...any) ([]int64, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

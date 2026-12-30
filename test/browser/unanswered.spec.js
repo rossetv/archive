@@ -596,6 +596,23 @@ test.describe('in Review', () => {
     await button(sheet, 'Save and test').click();
     await expect(sheet).toContainText(DOUBT);
   });
+
+  test('an answer that never arrived is not said to be saved because its paper went to the Trash', async ({ page, standin, expectError }) => {
+    const [id] = await waiting(page, standin, 1);
+    // The title it has already is what is picked, so that only the history can tell whether it was saved.
+    const { title, file } = await read(page, id);
+    const line = await losing(page, standin, expectError, `**/api/documents/${id}`, { made: false });
+    page.on('request', (r) => { if (r.method() === 'PATCH') line.down = true; });
+    await page.goto(`/#/review/${id}`);
+    await settle(page);
+    await keep(page).click();
+    await expect(bar(page)).toContainText(DOUBT);
+    const trashed = await page.request.post(`/api/documents/${id}/trash`, { headers: headers(standin) });
+    expect(trashed.ok(), await trashed.text()).toBe(true);
+    await line.back();
+    await expect(bar(page)).toContainText(`Not saved: “${title || file}”`);
+    await expect(bar(page)).not.toContainText('Your answer was saved.');
+  });
 });
 
 test.describe('in Review, an answer that had gone through and leaves more to ask', () => {

@@ -8,8 +8,9 @@ type HeldMail struct {
 	Subject    string `json:"subject"`
 	Files      int    `json:"files"`
 	ReceivedAt string `json:"received_at"`
-	// Reason is why it is held: "unknown", "auth", "no_upload", "failed" or
-	// "no_document"; absent for mail held before reasons were kept.
+	// Reason is why it is held: "unknown", "auth", "no_upload", "failed",
+	// "no_document", "in_part", "virus" or "virus_unsure"; absent for mail held
+	// before reasons were kept.
 	Reason string `json:"reason,omitempty"`
 	// CanAllow is false when the sender cannot go on the allow-list.
 	CanAllow bool `json:"can_allow"`

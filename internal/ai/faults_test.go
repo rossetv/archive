@@ -80,9 +80,8 @@ func TestOnlyA400ThatBlamesNeitherTheModelNorTheLengthIsABadRequest(t *testing.T
 }
 
 func TestAProviderThatCannotBeReachedPointsAtTheConnection(t *testing.T) {
-	s, _ := serve(t, 200, `{}`, nil)
-	s.Close()
-	err := New(OpenAI, fakeKey, WithBaseURL(s.URL)).CheckKey(context.Background())
+	// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+	err := New(OpenAI, fakeKey, WithBaseURL("http://127.0.0.1:1")).CheckKey(context.Background())
 	if KindOf(err) != Temporary || !strings.Contains(err.Error(), "internet connection") {
 		t.Fatalf("kind %d, %v", KindOf(err), err)
 	}
@@ -117,8 +116,6 @@ func TestASecondAskThatAlsoBreaksTheSchemaIsNotLost(t *testing.T) {
 }
 
 func TestOnlyARequestThatNeverConnectedIsUnsent(t *testing.T) {
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
 	// Takes the request, then hangs up without an answer.
 	hangsUp := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic(http.ErrAbortHandler) }))
 	t.Cleanup(hangsUp.Close)
@@ -134,7 +131,8 @@ func TestOnlyARequestThatNeverConnectedIsUnsent(t *testing.T) {
 		url    string
 		unsent bool
 	}{
-		"nothing listens":             {gone.URL, true},
+		// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+		"nothing listens":             {"http://127.0.0.1:1", true},
 		"hung up on":                  {hangsUp.URL, false},
 		"the second ask of an answer": {once.URL, false},
 	} {

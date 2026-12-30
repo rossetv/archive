@@ -24,6 +24,7 @@ type Verdict struct {
 const (
 	receipt      = "X-SES-RECEIPT"
 	resultsField = "Authentication-Results"
+	virusField   = "X-SES-Virus-Verdict"
 	// value is a domain, or anything before its last @ and a domain after it.
 	value = `(?:[^ ;"]*@)?([A-Za-z0-9.-]+)`
 )
@@ -109,6 +110,52 @@ func ReadVerdict(h message.Header) (Verdict, bool) {
 		return Verdict{}, false
 	}
 	return v, true
+}
+
+// Virus is what Amazon's virus scan found.
+type Virus int
+
+const (
+	// VirusNone: the message passed, or no scan was asked for.
+	VirusNone Virus = iota
+	// VirusFound: the message holds a virus.
+	VirusFound
+	// VirusUnsure: Amazon could not tell.
+	VirusUnsure
+)
+
+// ReadVirus gives Amazon's virus verdict. A block that says nothing of a virus
+// is VirusNone; one that says it in any way but Amazon's one line with one of
+// its words is VirusUnsure.
+func ReadVirus(h message.Header) Virus {
+	fields, ok := block(h)
+	if !ok {
+		return VirusNone
+	}
+	var found []string
+	for _, f := range fields {
+		if strings.EqualFold(f.key, virusField) {
+			found = append(found, f.raw)
+		}
+	}
+	switch {
+	case len(found) == 0:
+		return VirusNone
+	case len(found) > 1:
+		return VirusUnsure
+	}
+	l := lines(found[0])
+	if len(l) != 1 {
+		return VirusUnsure
+	}
+	switch l[0] {
+	case virusField + ": PASS", virusField + ": DISABLED":
+		return VirusNone
+	case virusField + ": FAIL":
+		return VirusFound
+	}
+	// GRAY, PROCESSING_FAILED, and any word not known.
+	return VirusUnsure
 }
 
 // SentFor gives the address Amazon says it took the message in for, lower-cased,

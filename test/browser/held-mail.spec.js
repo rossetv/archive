@@ -110,6 +110,31 @@ test('allowing the sender is offered only when it may be trusted, and each reaso
   await noSidewaysScroll(page);
 });
 
+// Whether a paper waits decides which of the two the envelopes are.
+for (const [where, lie] of [['the small stack', 'mine'], ['the large envelopes', '']]) {
+  test(`mail with a virus can only be discarded, and nothing of it is opened, on ${where}`, async ({ page }) => {
+    await papersLie(page, lie);
+    await holds(page, () => [{ subject: 'Infected', reason: 'virus', can_allow: false }], { files: [{ name: 'invoice.pdf', size: 1024 }] });
+    const opened = [];
+    page.on('request', (r) => { if (/\/api\/held\/\d+\/(text|files\/)/.test(r.url())) opened.push(r.url()); });
+    await page.goto('/#/activity');
+    await expect(post(page)).toContainText(/virus/i);
+    await expect(button(post(page), 'File…')).toHaveCount(0);
+    await expect(post(page).locator('.btn')).toHaveText(['Discard']);
+    await page.evaluate(() => { location.hash = '#/activity/9000'; });
+    const open = panel(page);
+    await expect(open.getByRole('heading', { name: 'This one holds a virus' })).toBeVisible();
+    await expect(open.locator('.dk-why')).toHaveText('Amazon’s virus check found a virus in it, so it can’t be filed.');
+    await expect(open).toContainText('Archive doesn’t open a message with a virus.');
+    await expect(open).toContainText('invoice.pdf');
+    await expect(open.locator('.dk-mailacts button')).toHaveText(['Discard']);
+    await expect(open.getByRole('radiogroup')).toHaveCount(0);
+    await expect(open.locator('.dk-will')).toHaveCount(0);
+    expect(opened).toEqual([]);
+    await noSidewaysScroll(page);
+  });
+}
+
 test('a drop the server can take back offers Undo', async ({ page }) => {
   let dropped = false;
   await holds(page, () => (dropped ? [] : [{ subject: 'Come back' }]));

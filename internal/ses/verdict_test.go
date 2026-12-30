@@ -166,6 +166,39 @@ func TestWhatTheSenderChoosesInTheBlockIsNotTakenForAResult(t *testing.T) {
 	}
 }
 
+func TestReadVirus(t *testing.T) {
+	t.Parallel()
+	virus := func(word string) string { return "X-SES-Virus-Verdict: " + word + "\r\n" }
+	for name, tc := range map[string]struct {
+		fields []string
+		want   Virus
+	}{
+		"pass":                    {[]string{top, virus("PASS"), mark, sender}, VirusNone},
+		"disabled":                {[]string{top, virus("DISABLED"), mark, sender}, VirusNone},
+		"no line":                 {[]string{top, mark, sender}, VirusNone},
+		"fail":                    {[]string{top, virus("FAIL"), mark, sender}, VirusFound},
+		"gray":                    {[]string{top, virus("GRAY"), mark, sender}, VirusUnsure},
+		"processing failed":       {[]string{top, virus("PROCESSING_FAILED"), mark, sender}, VirusUnsure},
+		"two lines":               {[]string{top, virus("PASS"), virus("FAIL"), mark, sender}, VirusUnsure},
+		"another shape":           {[]string{top, virus("PASS (x)"), mark, sender}, VirusUnsure},
+		"a folded line":           {[]string{top, virus("PASS\r\n x"), mark, sender}, VirusUnsure},
+		"typed below the receipt": {[]string{top, mark, virus("FAIL"), sender}, VirusNone},
+		"typed below a pass":      {[]string{top, virus("PASS"), mark, virus("FAIL"), sender}, VirusNone},
+		"no receipt":              {[]string{virus("FAIL"), sender}, VirusNone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			h, ok := header(t, tc.fields...)
+			if !ok {
+				t.Fatal("unreadable")
+			}
+			if got := ReadVirus(h); got != tc.want {
+				t.Errorf("got %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestSentFor(t *testing.T) {
 	t.Parallel()
 	received := func(from, more string) string {

@@ -200,9 +200,8 @@ func TestCopySaysWhetherTheAppRefusedOrTheOutcomeIsUnclear(t *testing.T) {
 
 func TestACopyToAnAppThatCannotBeReachedIsLoggedAsNotSent(t *testing.T) {
 	f, _ := copyFixture(t)
-	gone := httptest.NewServer(nil)
-	gone.Close()
-	f.Deps.Handover = handover.New([]handover.Target{{Prefix: "https://budget.example.com/drop#", Inside: gone.URL + "/drop"}})
+	// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+	f.Deps.Handover = handover.New([]handover.Target{{Prefix: "https://budget.example.com/drop#", Inside: "http://127.0.0.1:1/drop"}})
 	said, failed := call(t, f.session(t, f.Sam), "copy_document_to_app", copyArgs(f.SamDoc, budgetLink))
 	if log := f.copyLog(t); !failed || !strings.Contains(said, "nothing was sent") || !strings.Contains(log, `"result":"not sent"`) {
 		t.Fatalf("%v %s, log %s", failed, said, log)

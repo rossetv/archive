@@ -83,10 +83,19 @@ const (
 	OCRBytesPerCall = 8 << 20
 
 	// HeldMailMaxBytes caps one held message, save an allowed sender's that failed
-	// the sender check or could not be filed, so held mail cannot fill the disk.
+	// the sender check, was not passed by the virus check or could not be filed.
 	HeldMailMaxBytes = 25 << 20
-	// HeldMailMaxCount caps how many messages are held at once.
-	HeldMailMaxCount = 200
+	// HeldMailMaxCount caps how many messages are held at once, and
+	// HeldMailMaxTotalBytes what they take together, so held mail cannot fill the
+	// disk or the backups.
+	HeldMailMaxCount      = 200
+	HeldMailMaxTotalBytes = 500 << 20
+	// HeldMailDomainMaxCount and HeldMailDomainMaxBytes are what the senders of
+	// one domain may take of that, save a listed sender's that passed the sender
+	// check. A From can be made up, so a stranger using several domains can still
+	// fill the rest.
+	HeldMailDomainMaxCount = HeldMailMaxCount / 5
+	HeldMailDomainMaxBytes = HeldMailMaxTotalBytes / 5
 	// HeldMailTTL is how long a held message waits for an admin before it is
 	// dropped.
 	HeldMailTTL = 30 * 24 * time.Hour

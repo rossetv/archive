@@ -18,8 +18,8 @@ import (
 // fillHeld puts one row in held mail that takes all the bytes it may hold.
 func (e *env) fillHeld() {
 	e.t.Helper()
-	if _, err := e.d.W.Exec(`INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('x@example.net', 1, ?, ?, ?)`,
-		strings.Repeat("a", 64), limits.HeldMailMaxCount*limits.HeldMailMaxBytes, e.svc.Now().Add(time.Hour).Unix()); err != nil {
+	if _, err := e.d.W.Exec(`INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('x@example.edu', 1, ?, ?, ?)`,
+		strings.Repeat("a", 64), limits.HeldMailMaxTotalBytes, e.svc.Now().Add(time.Hour).Unix()); err != nil {
 		e.t.Fatal(err)
 	}
 }

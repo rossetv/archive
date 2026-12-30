@@ -22,6 +22,7 @@ type Verdict struct {
 	Helo       string // the server's name; "mail." and the domain
 	HeaderI    string // header.i; "@" and the domain, and left out for None unless set
 	HeaderFrom string // header.from; the domain
+	Virus      string // the virus scan's word; PASS
 }
 
 // AmazonMail is message as Amazon SES saves it: its own block above what the sender wrote.
@@ -44,6 +45,10 @@ func AmazonMail(from, to string, v Verdict, message []byte) []byte {
 	}
 	if headerI == "" && v.Result != None {
 		headerI = "@" + domain
+	}
+	virus := v.Virus
+	if virus == "" {
+		virus = "PASS"
 	}
 	var spf string
 	switch v.Result {
@@ -70,7 +75,7 @@ func AmazonMail(from, to string, v Verdict, message []byte) []byte {
 		" for " + to + ";",
 		" Sat, 26 Dec 2026 12:00:00 +0000 (UTC)",
 		"X-SES-Spam-Verdict: PASS",
-		"X-SES-Virus-Verdict: PASS",
+		"X-SES-Virus-Verdict: " + virus,
 		"Received-SPF: " + spf,
 		"Authentication-Results: amazonses.com;",
 		" spf=" + spf,

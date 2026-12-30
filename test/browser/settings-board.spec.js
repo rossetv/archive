@@ -349,10 +349,11 @@ async function still(page, root = 'body') {
     });
     coming.forEach((i) => sight.observe(i));
   }))).toBe(true);
-  await settled(page);
   let last;
   await expect.poll(async () => {
     const before = last;
+    // Before each look: on a slow machine something that starts to move only now can stand still from one look to the next.
+    await settled(page);
     last = await look(page, root);
     return JSON.stringify(before) === JSON.stringify(last);
   }, { intervals: [300] }).toBe(true);

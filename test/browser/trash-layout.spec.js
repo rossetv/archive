@@ -140,14 +140,8 @@ test('the folder of a paper has its first pages, read once for the page and the 
 const watch = (page) => page.evaluate(() => {
   const seen = { most: 0, shutWhileFlying: 0, inFront: 0, landedWhileOpen: false };
   let opened = false;
-  let slowed = false;
   const look = () => {
     const flyers = [...document.querySelectorAll('.td-flyer')];
-    // The second is in only 80ms after the first, less than a frame of a busy machine: it takes longer here.
-    if (flyers.length === 2 && !slowed) {
-      slowed = true;
-      flyers[1].getAnimations()[0].playbackRate = 0.4;
-    }
     const open = document.querySelector('.art-bigfold.art-open');
     if (open) opened = true;
     seen.most = Math.max(seen.most, flyers.length);
@@ -340,8 +334,13 @@ test.describe('going home', () => {
     await at(page, 1440);
     for (const title of HOUSEHOLD) await page.getByRole('checkbox', { name: `Select ${title}` }).click();
     await watch(page);
+    // Both can land between two frames of a busy machine, so the second waits until the first is seen to be in.
+    await holdFlights(page);
     await page.getByRole('button', { name: 'Put 2 back' }).click();
     await expect.poll(() => page.evaluate(() => window.seen.most)).toBe(2);
+    await page.evaluate(() => { document.querySelector('.td-flyer').getAnimations()[0].play(); });
+    await expect.poll(() => page.evaluate(() => window.seen.landedWhileOpen)).toBe(true);
+    await page.evaluate(() => window.letFly());
     await nothingLeft(page);
     expect(await page.evaluate(() => window.seen)).toEqual({ most: 2, shutWhileFlying: 0, inFront: 0, landedWhileOpen: true });
   });

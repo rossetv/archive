@@ -1332,12 +1332,14 @@ function onKey(e) {
   else if (!V.grown) {
     // The rest is the button's, or scrolls the desk.
   } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { take(); sheet()?.scrollBy({ top: e.key === 'ArrowDown' ? 120 : -120, behavior: calm() ? 'auto' : 'smooth' }); }
-  else if (e.key === 'Enter' && !pressed && V.ready) { take(); V.chips.querySelector('[data-main]')?.click(); }
+  // About two scans only the answer itself takes Enter: a new question puts the keyboard on the suggested one, and the
+  // bare page is where it lands once the person has pressed something else.
+  else if (e.key === 'Enter' && !pressed && V.ready && !V.pair) { take(); V.chips.querySelector('[data-main]')?.click(); }
 }
 
 function onResize() {
-  // A narrower window puts away buttons of a pair, and Enter must not answer from the bare page one of them leaves the
-  // keyboard on. Chromium may have taken it off the hidden button by now, or not yet.
+  // A narrower window puts away buttons of a pair, and the keyboard goes on from the question where it was on one of
+  // them. Chromium may have taken it off the hidden button by now, or not yet.
   const at = document.activeElement;
   if (V.pair && (onPage() || V.box.contains(at) && !at.getClientRects().length)) toQuestion();
   V.pair?.resize();

@@ -1,9 +1,9 @@
-const { randomBytes, randomUUID } = require('node:crypto');
+const { randomInt, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { expect } = require('@playwright/test');
 
-const word = () => [...randomBytes(3)].map((b) => 'bdfgklmnprstvz'[b % 14] + 'aeiou'[(b >> 4) % 5]).join('');
+const word = () => Array.from({ length: 3 }, () => 'bdfgklmnprstvz'[randomInt(14)] + 'aeiou'[randomInt(5)]).join('');
 
 // The sample letter followed by made-up paragraphs, so that no two read like two scans of one paper.
 function newPDF(standin) {

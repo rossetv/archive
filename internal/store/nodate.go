@@ -73,7 +73,54 @@ func (d docLog) asksAgain() bool {
 	return canReopen(d.status, d.step) || d.status == "needs_look" && (d.doubt || d.step == "sender")
 }
 
-// askDate puts the question of the note of the entry hid, ahead of any other
+// dateNote is the noDateNote that the entry hid holds, else the one whose question
+// hid answered, with the id of its entry, 0 for none. A reading since makes the
+// question another.
+func (e *editor) dateNote(doc, hid int64) (id int64, n noDateNote, err error) {
+	var note sql.NullString
+	err = e.tx.QueryRowContext(e.ctx, `SELECT h.id, h.new FROM history h WHERE h.document_id = ?2 AND h.field = 'date' AND `+IsNoDateNote+`
+		AND (h.id = ?1 OR h.id < ?1 AND h.undone_at <= (SELECT a.at FROM history a WHERE a.id = ?1 AND a.field = 'date')
+			AND NOT EXISTS (SELECT 1 FROM history r
+				WHERE r.document_id = h.document_id AND r.field IN ('reread', 'reclassify') AND r.at >= h.undone_at))
+		ORDER BY h.id DESC LIMIT 1`, hid, doc).Scan(&id, &note)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, n, nil
+	}
+	if err != nil {
+		return 0, n, err
+	}
+	n, ok := readNoDateNote("date", note)
+	if !ok {
+		return 0, n, nil
+	}
+	return id, n, nil
+}
+
+// askDateAgain puts the question that the entry hid kept from being asked, or
+// answered, and reports whether it did.
+func (e *editor) askDateAgain(doc, hid int64) (bool, error) {
+	id, n, err := e.dateNote(doc, hid)
+	if err != nil || id == 0 {
+		return false, err
+	}
+	if id != hid {
+		var d docLog
+		var dated bool
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT status, step, doubt, doc_date IS NOT NULL FROM documents WHERE id = ?", doc).
+			Scan(&d.status, &d.step, &d.doubt, &dated); err != nil {
+			return false, err
+		}
+		if dated || !d.asksAgain() {
+			return false, nil
+		}
+	}
+	if err := e.askDate(doc, id, n); err != nil {
+		return false, err
+	}
+	return true, e.remark(doc, hid, false)
+}
+
+// askDate puts the question of the note n of the entry hid, ahead of any other
 // that the document waits on.
 func (e *editor) askDate(doc, hid int64, n noDateNote) error {
 	var status string

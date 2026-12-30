@@ -302,7 +302,9 @@ export async function details(el, p, { key, changed, slot, ideas, idea, openLine
   if (!await load()) return { redraw: () => {}, show: async () => {}, again: () => {}, ran: () => {}, turnedTo: () => undefined };
   card.draw();
   // Not waited for: its page fills itself, and may first ask about what is typed on another.
-  if (key) show(key);
+  // Its page counts as turned to from now, so that its run is not drawn above it meanwhile.
+  let opening = key;
+  if (key) show(key).finally(() => { opening = undefined; turned?.(); });
   // A run that ends may have filled in what had no example.
-  return { redraw: reread, show, again: sheetChanged, ran: () => sample(asked), turnedTo: () => (shown?.el.isConnected ? shown.key : undefined) };
+  return { redraw: reread, show, again: sheetChanged, ran: () => sample(asked), turnedTo: () => opening ?? (shown?.el.isConnected ? shown.key : undefined) };
 }

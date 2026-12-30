@@ -61,8 +61,13 @@ async function answer(page, title) {
   // A press this soon after a question appears is ignored.
   await ready(page);
   await button(bar(page), 'Something else…').click();
+  await type(page, title);
+}
+
+async function type(page, title) {
   const field = bar(page).getByRole('textbox', { name: 'Title' });
   await field.fill(title);
+  await ready(page);
   await field.press('Enter');
 }
 
@@ -75,8 +80,9 @@ test('the Library’s question opens the pile, which Back and the last answer le
   await expect(grown(page)).toHaveCount(0);
   await at(page, '#/library');
 
+  // Pressed on the note already, the box to type in is open.
   await openFromNote(page);
-  await answer(page, 'First');
+  await type(page, 'First');
   await expect(bar(page)).toContainText('1 left');
   await answer(page, 'Second');
   await at(page, '#/library');
@@ -160,10 +166,10 @@ for (const [name, path] of [['the Library', () => '/library'], ['a document', (i
       await expect(button(page, 'Review')).toBeVisible();
       await page.waitForTimeout(400);
       await button(page, 'Review').click();
+      await expect(button(bar(page), 'Something else…')).toBeVisible();
+      await ready(page);
+      await button(bar(page), 'Something else…').click();
     } else await openFromNote(page);
-    await expect(button(bar(page), 'Something else…')).toBeVisible();
-    await ready(page);
-    await button(bar(page), 'Something else…').click();
     const field = bar(page).getByRole('textbox', { name: 'Title' });
     await field.fill('Half typed');
     await cross(page);

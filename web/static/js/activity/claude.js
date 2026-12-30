@@ -12,7 +12,7 @@ import { seeLine } from './line.js';
 import { sheet } from './things.js';
 import { A, guarded } from './ui.js';
 
-const plural = (n) => (n === 1 ? '1 document' : `${n} documents`);
+const plural = (n) => (n === 1 ? '1 paper' : `${n} papers`);
 
 // What is left to take up in a run.
 export function stops(r) {
@@ -178,7 +178,7 @@ export function ask(r, impact, from, { then, others = 0, body, failed } = {}) {
     }, { danger: true });
     cancel = h('button', { type: 'button', class: 'btn', onclick: close }, 'Cancel');
     return {
-      body: [h('p', null, 'Undoing that deletes it, and clears it from its documents, which keep everything else.'),
+      body: [h('p', null, 'Undoing that deletes it, and clears it from its papers, which keep everything else.'),
         h('div', { class: 'impact' }, lines), others > 0 && h('p', null, others === 1 ? 'The other change is taken back too.' : `The other ${others} changes are taken back too.`), h('p', { class: 'hint' }, 'You can undo this in Activity for 30 days.'), note],
       foot: [cancel, btn],
     };
@@ -265,7 +265,7 @@ async function see(r, from) {
         await undone(ctx, r, out);
         await load();
       } catch (e) {
-        if (e.status === 403) { undoAll.replaceWith(h('span', { class: 't2' }, 'Some documents are not yours to change')); return; }
+        if (e.status === 403) { undoAll.replaceWith(h('span', { class: 't2' }, 'Some papers are not yours to change')); return; }
         ctx.toast(e.message, { kind: 'bad' });
         await load();
       }

@@ -452,6 +452,74 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
   });
 
+  const namesUnanswered = async (page, standin, expectError) => {
+    await page.route('**/api/values/**', (route) => route.abort());
+    // One look-up for each time the box is drawn, and for each letter settled.
+    for (let n = 0; n < 8; n++) expectError(0, `${standin.url}/api/values/`);
+  };
+
+  test('a name that could not be looked up is said not to be saved when the title files the document', async ({ page, standin, samples, expectError }) => {
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    await closeSheet(page);
+    const title = page.getByRole('textbox', { name: 'Title' });
+    await title.fill('Boiler papers');
+    await title.press('Enter');
+    await expect.poll(async () => (await read(page, samples.certificate)).title).toBe('Boiler papers');
+    await openSheet(page);
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    expect(await read(page, samples.certificate)).toMatchObject({ sender: { name: FIRST } });
+    // Asked again once names can be looked up.
+    await page.unroute('**/api/values/**');
+    await card(page).getByRole('button', { name: 'File it' }).click();
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('“Keep it as it is” says that a name it could not look up is not saved, and looks it up at the next press', async ({ page, standin, samples, expectError }) => {
+    // A phone puts Keep away while a box is open.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+    await page.unroute('**/api/values/**');
+    await button(page, 'Keep it as it is').click();
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+  });
+
+  for (const [how, press] of [['“File it”', (page) => card(page).getByRole('button', { name: 'File it' }).click()], ['Enter', (page) => card(page).locator('[data-q="0"] input').press('Enter')]]) {
+    test(`${how} says that a name it could not look up is not saved, and adds none at the next press`, async ({ page, standin, samples, expectError }) => {
+      await namesUnanswered(page, standin, expectError);
+      await open(page, samples.certificate);
+      await typeAnswer(page, 0, 'Globex');
+      await press(page);
+      await expect(card(page).getByRole('alert')).toContainText('Not saved');
+      await page.unroute('**/api/values/**');
+      await pastMoment(page);
+      await press(page);
+      await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(card(page).getByRole('alert')).toHaveCount(0);
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+    });
+  }
+
+  for (const [how, ask] of [['a click', (box) => box.click()], ['an arrow key', (box) => box.press('ArrowDown')]]) {
+    test(`${how} brings the names back to an answer box the page was drawn again under`, async ({ page, samples }) => {
+      await open(page, samples.certificate);
+      await typeAnswer(page, 0, 'Globex');
+      const box = card(page).locator('[data-q="0"] input');
+      await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
+      await box.blur();
+      await page.evaluate(async () => (await window.appModule('document.js')).draw());
+      await ask(box);
+      await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
+    });
+  }
+
   for (const [said, name] of [['Globex Water', 'Globex Water'], ['Add “Globex”', 'Globex']]) {
     test(`part of a name typed as an answer stays there, asked about, when the title files the document: ${said}`, async ({ page, samples }) => {
       await open(page, samples.certificate);

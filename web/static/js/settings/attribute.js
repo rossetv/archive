@@ -331,7 +331,23 @@ export async function detailPage(side, p, key, { changed, openLine }) {
     if (here()) paintTyped();
     return Boolean(answer);
   };
-  const keepTyped = (options) => busy(keepIt, async () => {
+  // Pressed again while a save is on its way, what was typed by then is saved once that has ended.
+  let pressed;
+  const keepTyped = async (options) => {
+    if (keepIt.hasAttribute('aria-busy')) {
+      // A press for the rule alone takes no name with it, unless Save was pressed too.
+      pressed = { ruleOnly: Boolean(options?.ruleOnly) && pressed?.ruleOnly !== false, typed: [name.value, rule.value] };
+      return;
+    }
+    await sendTyped(options);
+    const next = pressed;
+    pressed = undefined;
+    // Not over somebody else's words, which have only now been shown.
+    if (!next || !here() || told !== undefined) return;
+    const [newName, newRule] = next.typed;
+    if ((!next.ruleOnly && newName.trim() !== seenName) || (!a.by_archive && oneLine(newRule) !== oneLine(seen))) await keepTyped(next);
+  };
+  const sendTyped = (options) => busy(keepIt, async () => {
     dropIt.setAttribute('aria-disabled', 'true');
     try {
       if (told === null) { await addAgain(); return; }

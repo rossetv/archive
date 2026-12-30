@@ -78,12 +78,7 @@ func endsIn(iban, number string) bool {
 func (b idBook) fits(id string) (out []choice) {
 	x := bare(id)
 	whole := isIBAN(x)
-	banked := map[int64]bool{} // the accounts with an IBAN, another than id
-	for _, known := range b.ids {
-		if isIBAN(bare(known)) {
-			banked[b.owner[idmatch.Norm(known)]] = true
-		}
-	}
+	banked := b.banked() // with another IBAN than id
 	add := func(known string) {
 		value := b.owner[idmatch.Norm(known)]
 		if !slices.ContainsFunc(out, func(c choice) bool { return c.value == value }) {
@@ -104,6 +99,17 @@ func (b idBook) fits(id string) (out []choice) {
 		longer := len(y) == len(x)+6 && strings.HasSuffix(y, x) || strings.TrimLeft(y, "0") == strings.TrimLeft(x, "0")
 		if longer && !isIBAN(y) {
 			add(known)
+		}
+	}
+	return out
+}
+
+// banked is the accounts that have an IBAN.
+func (b idBook) banked() map[int64]bool {
+	out := map[int64]bool{}
+	for _, id := range b.ids {
+		if isIBAN(bare(id)) {
+			out[b.owner[idmatch.Norm(id)]] = true
 		}
 	}
 	return out

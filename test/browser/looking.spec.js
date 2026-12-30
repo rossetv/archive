@@ -166,6 +166,25 @@ test('the keyboard on an answer shows where it was read, and gives the page back
   expect(sent).toEqual([]);
 });
 
+test('a look the mouse began ends as the keyboard leaves the answer both were on', async ({ page, isMobile, browserName }) => {
+  test.skip(isMobile, 'for a mouse');
+  const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
+  await open(page);
+  const answer = button(bar(page), ON_TWO); // the last of them
+  await answer.hover();
+  await expect(label(page)).toHaveText('Page 2 of 3');
+  // From below, past no other answer.
+  await button(bar(page), 'Skip').focus();
+  for (let i = 0; i < 8 && !await answer.evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(`Shift+${tab}`);
+  await expect(answer).toBeFocused();
+  await page.mouse.move(0, 0);
+  // The page is given back a moment after the mouse has left; here it stays, which nothing says.
+  await page.waitForTimeout(400);
+  await expect(label(page)).toHaveText('Page 2 of 3');
+  for (let i = 0; i < 8 && !await button(bar(page), 'Skip').evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(tab);
+  await expect(label(page)).toHaveText('Page 1 of 3');
+});
+
 test('a finger looks with the part beside an answer, and pressed again goes back', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'for a finger');
   await open(page);
@@ -197,6 +216,9 @@ test('looked at on the desk, the place an answer was read stays in sight as the 
   await expect(page.locator('.rv-mark.cur')).toBeInViewport({ ratio: 1 });
   await expect(label(page)).toHaveText('Page 3 of 3');
   await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'true');
+  // One tap ends it, wherever the keyboard was.
+  await see(page, ON_THREE, 3).tap();
+  await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('opened by its address on a phone, a paper is shown close on what is asked, and no answer is looked at', async ({ page, isMobile }) => {

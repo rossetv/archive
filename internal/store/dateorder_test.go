@@ -466,6 +466,39 @@ func TestAPaperTakenBackAloneStaysWhateverElseOfTheAnsweredPaperIsUndone(t *test
 	}
 }
 
+func TestAPaperTakenBackAloneStaysWhileTheAnsweredOneIsFiled(t *testing.T) {
+	title, seen, feb := "A letter", april, february
+	accepted := api.PatchRequest{Title: &title, Type: &api.SetRef{Name: "Notice"}, Seen: &api.Seen{Date: &seen}, Confirm: true}
+	given := api.PatchRequest{Type: &api.SetRef{Name: "Notice"}, Date: &feb, Confirm: true}
+	for name, c := range map[string]struct {
+		says   api.PatchRequest
+		undone []string // of the answered paper, before the other is taken back
+		again  string   // the same answer, given on a third paper
+		want   string
+	}{
+		"one of two corrections undone":        {accepted, []string{"title"}, april, waitsFebruary},
+		"both undone":                          {accepted, []string{"title", "type"}, april, isApril},
+		"the date undone, not what was beside": {given, []string{"date"}, february, isFebruary},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			stamped(t, s, 101, april, stampLine)
+			stamped(t, s, 102, february, stampLine)
+			if _, err := s.Edit(context.Background(), boss, 101, c.says); err != nil {
+				t.Fatal(err)
+			}
+			for _, field := range c.undone {
+				takeBack(t, s, 101, field)
+			}
+			takeBack(t, s, 102, one[string](t, s, "SELECT field FROM history WHERE document_id = 102 AND note IS NOT NULL"))
+			answer(t, s, boss, stamped(t, s, 103, april, stampLine), c.again)
+			if now := filedNow(t, s, 102); now != c.want {
+				t.Errorf("after the same answer it is %q, want %q", now, c.want)
+			}
+		})
+	}
+}
+
 func TestAnAnswerTakenBackWholeCanBeGivenAgain(t *testing.T) {
 	s := dated(t)
 	stamped(t, s, 102, april, stampLine)

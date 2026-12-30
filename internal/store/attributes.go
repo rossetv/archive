@@ -715,8 +715,9 @@ func (e *editor) addID(a attributes.Attribute, value int64, id string) error {
 }
 
 // unjoin takes off their account the IDs that the change of the entry hid put
-// there, keeping one that a document prints or a person typed in Settings, the
-// one the account is named by, its last, and all while the change holds elsewhere.
+// there, keeping one that a document prints or a person typed in Settings or gave
+// on another document, the one the account is named by, its last, and all while
+// the change holds elsewhere.
 // left is the account the document of the entry has just left.
 func (e *editor) unjoin(a attributes.Attribute, hid, left int64) error {
 	ids, err := e.letGo(hid)
@@ -760,6 +761,11 @@ func (e *editor) unjoin(a attributes.Attribute, hid, left int64) error {
 			return err
 		}
 		if slices.ContainsFunc(printed, func(p string) bool { return idmatch.Norm(p) == idmatch.Norm(id) }) {
+			continue
+		}
+		if given, err := e.given(hid, value, id); err != nil {
+			return err
+		} else if given {
 			continue
 		}
 		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM attribute_ids WHERE attribute_id = ? AND norm = ?", a.ID, idmatch.Norm(id)); err != nil {
@@ -1054,9 +1060,34 @@ func (e *editor) shared(a attributes.Attribute, hid, account int64) (yes bool, e
 	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
 		JOIN history o ON o.batch = h.batch AND o.field = h.field AND o.id <> h.id
 		JOIN document_values v ON v.document_id = o.document_id AND v.attribute_id = ? AND v.value_id = ?
-		WHERE h.id = ? AND (o.undone_at IS NULL OR EXISTS (SELECT 1 FROM history c WHERE c.document_id = o.document_id AND c.field = o.field
-			AND c.id > o.id AND c.at = o.undone_at AND c.via_claude = 1 AND c.undone_at IS NOT NULL)))`, a.ID, account, hid).Scan(&yes)
+		WHERE h.id = ? AND `+stands+`)`, a.ID, account, hid).Scan(&yes)
 	return yes, err
+}
+
+// stands is a condition true of a history entry o that is in force: not undone,
+// or undone by Claude, and that undone in turn.
+const stands = `(o.undone_at IS NULL OR EXISTS (SELECT 1 FROM history c WHERE c.document_id = o.document_id AND c.field = o.field
+	AND c.id > o.id AND c.at = o.undone_at AND c.via_claude = 1 AND c.undone_at IS NOT NULL))`
+
+// given reports whether a person's answer on another document, which stands, put
+// the ID on the account. One of hid's own batch does not count: shared has it.
+func (e *editor) given(hid, account int64, id string) (bool, error) {
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT o.new FROM history h JOIN history o ON o.field = h.field AND o.id <> h.id
+		WHERE h.id = ? AND (o.user_id IS NOT NULL OR o.via_claude = 1) AND (h.batch IS NULL OR o.batch IS NOT h.batch)
+		AND instr(o.new, '"joined":') > 0 AND o.new ->> 'id' IN (?, h.new ->> 'id') AND `+stands, hid, account)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = rows.Close() }()
+	yes := false
+	for rows.Next() {
+		var new sql.NullString
+		if err := rows.Scan(&new); err != nil {
+			return false, err
+		}
+		yes = yes || slices.ContainsFunc(joinedOf(new), func(x string) bool { return idmatch.Norm(x) == idmatch.Norm(id) })
+	}
+	return yes, rows.Err()
 }
 
 // joinedOf is the IDs one side of an account's history entry says were added.

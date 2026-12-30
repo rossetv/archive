@@ -201,8 +201,15 @@
   .l-desk-left > .art-tray + .l-desk-lab { margin-top: 26px; }
   .l-desk-hold { width: 100%; height: 300px; }
   .l-desk .l-desk-asked, .l-desk-back { left: 12px; width: 206px; }
-  .l-desk-ask-cap { top: 262px; left: 16px; width: 320px; }
+  .l-desk-ask-cap { top: 262px; left: 16px; width: min(320px, 100% - 32px); }
+  .l-desk-ask-cap i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .l-desk-group .l-desk-ask-cap { top: 262px; }
+  /* A question of any height: the paper's title stands below the note, and the front of the tray goes down to it. */
+  .l-desk-tray:has(> .l-desk-note:not([hidden], .l-desk-done)) { padding-bottom: 72px; box-sizing: border-box; }
+  /* As tall as most questions while one is still being read, so that nothing below moves as it comes. */
+  .l-desk-note:not(.l-desk-done) { min-height: 232px; }
+  .l-desk-tray:has(> .l-desk-note:not([hidden], .l-desk-done)) > .art-lip { bottom: 0; height: auto; }
+  .l-desk-tray:has(> .l-desk-note:not([hidden], .l-desk-done)) .l-desk-ask-cap { top: auto; bottom: 14px; }
   /* A narrower phone has the note further over its paper, so that its turned corner stays on the page. */
   .l-desk-note { width: 196px; margin: 26px 0 var(--space-12) min(152px, 100% - 204px); }
   .l-desk-note.l-desk-done { width: min(320px, 100% - 32px); margin: 60px 0 var(--space-12) 16px; }

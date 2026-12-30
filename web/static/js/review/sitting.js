@@ -35,12 +35,12 @@ let message;
 const lossSaid = () => {
   if (R.steps.some((s) => !s.done && s.lost)) return LEFT_IN_DOUBT;
   // Nothing typed is waiting but what is on its way.
-  const sending = R.answering && R.steps.every((s) => s.done || s === cur() || !s.typed.size);
+  const sending = R.answering && R.steps.every((s) => s.done || s === cur() || !unkept(s).length);
   return sending ? 'Your answer is still being saved. If that fails, it is lost.' : unsentSaid();
 };
 // By its words where it is one, else by how many there are.
 function unsentSaid() {
-  const kept = R.steps.filter((s) => !s.done).flatMap((s) => [...s.typed].map((field) => [s, field, s.picks[field] ?? s.kept[field]]));
+  const kept = R.steps.filter((s) => !s.done).flatMap((s) => unkept(s).map((field) => [s, field, s.picks[field] ?? s.kept[field]]));
   const here = fields().filter(unsentIn).map((input) => [cur(), fieldOf(input), input.value.trim()]);
   const all = [...kept.filter(([s, f]) => s !== cur() || !here.some(([, field]) => field === f)), ...here];
   const [, only, value] = all[0];
@@ -50,10 +50,21 @@ function unsentSaid() {
 // The question about leaving while it is open.
 let leaving = null;
 
-// Kept from one sitting of Activity to the next, for the same person and until the page is loaded anew: what they
-// filed, the oldest first, for Back; and what they had picked on a paper with more to ask, by its document.
-let earlier = { of: null, filed: [] };
+// Kept from one sitting to the next, for the same person and until the page is loaded anew: what they filed in
+// Activity, the oldest first, for Back; and what they had picked on a paper with more to ask, by its document.
+let earlier = { of: null, ctx: null, filed: [] };
 const halves = new Map();
+// Whether one holds an answer, and not only that the box was asked for.
+const holds = (half) => Object.keys({ ...half.picks, ...half.was }).length > 0;
+export const keeps = () => [...halves.values()].some(holds);
+// A reload loses them, on whichever screen the person is by then. Not once they have signed out: a question would keep
+// the page from whoever comes next.
+addEventListener('archive:signout', () => halves.clear());
+addEventListener('beforeunload', (e) => {
+  if (!keeps() || !earlier.of || whose(earlier.ctx) !== earlier.of) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
 // So many papers can be gone back to.
 const FAR = 30;
 const whose = (ctx) => ctx.me()?.user?.id ?? null;
@@ -73,30 +84,60 @@ function keepFiled(step, ctx) {
 const reconsidered = (step) => (step.back ? [] : Object.keys(step.was).filter((field) => !step.typed.has(field)));
 
 function keepForNext() {
-  if (!R.groups) return;
-  const filed = R.steps.filter((s) => s.done === 'filed' && !s.group && s.undo.length).sort((a, b) => a.turned - b.turned);
-  earlier = { of: whose(R.ctx), filed: [...R.earlier, ...filed].slice(-FAR) };
+  if (R.groups) {
+    const filed = R.steps.filter((s) => s.done === 'filed' && !s.group && s.undo.length).sort((a, b) => a.turned - b.turned);
+    earlier = { of: whose(R.ctx), ctx: R.ctx, filed: [...R.earlier, ...filed].slice(-FAR) };
+  }
   for (const step of R.steps) {
     // What is on its way to the server is sent, not half answered.
     if (step.done || !step.data || R.saving && step === R.about) continue;
     // What was typed is asked about on leaving. What was picked is kept without a word.
-    const picked = Object.keys(step.picks).filter((field) => !step.typed.has(field));
+    const losing = unkept(step);
+    const picked = Object.keys(step.picks).filter((field) => !losing.includes(field));
     const over = reconsidered(step);
-    if (!picked.length && !over.length) continue;
+    const box = R.toType === step;
+    if (!picked.length && !over.length && !box) continue;
     const only = (all) => Object.fromEntries(picked.filter((f) => f in all).map((f) => [f, all[f]]));
-    halves.set(step.docs[0].id, { asked: asAsked(step.data), picks: only(step.picks), seen: only(step.seen), how: only(step.how), was: Object.fromEntries(over.map((f) => [f, step.was[f]])) });
+    halves.set(step.docs[0].id, { at: step.at, asked: asAsked(step.data), picks: only(step.picks), seen: only(step.seen), how: only(step.how), was: Object.fromEntries(over.map((f) => [f, step.was[f]])), typed: picked.filter((f) => step.typed.has(f)), lost: step.lost, box });
   }
 }
 
-// What was picked on this paper before Activity was left, where the same is still asked.
+// What was picked on this paper before the last sitting was left, where the same is still asked.
 function resume(step) {
-  const half = R.groups && halves.get(step.docs[0].id);
+  const half = halves.get(step.docs[0].id);
   if (!half) return;
   halves.delete(step.docs[0].id);
-  if (half.asked !== asAsked(step.data)) return;
-  Object.assign(step, { picks: half.picks, seen: half.seen, how: half.how, was: half.was });
-  const open = step.data.doubts.findIndex((q) => !(q.field in half.picks));
+  if (half.asked !== asAsked(step.data)) {
+    if (arrived(step.data.doc, half.lost)) R.ctx.toast(`Your answer for “${nameOf(step)}” was saved`, { kind: 'ok' });
+    else if (holds(half)) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile, so nothing was saved`);
+    return;
+  }
+  Object.assign(step, { picks: half.picks, seen: half.seen, how: half.how, was: half.was, typed: new Set(half.typed), lost: half.lost });
+  // One that only asks to leave things as they are has no answer to keep: it was passed where a later one was asked.
+  const open = step.data.doubts.findIndex((q, i) => !(q.field in half.picks) && !(i < half.at && ['none', 'read'].includes(q.field)));
   step.at = Math.max(0, open);
+  // Only Activity has the box.
+  step.box = R.groups && half.box;
+}
+
+// Forgets what was kept for papers that no longer wait, and says so. rows are all that do.
+async function forgetSettled(rows) {
+  const mine = R;
+  const listed = new Set(rows.map((d) => d.id));
+  const read = await Promise.all([...halves.keys()].filter((id) => !listed.has(id))
+    .map(async (id) => [id, await mine.ctx.api.get(`/api/documents/${id}`).catch((e) => (e.status === 404 ? null : undefined))]));
+  if (R !== mine) return;
+  // One that could not be read, or waits after all, is kept.
+  const over = read.filter(([id, doc]) => halves.has(id) && (doc === null || doc && settled(doc)));
+  // Whoever settled it themselves, on the document's own page say, knows.
+  const known = (id, doc) => arrived(doc, halves.get(id).lost) || doc.history[0] && isOwn(doc.history[0], mine.ctx);
+  const unsentTo = over.filter(([id, doc]) => holds(halves.get(id)) && !(doc && known(id, doc)));
+  over.forEach(([id]) => halves.delete(id));
+  if (!unsentTo.length) return;
+  const [[, doc]] = unsentTo;
+  if (unsentTo.length > 1) mine.ctx.toast(`${plural(unsentTo.length, 'paper')} were sorted out meanwhile. What you changed was not sent.`, { kind: 'bad' });
+  else if (doc) notSent({ docs: [doc] });
+  else mine.ctx.toast(NO_LONGER, { kind: 'bad' });
 }
 
 const cur = () => R.trail[R.pos];
@@ -135,6 +176,7 @@ function holding(sent) {
   return typedSince || Object.entries(cur().picks).some(([field, value]) => sent?.[field] !== value);
 }
 
+const NO_LONGER = 'That one is no longer here. What you changed was not sent.';
 const notSent = (step, sent, ctx = R.ctx) => ctx.toast(sent
   ? `Your earlier answer for “${nameOf(step)}” was saved. What you changed since was not sent.`
   : `“${nameOf(step)}” was sorted out meanwhile. What you changed was not sent.`, { kind: 'bad' });
@@ -156,7 +198,10 @@ function hold(step) {
 const passSettled = (step) => (!step.told && (unsent() || theirs(step)) ? hold(step) : passOver(step));
 
 // A typed answer to a document's first question is not saved until its last one is answered.
-const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && s.typed.size > 0);
+const typed = () => unsent() || !!R && R.steps.some((s) => !s.done && unkept(s).length > 0);
+
+// The typed answers that leaving would lose: those already given on a paper go along to the box asked for on it.
+const unkept = (step) => [...step.typed].filter((field) => !(R.toType === step && field in step.picks));
 
 // The typed answers of a step that are not saved, each as its field holds it.
 const typedOn = (step) => Object.fromEntries([...step.typed].map((f) => [f, step.picks[f] ?? step.kept[f]]));
@@ -207,10 +252,11 @@ async function start(mine, { rows, total, asked } = {}) {
   if (R !== mine) return;
   Object.assign(mine, { reading: false, ready: true });
   lay(rows);
+  forgetSettled(rows);
   if (!R.steps.length) { finish(); return; }
   const { wanted } = mine;
   // One left with some of its questions answered comes first.
-  const first = wanted ? pull(wanted) : R.groups && R.steps.find((s) => !s.group && halves.has(s.docs[0].id));
+  const first = wanted ? pull(wanted) : R.steps.find((s) => !s.group && !s.key && !s.others && halves.has(s.docs[0].id));
   if (wanted && !first) mine.ctx.toast('That one was already sorted out');
   await visit(first || R.steps[0]);
 }
@@ -359,8 +405,8 @@ function readAhead(step) {
   // A locked PDF has no page to fetch.
   if (step.docs[0].pages) fetchAhead(step.docs[0].id);
   const mine = R;
-  // A failure is left for the visit, which reads it then. So is an answer that comes after this sitting has ended.
-  if (!step.data) read(step.docs[0].id, mine.ctx).then((data) => { if (R === mine && data && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
+  // A failure is left for the visit, which reads it then. So is an answer that comes after the step or the sitting has gone.
+  if (!step.data) read(step.docs[0].id, mine.ctx).then((data) => { if (R === mine && data && R.steps.includes(step) && !step.data && !step.done && !unopened(step)) take(step, data); }, () => {});
 }
 
 // What is on show may have changed or gone since it was read.
@@ -482,7 +528,7 @@ function passOver(step, gone, lost) {
   const next = nextOpen(step);
   step.docs.forEach((d) => R.away.set(d.id, step.turned));
   drop([step]);
-  if (gone && lost) R.ctx.toast('That one is no longer here. What you changed was not sent.', { kind: 'bad' });
+  if (gone && lost) R.ctx.toast(NO_LONGER, { kind: 'bad' });
   else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   return next ? visit(next, 'next') : finish('next');
@@ -789,7 +835,12 @@ function kept() {
   return value === undefined ? undefined : typedPart(field, value);
 }
 
-const reopenField = () => { if (kept() !== undefined) R.editing = true; };
+function reopenField() {
+  const step = cur();
+  if (kept() !== undefined) R.editing = true;
+  else if (step.box && step.data && !step.done) openBox(true);
+  step.box = false;
+}
 
 function draw(how) {
   begin();
@@ -1097,9 +1148,11 @@ async function takeAll(step, ctx) {
       if (!refused) throw Object.assign(e, { unanswered: late(e) });
       // Refused with the document still as it was saved: the server's own reason stands.
       if (JSON.stringify(doc) === JSON.stringify(step.data?.doc)) throw e;
+      // The newest is the first to be undone.
+      const field = step.order ? 'date' : doc.history.find((entry) => entry.id === Math.max(...step.undo))?.field;
       step.undo.length = 0;
       const why = doc.in_trash ? 'this document is in the Trash.' : 'this document was changed elsewhere. It now shows the latest.';
-      return { doc, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: ${why}` };
+      return { doc, field, refused: `${step.partly ? 'Only part was undone' : 'Not done'}: ${why}` };
     }
   }
 }
@@ -1148,9 +1201,9 @@ async function undo(step, ctx, refuse) {
   const mine = R;
   const seq = mine?.seq;
   const total = step.undo.length;
-  let doc, refused;
+  let doc, field, refused;
   try {
-    ({ doc, refused } = await takeAll(step, ctx));
+    ({ doc, field, refused } = await takeAll(step, ctx));
   } catch (e) {
     if (e.unanswered && R?.steps.includes(step)) {
       // As it was filed, which is what the person knows it by.
@@ -1162,7 +1215,7 @@ async function undo(step, ctx, refuse) {
     if (!R?.steps.includes(step)) dispatchEvent(new CustomEvent('archive:uploaded'));
     throw e;
   }
-  if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, refused, refuse);
+  if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, field, refused, refuse);
   const others = othersBack(step.along, !refused);
   const tell = () => ctx.toast(refused ? `${refused} ${others}`.trim() : others ? `Undone. ${others}` : 'Undone', { kind: refused && 'bad' });
   if (R?.steps.includes(step)) stow();
@@ -1189,14 +1242,15 @@ async function undo(step, ctx, refuse) {
 }
 
 // It stays filed, as somebody else left it, with nothing more to take back.
-function showLatest(step, ctx, doc, text, refuse) {
+function showLatest(step, ctx, doc, field, text, refuse) {
   // Nothing of an earlier try is looked for any more.
   step.waiting?.();
   const others = othersBack(step.along, false);
   const also = (words) => `${words} ${others}`.trim();
   if (!refuse) ctx.toast(also(text), { kind: 'bad' });
   const had = new Set(step.data.doc.history.map((e) => e.id));
-  const last = doc.history.find((e) => !had.has(e.id) && !e.undone);
+  const since = doc.history.filter((e) => !had.has(e.id) && !e.undone);
+  const last = since.find((e) => e.field === field) ?? since[0];
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
     dispatchEvent(new CustomEvent('archive:uploaded'));
@@ -1363,10 +1417,14 @@ async function suggest(typed) {
   return values.flatMap((v) => (attributeOf(field).kind === 'id' ? v.ids?.[0] ?? [] : [v.name]));
 }
 
-function edit(replace) {
+function openBox(replace) {
   const q = doubt();
   if (joinable(q.field)) cur().how[q.field] = pressed(cur().data.doc, q, cur().picks[q.field], undefined, replace);
   R.editing = true;
+}
+
+function edit(replace) {
+  openBox(replace);
   laid();
   question();
 }
@@ -1443,15 +1501,17 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     message?.close();
     return (message = ctx.toast(text, opts));
   };
-  if (groups && earlier.of !== whose(ctx)) {
-    earlier = { of: whose(ctx), filed: [] };
+  if (earlier.of !== whose(ctx)) {
+    earlier = { of: whose(ctx), ctx, filed: [] };
     halves.clear();
   }
   R = {
     ctx: { ...ctx, toast: inTurn }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
     problem: null, on: null, earlier: groups && earlier.of === whose(ctx) ? earlier.filed.filter((s) => s.undo.length) : [],
     // The question whose answer was sent last, while that can be sent again.
-    tried: null, seq: 0, since: 0, laid: 0,
+    tried: null,
+    // The step whose question is to be typed an answer to in Activity, where the box for it then opens at once.
+    toType: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
     // Those that come after the one on show, in their order.
     get ahead() { return cur() ? ahead(cur()) : waiting(); },
@@ -1509,6 +1569,12 @@ const ACTIONS = {
   key: (on, e) => once(on, e, addTheKey),
   edit: (on, replace, e) => once(on, e, () => edit(replace)),
   save: (on, e) => once(on, e, save),
+  // Leaves the question on show to a box in Activity, which is opened next.
+  typeNext() {
+    // One that was refused is not the answer any more.
+    delete cur().picks[doubt().field];
+    R.toType = cur();
+  },
   again: (on, e) => on === R?.tried && once(on, e, tryAgain),
   cancel(on) {
     if (on !== R.on || R.loading || R.saving) return false;
@@ -1531,7 +1597,11 @@ const ACTIONS = {
   leaving() {
     if (!typed()) return true;
     // A second ask while the first is still being answered gets the same answer.
-    leaving ||= mayLeave(R).finally(() => { leaving = null; });
+    const mine = R;
+    leaving ||= mayLeave(mine).then((go) => {
+      if (!go) mine.toType = null;
+      return go;
+    }).finally(() => { leaving = null; });
     return leaving;
   },
   end() {

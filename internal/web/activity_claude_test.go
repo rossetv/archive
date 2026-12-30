@@ -223,7 +223,7 @@ func TestUndoOfAListChangeFromActivity(t *testing.T) {
 		t.Errorf("with a later change in the way: %d %s", rec.Code, rec.Body)
 	}
 	rec = e.call(e.Alex, "POST", second, nil)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Brought back ‘Acme’ on 1 document") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Brought back ‘Acme’ on 1 paper") {
 		t.Errorf("undo: %d %s", rec.Code, rec.Body)
 	}
 	var name string

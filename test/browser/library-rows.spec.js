@@ -39,6 +39,26 @@ test('under its picture stand the date, the year only if another, and the amount
   await expect(card(page, 1002).locator('.l-card-said')).toHaveText('No date');
 });
 
+test('the date on a card stays in one piece, however little room there is', async ({ page }) => {
+  await page.goto('/#/library?sort=newest');
+  const said = page.locator('.l-open .l-card-said').first();
+  await expect(said).toContainText(/\d{1,2} [A-Z][a-z]{2}/);
+  const lines = await said.evaluate((el) => {
+    el.style.width = '3ch';
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+      const date = node.data.match(/\d{1,2} [A-Z][a-z]{2}( \d{4})?/);
+      if (!date) continue;
+      const range = document.createRange();
+      range.setStart(node, date.index);
+      range.setEnd(node, date.index + date[0].length);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    }
+    return 0;
+  });
+  expect(lines).toBe(1);
+});
+
 test('the attribute the household shows stands on cards and on lines, a date saying which it is', async ({ page }) => {
   await page.route('**/api/me', async (route) => {
     const response = await route.fetch();

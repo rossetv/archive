@@ -136,7 +136,7 @@ func (d docLog) refuse(p authz.Principal, h logged) error {
 		return refusedReplaced
 	}
 	if _, ok := readNoDateNote(h.field, h.new); ok && !d.asksAgain() {
-		return invalid("this document has moved on since")
+		return refusedMovedOn
 	}
 	if h.field == "collection" && h.old.Valid {
 		var to nameRef
@@ -487,12 +487,10 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		return err
 	}
 	if !doubt.Valid {
-		var note sql.NullString
-		if err := e.tx.QueryRowContext(e.ctx, "SELECT new FROM history WHERE id = ?", hid).Scan(&note); err != nil {
-			return err
-		}
-		if n, ok := readNoDateNote(field, note); ok {
-			return e.askDate(doc, hid, n)
+		if field == "date" {
+			if asked, err := e.askDateAgain(doc, hid); asked || err != nil {
+				return err
+			}
 		}
 		missing := specs[field].col + " IS NULL"
 		if l, ok := ListFields[field]; ok {
@@ -557,8 +555,14 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 		return err
 	}
 	if answer.Valid {
-		if waits, err := e.unaskDate(doc, answer.Int64); waits || err != nil {
+		if put, _, err := e.dateNote(doc, answer.Int64); err != nil {
 			return err
+		} else if put != 0 {
+			if waits, err := e.unaskDate(doc, put); err != nil {
+				return err
+			} else if waits {
+				return e.remark(doc, answer.Int64, true)
+			}
 		}
 	}
 	if err := e.markReady(doc); err != nil || !answer.Valid {

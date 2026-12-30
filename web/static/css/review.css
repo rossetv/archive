@@ -80,6 +80,8 @@
 /* The box in the answers' place. */
 .editing .rv-answers { flex-direction: row; align-items: center; margin-top: 14px; }
 .editing .rv-chips:not(:empty) { display: flex; flex: 1 0 100%; flex-wrap: wrap; gap: 8px; max-height: calc(30vh / var(--window-scale)); overflow-y: auto; }
+/* Names come and go above and below the box as one types, in a room of their own, so that it stays where it is. */
+.naming .rv-answers .rv-chips { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-content: flex-start; gap: 8px; box-sizing: border-box; min-height: var(--size-control); overflow-y: auto; }
 .rv-chips .chip { max-width: 100%; height: auto; min-height: var(--size-control); padding-block: var(--space-6); white-space: normal; text-align: start; overflow-wrap: anywhere; }
 .rv-chips .chip .t { line-height: var(--line-height-snug); }
 .rv-field .field { flex: 1; min-width: 0; height: 40px; }
@@ -106,6 +108,8 @@
 .rv-new { margin-top: 10px; font-size: var(--font-size-footnote); line-height: 1.4; color: var(--colour-text-secondary); overflow-wrap: anywhere; }
 /* It stays in the page while empty, so that what comes into it is read out. */
 .rv-new:empty { margin: 0; }
+.naming .rv-new { display: flex; min-height: 1.4em; margin-top: 10px; white-space: pre; }
+.naming .rv-new > span { overflow: hidden; text-overflow: ellipsis; }
 .rv-hold { min-height: 40px; }
 /* The other collections, as folders to press. */
 .rv-shelf { display: grid; flex: 1 0 100%; order: 2; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 -8px; }
@@ -250,7 +254,7 @@
 }
 /* A finger. */
 @media (pointer: coarse) {
-  .rv-answers .btn, .rv-chips .chip, .rv-foot .btn, .rv-wrong .btn { min-height: var(--size-touch); }
+  .rv-answers .btn, .rv-chips .chip, .rv-foot .btn, .rv-wrong .btn, .naming .rv-answers .rv-chips { min-height: var(--size-touch); }
   .rv-pageno, .dk-grown .rv-pageno { height: var(--size-touch); border-radius: 22px; padding: 0; }
   .rv-pageno .icon-btn, .dk-grown .rv-pageno .icon-btn { width: var(--size-touch); height: var(--size-touch); }
   .rv-given .btn, .rv-clearer .btn { min-height: var(--size-touch); }

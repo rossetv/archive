@@ -1,6 +1,8 @@
 // The question on a paper, on the desk and beside the paper shown large.
 const { test, expect } = require('./support/fixtures');
+const { bar } = require('./support/pile');
 const { ready } = require('./support/helpers');
+const { account, answerFirstPages, ask, dropSession, signIn } = require('./support/session');
 
 // Every test answers or changes a paper, so each has an Archive of its own.
 test.use({ standinFlags: ['-household'], ownStandin: true });
@@ -361,6 +363,267 @@ test('a name typed on the form of two is named on leaving, and comes back where 
   await press(page, 'Not now');
   await expect(question(page)).not.toHaveText('Who is it from, and when?');
   await leave('2 answers are not sent yet.');
+});
+
+// The service plan asks two things, and the first has been answered.
+async function firstOfTwo(page, second) {
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    if (review.doubts[0]?.field === 'person') review.doubts.push({ why: '', guess: null, ...second });
+    await route.fulfill({ response, json: review });
+  });
+  await goTo(page, 'Service plan');
+  await press(page, 'Sam');
+}
+
+// Puts papers off until this is asked.
+async function goOn(page, asked) {
+  for (let i = 0; i < 3 && await question(page).textContent() !== asked; i++) await press(page, 'Not now');
+  await expect(question(page)).toHaveText(asked);
+}
+
+const KIND = { field: 'type', others: [{ value: 'Bill' }, { value: 'Letter' }] };
+
+test('the first of two answers is kept while the Library is left, and sent once with the second', async ({ page }) => {
+  const sent = patches(page);
+  await firstOfTwo(page, KIND);
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await expect(note(page)).toHaveCount(0);
+  // Away from the Library a reload would lose it as well.
+  expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await expect(page.getByRole('link', { name: 'Look at Service plan' })).toBeVisible();
+  expect(sent).toEqual([]);
+  await press(page, 'Bill');
+  await expect(toast(page, /^Filed in Car, for Sam/)).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ people: [{ name: 'Sam' }], type: { name: 'Bill' } });
+});
+
+test('“Someone else…” opens the box to type in, and the answer before it goes along', async ({ page }) => {
+  const sent = patches(page);
+  await firstOfTwo(page, { field: 'sender', others: [{ value: 'Corner Hardware' }, { value: 'Hill Water' }] });
+  await press(page, 'Someone else…');
+  const field = bar(page).getByRole('textbox', { name: 'Sender' });
+  await expect(field).toBeFocused();
+  await expect(bar(page)).toContainText('Person: Sam');
+  await field.fill('Oakridge Garage');
+  await ready(page);
+  await bar(page).getByRole('button', { name: 'File it' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ people: [{ name: 'Sam' }], sender: { name: 'Oakridge Garage' } });
+});
+
+// The paper that is asked for a field is asked these questions in its place.
+const asksOf = (page, field, doubts) => page.route('**/api/documents/*/review', async (route) => {
+  const response = await route.fetch();
+  const review = await response.json();
+  if (review.doubts[0]?.field === field) review.doubts = doubts.map((q) => ({ why: '', guess: null, others: [], ...q }));
+  await route.fulfill({ response, json: review });
+});
+
+test('a typed first answer goes along to the box asked for on the second, with nothing asked about leaving', async ({ page }) => {
+  await asksOf(page, 'date', [{ field: 'date' }, KIND]);
+  const sent = patches(page);
+  await goTo(page, 'Scan 27 December');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-20');
+  await press(page, 'Save');
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await press(page, 'Something else…');
+  const field = bar(page).getByRole('textbox', { name: 'Type' });
+  await expect(field).toBeVisible();
+  await expect(bar(page)).toContainText('Date: 20 December 2026');
+  await field.fill('Ticket');
+  await ready(page);
+  await bar(page).getByRole('button', { name: 'File it' }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(sent[0]).toMatchObject({ date: '2026-12-20', type: { name: 'Ticket' } });
+});
+
+test('a refused answer is forgotten once another is to be typed, and the one before it stays', async ({ page, expectError }) => {
+  await firstOfTwo(page, KIND);
+  await page.route('**/api/documents/*', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    expectError(400, new URL(route.request().url()).pathname);
+    return route.fulfill({ status: 400, json: { error: 'The disk is full' } });
+  });
+  await press(page, 'Bill');
+  await expect(note(page).getByRole('alert')).toBeVisible();
+  await press(page, 'Something else…');
+  await expect(bar(page).getByRole('textbox', { name: 'Type' })).toBeVisible();
+  await expect(bar(page)).toContainText('Person: Sam');
+});
+
+test('the box opens on the question it was asked for on, past one that left things as they are', async ({ page }) => {
+  await asksOf(page, 'person', [{ field: 'read', page: 1 }, KIND]);
+  await goTo(page, 'Service plan');
+  await press(page, 'Leave it so');
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await press(page, 'Something else…');
+  await expect(bar(page).getByRole('textbox', { name: 'Type' })).toBeVisible();
+  await expect(bar(page)).not.toContainText('can’t be read');
+});
+
+for (const [asked, title, opener, name] of [['two people', 'Service plan', 'Someone else…', 'Person'], ['two amounts', 'Refund letter', 'Another amount…', 'Amount']]) {
+  test(`between ${asked} the person can still type their own`, async ({ page }) => {
+    await goTo(page, title);
+    await press(page, opener);
+    await expect(bar(page).getByRole('textbox', { name })).toBeVisible();
+  });
+}
+
+// Signed in beside the page.
+async function sam(playwright, standin) {
+  return playwright.request.newContext({
+    baseURL: standin.url, ignoreHTTPSErrors: true, extraHTTPHeaders: { 'X-Archive': '1', Origin: standin.url, Cookie: `__Host-archive=${standin.info.sam.session}` },
+  });
+}
+
+const warns = (page) => page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })));
+const toLibrary = (page) => page.evaluate(() => { location.hash = '#/library'; });
+// The Library has read again a paper that no longer waits.
+const readAgain = (page, id) => page.waitForResponse((r) => r.request().method() === 'GET' && r.url().endsWith(`/api/documents/${id}`));
+
+const goAway = async (page) => {
+  await page.evaluate(() => { location.hash = '#/trash'; });
+  await expect(note(page)).toHaveCount(0);
+};
+
+test('an answer kept for a paper settled meanwhile is said, once, not to have been sent', async ({ page, playwright, standin }) => {
+  await firstOfTwo(page, KIND);
+  await goAway(page);
+  // Nothing at all waits any more.
+  const other = await sam(playwright, standin);
+  for (const { id } of await waiting(page)) {
+    const saved = await other.patch(`/api/documents/${id}`, { data: { confirm: true, date: '2026-12-20', seen: {} } });
+    expect(saved.ok(), await saved.text()).toBe(true);
+  }
+  expect(await waiting(page)).toEqual([]);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  const said = toast(page, '“Service plan” was sorted out meanwhile. What you changed was not sent.');
+  await expect(said).toBeVisible();
+  expect(await page.evaluate(() => !dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(false);
+});
+
+test('nothing is said of an answer kept for a paper that the person has filed elsewhere themselves', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  await goAway(page);
+  await page.evaluate(async (id) => (await window.appModule('api.js')).api.patch(`/api/documents/${id}`, { confirm: true, seen: {} }), plan.id);
+  const read = readAgain(page, plan.id);
+  await toLibrary(page);
+  await read;
+  await expect.poll(() => warns(page)).toBe(false);
+  // Time for a message to have come.
+  await ready(page);
+  expect(await toast(page, /not sent/).count()).toBe(0);
+});
+
+test('an answer that was saved, though its reply was lost, is not said to be unsent on coming back', async ({ page, playwright, standin, expectError }) => {
+  await goTo(page, 'Service plan');
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  const back = await lineDrops(page, expectError);
+  await press(page, 'Sam');
+  await expect(note(page).getByRole('alert')).toContainText('No answer came back');
+  await goAway(page);
+  await back();
+  // The newest change is somebody else's, so that only the answer itself tells that it arrived.
+  const saved = await (await sam(playwright, standin)).patch(`/api/documents/${plan.id}`, { data: { note: 'Seen' } });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const read = readAgain(page, plan.id);
+  await toLibrary(page);
+  await read;
+  await expect.poll(() => warns(page)).toBe(false);
+  // Time for a message to have come.
+  await ready(page);
+  expect(await toast(page, /not sent/).count()).toBe(0);
+});
+
+test('a kept answer does not hold up the page when somebody else signs in', async ({ page, standin, expectError }) => {
+  await answerFirstPages(page);
+  await firstOfTwo(page, KIND);
+  await goAway(page);
+  expect(await warns(page)).toBe(true);
+  const questions = [];
+  page.on('dialog', (d) => { questions.push(d.type()); d.dismiss(); });
+  await dropSession(page);
+  expectError(401, '/api/trash');
+  await ask(page, '/api/trash');
+  await signIn(page.locator('dialog.reauth'), standin, 'sam');
+  await expect(account(page)).toHaveAccessibleName(/Sam/);
+  expect(questions).toEqual([]);
+});
+
+test('an answer kept for a paper changed meanwhile is said not to have been saved', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  await goAway(page);
+  await page.route(`**/api/documents/${plan.id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), title: 'Yearly plan' } });
+  });
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(toast(page, '“Service plan” was changed meanwhile, so nothing was saved')).toBeVisible();
+  await goOn(page, 'Is this for Alex or Sam?');
+});
+
+test('a box asked for and closed again does not open by itself later', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  await press(page, 'Something else…');
+  await expect(bar(page).getByRole('textbox', { name: 'Type' })).toBeVisible();
+  await page.goBack();
+  await expect(question(page)).toHaveText('What kind of paper is it?');
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(bar(page).getByRole('button', { name: 'Something else…' })).toBeVisible();
+  await expect(bar(page).getByRole('textbox')).toHaveCount(0);
+});
+
+test('a box asked for is forgotten when the person stays to finish what they typed', async ({ page }) => {
+  await firstOfTwo(page, KIND);
+  const [plan] = (await waiting(page)).filter((d) => d.title === 'Service plan');
+  await goOn(page, 'What date should it be filed under?');
+  await note(page).getByLabel('Date', { exact: true }).fill('2026-12-20');
+  await goOn(page, 'What kind of paper is it?');
+  await press(page, 'Something else…');
+  const leave = page.getByRole('dialog', { name: 'Leave without saving?' });
+  await leave.getByRole('button', { name: 'Keep editing' }).click();
+  await expect(leave).toHaveCount(0);
+  await expect(page).toHaveURL(/#\/library$/);
+  await page.evaluate((id) => { location.hash = `#/review/${id}`; }, plan.id);
+  await leave.getByRole('button', { name: 'Leave' }).click();
+  await expect(bar(page).getByRole('button', { name: 'Something else…' })).toBeVisible();
+  await expect(bar(page).getByRole('textbox')).toHaveCount(0);
+});
+
+test('an empty date says what is needed, and “No date” files the paper without one', async ({ page }) => {
+  const sent = patches(page);
+  await goTo(page, 'Scan 27 December');
+  const date = note(page).getByLabel('Date', { exact: true });
+  await press(page, 'Save');
+  await expect(note(page).getByRole('alert')).toHaveText('Choose a date first, or press No date.');
+  await expect(date).toBeFocused();
+  await date.fill('2026-12-20');
+  await expect(note(page).getByRole('alert')).toHaveCount(0);
+  expect(sent).toEqual([]);
+  await press(page, 'No date');
+  await expect(toast(page, /^Filed in Household.*without a date$/)).toBeVisible();
+  expect(sent).toHaveLength(1);
+});
+
+test('“No date” still wants the name that is asked for with it', async ({ page }) => {
+  const sent = patches(page);
+  await twoFields(page);
+  await press(page, 'No date');
+  await expect(note(page).getByRole('alert')).toHaveText('Type who it is from first.');
+  await note(page).getByLabel('From', { exact: true }).fill('Corner Hardware');
+  await press(page, 'No date');
+  await expect(toast(page, /^Filed in Household, without a date, from Corner Hardware$/)).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toMatchObject({ sender: { name: 'Corner Hardware' } });
 });
 
 test('a refused key is one note for all it holds up', async ({ page, standin }) => {

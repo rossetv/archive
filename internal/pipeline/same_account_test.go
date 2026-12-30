@@ -112,6 +112,10 @@ func TestAPaperWithOneWritingOfAKnownAccountJoinsIt(t *testing.T) {
 		"a sort code alone":                 {[][]string{{sortIBAN}}, []string{"11-22-33"}, 0, nil},
 		"a sort code that ends an IBAN":     {[][]string{{sixIBAN}}, []string{"11-22-33"}, 0, nil},
 		"a number with another IBAN":        {[][]string{{"12345678", likeIBAN}}, []string{testIBAN}, 0, nil},
+		"a number before an IBAN's end":     {[][]string{{"11112222-33334444"}}, []string{"HU47 1111 2222 3333 4444 0000 0000"}, 1, nil},
+		"digits inside another IBAN":        {[][]string{{"0000 0098"}}, []string{zeroIBAN}, 0, nil},
+		"an IBAN ending as another account": {[][]string{{"0012345678", likeIBAN}}, []string{testIBAN}, 0, nil},
+		"its number apart as well":          {[][]string{{"0012345678", likeIBAN}}, []string{"0012345678"}, 1, nil},
 		"zeros before a number":             {[][]string{{zeroIBAN}}, []string{"00123456"}, 0, nil},
 		"an IBAN short of the zeros":        {[][]string{{"00123456"}}, []string{zeroIBAN}, 0, nil},
 		"the number also with a sort code":  {[][]string{{testIBAN}, {"11-22-33 12345678"}}, []string{"12345678"}, 0, []string{testIBAN, "11-22-33 12345678", "12345678"}},
@@ -291,6 +295,38 @@ func TestAnIBANGoesWithTheLastPaperThatUsedIt(t *testing.T) {
 			e.undoAccount(t, papers[1])
 			if got := e.ids(t); got != c.want {
 				t.Errorf("IDs with both undone = %q", got)
+			}
+		})
+	}
+}
+
+func TestUndoKeepsAnIBANThatAPersonGaveOnAnotherPaper(t *testing.T) {
+	t.Parallel()
+	for name, undone := range map[string]bool{"their answer stands": false, "their answer is undone too": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.account(t, "12345678")
+			e.fake.set("account", idAnswer(testIBAN))
+			e.undoAccount(t, e.file(t, "Account "+testIBAN))
+
+			e.fake.set("account", idAnswer(""))
+			theirs := e.file(t, "A letter")
+			if _, err := store.New(e.db).Edit(context.Background(), e.alex, theirs, api.PatchRequest{
+				Attributes: map[string]api.AttributeChange{"account": {IDs: []string{"12345678", testIBAN}}}}); err != nil {
+				t.Fatal(err)
+			}
+			e.fake.set("account", idAnswer(testIBAN))
+			again := e.file(t, "Again "+testIBAN)
+			want := "12345678," + testIBAN
+			if undone {
+				e.undoAccount(t, theirs)
+				want = "12345678"
+			}
+			e.undoAccount(t, again)
+			if got := e.ids(t); got != want {
+				t.Errorf("IDs = %q, want %q", got, want)
 			}
 		})
 	}

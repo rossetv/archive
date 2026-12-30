@@ -82,8 +82,9 @@ test.describe('answering', () => {
     for (const n of [1, 2]) {
       await expect(answers(page).first()).toBeFocused();
       await page.keyboard.press('Enter');
+      // The message of the answer before may still be showing, so it is not what tells that this one was sent.
+      await expect.poll(() => sent.length).toBe(n);
       await expect(toast(page)).toContainText('kept');
-      expect(sent).toHaveLength(n);
       // The next question is there only once the answer has been taken.
       await expect(bar(page)).not.toHaveAttribute('aria-busy', 'true');
       await asks(page);

@@ -118,7 +118,8 @@ func TestTheUpgradeForReprocessingKeepsEveryRowButTheFillsProgress(t *testing.T)
 	}
 	delete(before, "attribute_filled")
 	before["schema"] = slices.DeleteFunc(before["schema"], func(row string) bool {
-		return strings.Contains(row, "attribute_filled_document")
+		// A later migration rebuilds documents_facets with one more column.
+		return strings.Contains(row, "attribute_filled_document") || strings.Contains(row, "documents_facets")
 	})
 
 	// Its default wording has changed since.

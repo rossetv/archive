@@ -276,7 +276,13 @@ func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, a
 			return refusedCopyAnswered
 		case c.state != "open" || trashed:
 			return refusedCopyGone
-		case answer == "new" && reading:
+		}
+		if ok, err := copies.EligiblePair(ctx, tx, pair); err != nil {
+			return err
+		} else if !ok {
+			return refusedCopyGone
+		}
+		if answer == "new" && reading {
 			return refusedCopyReading
 		}
 		out, err = s.newEditor(ctx, tx, p, "").answerCopy(c, answer)

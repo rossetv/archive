@@ -294,7 +294,7 @@ func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 		return err
 	}
 	for _, id := range gone {
-		ok, err := eligiblePair(ctx, tx, id)
+		ok, err := EligiblePair(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -308,7 +308,9 @@ func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 	return Release(ctx, tx, doc, now)
 }
 
-func eligiblePair(ctx context.Context, tx *sql.Tx, pair int64) (bool, error) {
+// EligiblePair is Eligible of the two papers of a pair. An answer asks it too,
+// since access can change before the next sweep ends the question.
+func EligiblePair(ctx context.Context, tx *sql.Tx, pair int64) (bool, error) {
 	var a, b int64
 	if err := tx.QueryRowContext(ctx, `SELECT old_id, new_id FROM copy_pairs WHERE id = ?`, pair).Scan(&a, &b); err != nil {
 		return false, err
@@ -325,7 +327,7 @@ func Sweep(ctx context.Context, tx *sql.Tx, now time.Time) error {
 		return err
 	}
 	for _, id := range pairs {
-		ok, err := eligiblePair(ctx, tx, id)
+		ok, err := EligiblePair(ctx, tx, id)
 		if err != nil {
 			return err
 		}

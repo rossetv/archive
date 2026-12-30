@@ -33,6 +33,26 @@ func folder(t *testing.T, s *Store, id int) string {
 		int64(markOf("collection")), id)
 }
 
+func TestNoAnswerIsTakenOnceTheNewScansOwnerNoLongerSeesTheOldOne(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	kim, _ := oneFolder(t, s)
+	run(t, s, "UPDATE documents SET owner_id = ? WHERE id = 30", kim.UserID)
+	exec(t, s, "UPDATE documents SET collection_id = 2, note = 'private' WHERE id = 1")
+	old, neu := filedAs(t, s, oldScan), filedAs(t, s, newScan)
+	for _, answer := range []string{"new", "old", "both"} {
+		if _, err := s.AnswerCopy(context.Background(), answerer, 7, answer); !errors.Is(err, refusedCopyGone) {
+			t.Errorf("%s: %v", answer, err)
+		}
+	}
+	if filedAs(t, s, oldScan) != old || filedAs(t, s, newScan) != neu {
+		t.Errorf("a paper changed:\n%s\n%s", filedAs(t, s, oldScan), filedAs(t, s, newScan))
+	}
+	if got := flags(t, s, oldScan) + " " + flags(t, s, newScan); got != "0|ready||0 1|needs_look|copy|0" {
+		t.Errorf("scans %s", got)
+	}
+}
+
 func TestUndoHoldsThePaperAgainWhateverWasAnsweredOnItSince(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

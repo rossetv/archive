@@ -684,7 +684,7 @@ func (e *editor) carryOver(neu, old int64, rec *copyDoc) error {
 
 // takeStatus files the new scan as the old one was filed: ready, or waiting on
 // the same open question, unless a person answered that on the new one. Pages
-// of its own that could not be read come before both.
+// of its own that could not be read come before both, until a person accepts them.
 func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	was, err := e.paperState(old)
 	if err != nil {
@@ -710,13 +710,19 @@ func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 }
 
 // unreadState is how a paper with pages left to read is filed, nil when it has
-// none. It is worded and marked as the pipeline files such a paper.
+// none or a person accepted it without them. Being ready does not tell: a paper
+// can be filed with nobody told of its pages. It is worded and marked as the
+// pipeline files such a paper.
 func (e *editor) unreadState(doc int64) (*paperState, error) {
 	var list string
-	var gaveUp bool
+	var gaveUp, accepted bool
+	// Read again, or waiting on its reading, it is to be accepted anew.
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT d.missed_pages, d.ai_blocked = 2 OR COALESCE((SELECT j.payload ->> '$.gave_up' FROM jobs j
-		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0) FROM documents d WHERE d.id = ?`, doc).
-		Scan(&list, &gaveUp); err != nil {
+		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0),
+		NOT (d.step = 'retry' AND d.doubt = 0) AND EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.field = 'confirmed' AND h.undone_at IS NULL
+			AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field IN ('reread', 'reclassify') AND r.id > h.id))
+		FROM documents d WHERE d.id = ?`, doc).
+		Scan(&list, &gaveUp, &accepted); err != nil || accepted {
 		return nil, err
 	}
 	var pages []int

@@ -314,3 +314,77 @@ func TestWhatAPersonClearedOnTheOldCopyIsClearedOnTheNewOne(t *testing.T) {
 		t.Errorf("after undo\n%s\nwant\n%s", got, before)
 	}
 }
+
+func TestAKeptNewScanAsksAboutItsUnreadPagesUntilTheyAreAccepted(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const (
+		told    = "needs_look|retry|Page 2 could not be read|2"
+		settled = "ready|||0"
+		asking  = "UPDATE documents SET held = 0, status = 'needs_look', step = 'retry', reason = 'Page 2 could not be read', ai_blocked = 2 WHERE id = 30"
+	)
+	state := func(s *Store) string {
+		return one[string](t, s, "SELECT concat_ws('|', status, step, reason, ai_blocked) FROM documents WHERE id = 30")
+	}
+	accept := func(s *Store) {
+		if _, err := s.Confirm(ctx, answerer, newScan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		before func(s *Store)
+		want   string
+	}{
+		"accepted": {func(s *Store) {
+			exec(t, s, asking)
+			accept(s)
+		}, settled},
+		"accepted, then held by an undo": {func(s *Store) {
+			answerCopy(t, s, 7, "new")
+			accept(s)
+			undoKept(t, s, "new")
+		}, settled},
+		"accepted, taken back, then held by an undo": {func(s *Store) {
+			answerCopy(t, s, 7, "new")
+			accept(s)
+			if _, err := s.Undo(ctx, answerer, one[int64](t, s, "SELECT MAX(id) FROM history WHERE document_id = 30 AND field = 'confirmed'")); err != nil {
+				t.Fatal(err)
+			}
+			undoKept(t, s, "new")
+		}, told},
+		"accepted, held by an undo, then read again": {func(s *Store) {
+			answerCopy(t, s, 7, "new")
+			accept(s)
+			undoKept(t, s, "new")
+			exec(t, s, "INSERT INTO history (document_id, at, user_id, field) VALUES (30, 60, 1, 'reread')")
+		}, told},
+		"accepted, then asked about again": {func(s *Store) {
+			exec(t, s, asking)
+			accept(s)
+			exec(t, s, asking)
+		}, told},
+		"accepted, then waiting on a doubt": {func(s *Store) {
+			exec(t, s, asking)
+			accept(s)
+			exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Unsure' WHERE id = 30")
+			exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 30")
+		}, settled},
+		"filed with nobody told": {func(s *Store) {
+			exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '' WHERE id = 30")
+		}, told},
+	} {
+		s := copyStore(t)
+		exec(t, s, "UPDATE documents SET missed_pages = '[2]' WHERE id = 30")
+		exec(t, s, `INSERT INTO jobs (document_id, kind, state, payload, created_at, updated_at) VALUES (30, 'classify', 'done', '{"gave_up":true}', 1, 1)`)
+		c.before(s)
+		before := state(s)
+		answerCopy(t, s, 7, "new")
+		if got := state(s); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+		undoKept(t, s, "new")
+		if got := state(s); got != before {
+			t.Errorf("%s: after undo %s, want %s", name, got, before)
+		}
+	}
+}

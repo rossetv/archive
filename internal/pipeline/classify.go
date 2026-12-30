@@ -70,6 +70,12 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if err != nil || !ok {
 		return err
 	}
+	// Before anything is paid for, and before a key is asked for.
+	if p.Copies != nil {
+		if held, err := p.Copies.Arrived(ctx, d.id); err != nil || held {
+			return err
+		}
+	}
 	cfg, err := p.Settings.AI(ctx)
 	if err != nil {
 		return err
@@ -323,11 +329,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			date             sql.NullString
 			sender, typ, col sql.NullInt64
 			bits             int64
-			awaiting         bool
+			awaiting, held   bool
 		}
-		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, awaiting_rules
-			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.col, &cur.bits, &cur.awaiting)
-		if errors.Is(err, sql.ErrNoRows) {
+		err := tx.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, awaiting_rules, held
+			FROM documents WHERE id = ?`, d.id).Scan(&cur.title, &cur.note, &cur.date, &cur.sender, &cur.typ, &cur.col, &cur.bits, &cur.awaiting, &cur.held)
+		// One that began to wait during the call is not filed.
+		if errors.Is(err, sql.ErrNoRows) || err == nil && cur.held {
 			return nil
 		}
 		if err != nil {

@@ -24,6 +24,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/health"
 	"github.com/rossetv/archive/internal/money"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/reprocess"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
@@ -123,7 +124,7 @@ func (p *Pipeline) Scope(ctx context.Context, rules []string) (reprocess.Scope, 
 // every filed document, and for an attribute only those where it applies and was
 // not set by hand, and to fill it in only those that hold nothing.
 func chosen(a attributes.Attribute, way string) (string, []any) {
-	where := " WHERE d.trashed_at IS NULL AND d.status <> 'processing'"
+	where := " WHERE d.trashed_at IS NULL AND d.status <> 'processing' AND NOT " + query.Held("d")
 	if a.ID == 0 {
 		return where, nil
 	}
@@ -264,15 +265,16 @@ func (p *Pipeline) lookAt(ctx context.Context, q db.Queryer, run reprocess.Run, 
 	var bits int64
 	var status, step, doubts string
 	var col sql.NullInt64
-	err = q.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, status, step, doubts, trashed_at IS NOT NULL
-		FROM documents WHERE id = ?`, id).Scan(&f.title, &f.note, &f.date, &f.sender, &f.typ, &col, &bits, &status, &step, &doubts, &f.trashed)
+	var held bool
+	err = q.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, status, step, doubts, trashed_at IS NOT NULL, held
+		FROM documents WHERE id = ?`, id).Scan(&f.title, &f.note, &f.date, &f.sender, &f.typ, &col, &bits, &status, &step, &doubts, &f.trashed, &held)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, nil
 	}
 	if err != nil {
 		return f, err
 	}
-	f.found, f.processing, f.collection = true, status == "processing", col.Int64
+	f.found, f.processing, f.collection = true, status == "processing" || held, col.Int64
 	if f.set, err = attributes.Load(ctx, q); err != nil {
 		return f, err
 	}
@@ -649,7 +651,7 @@ func (p *Pipeline) Look(ctx context.Context, run reprocess.Run, doc int64, in re
 	}
 	return p.hold(ctx, run, doc, in, func(tx *sql.Tx, a *applier) (reprocess.Outcome, error) {
 		var processing bool
-		err := tx.QueryRowContext(ctx, `SELECT status = 'processing' FROM documents WHERE id = ? AND trashed_at IS NULL`, doc).Scan(&processing)
+		err := tx.QueryRowContext(ctx, `SELECT status = 'processing' OR `+query.Held("documents")+` FROM documents WHERE id = ? AND trashed_at IS NULL`, doc).Scan(&processing)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return reprocess.Same, nil

@@ -401,14 +401,12 @@ test('an ask that is due as the reader flies on is not made', async ({ page, sam
 
 for (const late of [false, true]) test(`a flick is not taken for a stop when the frame that tells of it is slow${late ? ', and a picture comes in before it' : ''}`, async ({ page, samples }) => {
   await noScrollend(page);
-  // The third picture is fetched, and drawn only when let in.
+  // Page 3's picture is fetched, and drawn only when let in.
   if (late) await page.addInitScript(() => {
     const { decode } = HTMLImageElement.prototype;
-    let n = 0;
     HTMLImageElement.prototype.decode = async function held() {
-      const nth = ++n;
       await decode.call(this);
-      if (nth === 3) await new Promise((done) => { window.letIn = done; });
+      if (this.src.includes('/pages/3?')) await new Promise((done) => { window.letIn = done; });
     };
   });
   const seen = asked(page);

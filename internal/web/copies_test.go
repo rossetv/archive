@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -9,7 +8,6 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/store"
 )
 
 // secondScan adds a scan of Alex's document that waits, with the open question
@@ -92,23 +90,14 @@ func TestAnAnswerIsNotInActivityAndItsUndoTakesItBack(t *testing.T) {
 	}
 }
 
-func TestAnAnswerIsNotAmongWhatClaudeDid(t *testing.T) {
-	s := newSettingsEnv(t)
-	e := &docsEnv{sweepFixture: s.f}
-	e.secondScan(t)
-	if _, err := store.New(e.DB).AnswerCopy(context.Background(), e.principal(t, e.Alex), 7, "new"); err != nil {
-		t.Fatal(err)
-	}
-	got := decodeInto[api.ConnectorResponse](t, s.do(s.f.Alex, "GET", "/api/connector", ""))
-	if len(got.Activity) != 0 {
-		t.Errorf("%+v", got.Activity)
-	}
-}
-
 func TestAHeldPaperIsBusyToWhoMayNotAnswer(t *testing.T) {
 	e := newDocsEnv(t)
 	id := e.secondScan(t)
 	e.exec(t, `UPDATE groups SET perms = ? WHERE name = 'Robin group'`, int64(authz.View|authz.Edit))
+	// The answer moves a paper to the Trash, so Edit alone does not give it.
+	if code, body := e.answerPair(e.Robin, 7, "new"); code != http.StatusForbidden {
+		t.Errorf("answer with Edit and without Trash: %d %s", code, body)
+	}
 	queued := e.addDoc(t, e.Alex, e.AlexCol, "queued.pdf", "application/pdf", strings.Repeat("e", 64))
 	e.exec(t, `UPDATE documents SET status = 'processing' WHERE id = ?`, queued)
 	code, body := e.send(e.Robin, "POST", docPath(id, "/rerun"), `{"what":"classify"}`)

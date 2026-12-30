@@ -66,7 +66,7 @@ func parsePiles(keys []string) ([]Pile, error) {
 // part of a pile: read, and with a sender, a type and a title that says more
 // than a date. Who may see it is for the caller's Where.
 func PileMember(alias string) string {
-	return alias + ".status <> 'processing' AND " + alias + ".sender_id IS NOT NULL AND " + alias + ".type_id IS NOT NULL AND " +
+	return alias + ".status <> 'processing' AND NOT " + Held(alias) + " AND " + alias + ".sender_id IS NOT NULL AND " + alias + ".type_id IS NOT NULL AND " +
 		alike.Function + "(" + alias + ".title) <> ''"
 }
 

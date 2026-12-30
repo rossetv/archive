@@ -230,11 +230,8 @@ func where(p authz.Principal, f Filter, alias string, skip Facet, extra []Clause
 		and(cond, a...)
 	}
 	if skip != FacetStatus && len(f.Statuses) > 0 {
-		a := make([]any, len(f.Statuses))
-		for i, s := range f.Statuses {
-			a[i] = s
-		}
-		and(alias+".status IN ("+marks(len(a))+")", a...)
+		cond, a := statusSQL(p, alias, f.Statuses)
+		and(cond, a...)
 	}
 	// Years and "No date" are one facet, so picking both selects their union.
 	noDate := skip != FacetDate && skip != FacetYear && f.NoDate

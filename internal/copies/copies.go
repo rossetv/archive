@@ -50,12 +50,16 @@ func Found(ctx context.Context, tx *sql.Tx, asks, other int64, now time.Time) er
 }
 
 // Filed reports whether the paper has been filed before: it is ready, or the AI
-// has filed it, or a person has confirmed it. The status alone does not tell,
+// has filed it, or a person has confirmed it, or it asks about what was filed, or
+// it took over what was filed on another scan. The status alone does not tell,
 // since reading it again sets it back.
 func Filed(ctx context.Context, q db.Queryer, doc int64) (bool, error) {
 	var filed bool
-	err := q.QueryRowContext(ctx, `SELECT status = 'ready' OR EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id
+	err := q.QueryRowContext(ctx, `SELECT status = 'ready'
+		OR status = 'needs_look' AND NOT `+query.Held("d")+` AND (doubt = 1 OR step IN ('date', 'sender', 'collection'))
+		OR EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id
 		AND (h.field = 'confirmed' AND h.undone_at IS NULL
+		OR h.field = 'copy' AND h.undone_at IS NULL AND h.new ->> '$.filed' = 1
 		OR h.user_id IS NULL AND h.via_claude = 0 AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy')))
 		FROM documents d WHERE d.id = ?`, doc).Scan(&filed)
 	return filed, err

@@ -18,6 +18,8 @@ type copyNote struct {
 	Pair   int64  `json:"pair"`
 	Answer string `json:"answer"`
 	This   string `json:"this"`
+	// Filed says that this scan took over what was filed on the other.
+	Filed bool `json:"filed,omitempty"`
 }
 
 func readCopyNote(v sql.NullString) (n copyNote) {

@@ -332,9 +332,10 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 	}
 
 	var err error
+	filed := false // the kept scan took over what was filed on the other
 	switch answer {
 	case "new":
-		err = e.takeOver(c.old, c.neu, docs[c.neu])
+		filed, err = e.takeOver(c.old, c.neu, docs[c.neu])
 	case "old":
 		err = e.carryOver(c.neu, c.old, docs[c.old])
 	}
@@ -373,7 +374,7 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		if id == c.neu {
 			side = "new"
 		}
-		if err := e.logMarked(id, fieldCopy, nil, marshal(copyNote{Pair: c.id, Answer: answer, This: side}).String, sql.NullBool{}); err != nil {
+		if err := e.logMarked(id, fieldCopy, nil, marshal(copyNote{Pair: c.id, Answer: answer, This: side, Filed: filed && id == kept}).String, sql.NullBool{}); err != nil {
 			return none, err
 		}
 		logged := e.wrote[len(e.wrote)-1]
@@ -418,38 +419,39 @@ func filled(v sql.NullString) bool {
 	return v.Valid && v.String != `""` && v.String != `[]` && v.String != "null"
 }
 
-// takeOver files on the new scan what is filed on the old one. A field a person
-// set on the new one stays, tags are joined and both notes are kept.
-func (e *editor) takeOver(old, neu int64, rec *copyDoc) error {
-	filed, err := paperFiled(e.ctx, e.tx, old)
+// takeOver files on the new scan what is filed on the old one, and reports
+// whether that one was filed. A field a person set on the new one stays, tags are
+// joined and both notes are kept.
+func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) {
+	filed, err = paperFiled(e.ctx, e.tx, old)
 	if err != nil {
-		return err
+		return false, err
 	}
 	d, err := e.load(neu, authz.Live)
 	if err != nil {
-		return err
+		return false, err
 	}
 	fields, err := e.copyFields()
 	if err != nil {
-		return err
+		return false, err
 	}
 	kept := map[string]bool{} // fields a person had set on the new one
 	for _, field := range fields {
 		mine, err := e.marked(neu, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		theirs, err := e.marked(old, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		was, err := e.value(neu, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		from, err := e.value(old, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		mark, take := mine, false
 		switch {
@@ -469,14 +471,14 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) error {
 			err = e.joinNotes(d, old)
 		}
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := e.mark(d, field, mark); err != nil {
-			return err
+			return false, err
 		}
 		became, err := e.value(neu, field)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if was != became || mine != mark {
 			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
@@ -484,28 +486,28 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) error {
 	}
 	if filed {
 		if rec.Extra, err = e.extras(neu); err != nil {
-			return err
+			return false, err
 		}
 		from, err := e.extras(old)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if err := e.setExtras(neu, *from); err != nil {
-			return err
+			return false, err
 		}
 		if err := e.takeStatus(old, neu, kept); err != nil {
-			return err
+			return false, err
 		}
 	}
 	if err := e.finish(d); err != nil || !filed {
-		return err
+		return filed, err
 	}
 	var indexed bool
 	if err := e.tx.QueryRowContext(e.ctx, "SELECT EXISTS (SELECT 1 FROM embeddings WHERE document_id = ?)", neu).Scan(&indexed); err != nil || indexed {
-		return err
+		return filed, err
 	}
 	_, err = jobs.NewQueue(nil).Enqueue(e.ctx, e.tx, neu, embedKind, nil)
-	return err
+	return filed, err
 }
 
 // copyValue puts the old paper's value of a field on d.

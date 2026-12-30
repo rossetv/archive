@@ -15,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/pipeline"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -56,8 +57,10 @@ func parse(stored string) ([]classify.Doubt, error) {
 }
 
 func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) error {
-	rows, err := tx.QueryContext(ctx, `SELECT id, status, step, reason, doubt, doubts FROM documents
-		WHERE status = 'needs_look' AND (doubt = 1 OR step IN ('sender', 'date'))`)
+	// A held paper is left alone: with nothing more to ask it would be filed.
+	//nolint:gosec // the predicate is query.Held
+	rows, err := tx.QueryContext(ctx, `SELECT d.id, d.status, d.step, d.reason, d.doubt, d.doubts FROM documents d
+		WHERE d.status = 'needs_look' AND (d.doubt = 1 OR d.step IN ('sender', 'date')) AND NOT `+query.Held("d"))
 	if err != nil {
 		return err
 	}

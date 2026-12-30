@@ -16,3 +16,16 @@ func TestASenderBroughtBackIsNotAskedWithAnotherQuestionsReason(t *testing.T) {
 		t.Errorf("asks %+v, want the sender first, with no reason", got.Doubts)
 	}
 }
+
+func TestTurningAnAttributeOffDoesNotFileAHeldPaper(t *testing.T) {
+	w := newWorld(t)
+	w.waits(1, "retry", "Two types fit.", `[{"field":"type","why":"Two types fit."}]`, 1)
+	w.exec(`UPDATE documents SET held = 1 WHERE id = 1`)
+	const paper = `SELECT held, status, step, reason, doubt, doubts FROM documents WHERE id = 1`
+	before := w.rows(paper)
+	w.patch("type", on(false))
+	w.want(paper, before)
+	w.undo(w.last())
+	w.want(paper, before)
+	w.want(`SELECT COUNT(*) FROM held_questions`, "0")
+}

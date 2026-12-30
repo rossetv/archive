@@ -289,6 +289,24 @@ func TestACutLastLineIsMarkedButNeverKeepsBoth(t *testing.T) {
 	}
 }
 
+func TestACutLineIsNotMarkedWhereTheCutScanIsSuggested(t *testing.T) {
+	t.Parallel()
+	line := api.Box{X: 0.1, Y: 0.93, W: 0.5, H: 0.03}
+	whole := paperSheet()
+	scrawl(whole, line, color.Black, 0)
+	signedPage := paperSheet()
+	scrawl(signedPage, signAt, color.RGBA{20, 40, 200, 255}, 0)
+	cutAndSigned := `{"signed":true,"stamped":false,"handwritten":false,"cut":"last_line"}`
+	f := newAI(t, 200, said(bare, cutAndSigned, "", diff("signature", "second", 1, signAt, 1, signAt)+","+diff("last_line", "first", 1, line, 1, line)))
+	got, _, _, err := looker(t).Look(context.Background(), photo(t, whole), photo(t, signedPage), nil, f.ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Suggest != "old" || len(got.New.Marks) != 1 || got.New.Marks[0].Box != signAt || len(got.Old.Marks) != 1 || got.Old.Marks[0].Box != signAt {
+		t.Errorf("look = %+v", got)
+	}
+}
+
 func TestWithoutTheAIOnlyWhatIsMeasuredIsTold(t *testing.T) {
 	t.Parallel()
 	l := looker(t)

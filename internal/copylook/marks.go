@@ -21,13 +21,14 @@ const (
 // itself, so that a place that is not sure does not take the other with it.
 func mark(look *api.CopyLook, differences []difference, a, b shown) {
 	for _, d := range differences {
-		has, lacks, in, out := &look.New, &look.Old, a, b
+		has, lacks, in, out, lacking := &look.New, &look.Old, a, b, "old"
 		if d.In == "second" {
-			has, lacks, in, out = &look.Old, &look.New, b, a
+			has, lacks, in, out, lacking = &look.Old, &look.New, b, a, "new"
 		} else if d.In != "first" {
 			continue
 		}
-		if !onlyOne(d.What, *has, *lacks) {
+		// What the suggested scan cuts off is nothing to look for on either.
+		if !onlyOne(d.What, *has, *lacks) || d.What == "last_line" && look.Suggest == lacking {
 			continue
 		}
 		present, ok := inkAt(in, d.PagePresent, d.BoxPresent)

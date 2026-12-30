@@ -118,8 +118,8 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	}
 	seen.First.into(&look.New)
 	seen.Second.into(&look.Old)
-	mark(&look, seen.Differences, shownA, shownB)
 	look.Suggest = suggest(look)
+	mark(&look, seen.Differences, shownA, shownB)
 	return look, look.Other || seen.says("real"), used, nil
 }
 

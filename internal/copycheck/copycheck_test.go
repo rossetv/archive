@@ -29,6 +29,7 @@ import (
 	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/stamps"
 )
 
 const (
@@ -689,4 +690,20 @@ func TestAPaperNeverFiledBeforeIsCheckedAtALaterStartOnceItIs(t *testing.T) {
 	w.s.Upgrade(context.Background())
 	w.want("pairs", w.pairs(), "1-2:2 finding")
 	w.want("still due", w.get(`SELECT COUNT(*) FROM copy_check_due`), "0")
+}
+
+func TestTwoShortDownloadsOfOnePDFFromBeforeAreAskedAbout(t *testing.T) {
+	t.Parallel()
+	w := open(t)
+	const ticket = "Admit one. Row C, seat 14."
+	for id := 1; id <= 6; id++ {
+		w.filed(id, ticket)
+	}
+	w.exec(`UPDATE documents SET stamp_sha = ? WHERE id IN (1, 2)`, "1:same")
+	// No second hash says nothing, and neither does its absence.
+	w.exec(`UPDATE documents SET stamp_sha = ? WHERE id IN (3, 4)`, stamps.None)
+	// One in the Trash is asked about no more than any other.
+	w.exec(`UPDATE documents SET stamp_sha = ?, trashed_at = iif(id = 5, 1, NULL) WHERE id IN (5, 6)`, "1:other")
+	w.s.Upgrade(context.Background())
+	w.want("pairs", w.pairs(), "1-2:2 finding")
 }

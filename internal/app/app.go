@@ -643,7 +643,12 @@ func (a *App) Run(ctx context.Context) error {
 		slog.Error("could not resume processing", "err", err)
 	}
 	var wg sync.WaitGroup
-	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.reprocess.Run, a.checkRules, a.Copies.Run, a.Ingest.FillStamps} {
+	// The check of the papers already here goes by their second hashes.
+	copyCheck := func(ctx context.Context) {
+		a.Ingest.FillStamps(ctx)
+		a.Copies.Run(ctx)
+	}
+	for _, run := range []func(context.Context){a.Mail.Run, a.Confirm.Run, a.Maintenance.Run, a.reindexStale, a.Pipeline.Fill, a.reprocess.Run, a.checkRules, copyCheck} {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()

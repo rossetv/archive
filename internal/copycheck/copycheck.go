@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/samepaper"
+	"github.com/rossetv/archive/internal/stamps"
 )
 
 const every = time.Minute
@@ -211,6 +212,28 @@ func eligible(ctx context.Context, q db.Queryer, doc, other int64) (m match, ok 
 	return m, err == nil, err
 }
 
+// stamped are the papers checked before that are the same PDF but for the stamps
+// a download leaves in it, however little text it has.
+func stamped(ctx context.Context, q db.Queryer, doc int64) ([]match, error) {
+	ids, err := column(ctx, q, `SELECT d.id FROM documents d, documents me
+		WHERE me.id = ? AND d.id <> me.id AND d.stamp_sha = me.stamp_sha AND me.stamp_sha <> ?
+		AND EXISTS (SELECT 1 FROM copy_prints WHERE document_id = d.id)`, doc, stamps.None)
+	if err != nil {
+		return nil, err
+	}
+	var out []match
+	for _, other := range ids {
+		m, ok, err := eligible(ctx, q, doc, other)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
 func nearIDs(ctx context.Context, q db.Queryer, doc int64, print []byte) ([]int64, error) {
 	rows, err := q.QueryContext(ctx, `SELECT document_id, print FROM copy_prints WHERE document_id <> ? ORDER BY document_id`, doc)
 	if err != nil {
@@ -398,7 +421,12 @@ func (s *Service) check(ctx context.Context, tx *sql.Tx, c *comparison) error {
 		if err != nil {
 			return err
 		}
-		for _, m := range found {
+		same, err := stamped(ctx, tx, doc)
+		if err != nil {
+			return err
+		}
+		// A pair found both ways is recorded once.
+		for _, m := range append(found, same...) {
 			older := doc
 			if m.newer == doc {
 				older = m.other

@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -14,7 +13,7 @@ import (
 func TestAPhotoProcessThatStaysFrozenIsEndedAndGivenUpTheSecondTime(t *testing.T) {
 	dir := t.TempDir()
 	frozen := filepath.Join(dir, "frozen")
-	if err := os.WriteFile(frozen, []byte("#!/bin/sh\necho >> \"$0.starts\"\nexec /bin/sleep 30\n"), 0o700); err != nil { //nolint:gosec // run by the test
+	if err := os.WriteFile(frozen, []byte("#!/bin/sh\nexec /bin/sleep 30\n"), 0o700); err != nil { //nolint:gosec // run by the test
 		t.Fatal(err)
 	}
 	photo := filepath.Join(dir, "photo")
@@ -23,7 +22,9 @@ func TestAPhotoProcessThatStaysFrozenIsEndedAndGivenUpTheSecondTime(t *testing.T
 	}
 	was, limit := program, photoTime
 	t.Cleanup(func() { program, photoTime = was, limit })
-	program, photoTime = func() (string, error) { return frozen, nil }, 500*time.Millisecond
+	// Counted as they are started: on a busy machine one can be ended before it has run a line of its own.
+	starts := 0
+	program, photoTime = func() (string, error) { starts++; return frozen, nil }, 500*time.Millisecond
 
 	ctx, heavy := context.Background(), NewHeavy()
 	read := func() error { _, err := PageJPEGs(ctx, heavy, photo, JPEG); return err }
@@ -35,17 +36,10 @@ func TestAPhotoProcessThatStaysFrozenIsEndedAndGivenUpTheSecondTime(t *testing.T
 			heavy.slow[k] = r
 		}
 	}
-	starts := func() int {
-		data, err := os.ReadFile(frozen + ".starts")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return strings.Count(string(data), "\n")
-	}
 	once := func(what string, err error, ran int) {
 		t.Helper()
-		if !errors.Is(err, ErrTooSlow) || errors.Is(err, ErrGivenUp) || starts() != ran {
-			t.Fatalf("%s: %v after %d runs, want a plain refusal after %d", what, err, starts(), ran)
+		if !errors.Is(err, ErrTooSlow) || errors.Is(err, ErrGivenUp) || starts != ran {
+			t.Fatalf("%s: %v after %d runs, want a plain refusal after %d", what, err, starts, ran)
 		}
 	}
 	view := func() error { _, err := ViewJPEG(ctx, heavy, photo, JPEG, false); return err }

@@ -616,6 +616,7 @@ func noHash() map[string][]byte {
 		"no Size":                         replace(plain, "/Size 13", ""),
 		"Size beyond any reader":          replace(plain, "/Size 13", "/Size 99999999"),
 		"number beyond any reader":        replace(plain, "trailer", "99999999 1\n0000000000 00000 f \ntrailer"),
+		"table that is object 0":          replace(streamed(sample(), -1), "\n13 0 obj", "\n0 0  obj"),
 		"wide first field":                streamed(func() doc { d := sample(); d.wide = maxType; return d }(), -1),
 		"startxref in a longer word":      replace(plain, "\nstartxref", "\nxstartxref"),
 		"startxref and a tab":             replace(plain, "startxref\n", "startxref\t"),

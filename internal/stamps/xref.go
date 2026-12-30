@@ -288,9 +288,13 @@ func numbers(v value) ([]int64, bool) {
 }
 
 func (f *file) streamSection(x *xref, off int64, add func(int64, entry) error) (dict, int64, error) {
-	l, _, _, err := f.header(off)
+	l, num, _, err := f.header(off)
 	if err != nil {
 		return nil, 0, err
+	}
+	// Some readers repair a file whose table is object 0.
+	if num == 0 {
+		return nil, 0, errDoubt
 	}
 	d, _, err := l.dict()
 	if err != nil || d["Type"].name() != "XRef" {

@@ -649,6 +649,8 @@ test('a date the server would refuse is said, kept and not offered to be sent ag
 
 // Keys for 31 February. The order of a date box's parts is the machine's, so a box of our own is asked first.
 async function noSuchDay(page) {
+  // As it opens, the page takes the keyboard, and with it the keys typed here.
+  await expect(page.locator('.doc-title')).toBeVisible();
   await page.evaluate(() => {
     const box = Object.assign(document.createElement('input'), { type: 'date', id: 'probe' });
     document.body.append(box);

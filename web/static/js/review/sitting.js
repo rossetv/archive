@@ -1254,6 +1254,15 @@ function toastFiled(step, ctx, words, kind = 'ok') {
   if (step.done === 'filed' && !step.order && 'date' in { ...step.answered, ...step.picks }) offerOthers({ ...ctx, toast }, step.data.doc, () => dispatchEvent(new CustomEvent('archive:uploaded')));
 }
 
+// The paper the last answer is written on, as it is now, and which entries have been taken back. The first answer about
+// two scans is written on the one that asked, which need not be that paper.
+async function takenBack(step, ctx) {
+  const on = step.copy?.on ?? step.docs[0].id;
+  const ids = [...new Set([on, step.copy ? step.docs[0].id : on])];
+  const docs = await Promise.all(ids.map((id) => ctx.api.get(`/api/documents/${id}`)));
+  return { doc: docs[0], undone: new Set(docs.flatMap((d) => d.history).filter((entry) => entry.undone).map((entry) => entry.id)) };
+}
+
 // Takes back what is left of a filed step. When the server refuses because somebody else was there, answers the
 // words that say so and the document as it now is.
 async function takeAll(step, ctx) {
@@ -1269,9 +1278,8 @@ async function takeAll(step, ctx) {
       if (!refused && !e.unanswered) throw e;
       // An answer about two scans is refused in a sentence of its own.
       if (refused && step.undo.length === 1 && step.undo[0] === step.copy?.entry) throw e;
-      const doc = await ctx.api.get(`/api/documents/${step.copy?.on ?? step.docs[0].id}`).catch((unread) => { throw refused ? unread : e; });
+      const { doc, undone } = await takenBack(step, ctx).catch((unread) => { throw refused ? unread : e; });
       // An undo whose answer was lost has still been done: the rest is sent without it.
-      const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
       const left = step.undo.filter((id) => !undone.has(id));
       if (e.unanswered && orderGone(step, doc) || left.length < step.undo.length) {
         step.partly = true;
@@ -1299,10 +1307,9 @@ function undoLater(step, ctx, name, total, slow) {
   const stillFiled = () => R === mine && (step.done === 'filed' || !step.done && Boolean(step.order));
   step.waiting = whenBack(async () => {
     if (!stillFiled()) return;
-    const doc = await ctx.api.get(`/api/documents/${step.copy?.on ?? step.docs[0].id}`);
+    const { doc, undone } = await takenBack(step, ctx);
     if (!stillFiled()) return;
     if (mine.saving || mine.loading) throw new Error('busy');
-    const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
     const left = step.undo.filter((id) => !undone.has(id));
     const over = orderGone(step, doc);
     if (left.length === step.undo.length && !over && slow) throw new Error('still in doubt');

@@ -2,11 +2,21 @@
 const { request } = require('@playwright/test');
 const { test, expect } = require('./support/fixtures');
 const { bar } = require('./support/pile');
-const { ready } = require('./support/helpers');
-const { answerPath, answers, asks, button, open, pair, scan, toast, waiting, writes } = require('./support/copies');
+const { pastMoment, ready } = require('./support/helpers');
+const { answerPath, answers, asking, asks, button, open, pair, scan, toast, waiting, writes } = require('./support/copies');
 
 test.use({ standinFlags: ['-copies'] });
 test.describe.configure({ mode: 'parallel' });
+
+// A paper being read again may have a message of its own right after another, so every one said from here on is noted.
+async function noting(page) {
+  await page.evaluate(() => {
+    window.told = [];
+    new MutationObserver(() => window.told.push(document.querySelector('.toasts').textContent))
+      .observe(document.querySelector('.toasts'), { subtree: true, childList: true, characterData: true });
+  });
+  return () => page.evaluate(() => window.told);
+}
 
 // What a test answers is gone for the next, so it has an Archive of its own.
 test.describe('answering', () => {
@@ -27,18 +37,13 @@ test.describe('answering', () => {
       await expect(toast(page)).toContainText(said);
       await expect.poll(async () => (await waiting(page)).some((d) => d.file === 'window-scan.pdf' && d.cause === 'copy')).toBe(false);
 
-      // A paper being read again may have a message of its own right after, so every one is noted.
-      await page.evaluate(() => {
-        window.told = [];
-        new MutationObserver(() => window.told.push(document.querySelector('.toasts').textContent))
-          .observe(document.querySelector('.toasts'), { subtree: true, childList: true, characterData: true });
-      });
+      const told = await noting(page);
       await toast(page).getByRole('button', { name: 'Undo' }).click();
       await asks(page);
       await expect(bar(page)).toContainText(`Taken back, so it waits again. You had answered “${name}”.`);
       await expect(answers(page).first()).toHaveAttribute('data-answer', 'new');
       await expect(answers(page).first()).toHaveAttribute('data-main', 'true');
-      await expect.poll(() => page.evaluate(() => window.told.some((t) => t.includes('Undone')))).toBe(true);
+      await expect.poll(async () => (await told()).some((t) => t.includes('Undone'))).toBe(true);
       // One press each way: the answer, then the one Undo that takes all of it back.
       expect(sent.filter((s) => s.includes('/undo'))).toHaveLength(1);
       expect(sent.filter((s) => s.includes('/answer'))).toHaveLength(1);
@@ -266,6 +271,48 @@ test.describe('another answer than the one pressed', () => {
     await expect(bar(page).getByRole('heading')).toHaveText('Sam Okafor settled this one');
     await expect(bar(page)).toContainText(/In the Trash, .*Your answer was not needed\./);
     await expect(bar(page)).not.toContainText('Filed in');
+  });
+});
+
+test.describe('an answer that leads to one more question', () => {
+  test.use({ ownStandin: true });
+
+  // The stand-in has no paper with a second question, so the kept one is shown as asking about another pair.
+  async function keepBothAndBeAskedAgain(page, expectError) {
+    await page.goto('/#/activity');
+    const behind = await asking(page, 'porch');
+    const next = await (await page.request.get(`/api/documents/${behind}/review`)).json();
+    // Its own place in the pile may be read once the other answer has dropped its scan.
+    for (let n = 0; n < 2; n++) expectError(404, `/api/documents/${behind}/review`);
+    const id = await open(page, 'window');
+    // Held still: Archive goes on filing the paper once it is answered, which would read as a change made meanwhile.
+    const doc = await (await page.request.get(`/api/documents/${id}`)).json();
+    await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ json: { ...doc, status: 'needs' } }));
+    await page.route(`**/api/documents/${id}/review`, (route) => route.fulfill({ json: next }));
+    await button(bar(page), 'Keep both').click();
+    await expect(bar(page)).toContainText('there is no suggestion');
+    await pastMoment(page);
+    return async () => {
+      await page.unroute(`**/api/documents/${id}`);
+      await page.unroute(`**/api/documents/${id}/review`);
+    };
+  }
+
+  test('both answers taken back with their replies lost are said to be undone', async ({ page, standin, expectError }) => {
+    const asIsAgain = await keepBothAndBeAskedAgain(page, expectError);
+    await button(bar(page), 'Keep the old scan').click();
+    await expect(toast(page)).toContainText('Old scan kept');
+    await asIsAgain();
+    await page.route('**/api/history/*/undo', async (route) => {
+      await route.fetch();
+      await route.abort();
+    });
+    for (let n = 0; n < 2; n++) expectError(0, `${standin.url}/api/history/`);
+    const told = await noting(page);
+    await toast(page).getByRole('button', { name: 'Undo' }).click();
+    await asks(page);
+    await expect.poll(async () => (await told()).some((t) => /Undone|Not undone/.test(t))).toBe(true);
+    expect((await told()).filter((t) => t.includes('Not undone'))).toEqual([]);
   });
 });
 

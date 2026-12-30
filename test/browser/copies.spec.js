@@ -298,6 +298,13 @@ test.describe('an answer that leads to one more question', () => {
     };
   }
 
+  test('Back takes the answer back before the next question is answered', async ({ page, expectError }) => {
+    const asIsAgain = await keepBothAndBeAskedAgain(page, expectError);
+    await asIsAgain();
+    await button(bar(page), 'Back').click();
+    await expect(bar(page)).toContainText('Taken back, so it waits again. You had answered “Keep both”.');
+  });
+
   test('both answers taken back with their replies lost are said to be undone', async ({ page, standin, expectError }) => {
     const asIsAgain = await keepBothAndBeAskedAgain(page, expectError);
     await button(bar(page), 'Keep the old scan').click();

@@ -1052,7 +1052,7 @@ function ways() {
   const to = S.behind;
   V.back.disabled = !to;
   // What it does is said before it is pressed.
-  const filed = to && to.question === undefined && to.step.done === 'filed' && to.step.undo.length > 0;
+  const filed = to && to.question === undefined && (to.takes || to.step.done === 'filed' && to.step.undo.length > 0);
   const name = to && (to.step.docs.length > 1 ? plural(to.step.docs.length, 'paper') : `“${to.step.data?.doc.title || to.step.docs[0].title || to.step.docs[0].file}”`);
   V.back.title = !to ? '' : to.question !== undefined ? 'Back to the question before' : filed ? `Take back the answer for ${name}` : `Back to ${name}`;
 }

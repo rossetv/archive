@@ -634,13 +634,13 @@ function backward() {
   visit(cur(), 'back');
 }
 
-// What Back leads to: the question of this paper answered before, else this paper where it is filed and only looked
-// back at, else the paper before, else one filed on an earlier visit. Those that somebody else settled are passed over.
-// null where there is nothing behind.
+// What Back leads to: the question of this paper answered before, else what was saved of this paper's answers, else
+// this paper where it is filed and only looked back at, else the paper before, else one filed on an earlier visit.
+// Those that somebody else settled are passed over. null where there is nothing behind.
 function behind() {
   const step = R.ended ? null : cur();
   if (step?.at > 0 && !step.done) return { step, question: step.at - 1 };
-  if (step?.done === 'filed' && step.undo.length && !step.refused) return { step, at: R.pos };
+  if (step && (!step.done || step.done === 'filed') && step.undo.length && !step.refused) return { step, at: R.pos, takes: true };
   for (let at = R.ended ? R.pos : R.pos - 1; at >= 0; at--) if (R.trail[at].done !== 'gone') return { step: R.trail[at], at };
   const old = R.earlier.findLast((s) => s.undo.length && !R.steps.some((other) => other.done !== 'gone' && other.docs.some((d) => d.id === s.docs[0].id)));
   return old ? { step: old, old: true } : null;
@@ -670,7 +670,7 @@ function stepBack() {
     R.pos = at;
     return visit(step, 'back');
   };
-  if (step.done !== 'filed' || !step.undo.length) {
+  if (!to.takes && (step.done !== 'filed' || !step.undo.length)) {
     show();
     return true;
   }
@@ -1048,6 +1048,7 @@ async function answered(step, mine, out, stillHere, how = 'filed') {
     ctx.refreshMe();
     fresh(step);
     step.data = null;
+    step.refused = '';
     if (stillHere()) await visit(step, 'filed');
     toastFiled(step, ctx, { text });
     return;
@@ -1304,7 +1305,7 @@ async function takeAll(step, ctx) {
 function undoLater(step, ctx, name, total, slow) {
   const mine = R;
   step.waiting?.();
-  const stillFiled = () => R === mine && (step.done === 'filed' || !step.done && Boolean(step.order));
+  const stillFiled = () => R === mine && (step.done === 'filed' || !step.done && step.undo.length > 0);
   step.waiting = whenBack(async () => {
     if (!stillFiled()) return;
     const { doc, undone } = await takenBack(step, ctx);

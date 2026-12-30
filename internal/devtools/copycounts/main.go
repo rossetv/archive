@@ -140,15 +140,28 @@ func report(out io.Writer, papers []*paper, store *files.Store) {
 	say("papers: %d", len(papers))
 	say("pdfs: %d", pdfs)
 
+	// One print each, as the check stores them: none for a text too short.
+	prints := make([][]byte, len(papers))
+	for i, p := range papers {
+		prints[i], _ = samepaper.PrintOf(p.pages)
+	}
+
+	near := 0
 	var refused []pair
 	for i, a := range papers {
-		for _, b := range papers[i+1:] {
+		for j := i + 1; j < len(papers); j++ {
+			b := papers[j]
+			// The check reads the full texts of near pairs alone.
+			if !samepaper.Near(prints[j], prints[i]) {
+				continue
+			}
+			near++
 			// The newer paper first, as the check compares them.
 			p := pair{older: a.id, newer: b.id}
 			p.runs, p.numbers = samepaper.Shares(b.pages, a.pages)
 			if same, digits := samepaper.Same(b.pages, a.pages); same {
 				say("same: %d/%d runs %.3f numbers %.3f differing digits %d", p.older, p.newer, p.runs, p.numbers, len(digits))
-			} else if p.runs > 0 {
+			} else {
 				refused = append(refused, p)
 				slices.SortStableFunc(refused, func(x, y pair) int {
 					return cmp.Or(cmp.Compare(y.runs, x.runs), cmp.Compare(y.numbers, x.numbers))
@@ -157,6 +170,7 @@ func report(out io.Writer, papers []*paper, store *files.Store) {
 			}
 		}
 	}
+	say("near pairs: %d", near)
 	for _, p := range refused {
 		say("refused: %d/%d runs %.3f numbers %.3f", p.older, p.newer, p.runs, p.numbers)
 	}

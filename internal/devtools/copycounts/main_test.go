@@ -7,12 +7,16 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"hash/fnv"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/files"
+	"github.com/rossetv/archive/internal/samepaper"
+	"github.com/rossetv/archive/internal/stamps"
 )
 
 const guarantee = "Guarantee certificate for the kitchen window fitted at the house on Linden Row. " +
@@ -47,13 +51,14 @@ func stampedPDF(day string) []byte {
 	return b.Bytes()
 }
 
-// backup is a database as it was before there was any check, and its files.
-func backup(t *testing.T) (dbPath, root string) {
+// archive is an empty database as it was before there was any check, and its
+// files. put stores a file and add a paper of one page.
+func archive(t *testing.T) (dbPath, root string, put func([]byte) string, add func(id int, mime, sha, text string, trashed any)) {
 	t.Helper()
 	dir := t.TempDir()
 	dbPath, root = filepath.Join(dir, "backup.db"), filepath.Join(dir, "data")
 	store := files.New(root)
-	put := func(data []byte) string {
+	put = func(data []byte) string {
 		sha, _, err := store.Put(context.Background(), bytes.NewReader(data), 1<<20)
 		if err != nil {
 			t.Fatal(err)
@@ -64,7 +69,7 @@ func backup(t *testing.T) (dbPath, root string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = d.Close() }()
+	t.Cleanup(func() { _ = d.Close() })
 	exec := func(q string, args ...any) {
 		if _, err := d.Exec(q, args...); err != nil {
 			t.Fatal(err)
@@ -72,16 +77,36 @@ func backup(t *testing.T) (dbPath, root string) {
 	}
 	exec(`CREATE TABLE documents (id INTEGER PRIMARY KEY, title TEXT, filename TEXT, mime TEXT, sha256 TEXT, created_at INTEGER, trashed_at INTEGER)`)
 	exec(`CREATE TABLE pages (document_id INTEGER, page INTEGER, text TEXT)`)
-	add := func(id int, mime, sha, text string, trashed any) {
+	add = func(id int, mime, sha, text string, trashed any) {
 		exec(`INSERT INTO documents VALUES (?, 'Windowpane', 'windowpane.pdf', ?, ?, ?, ?)`, id, mime, sha, id, trashed)
 		exec(`INSERT INTO pages VALUES (?, 1, ?)`, id, text)
 	}
-	add(1, "application/pdf", put(stampedPDF("01")), guarantee, nil)
-	add(2, "application/pdf", put(stampedPDF("02")), guarantee, nil)
-	add(3, "image/jpeg", put([]byte("a photo")), boiler+" Kitchen window glazing covered against leaks.", nil)
+	return dbPath, root, put, add
+}
+
+// backup is a few papers, and every hash their real files have.
+func backup(t *testing.T) (dbPath, root string, hashes []string) {
+	t.Helper()
+	dbPath, root, put, add := archive(t)
+	file := func(data []byte) string {
+		sha := put(data)
+		hashes = append(hashes, sha)
+		sum, err := stamps.Hash(bytes.NewReader(data), int64(len(data)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum != stamps.None {
+			hashes = append(hashes, strings.TrimPrefix(sum, stamps.None))
+		}
+		return sha
+	}
+	add(1, "application/pdf", file(stampedPDF("01")), guarantee, nil)
+	add(2, "application/pdf", file(stampedPDF("02")), guarantee, nil)
+	add(3, "image/jpeg", file([]byte("a photo")), boiler+" Kitchen window glazing covered against leaks.", nil)
 	add(4, "application/pdf", strings.Repeat("ab", 32), "", nil) // its file is missing
-	add(5, "application/pdf", put(stampedPDF("05")), guarantee, 1)
-	return dbPath, root
+	add(5, "application/pdf", file(stampedPDF("05")), guarantee, 1)
+	add(6, "image/jpeg", file([]byte("another photo")), strings.Replace(guarantee, "March", "April", 1), nil)
+	return dbPath, root, hashes
 }
 
 // secrets fails the test if the output holds a word of the papers, or a hash.
@@ -103,7 +128,7 @@ func secrets(t *testing.T, output string) {
 
 func TestItReportsIdsAndNumbersAndChangesNothing(t *testing.T) {
 	t.Parallel()
-	dbPath, root := backup(t)
+	dbPath, root, hashes := backup(t)
 	before, err := os.ReadFile(dbPath)
 	if err != nil {
 		t.Fatal(err)
@@ -117,8 +142,8 @@ func TestItReportsIdsAndNumbersAndChangesNothing(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errs.String())
 	}
 	for _, want := range []string{
-		"papers: 4\n", "pdfs: 3\n", "same: 1/2 runs 1.000 numbers 1.000 differing digits 0\n",
-		"refused: 1/3 runs 0.", "refused: 2/3 runs 0.",
+		"papers: 5\n", "pdfs: 3\n", "same: 1/2 runs 1.000 numbers 1.000 differing digits 0\n",
+		"refused: 1/6 runs 0.", "refused: 2/6 runs 0.", "near pairs: 3\n",
 		"equal second hash: 1/2\n", "pdfs without a second hash: 1\n",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -126,6 +151,11 @@ func TestItReportsIdsAndNumbersAndChangesNothing(t *testing.T) {
 		}
 	}
 	secrets(t, out.String()+errs.String())
+	for _, hash := range hashes {
+		if strings.Contains(out.String()+errs.String(), hash) {
+			t.Errorf("the output holds the hash of a file:\n%s", out.String())
+		}
+	}
 
 	after, err := os.ReadFile(dbPath)
 	if err != nil {
@@ -141,6 +171,52 @@ func TestItReportsIdsAndNumbersAndChangesNothing(t *testing.T) {
 	}
 	if !bytes.Equal(before, after) || info.Mode().Perm() != 0o400 || len(beside) != 1 {
 		t.Errorf("the database changed: mode %v, files %d", info.Mode().Perm(), len(beside))
+	}
+}
+
+// madeUp gives n words, each chosen so that the run it ends has a hash below
+// most: a print keeps the smallest hashes, so it can be made to see these.
+func madeUp(words []string, n int, most uint64, next *int) []string {
+	for range n {
+		for {
+			*next++
+			w := "x"
+			for v := *next; v > 0; v /= 26 {
+				w += string(rune('a' + v%26))
+			}
+			h := fnv.New64a()
+			_, _ = h.Write([]byte(strings.Join(append(words[max(0, len(words)-2):], w), " ")))
+			if len(words) < 2 || h.Sum64() < most {
+				words = append(words, w)
+				break
+			}
+		}
+	}
+	return words
+}
+
+func TestAPairTheCheckWouldNotAskAboutIsNotListed(t *testing.T) {
+	t.Parallel()
+	next := 0
+	common := madeUp(nil, 450, math.MaxUint64, &next)
+	short := strings.Join(common, " ") + " 4471"
+	long := strings.Join(madeUp(common, 100, math.MaxUint64/50, &next), " ") + " 4471"
+
+	a, ok := samepaper.PrintOf([]string{short})
+	b, okToo := samepaper.PrintOf([]string{long})
+	if same, _ := samepaper.Same([]string{long}, []string{short}); !ok || !okToo || !same || samepaper.Near(b, a) {
+		t.Fatal("the two texts are no longer alike and yet not near")
+	}
+
+	dbPath, root, _, add := archive(t)
+	add(1, "image/jpeg", "", short, nil)
+	add(2, "image/jpeg", "", long, nil)
+	var out, errs bytes.Buffer
+	if code := run([]string{"-db", dbPath, "-files", root}, &out, &errs); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs.String())
+	}
+	if said := out.String(); strings.Contains(said, "same:") || strings.Contains(said, "refused:") || !strings.Contains(said, "near pairs: 0\n") {
+		t.Errorf("a pair that is not near is listed:\n%s", said)
 	}
 }
 

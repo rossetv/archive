@@ -32,7 +32,7 @@ import (
 )
 
 func TestSuggest(t *testing.T) {
-	signed, stamped, written, cut := api.CopySeen{Signed: true}, api.CopySeen{Stamped: true}, api.CopySeen{Written: true}, api.CopySeen{Cut: "last_line"}
+	signed, stamped, written := api.CopySeen{Signed: true}, api.CopySeen{Stamped: true}, api.CopySeen{Written: true}
 	var plain api.CopySeen
 	for name, c := range map[string]struct {
 		look api.CopyLook
@@ -47,7 +47,7 @@ func TestSuggest(t *testing.T) {
 		"a stamp on one only is not enough":  {api.CopyLook{Better: "new", New: plain, Old: stamped}, "new"},
 		"a misread number leaves the better": {api.CopyLook{Numbers: "misread", Better: "new"}, "new"},
 		"neither is better":                  {api.CopyLook{Better: "same"}, "old"},
-		"a cut line is not something lacked": {api.CopyLook{Better: "new", New: cut, Old: written}, "new"},
+		"a cut line is not something lacked": {api.CopyLook{Better: "new", New: api.CopySeen{Written: true, Cut: "last_line"}}, "new"},
 	} {
 		if got := suggest(c.look); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)

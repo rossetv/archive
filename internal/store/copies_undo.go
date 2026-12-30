@@ -105,12 +105,13 @@ func copyMoved(ctx context.Context, q querier, hid int64, note sql.NullString) (
 		return refusedMovedOn, nil
 	}
 	var later bool
+	// In words that do not tell of the later answer: its other scan may be hidden.
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE field = ? AND document_id IN (?, ?) AND undone_at IS NULL
 		AND id > ? AND new ->> '$.pair' <> ?)`, fieldCopy, old, neu, slices.Max(u.Entries), readCopyNote(note).Pair).Scan(&later)
 	if err != nil || !later {
 		return nil, err
 	}
-	return refusedReplaced, nil
+	return refusedMovedOn, nil
 }
 
 // undoCopy reverses an answer from the entry hid on doc, on both papers.

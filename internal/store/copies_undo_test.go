@@ -220,7 +220,7 @@ func TestUndoIsRefusedOnceItCannotPutThingsBack(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		"after a later answer": {as: answerer, want: refusedReplaced, before: func(t *testing.T, s *Store) {
+		"after a later answer": {as: answerer, want: refusedMovedOn, before: func(t *testing.T, s *Store) {
 			paper(t, s, 31, 1, "third.pdf", "needs_look", "copy", 1)
 			pair(t, s, 8, newScan, 31, 31, "open")
 			answerCopy(t, s, 8, "both")

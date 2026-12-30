@@ -3,8 +3,12 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -180,7 +184,7 @@ func TestFillStampsGoesOnWhereItStopped(t *testing.T) {
 		t.Fatal(err)
 	}
 	exec(t, d, `UPDATE documents SET stamp_sha = NULL WHERE id IN (?, ?)`, old, gone)
-	exec(t, d, `UPDATE documents SET stamp_sha = '0:abc' WHERE id = ?`, outdated)
+	exec(t, d, `UPDATE documents SET stamp_sha = '1:abc' WHERE id = ?`, outdated)
 	exec(t, d, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, stamps.None+"done", done)
 	// The newest upload is the oldest paper, so that the order is not that of the ids.
 	exec(t, d, `UPDATE documents SET created_at = 1 WHERE id = ?`, gone)
@@ -221,6 +225,52 @@ func TestFillStampsGoesOnWhereItStopped(t *testing.T) {
 		}
 		if got != want {
 			t.Errorf("paper %d: %q, want %q", id, got, want)
+		}
+	}
+}
+
+// The disk with the files may come up after the server does.
+func TestAFileThatCannotBeReadIsTriedAgain(t *testing.T) {
+	t.Parallel()
+	for name, breakIt := range map[string]func(t *testing.T, path string) (mend func() error){
+		"not mounted": func(t *testing.T, path string) func() error {
+			all := filepath.Dir(filepath.Dir(path))
+			if err := os.Rename(all, all+"-away"); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return os.Rename(all+"-away", all) }
+		},
+		"not a file one can read": func(t *testing.T, path string) func() error {
+			if err := errors.Join(os.Rename(path, path+"-away"), os.Mkdir(path, 0o700)); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { return errors.Join(os.Remove(path), os.Rename(path+"-away", path)) }
+		},
+	} {
+		s, d := setup(t)
+		b := download(1, "Due 1 March")
+		id := ingest(t, s, principal(1, 1), b).DocumentID
+		exec(t, d, `UPDATE documents SET stamp_sha = NULL`)
+		sum := sha256.Sum256(b)
+		path, err := s.Files.Path(hex.EncodeToString(sum[:]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		mend := breakIt(t, path)
+		s.FillStamps(context.Background())
+		if n := count(t, d, `SELECT count(*) FROM documents WHERE stamp_sha IS NULL`); n != 1 {
+			t.Errorf("%s: something was stored", name)
+		}
+		if err := mend(); err != nil {
+			t.Fatal(err)
+		}
+		s.FillStamps(context.Background())
+		var got string
+		if err := d.R.QueryRow(`SELECT coalesce(stamp_sha, '') FROM documents WHERE id = ?`, id).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != hashOf(t, b) {
+			t.Errorf("%s: %q once it can be read", name, got)
 		}
 	}
 }

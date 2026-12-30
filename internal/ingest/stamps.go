@@ -2,13 +2,17 @@ package ingest
 
 import (
 	"context"
+	"errors"
+	"io/fs"
 	"log/slog"
+	"os"
+	"path/filepath"
 
 	"github.com/rossetv/archive/internal/stamps"
 )
 
 // FillStamps gives every stored PDF without a current second hash one, oldest
-// first. What a stop leaves is done at the next call.
+// first. What a stop or a file that cannot be read leaves is done at the next call.
 func (s *Service) FillStamps(ctx context.Context) {
 	if err := s.fillStamps(ctx); err != nil && ctx.Err() == nil {
 		slog.Error("ingest: could not fill in the second hashes", "err", err)
@@ -42,29 +46,51 @@ func (s *Service) fillStamps(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := s.DB.W.ExecContext(ctx, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, s.stamp(d.sha), d.id); err != nil {
+		sum := s.stamp(d.sha)
+		if sum == "" {
+			continue
+		}
+		if _, err := s.DB.W.ExecContext(ctx, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, sum, d.id); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// stamp is the second hash of a stored PDF, or stamps.None where it cannot be had.
+// stamp is the second hash of a stored PDF, stamps.None where it can have none,
+// or empty where the file could not be read, so that a later start tries again.
 func (s *Service) stamp(sha string) string {
-	sum, err := func() (string, error) {
-		f, err := s.Files.Open(sha)
-		if err != nil {
-			return stamps.None, err
-		}
-		defer func() { _ = f.Close() }()
-		info, err := f.Stat()
-		if err != nil {
-			return stamps.None, err
-		}
-		return stamps.Hash(f, info.Size())
-	}()
-	if err != nil {
-		slog.Warn("ingest: could not read a file for its second hash", "sha256", sha, "err", err)
+	sum, err := s.readStamp(sha)
+	if err == nil {
+		return sum
 	}
-	return sum
+	slog.Warn("ingest: could not read a file for its second hash", "sha256", sha, "err", err)
+	if errors.Is(err, fs.ErrNotExist) && s.filesThere(sha) {
+		return stamps.None
+	}
+	return ""
+}
+
+func (s *Service) readStamp(sha string) (string, error) {
+	f, err := s.Files.Open(sha)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return "", err
+	}
+	return stamps.Hash(f, info.Size())
+}
+
+// filesThere tells a missing file from a disk that is not mounted, on which the
+// folder of all files is missing too.
+func (s *Service) filesThere(sha string) bool {
+	path, err := s.Files.Path(sha)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Dir(filepath.Dir(path)))
+	return err == nil
 }

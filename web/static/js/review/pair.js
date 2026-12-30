@@ -123,6 +123,7 @@ function whens(question) {
 const STEPS = [1, 1.5, 2, 3, 4];
 const phone = () => innerWidth < 900;
 const percent = (n) => `${n * 100}%`;
+const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 // A button that goes off while it has the keyboard hands it to its partner: from the bare page the next Enter would
 // give the suggested answer.
@@ -264,24 +265,34 @@ export function pairView(question) {
     for (const pill of over.children) pill.hidden = !grown;
   }
 
+  // Moves both pages by dx and dy pixels of box's, from where from says the one place was. A press at an edge leaves
+  // it outside what can be on show, so it is brought inside first.
+  function move(box, from, dx, dy) {
+    const r = box.firstElementChild.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    const along = (f, by, size, whole) => {
+      if (whole <= size) return 0.5;
+      const inside = (v) => Math.max(size / 2 / whole, Math.min(1 - size / 2 / whole, v));
+      return inside(inside(f) + by / whole);
+    };
+    view.x = along(from.x, dx, b.width, r.width);
+    view.y = along(from.y, dy, b.height, r.height);
+    place();
+  }
+
   // A press on a page zooms in there or back out; a drag moves both.
   let drag = null;
   el.addEventListener('pointerdown', (e) => {
     const box = e.target.closest('.rv-view');
     if (e.button || !box || !el.closest('.dk-grown') || box.querySelector('.rv-ends')) return;
-    drag = { box, x: e.clientX, y: e.clientY, fx: view.x, fy: view.y, moved: false };
+    drag = { box, x: e.clientX, y: e.clientY, from: { x: view.x, y: view.y }, moved: false };
     box.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', (e) => {
     if (!drag) return;
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4) drag.moved = true;
     if (!drag.moved || view.k === 1) return;
-    const r = drag.box.firstElementChild.getBoundingClientRect();
-    const b = drag.box.getBoundingClientRect();
-    const keep = (f, size, whole) => (whole <= size ? 0.5 : Math.max(size / 2 / whole, Math.min(1 - size / 2 / whole, f)));
-    view.x = keep(drag.fx - (e.clientX - drag.x) / r.width, b.width, r.width);
-    view.y = keep(drag.fy - (e.clientY - drag.y) / r.height, b.height, r.height);
-    place();
+    move(drag.box, drag.from, drag.x - e.clientX, drag.y - e.clientY);
   });
   el.addEventListener('pointerup', (e) => {
     if (drag && !drag.moved) {
@@ -299,7 +310,15 @@ export function pairView(question) {
   turned();
 
   return {
-    el, which, over, pages,
+    el, which, over,
+    // An arrow key moves the pages where they are closer than whole; false where it does not, and is free to turn papers.
+    pan(key) {
+      const by = ARROWS[key];
+      if (!by || view.k === 1) return false;
+      const box = views[SIDES.find((side) => view.page < question[side].pages)];
+      move(box, view, by[0] * box.clientWidth / 4, by[1] * box.clientHeight / 4);
+      return true;
+    },
     // Which paper an answer keeps, while it is pointed at; null for none.
     keep(answer) {
       if (answer) el.dataset.keep = answer;

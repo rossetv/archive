@@ -248,3 +248,23 @@ test('a button of the pair that goes off under the keyboard leaves Enter answeri
   await asks(page);
   expect(sent).toEqual([]);
 });
+
+test('zoomed in, the arrow keys move both pages and turn to no other paper', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a phone has no keys');
+  await page.goto('/#/activity');
+  await open(page, 'window');
+  await button(page, 'Larger').focus();
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Enter');
+  const [was] = await places(page);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowDown');
+  const [now, other] = await places(page);
+  expect(now).toEqual(other);
+  expect(now[0]).toBeGreaterThan(was[0]);
+  expect(now[1]).toBeGreaterThan(was[1]);
+  await expect(bar(page)).toContainText('Window guarantee');
+  await button(page, 'Smaller').focus();
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Enter');
+  await page.keyboard.press('ArrowRight');
+  await expect(bar(page)).not.toContainText('Window guarantee');
+});

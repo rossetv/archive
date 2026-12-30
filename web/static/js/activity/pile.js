@@ -1326,6 +1326,8 @@ function onKey(e) {
     if (e.key === 'Enter') { take(); S.save(V.on, e); }
   } else if (S.ended || S.pos < 0) {
     // Nothing is on show.
+  } else if (V.grown && V.pair?.pan(e.key)) {
+    take();
   } else if (e.key === 'ArrowRight') { take(); readied(() => forward()); }
   else if (e.key === 'ArrowLeft') { take(); readied(() => backward()); }
   else if (!V.grown) {

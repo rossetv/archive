@@ -445,7 +445,7 @@ function typedAnswer(field) {
       delete st.ask.picks[field];
       delete st.ask.how[field];
     }
-    if (!Object.keys(answers(st.ask)).length) st.ask.failed = false;
+    if (st.ask.failed === UNCHECKED || !Object.keys(answers(st.ask)).length) st.ask.failed = false;
     draw();
   });
   // Looked up anew: the box outlives a redraw, and the button beside it may be of a later one.

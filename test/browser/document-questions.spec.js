@@ -597,6 +597,21 @@ test.describe('answering', () => {
     await expect(card(page).getByRole('alert')).toHaveCount(0);
   });
 
+  test('Cancel takes back that a name could not be looked up, with another question answered', async ({ page, standin, samples, expectError }) => {
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    if (phone(page)) await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await pastMoment(page);
+    await typeAnswer(page, 0, 'Globex');
+    await button(page, 'File it').click();
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    await button(page, 'Cancel').click();
+    await expect(card(page).locator('input')).toHaveCount(0);
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+  });
+
   for (const [how, ask] of [['a click', (box) => box.click()], ['an arrow key', (box) => box.press('ArrowDown')]]) {
     test(`${how} brings the names back to an answer box the page was drawn again under`, async ({ page, samples }) => {
       await open(page, samples.certificate);

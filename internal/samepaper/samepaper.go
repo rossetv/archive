@@ -1,0 +1,331 @@
+// Package samepaper tells whether two readings are of the very same paper, such
+// as one letter scanned twice. It errs towards saying they are not: a pair that
+// is missed costs little, two different papers taken for one a lot.
+package samepaper
+
+import (
+	"encoding/binary"
+	"hash/fnv"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/rossetv/archive/internal/db"
+)
+
+const (
+	minWords     = 40
+	runWords     = 3
+	sketchSize   = 256
+	printVersion = 1
+
+	// Near is looser than Same, since it only estimates from a print.
+	nearRuns = 0.70
+	sameRuns = 0.80
+	// With no number to tell two forms apart, the wording must say more.
+	sameRunsNoNumbers = 0.92
+)
+
+// Digit is one number the two readings give differently by a single digit: a
+// misread, or a real difference that only looking at the pages can settle.
+type Digit struct {
+	A, B         string // as written
+	PageA, PageB int    // counted from 1
+}
+
+type reading struct {
+	words   int
+	runs    map[uint64]bool
+	numbers []number
+	digits  bool // some number is written in digits, not as a month's name
+}
+
+type number struct {
+	key, written string // key is what is compared
+	page         int
+	month        bool
+}
+
+// PrintOf is what Near compares, to be stored. ok is false for a text too short
+// to be told from another.
+func PrintOf(pages []string) (print []byte, ok bool) {
+	r := read(pages)
+	if r.words < minWords {
+		return nil, false
+	}
+	hashes := make([]uint64, 0, len(r.runs))
+	for h := range r.runs {
+		hashes = append(hashes, h)
+	}
+	slices.Sort(hashes)
+	hashes = hashes[:min(len(hashes), sketchSize)]
+	print = []byte{printVersion}
+	for _, h := range hashes {
+		print = binary.BigEndian.AppendUint64(print, h)
+	}
+	return print, true
+}
+
+// Near says from two prints whether Same is worth asking.
+func Near(a, b []byte) bool {
+	if !usable(a) || !usable(b) {
+		return false
+	}
+	a, b = a[1:], b[1:]
+	// The smallest hashes of both together are a sample of all their runs.
+	taken, shared := 0, 0
+	for ; taken < sketchSize && (len(a) > 0 || len(b) > 0); taken++ {
+		switch {
+		case len(b) == 0:
+			a = a[8:]
+		case len(a) == 0:
+			b = b[8:]
+		default:
+			x, y := binary.BigEndian.Uint64(a), binary.BigEndian.Uint64(b)
+			if x == y {
+				shared++
+			}
+			if x <= y {
+				a = a[8:]
+			}
+			if y <= x {
+				b = b[8:]
+			}
+		}
+	}
+	return float64(shared) >= nearRuns*float64(taken)
+}
+
+func usable(print []byte) bool {
+	return len(print) > 8 && print[0] == printVersion && len(print)%8 == 1
+}
+
+// Same compares the full texts of two papers, page by page. digits are the
+// numbers taken for misreads, and only set with same.
+func Same(a, b []string) (same bool, digits []Digit) {
+	x, y := read(a), read(b)
+	if x.words < minWords || y.words < minWords {
+		return false, nil
+	}
+	least := sameRuns
+	if !x.digits && !y.digits {
+		least = sameRunsNoNumbers
+	}
+	if shareOfRuns(x, y) < least {
+		return false, nil
+	}
+	restA, restB := unmatched(x.numbers, y.numbers)
+	var onlyA []number
+	for _, n := range restA {
+		i := misreadOf(n, restB)
+		if i < 0 {
+			onlyA = append(onlyA, n)
+			continue
+		}
+		digits = append(digits, Digit{A: n.written, B: restB[i].written, PageA: n.page, PageB: restB[i].page})
+		restB = slices.Delete(restB, i, i+1)
+	}
+	if len(digits) > max(1, min(len(x.numbers), len(y.numbers))*2/100) {
+		return false, nil
+	}
+	// One side may have a few numbers more, as when a scan cut off the last line.
+	if len(onlyA) > 0 && len(restB) > 0 || len(onlyA)*10 > len(x.numbers) || len(restB)*10 > len(y.numbers) {
+		return false, nil
+	}
+	return true, digits
+}
+
+// Shares is how much of the two texts is in both, from 0 to 1: their runs of
+// words and their numbers. It is for measuring, and decides nothing.
+func Shares(a, b []string) (runs, numbers float64) {
+	x, y := read(a), read(b)
+	rest, _ := unmatched(x.numbers, y.numbers)
+	both := len(x.numbers) - len(rest)
+	numbers = 1
+	if all := len(x.numbers) + len(y.numbers) - both; all > 0 {
+		numbers = float64(both) / float64(all)
+	}
+	return shareOfRuns(x, y), numbers
+}
+
+func shareOfRuns(x, y reading) float64 {
+	both := 0
+	for h := range x.runs {
+		if y.runs[h] {
+			both++
+		}
+	}
+	all := len(x.runs) + len(y.runs) - both
+	if all == 0 {
+		return 0
+	}
+	return float64(both) / float64(all)
+}
+
+// unmatched is what each list has that the other has not, counting repeats. A
+// number is matched on its own page first, so that what is left is placed right.
+func unmatched(a, b []number) (restA, restB []number) {
+	restB = slices.Clone(b)
+	take := func(from []number, samePage bool) (left []number) {
+		for _, n := range from {
+			i := slices.IndexFunc(restB, func(m number) bool { return m.key == n.key && (!samePage || m.page == n.page) })
+			if i < 0 {
+				left = append(left, n)
+				continue
+			}
+			restB = slices.Delete(restB, i, i+1)
+		}
+		return left
+	}
+	return take(take(a, true), false), restB
+}
+
+// misreadOf is the place in others of a number n may be a misreading of, or -1.
+// A month's name is a word: another month is never one digit read wrong.
+func misreadOf(n number, others []number) int {
+	best := -1
+	for i, m := range others {
+		if n.month || m.month || !oneDigitApart(n.key, m.key) {
+			continue
+		}
+		if m.page == n.page {
+			return i
+		}
+		if best < 0 {
+			best = i
+		}
+	}
+	return best
+}
+
+func oneDigitApart(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	apart := 0
+	for i := range len(a) {
+		if a[i] != b[i] {
+			apart++
+		}
+	}
+	return apart == 1
+}
+
+func read(pages []string) reading {
+	r := reading{runs: map[uint64]bool{}}
+	var words []string
+	for i, page := range pages {
+		text := db.Fold(page)
+		on := strings.FieldsFunc(text, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
+		words = append(words, on...)
+		figures := figuresIn(text, i+1)
+		r.digits = r.digits || len(figures) > 0
+		r.numbers = append(append(r.numbers, figures...), monthsIn(on, i+1)...)
+	}
+	r.words = len(words)
+	for i := 0; i+runWords <= len(words); i++ {
+		h := fnv.New64a()
+		_, _ = h.Write([]byte(strings.Join(words[i:i+runWords], " ")))
+		r.runs[h.Sum64()] = true
+	}
+	return r
+}
+
+var (
+	figure     = regexp.MustCompile(`[0-9]+(?:[.,'’/-][0-9]+)*`)
+	separators = strings.NewReplacer(".", "", ",", "", "'", "", "’", "", "/", "", "-", "", " ", "", "\u00a0", "", "\u202f", "")
+)
+
+// figuresIn are the numbers written in digits, those grouped by spaces in
+// thousands taken whole.
+func figuresIn(text string, page int) (out []number) {
+	var spans [][2]int
+	for _, at := range figure.FindAllStringIndex(text, -1) {
+		if n := len(spans); n > 0 && thousands(text[spans[n-1][0]:spans[n-1][1]], text[spans[n-1][1]:at[0]], text[at[0]:at[1]]) {
+			spans[n-1][1] = at[1]
+			continue
+		}
+		spans = append(spans, [2]int{at[0], at[1]})
+	}
+	for _, s := range spans {
+		written := text[s[0]:s[1]]
+		out = append(out, number{key: separators.Replace(written), written: written, page: page})
+	}
+	return out
+}
+
+// thousands says whether next goes on the number before it, as in "12 500".
+func thousands(before, gap, next string) bool {
+	if gap != " " && gap != "\u00a0" && gap != "\u202f" || strings.ContainsAny(before, ".,'’/-") {
+		return false
+	}
+	groups := strings.Fields(before)
+	first := len(next)
+	if i := strings.IndexAny(next, ".,'’/-"); i >= 0 {
+		first = i
+	}
+	return len(groups[len(groups)-1]) <= 3 && first == 3
+}
+
+// monthsIn counts a month's name as its number, so that one month against
+// another is a differing number. A short form counts only next to a number,
+// since many are words of their own.
+func monthsIn(words []string, page int) (out []number) {
+	figureAt := func(i int) bool { return i >= 0 && i < len(words) && words[i][0] >= '0' && words[i][0] <= '9' }
+	for i, w := range words {
+		m, ok := months[w]
+		if !ok && (figureAt(i-1) || figureAt(i+1)) {
+			m, ok = shortMonths[w]
+		}
+		if ok {
+			out = append(out, number{key: "month " + m, written: w, page: page, month: true})
+		}
+	}
+	return out
+}
+
+// Month names in English, Portuguese, Spanish, French, German and Italian, as
+// db.Fold gives them.
+var (
+	months = byName(
+		"january janeiro enero janvier januar janner gennaio",
+		"february fevereiro febrero fevrier februar febbraio",
+		"march marco marzo mars marz",
+		"april abril avril aprile",
+		"may maio mayo mai maggio",
+		"june junho junio juin juni giugno",
+		"july julho julio juillet juli luglio",
+		"august agosto aout",
+		"september setembro septiembre setiembre septembre settembre",
+		"october outubro octubre octobre oktober ottobre",
+		"november novembro noviembre novembre",
+		"december dezembro diciembre decembre dezember dicembre", //nolint:misspell // French
+	)
+	shortMonths = byName(
+		"jan janv ene gen",
+		"feb fev fevr febr",
+		"mar mrz",
+		"apr abr avr",
+		"mag",
+		"jun giu",
+		"jul juil lug",
+		"aug ago",
+		"sep sept set",
+		"oct out okt ott",
+		"nov",
+		"dec dez dic",
+	)
+)
+
+// byName takes the names of each month in turn, January first.
+func byName(names ...string) map[string]string {
+	m := map[string]string{}
+	for i, all := range names {
+		for _, name := range strings.Fields(all) {
+			m[name] = strconv.Itoa(i + 1)
+		}
+	}
+	return m
+}

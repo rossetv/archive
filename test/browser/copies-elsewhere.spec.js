@@ -315,9 +315,11 @@ test.describe('the notes of two scans, joined by the answer', () => {
     const doubts = ['note', 'title'].map((field) => ({ field, why: 'The AI is not sure.', others: [] }));
     await page.route(`**/api/documents/${id}/review`, changed((review) => ({ ...review, copy: undefined, doubts })));
     await page.goto(`/#/doc/${id}`);
-    // A press that comes as the question does is not taken.
+    // A press that comes as the question does is not taken, so it has to have arrived.
+    const main = notice(page).locator('.answers [data-main]').first();
+    await expect(main).toBeVisible();
     await ready(page);
-    await notice(page).locator('.answers [data-main]').first().click();
+    await main.click();
     await expect(notice(page)).toContainText('1 left');
     note = 'Changed elsewhere';
     await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));

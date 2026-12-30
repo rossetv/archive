@@ -84,6 +84,8 @@ test.describe('answering', () => {
       await page.keyboard.press('Enter');
       await expect(toast(page)).toContainText('kept');
       expect(sent).toHaveLength(n);
+      // The next question is there only once the answer has been taken.
+      await expect(bar(page)).not.toHaveAttribute('aria-busy', 'true');
       await asks(page);
       await ready(page);
     }

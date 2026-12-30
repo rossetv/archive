@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,22 +37,23 @@ type Looker struct {
 }
 
 // Look compares the newer scan with the older. digits are the numbers
-// samepaper.Same found to differ, given the newer paper's text first.
+// samepaper.Same found to differ, given the newer paper's text first. apart
+// means the AI is certain that they are not two scans of one document: they are
+// different ones, or a number it was shown differs.
 //
 // An AI that cannot be had, refuses or answers nonsense is no error: the result
 // is then not Judged, has no suggestion, and holds only what was measured. The
 // error is for a file that cannot be drawn and for ctx ending, after which the
 // look is worth making again.
-func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.Digit, ask Ask) (api.CopyLook, ai.Usage, error) {
-	var look api.CopyLook
+func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.Digit, ask Ask) (look api.CopyLook, apart bool, used ai.Usage, err error) {
 	a, err := l.open(ctx, newer)
 	if err != nil {
-		return look, ai.Usage{}, err
+		return look, false, used, err
 	}
 	defer a.close(ctx)
 	b, err := l.open(ctx, older)
 	if err != nil {
-		return look, ai.Usage{}, err
+		return look, false, used, err
 	}
 	defer b.close(ctx)
 	look.New = api.CopySeen{Pages: a.pages, DPI: a.dpi(ctx)}
@@ -59,15 +61,15 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 
 	pagesA, pagesB, err := choosePages(ctx, a, b, digits)
 	if err != nil {
-		return look, ai.Usage{}, err
+		return look, false, used, err
 	}
 	shownA, err := a.pictures(ctx, pagesA)
 	if err != nil {
-		return look, ai.Usage{}, err
+		return look, false, used, err
 	}
 	shownB, err := b.pictures(ctx, pagesB)
 	if err != nil {
-		return look, ai.Usage{}, err
+		return look, false, used, err
 	}
 	look.New.Colour, look.Old.Colour = colour(shownA), colour(shownB)
 
@@ -84,7 +86,6 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	pictures := append(shownA.jpegs(), shownB.jpegs()...)
 
 	var raw json.RawMessage
-	var used ai.Usage
 	call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), timeLimit)
 	defer cancel()
 	err = ask(call, len(system)+len(question)+len(schema), func(c *ai.Client, model string) (ai.Usage, error) {
@@ -93,14 +94,14 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 		return u, err
 	})
 	if ctx.Err() != nil {
-		return look, used, ctx.Err()
+		return look, false, used, ctx.Err()
 	}
 	if err != nil {
-		return look, used, nil
+		return look, false, used, nil
 	}
 	seen, err := parse(raw, len(asked))
 	if err != nil {
-		return look, used, nil
+		return look, false, used, nil
 	}
 
 	look.Judged, look.Other = true, !*seen.SameDocument
@@ -108,7 +109,7 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	// A number on a page that was not shown cannot be called a misread.
 	switch {
 	case len(digits) == 0:
-	case len(asked) < len(digits) || seen.real():
+	case len(asked) < len(digits) || seen.says("real") || seen.says("unsure"):
 		look.Numbers = "real"
 	default:
 		look.Numbers = "misread"
@@ -117,7 +118,7 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	seen.Second.into(&look.Old)
 	mark(&look, seen.Differences, shownA, shownB)
 	look.Suggest = suggest(look)
-	return look, used, nil
+	return look, look.Other || seen.says("real"), used, nil
 }
 
 // suggest is which scan to keep, from a judged look.
@@ -161,8 +162,10 @@ func askText(a, b shown, asked []samepaper.Digit) string {
 		"- same_document: whether both are scans of the very same document. Papers that are only alike get here too, " +
 		"such as one letter written for two people or the same receipt of two months. So compare on both: " +
 		"who it is from, who it is to and who or what it is about, its dates and the period it covers, " +
-		"and its reference numbers and amounts. Say false if any of these truly differs, " +
-		"not where one is only hard to read.\n" +
+		"and its reference numbers and amounts. Say false only when you are certain that something printed " +
+		"differs in what it says, such as a name, a date, an amount or a reference number, not where one is only " +
+		"hard to read. Scan quality, a cut edge, a stamp, a signature, handwriting or a blank page do not make " +
+		"them different documents.\n" +
 		"- for each scan: signed (a signature by hand), stamped, handwritten (anything else written by hand on it), " +
 		"and cut: \"last_line\" if its last line is cut off, \"edge\" if another edge cuts something off, else \"no\".\n" +
 		"- sharper: which scan is the sharper.\n" +
@@ -175,7 +178,8 @@ func askText(a, b shown, asked []samepaper.Digit) string {
 		return s.String()
 	}
 	s.WriteString("- numbers: the readings of the two scans differ in the numbers below. Look at each and say, in order, " +
-		"\"misread\" if both scans show the same number, \"real\" if they show different ones or you cannot tell.\n")
+		"\"misread\" if both scans show the same number, \"real\" if you are certain that they show different ones, " +
+		"\"unsure\" whenever you are not certain.\n")
 	for i, d := range asked {
 		fmt.Fprintf(&s, "%d. first scan, page %d: %q; second scan, page %d: %q\n", i+1, d.PageA, d.A, d.PageB, d.B)
 	}
@@ -194,7 +198,7 @@ var schema = json.RawMessage(`{"type":"object","additionalProperties":false,` +
 	`"same_document":{"type":"boolean"},"first":` + seenSchema + `,"second":` + seenSchema + `,` +
 	`"sharper":{"type":"string","enum":["first","second","same"]},` +
 	`"better":{"type":"string","enum":["first","second","same"]},` +
-	`"numbers":{"type":"array","items":{"type":"string","enum":["misread","real"]}},` +
+	`"numbers":{"type":"array","items":{"type":"string","enum":["misread","real","unsure"]}},` +
 	`"differences":{"type":"array","items":{"type":"object","additionalProperties":false,` +
 	`"required":["what","in","page_present","box_present","page_missing","box_missing"],"properties":{` +
 	`"what":{"type":"string","enum":["signature","stamp","handwriting","last_line"]},` +
@@ -253,14 +257,7 @@ type answer struct {
 	Differences  []difference `json:"differences"`
 }
 
-func (a answer) real() bool {
-	for _, n := range a.Numbers {
-		if n == "real" {
-			return true
-		}
-	}
-	return false
-}
+func (a answer) says(number string) bool { return slices.Contains(a.Numbers, number) }
 
 var errAnswer = errors.New("copylook: the answer is not what was asked")
 
@@ -276,7 +273,7 @@ func parse(raw json.RawMessage, numbers int) (answer, error) {
 		return a, errAnswer
 	}
 	for _, n := range a.Numbers {
-		if n != "misread" && n != "real" {
+		if n != "misread" && n != "real" && n != "unsure" {
 			return a, errAnswer
 		}
 	}

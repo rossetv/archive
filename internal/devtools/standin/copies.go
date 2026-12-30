@@ -460,7 +460,7 @@ func (s secondScan) look() map[string]any {
 	}
 	numbers := []any{}
 	if s.realNumber != "" {
-		numbers = append(numbers, "real")
+		numbers = append(numbers, "unsure")
 	}
 	return map[string]any{"same_document": true, "first": seen(s.newSigned, s.newStamped, false), "second": seen(s.oldSigned, s.oldStamped, s.cut),
 		"sharper": "first", "better": "first", "numbers": numbers, "differences": differences}

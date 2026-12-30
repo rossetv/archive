@@ -209,7 +209,7 @@ func TestLookTellsWhatTheAISawAndWhatItMeasured(t *testing.T) {
 	f := newAI(t, 200, said(bare, hasSign, `"misread"`, diff("signature", "second", 1, signAt, 1, signAt)))
 	digits := []samepaper.Digit{{A: "1,250.00", B: "1,260.00", PageA: 1, PageB: 1}}
 
-	got, used, err := looker(t).Look(context.Background(), photo(t, blank), photo(t, signedPage), digits, f.ask)
+	got, _, used, err := looker(t).Look(context.Background(), photo(t, blank), photo(t, signedPage), digits, f.ask)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -261,7 +261,7 @@ func TestAMarkIsKeptOnlyWhereThePictureBearsItOut(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newAI(t, 200, said(hasSign, bare, "", diff("signature", "first", 1, c.present, 1, c.missing)))
-			got, _, err := looker(t).Look(context.Background(), photo(t, c.signed), photo(t, c.other), nil, f.ask)
+			got, _, _, err := looker(t).Look(context.Background(), photo(t, c.signed), photo(t, c.other), nil, f.ask)
 			if err != nil || !got.Judged {
 				t.Fatal(got, err)
 			}
@@ -278,7 +278,7 @@ func TestACutLastLineIsMarkedButNeverKeepsBoth(t *testing.T) {
 	whole := paperSheet()
 	scrawl(whole, line, color.Black, 0)
 	f := newAI(t, 200, said(bare, lineGone, "", diff("last_line", "first", 1, line, 1, line)))
-	got, _, err := looker(t).Look(context.Background(), photo(t, whole), photo(t, paperSheet()), nil, f.ask)
+	got, _, _, err := looker(t).Look(context.Background(), photo(t, whole), photo(t, paperSheet()), nil, f.ask)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,7 +303,7 @@ func TestWithoutTheAIOnlyWhatIsMeasuredIsTold(t *testing.T) {
 		"a scan it says nothing of": {200, said(bare, "null", "", "")},
 	} {
 		f := newAI(t, c.status, c.body)
-		got, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
+		got, _, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
@@ -318,7 +318,7 @@ func TestWithoutTheAIOnlyWhatIsMeasuredIsTold(t *testing.T) {
 	none := func(context.Context, int, func(*ai.Client, string) (ai.Usage, error)) error {
 		return errors.New("no key")
 	}
-	got, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, none)
+	got, _, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, none)
 	if err != nil || got.Judged || got.Suggest != "" {
 		t.Errorf("no call: %+v, %v", got, err)
 	}
@@ -328,7 +328,7 @@ func TestWithoutTheAIOnlyWhatIsMeasuredIsTold(t *testing.T) {
 		cancel()
 		return ctx.Err()
 	}
-	if _, _, err := l.Look(ctx, photo(t, paperSheet()), photo(t, paperSheet()), nil, stop); !errors.Is(err, context.Canceled) {
+	if _, _, _, err := l.Look(ctx, photo(t, paperSheet()), photo(t, paperSheet()), nil, stop); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
 	}
 }
@@ -371,7 +371,7 @@ func TestWhichPagesAreSent(t *testing.T) {
 		"thirty pages": {pages(30, 17), pages(30), digit(9, 9), "[1 9 17 30] [1 9 17 30]"},
 	} {
 		f := newAI(t, 500, `{}`)
-		if _, _, err := looker(t).Look(context.Background(), scanned(t, c.newer...), scanned(t, c.older...), c.digits, f.ask); err != nil {
+		if _, _, _, err := looker(t).Look(context.Background(), scanned(t, c.newer...), scanned(t, c.older...), c.digits, f.ask); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		first, second := pagesSent(f.asked())
@@ -390,19 +390,48 @@ func TestANumberOnAPageNotShownIsNotTakenForAMisread(t *testing.T) {
 		digits = append(digits, samepaper.Digit{A: "7", B: "1", PageA: n, PageB: n})
 	}
 	f := newAI(t, 200, said(bare, bare, `"misread","misread","misread","misread"`, ""))
-	got, _, err := looker(t).Look(context.Background(), scanned(t, pages...), scanned(t, pages...), digits, f.ask)
+	got, apart, _, err := looker(t).Look(context.Background(), scanned(t, pages...), scanned(t, pages...), digits, f.ask)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Numbers != "real" || got.Suggest != "both" {
+	if got.Numbers != "real" || got.Suggest != "both" || apart {
 		t.Errorf("look = %+v", got)
+	}
+}
+
+func TestOnlyACertainDifferenceTellsTwoPapersApart(t *testing.T) {
+	t.Parallel()
+	other := func(answer string) string {
+		return strings.Replace(answer, `\"same_document\":true`, `\"same_document\":false`, 1)
+	}
+	digits := []samepaper.Digit{{A: "7", B: "1", PageA: 1, PageB: 1}, {A: "8", B: "2", PageA: 1, PageB: 1}}
+	l := looker(t)
+	for name, c := range map[string]struct {
+		body    string
+		apart   bool
+		numbers string
+	}{
+		"a misprint":                   {said(bare, bare, `"misread","misread"`, ""), false, "misread"},
+		"one number really differs":    {said(bare, bare, `"unsure","real"`, ""), true, "real"},
+		"a number that cannot be told": {said(bare, bare, `"misread","unsure"`, ""), false, "real"},
+		"another document":             {other(said(bare, bare, `"misread","misread"`, "")), true, "misread"},
+		"an unusable answer":           {other(said(bare, bare, `"real","maybe"`, "")), false, ""},
+	} {
+		f := newAI(t, 200, c.body)
+		got, apart, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), digits, f.ask)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if apart != c.apart || got.Numbers != c.numbers {
+			t.Errorf("%s: apart %v, numbers %q", name, apart, got.Numbers)
+		}
 	}
 }
 
 func TestDPIOfAScannedAndATypedPage(t *testing.T) {
 	t.Parallel()
 	f := newAI(t, 500, `{}`)
-	got, _, err := looker(t).Look(context.Background(), scanned(t, paperSheet()), scanned(t, nil), nil, f.ask)
+	got, _, _, err := looker(t).Look(context.Background(), scanned(t, paperSheet()), scanned(t, nil), nil, f.ask)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,7 +444,7 @@ func TestTwoPapersThatAreOnlyAlikeAreBothKept(t *testing.T) {
 	t.Parallel()
 	answer := strings.Replace(said(bare, bare, "", ""), `\"same_document\":true`, `\"same_document\":false`, 1)
 	f := newAI(t, 200, answer)
-	got, _, err := looker(t).Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
+	got, _, _, err := looker(t).Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
 	if err != nil {
 		t.Fatal(err)
 	}

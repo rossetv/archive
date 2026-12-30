@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"database/sql"
 	"io"
@@ -36,6 +37,8 @@ type copyEnv struct {
 	// onLook and onEmbed, when set, run while such a call is being answered.
 	onLook  func(*http.Request)
 	onEmbed func()
+	// seen is what a look answers; empty is an answer that says nothing.
+	seen string
 }
 
 func newCopyEnv(t *testing.T) *copyEnv {
@@ -62,15 +65,15 @@ func (c *copyEnv) serve(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(raw))
 	c.mu.Lock()
-	onLook, onEmbed := c.onLook, c.onEmbed
+	onLook, onEmbed, seen := c.onLook, c.onEmbed, cmp.Or(c.seen, "{}")
 	c.mu.Unlock()
 	if bytes.Contains(raw, []byte("same_document")) {
 		c.looks.Add(1)
 		if onLook != nil {
 			onLook(r)
 		}
-		// Refused as an answer, so that the question has no suggestion.
-		_, _ = w.Write([]byte(`{"status":"completed","usage":{"input_tokens":100,"output_tokens":10},"output":[{"type":"message","content":[{"type":"output_text","text":"{}"}]}]}`))
+		// "{}" is refused as an answer, so that the question has no suggestion.
+		_, _ = w.Write([]byte(`{"status":"completed","usage":{"input_tokens":100,"output_tokens":10},"output":[{"type":"message","content":[{"type":"output_text","text":` + strconv.Quote(seen) + `}]}]}`))
 		return
 	}
 	if r.URL.Path == "/v1/embeddings" && onEmbed != nil {
@@ -199,6 +202,22 @@ func TestCopySecondScanWaitsForOneLookAndNoFiling(t *testing.T) {
 				t.Errorf("%d filing calls after %q, want %d", n, tc.answer, tc.filings)
 			}
 		})
+	}
+}
+
+func TestCopyAnotherDocumentIsFiledAfterOneLook(t *testing.T) {
+	t.Parallel()
+	c := newCopyEnv(t)
+	const seen = `{"signed":false,"stamped":false,"handwritten":false,"cut":"no"}`
+	c.seen = `{"same_document":false,"first":` + seen + `,"second":` + seen +
+		`,"sharper":"same","better":"same","numbers":[],"differences":[]}`
+	first := c.upload(t, "first.pdf", scan())
+	c.status(t, first, "ready")
+	second := c.upload(t, "second.pdf", scan("Again."))
+	c.status(t, second, "ready")
+	c.jobsIdle(t)
+	if got := c.str(t, `SELECT state FROM copy_pairs`); got != "gone" || c.looks.Load() != 1 || c.classifies() != 2 {
+		t.Errorf("pair %q after %d looks and %d filing calls", got, c.looks.Load(), c.classifies())
 	}
 }
 

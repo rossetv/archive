@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -578,4 +581,96 @@ func TestAScanThatCannotBeDrawnIsStillAskedAboutAndNamesNoOtherPaper(t *testing.
 	if !strings.Contains(logged.String(), "document=2") || strings.Contains(logged.String(), sha) {
 		t.Errorf("log: %s", logged.String())
 	}
+}
+
+// sees has the AI answer every look: whether the two are one document, and what
+// it makes of each number that differs.
+func (w *world) sees(same bool, numbers ...string) {
+	w.t.Helper()
+	const scan = `{"signed":false,"stamped":false,"handwritten":false,"cut":"no"}`
+	said, err := json.Marshal(map[string]any{"same_document": same, "first": json.RawMessage(scan), "second": json.RawMessage(scan),
+		"sharper": "same", "better": "same", "numbers": append([]string{}, numbers...), "differences": []any{}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	body, err := json.Marshal(map[string]any{"stop_reason": "end_turn", "content": []any{map[string]any{"type": "text", "text": string(said)}}})
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { _, _ = rw.Write(body) }))
+	w.t.Cleanup(srv.Close)
+	client := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(srv.URL))
+	w.s.Ask = func(_ context.Context, _ int, call func(*ai.Client, string) (ai.Usage, error)) error {
+		w.calls.Add(1)
+		_, err := call(client, "a-model")
+		return err
+	}
+}
+
+// misprinted is the guarantee with one digit of its total changed.
+var misprinted = strings.Replace(guarantee, "1480.00", "1430.00", 1)
+
+var toldApart = map[string]struct {
+	same    bool
+	numbers []string
+}{
+	"a number that really differs": {true, []string{"real"}},
+	"another document":             {false, []string{"misread"}},
+}
+
+func TestTwoPapersToldApartAreNotAskedAbout(t *testing.T) {
+	t.Parallel()
+	for name, c := range toldApart {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := open(t)
+			w.first(1, guarantee)
+			w.paper(2, "processing", misprinted)
+			w.sees(c.same, c.numbers...)
+			if w.arrived(2) {
+				t.Fatal("held")
+			}
+			w.want("pairs", w.pairs(), "1-2:2 gone")
+			w.want("paper", w.shown(2), "0|processing|classifying")
+			w.want("jobs", w.jobs(2), "classify queued")
+			w.want("what was seen", w.get(`SELECT json_extract(look, '$.judged') FROM copy_pairs`), "1")
+
+			w.s.Upgrade(context.Background())
+			w.s.round(context.Background())
+			w.want("pairs", w.pairs(), "1-2:2 gone")
+			w.paid(1)
+		})
+	}
+}
+
+func TestTwoFiledPapersToldApartStayAsTheyAre(t *testing.T) {
+	t.Parallel()
+	for name, c := range toldApart {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := open(t)
+			w.filed(1, guarantee)
+			w.filed(2, misprinted)
+			w.sees(c.same, c.numbers...)
+			w.s.Upgrade(context.Background())
+			w.s.round(context.Background())
+			w.s.round(context.Background())
+			w.want("pairs", w.pairs(), "1-2:2 gone")
+			w.want("paper", w.shown(2), "0|ready|")
+			w.paid(1)
+		})
+	}
+}
+
+func TestANumberThatCannotBeToldIsStillAskedAbout(t *testing.T) {
+	t.Parallel()
+	w := open(t)
+	w.first(1, guarantee)
+	w.paper(2, "processing", misprinted)
+	w.sees(true, "unsure")
+	if !w.arrived(2) {
+		t.Fatal("not held")
+	}
+	w.want("pairs", w.pairs(), "1-2:2 open")
+	w.want("suggestion", w.get(`SELECT json_extract(look, '$.numbers') || ' ' || json_extract(look, '$.suggest') FROM copy_pairs`), "real both")
 }

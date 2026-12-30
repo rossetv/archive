@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/copies"
 	"github.com/rossetv/archive/internal/copylook"
 	"github.com/rossetv/archive/internal/db"
@@ -196,8 +197,8 @@ func nearIDs(ctx context.Context, tx *sql.Tx, doc int64, print []byte) ([]int64,
 	return out, rows.Err()
 }
 
-// settle has the two papers of a pair looked at and opens the question, once
-// however many ask for it at the same time.
+// settle has the two papers of a pair looked at, once however many ask for it at
+// the same time, and opens the question unless the look told them apart.
 func (s *Service) settle(ctx context.Context, pair int64) error {
 	done, err := s.claim(ctx, pair)
 	if err != nil {
@@ -235,7 +236,7 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 	}
 	_, digits := samepaper.Same(aTexts, bTexts)
 	looker := copylook.Looker{PDF: s.PDF, Heavy: s.Heavy}
-	look, _, err := looker.Look(ctx, a, b, digits, s.Ask)
+	look, apart, _, err := looker.Look(ctx, a, b, digits, s.Ask)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -243,14 +244,23 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 		// The error may name the other paper's file, so it is not logged.
 		slog.Warn("could not draw two scans to compare them; asking without a suggestion", "document", asks)
 	}
-	found, err := json.Marshal(look)
+	state := "open"
+	if apart {
+		state = "gone"
+	}
+	// apart is stored too: a number that differs and one that cannot be told
+	// read the same in the look.
+	found, err := json.Marshal(struct {
+		api.CopyLook
+		Apart bool `json:"apart,omitempty"`
+	}{look, apart})
 	if err != nil {
 		return err
 	}
 	// What was paid for is kept even if ctx has ended since.
 	ctx = context.WithoutCancel(ctx)
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET state = 'open', look = ? WHERE id = ? AND state = 'finding'`, string(found), pair)
+		_, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET state = ?, look = ? WHERE id = ? AND state = 'finding'`, state, string(found), pair)
 		return err
 	})
 }

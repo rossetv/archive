@@ -11,6 +11,7 @@ test.beforeEach(async ({ page }) => {
   await page.evaluate(async () => {
     const { api } = await window.appModule('api.js');
     const sitting = await window.appModule('review/sitting.js');
+    const { barParts } = await window.appModule('review/bar.js');
     const real = window.fetch;
     // docs: what the server holds. calls: what it was asked, changes and whole lists alone. gate: what a change waits for.
     const w = window.w = { docs: new Map(), calls: [], log: [], toasts: [], gate: null, answer: null, admin: true, text: null, words: null };
@@ -35,7 +36,7 @@ test.beforeEach(async ({ page }) => {
       const body = init.body && JSON.parse(init.body);
       const [, id, part] = url.pathname.match(/^\/api\/documents\/(\d+)(?:\/(\w+))?$/) || [];
       const list = url.pathname === '/api/documents' && url.searchParams.get('status') === 'needs';
-      if (!id && !list && !/^\/api\/(bulk|values|history)/.test(url.pathname)) return real(path, init);
+      if (!id && !list && !/^\/api\/(bulk|values|history|copies)/.test(url.pathname)) return real(path, init);
       if (list) {
         w.calls.push('list');
         if (w.listFails) return json({ error: 'The disk is full' }, 500);
@@ -48,7 +49,7 @@ test.beforeEach(async ({ page }) => {
       const doc = w.docs.get(Number(id));
       if (method === 'GET') {
         if (!doc) return json({ error: 'Not found' }, 404);
-        return json(part === 'review' ? { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: doc.doubts } : plain(doc));
+        return json(part === 'review' ? { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: doc.doubts, copy: doc.copy } : plain(doc));
       }
       w.calls.push({ method, path: url.pathname, body });
       if (w.gate) await w.gate;
@@ -118,6 +119,23 @@ test.beforeEach(async ({ page }) => {
     // Until everything under way has come back: the made-up server answers at once.
     w.rest = () => new Promise((done) => setTimeout(done, 60));
     w.show = () => w.drawn;
+    // What the card says was answered here before.
+    w.before = () => barParts({ step: w.s.step, data: w.s.step.data, on: {}, me: ctx.me() }).given.map((el) => el.textContent).join(' ');
+    // Paper 2 asks about two scans; keeping both is saved, and it then asks about another two.
+    w.askedTwice = async () => {
+      const pair = (id) => ({ id, title: 'Paper 2', look: { suggest: '' }, new: { id: 2 }, old: { id: id + 10 } });
+      w.paper(1);
+      const doc = w.paper(2, { copy: pair(20) });
+      await w.open({});
+      w.answer = () => {
+        w.answer = null;
+        doc.copy = pair(21);
+        doc.history = [{ id: 7, field: 'copy', what: 'Kept both scans', can_undo: true, who: 'Alex' }];
+        return json({ kept: 2, entry: 7 });
+      };
+      w.s.keep(w.s.on, 'both', w.late());
+      await w.until(() => w.toasts.length && w.s.step.data?.copy?.id === 21 && !w.s.saving);
+    };
     w.order = () => w.s.steps.map((s) => s.docs.map((d) => d.id).join('+'));
     w.sent = () => w.calls.filter((c) => c !== 'list');
     w.lists = () => w.calls.filter((c) => c === 'list').length;
@@ -1089,4 +1107,52 @@ test('the last paper of one’s own put in Trash turns to those only an admin ca
     return w.show();
   });
   expect(got).toBe('2');
+});
+
+test('Back on a paper that asks one more thing says why the answer before can’t be taken back', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    await w.askedTwice();
+    w.answer = () => new Response('{"error":"This paper has moved on since."}', { status: 409 });
+    const from = w.toasts.length;
+    w.s.back(w.late());
+    await w.until(() => w.sent().length === 2 && !w.s.saving);
+    return { show: w.show(), said: w.toasts.slice(from).map((t) => t.text) };
+  });
+  expect(got.show).toBe('2');
+  expect(got.said).toEqual([expect.stringContaining('This paper has moved on since.')]);
+});
+
+test('an Undo refused for a paper that somebody else has waiting again does not say that it was taken back', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    [1, 2].forEach((id) => w.paper(id));
+    await w.open({});
+    w.s.answer(w.s.on, 'Northwind', false, w.late());
+    await w.until(() => w.show() === '1');
+    w.answer = () => {
+      Object.assign(w.docs.get(2), { title: 'Renamed elsewhere', status: 'needs' });
+      return new Response('{"error":"Changed"}', { status: 409 });
+    };
+    await w.toasts[0].undo();
+    return { show: w.show(), before: w.before(), said: w.toasts.at(-1).text };
+  });
+  expect(got).toEqual({ show: '2', before: '', said: expect.stringMatching(/^Not done/) });
+});
+
+test('an Undo that never arrived does not say that the answer was taken back', async ({ page }) => {
+  const got = await page.evaluate(async () => {
+    await w.askedTwice();
+    // The line goes down with the Undo, so that nobody can tell.
+    w.answer = () => {
+      const line = window.fetch;
+      window.fetch = () => { window.fetch = line; return Promise.reject(new TypeError('down')); };
+      throw new TypeError('lost');
+    };
+    w.s.back(w.late());
+    await w.until(() => w.sent().length === 2 && !w.s.saving);
+    dispatchEvent(new Event('online'));
+    await w.until(() => w.toasts.at(-1).text.startsWith('Not undone'));
+    await w.rest();
+    return { show: w.show(), before: w.before(), again: Boolean(w.toasts.at(-1).undo) };
+  });
+  expect(got).toEqual({ show: '2', before: '', again: true });
 });

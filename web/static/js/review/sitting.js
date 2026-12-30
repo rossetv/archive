@@ -675,13 +675,16 @@ function stepBack() {
     return true;
   }
   message?.close();
-  const refuse = (text) => {
+  const { ctx } = R;
+  const refuse = async (text) => {
     step.refused = text;
-    return show();
+    await show();
+    // The card of a filed one says why itself.
+    if (step.done !== 'filed') ctx.toast(text, { kind: 'bad' });
   };
   sending(async () => {
     try {
-      await undo(step, R.ctx, refuse);
+      await undo(step, ctx, refuse);
     } catch (e) {
       if (e.unanswered || !(e.status >= 400 && e.status < 500)) throw e;
       await refuse(e.message);
@@ -1318,7 +1321,7 @@ function undoLater(step, ctx, name, total, slow) {
     step.undo.splice(0, step.undo.length, ...left);
     const count = total - left.length;
     // Waiting again, so no longer counted as filed; the person is left where they are.
-    if (doc.status === 'needs' || step.copy && !left.length) reopen(step);
+    if ((count || over) && (doc.status === 'needs' || step.copy && !left.length)) reopen(step);
     else if (cur() === step && !mine.ended) {
       step.data.doc = doc;
       question();
@@ -1363,7 +1366,7 @@ async function undo(step, ctx, refuse) {
   if (R?.steps.includes(step)) stow();
   // The question about two scans says in a message too that it is taken back.
   const scans = Boolean(step.copy);
-  backAgain(step);
+  backAgain(step, !refused || !!step.partly);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
     // Activity and the Library read again when told something changed.

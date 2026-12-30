@@ -469,6 +469,11 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   V.onQuestion = questionOf(step);
   V.asks = step;
   bar.hidden = false;
+  // Another question, also the next one about the same paper, is read from its top. The same one drawn again stays
+  // where the person scrolled it.
+  const reads = `${questionOf(step)} ${step?.data?.copy?.id} ${step?.data?.doubts[step.at]?.field}`;
+  if (V.reads !== reads) bar.querySelector('.rv-body').scrollTop = 0;
+  V.reads = reads;
   bar.classList.toggle('editing', Boolean(field));
   named(title);
   V.looks = Boolean(step && !step.others && !bad);

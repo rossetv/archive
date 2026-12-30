@@ -188,6 +188,19 @@ test('on the desk both papers lie above the card, which asks without the table',
   await expect(bar(page).getByText('Either way your title')).toBeHidden();
 });
 
+test('the next question comes up from its top, however far the one before was scrolled', async ({ page, isMobile }) => {
+  test.skip(!isMobile, 'a laptop keeps the answers in sight');
+  await page.setViewportSize({ width: 390, height: 664 });
+  await page.goto('/#/activity');
+  await open(page, 'window');
+  await button(bar(page), 'Details').click();
+  await bar(page).locator('.rv-versus').scrollIntoViewIfNeeded();
+  await expect(bar(page).getByRole('heading')).not.toBeInViewport();
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('Only the old scan is signed');
+  await expect(bar(page).getByRole('heading')).toBeInViewport();
+});
+
 test('on a low laptop window both pages start at the same height', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a phone shows one scan');
   await page.setViewportSize({ width: 1366, height: 657 });

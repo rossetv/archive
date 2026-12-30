@@ -260,7 +260,9 @@ async function ask(answered) {
     docs = docs.concat(await Promise.all(far.map((r) => one(r.id))));
     if (mine !== era) return;
     const found = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([, d]) => d);
-    const news = found.filter(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued));
+    // Turned from waiting its turn to waiting for someone else, or back, with nothing else changed.
+    const held = ([r, d]) => Boolean(d.waits) !== Boolean(r.waits);
+    const news = found.filter(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued) || held([r, d]));
     // Said on the first answer too: a list may have been read while the paper still waited.
     const turned = found.filter(([r, d]) => d.status === 'processing' && r.queued !== Boolean(d.queued));
     for (const [r, d] of turned) r.queued = Boolean(d.queued);
@@ -275,7 +277,7 @@ async function ask(answered) {
     }
     if (!news.length) return;
     // A paper that only begins to be read, or goes back to the queue, is not worth reading the Library again for.
-    if (news.some(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state)) {
+    if (news.some(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || held([r, d]))) {
       // The Library shows them first, so that the tray and the new rows come together.
       const shown = [];
       dispatchEvent(new CustomEvent('archive:filed', { detail: shown }));
@@ -287,7 +289,7 @@ async function ask(answered) {
       if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
       else if (d.unseen) Object.assign(r, { state: 'added', answered: false });
-      else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, queued: Boolean(d.queued) });
+      else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, queued: Boolean(d.queued), waits: Boolean(d.waits) });
     }
     changed();
     if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) sayAll();

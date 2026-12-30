@@ -4,7 +4,7 @@ import { h, clear } from '../dom.js';
 import { parse } from '../router.js';
 import { can, me } from '../shell.js';
 import { toast } from '../toast.js';
-import { showFirstPage } from '../common.js';
+import { showFirstPage, WAITS } from '../common.js';
 import { words } from '../tray.js';
 import { openPicker, openTray, cancelUploads, retryUploads, forgetRows, showAdded, redraw } from '../upload.js';
 import { T, S, layer } from './state.js';
@@ -55,10 +55,11 @@ const beingRead = () => rows.filter((r) => r.state === 'read');
 // How many of these are being read, and how many only wait in the queue, in the tray's words: a line each, as both
 // on one are cut short on a phone.
 function counted(papers) {
-  const queued = papers.filter((p) => p.queued).length;
-  const busy = papers.length - queued;
+  const waits = papers.filter((p) => p.waits).length;
+  const queued = papers.filter((p) => p.queued && !p.waits).length;
+  const busy = papers.length - queued - waits;
   const turns = queued && `${queued} waiting ${queued === 1 ? 'its' : 'their'} turn`;
-  return [busy && `${busy} being read`, turns].filter(Boolean);
+  return [busy && `${busy} being read`, turns, waits && `${waits} waiting for someone else`].filter(Boolean);
 }
 
 // The household's one folder is left out of every line, and a paper filed out of this person's sight has none.
@@ -90,9 +91,9 @@ function held() {
     const only = reading[0]?.name ?? others[0].file;
     const all = [...reading, ...others];
     const queued = all.every((p) => p.queued);
-    const step = queued ? 'Waiting its turn' : reading.some((r) => r.slow) ? 'Still being read' : 'Being read';
-    const [title, rest = ''] = n > 1 ? counted(all) : [only, step];
-    return { kind: 'reading', queued, ids: all.map((p) => p.id), title, step: rest };
+    const step = all.every((p) => p.waits) ? WAITS : queued ? 'Waiting its turn' : reading.some((r) => r.slow) ? 'Still being read' : 'Being read';
+    const [title, ...rest] = n > 1 ? counted(all) : [only, step];
+    return { kind: 'reading', queued, ids: all.map((p) => p.id), title, step: rest.join(', ') };
   }
   return landed && { kind: 'filed', ids: [landed.id], title: landed.title, step: folderOf(landed) ? `In ${folderOf(landed)}` : 'Filed', doc: landed };
 }
@@ -251,6 +252,7 @@ function sayStepsOver(shown) {
     if (pending.length === 1) text = `${now.title} is on its way`;
     if (pct >= 25) text += `, ${pct - (pct % 25)}%`;
   } else if (now.ids.length > 1) text = [now.title, now.step].filter(Boolean).join(', ');
+  else if (now.step === WAITS) text = `${now.title} is waiting for someone else to answer a question about it`;
   else text = `${now.title} is ${now.queued ? 'waiting its turn' : `${slow ? 'still ' : ''}being read`}`;
   const action = now.kind === 'going' ? { label: 'Cancel', fn: cancelUploads } : null;
   // A paper that takes long may be put out of sight, as the tray may.

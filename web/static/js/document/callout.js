@@ -1,7 +1,8 @@
 // The notice above the details: trashed, needs a look or still processing.
 import { h, onceSeen } from '../dom.js';
 import { icon } from '../icons.js';
-import { pageSrc, pageWidth, reasonText, sameName, stepLabel, steps } from '../common.js';
+import { firstSentence, pageSrc, pageWidth, reasonText, sameName, stepLabel, steps } from '../common.js';
+import { reason } from '../review/pair.js';
 import { attributes } from '../attributes.js';
 import { st, url, can, value, patch, SET_KEY } from './state.js';
 import { draw } from '../document.js';
@@ -779,12 +780,36 @@ function keptHere(d) {
       : h('p', { class: 'td-say' }, 'Someone allowed to put papers back can bring it back.'))));
 }
 
+// A paper being read says that first, and the question after.
+const asksWhichScan = (d) => Boolean(d.second_copy) && d.status !== 'processing';
+
+// The question of which of two scans to keep is answered with both in sight, so the card only leads there.
+function secondCopy(d) {
+  const mine = st;
+  const { asks, twice, judged } = d.second_copy;
+  const key = JSON.stringify(d.second_copy);
+  if (mine.twin?.key !== key) {
+    const twin = mine.twin = { key, why: firstSentence(reason({ twice, look: { suggest: judged ? 'both' : '', new: {}, old: {} } })) };
+    // Only the question itself says that a number differs.
+    if (judged) {
+      mine.ctx.api.get(`/api/documents/${asks}/review`).then(({ copy }) => {
+        if (!copy) return;
+        twin.why = firstSentence(reason(copy));
+        if (st === mine && mine.twin === twin) draw();
+      }, () => {});
+    }
+  }
+  return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,
+    h('strong', null, 'Second copy.'), ' ', mine.twin.why,
+    h('div', { class: 'c-actions' }, h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(mine.ctx.navigate, asks) }, 'See both'))));
+}
+
 // What a phone's page asks, of what stands there: 'trash', 'questions', 'look', or null for a notice that asks nothing.
 export function kindOf(card) {
   if (!card) return null;
   if (st.doc.in_trash) return claudeAsks(st.doc) ? 'claude' : 'trash';
   if (card.matches('.questions')) return 'questions';
-  return st.doc.status === 'needs' ? 'look' : null;
+  return st.doc.status === 'needs' || asksWhichScan(st.doc) ? 'look' : null;
 }
 
 const noticeTitle = (card) => card.querySelector('strong').textContent.replace(/\.$/, '');
@@ -821,7 +846,7 @@ export function askLine(card) {
     // While it is being saved the line says what it said before.
     if (!st.confirming && (doubts.length > 1 || heading === 'Not saved yet')) text = heading;
     said = `Needs a look. ${heading}`;
-  } else if (d.fix === 'date' && !d.date && can('edit')) {
+  } else if (d.fix === 'date' && !d.date && can('edit') && !asksWhichScan(d)) {
     text = SHORT_DATE;
   } else {
     text = noticeTitle(card);
@@ -871,6 +896,11 @@ export function callout() {
 function notice(marked) {
   const d = st.doc;
   if (d.in_trash) return keptHere(d);
+  // It comes before the paper's other questions, which are asked of one that is kept.
+  if (asksWhichScan(d)) {
+    delete st.ask;
+    return secondCopy(d);
+  }
   if (st.ask?.pressed && st.ask.data) {
     st.ask.behind = true;
     return questions(d, marked);
@@ -949,7 +979,7 @@ function notice(marked) {
   if (d.status === 'processing') {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('clock'), h('div', null,
       h('strong', null, stepLabel(d) + '.'), d.queued ? ' You can leave this page.' : ' Usually ready within a minute. You can leave this page.',
-      h('div', { class: 'c-actions' }, steps(d.step, d.queued))));
+      h('div', { class: 'c-actions' }, steps(d))));
   }
   if (d.text_cut) {
     return h('div', { class: 'callout neutral', role: 'status', 'data-key': 'callout' }, icon('paragraph'), h('div', null,

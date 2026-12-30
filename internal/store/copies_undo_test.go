@@ -163,7 +163,7 @@ func TestUndoOfKeepingBothHoldsAPaperNotYetFiled(t *testing.T) {
 	if got := flags(t, s, newScan); got != "1|needs_look|copy|0" {
 		t.Errorf("new scan %s", got)
 	}
-	if got := one[int](t, s, "SELECT COUNT(*) FROM jobs WHERE document_id = ? AND kind = 'classify'", newScan); got != 0 {
+	if got := one[int](t, s, "SELECT COUNT(*) FROM jobs WHERE document_id = ? AND kind = 'classify' AND state = 'queued'", newScan); got != 0 {
 		t.Errorf("%d classify jobs", got)
 	}
 }
@@ -174,6 +174,7 @@ func TestUndoOfKeepingBothLeavesAFilingMadeSince(t *testing.T) {
 	answerCopy(t, s, 7, "both")
 	exec(t, s, "UPDATE documents SET status = 'ready', step = '' WHERE id = 30")
 	exec(t, s, "UPDATE jobs SET state = 'done' WHERE document_id = 30")
+	exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (30, 60, 'title', '"Bill"')`)
 	undoKept(t, s, "new")
 	if got := flags(t, s, newScan); got != "0|ready||0" || pairs(t, s) != "7 open" {
 		t.Errorf("new scan %s, %s", got, pairs(t, s))

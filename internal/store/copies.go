@@ -364,7 +364,7 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		if err != nil {
 			return none, err
 		}
-		d.After, d.Released = after, d.Before.Held && !after.Held && after.Status == "processing"
+		d.After = after
 		undo.Docs = append(undo.Docs, *d)
 	}
 

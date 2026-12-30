@@ -59,8 +59,6 @@ type copyDoc struct {
 	After  paperState  `json:"after"`
 	Fields []copyField `json:"fields,omitempty"`
 	Extra  *copyExtras `json:"extra,omitempty"` // as they were before
-	// Released says that the answer sent a waiting paper to be filed.
-	Released bool `json:"released,omitempty"`
 }
 
 // copyField is a field an answer wrote: its value before and after, as history
@@ -202,7 +200,7 @@ func (e *editor) reopenPair(g gonePair) error {
 }
 
 // undoPaper puts back what an answer changed on one paper. What was changed
-// since stays, and so does a filing made since. dropped is the scan the answer dropped, 0 for none, and entry the
+// since stays. dropped is the scan the answer dropped, 0 for none, and entry the
 // last history entry it wrote.
 func (e *editor) undoPaper(rec copyDoc, dropped, entry int64) error {
 	var trashed bool
@@ -234,29 +232,63 @@ func (e *editor) undoPaper(rec copyDoc, dropped, entry int64) error {
 			return err
 		}
 	}
-	back := now == rec.After
-	if rec.Released {
-		running, _, err := copyBusy(e.ctx, e.tx, rec.Doc)
-		if err != nil {
-			return err
-		}
-		filed, err := copies.Filed(e.ctx, e.tx, rec.Doc)
-		if err != nil {
-			return err
-		}
-		back = !running && !filed
-		if back {
-			if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind = 'classify'", rec.Doc); err != nil {
-				return err
-			}
-		}
-	}
-	if back {
-		if err := e.setPaperState(rec.Doc, rec.Before); err != nil {
-			return err
-		}
+	if err := e.undoState(rec, now, entry); err != nil {
+		return err
 	}
 	return Reindex(e.ctx, e.tx, []int64{rec.Doc})
+}
+
+// undoState puts back the state a paper had before the answer.
+//
+// One that waited waits again, whatever a person settled on it since, or no
+// answer could file it any more. It does not while a job reads or files it, nor
+// once the AI has filed it after an answer that filed nothing on it.
+//
+// Any other gets back a state the answer changed, unless it was read again since
+// or its own question was answered.
+func (e *editor) undoState(rec copyDoc, now paperState, entry int64) error {
+	running, queued, err := copyBusy(e.ctx, e.tx, rec.Doc)
+	if err != nil || running {
+		return err
+	}
+	var stays bool
+	if !rec.Before.Held {
+		if queued || rec.Before == rec.After {
+			return nil
+		}
+		b := rec.Before
+		if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ? AND undone_at IS NULL
+			AND (field IN ('reread', 'reclassify', ?) OR field = 'confirmed' AND ?
+			OR ? AND field NOT IN ('created', 'settled', 'confirmed', 'copy', 'collection', 'tags', 'person', 'note', 'trash', 'restored')))`,
+			rec.Doc, entry, b.Step, b.Step == rec.After.Step && b.Doubt == rec.After.Doubt, b.Doubt).Scan(&stays); err != nil || stays {
+			return err
+		}
+		return e.setPaperState(rec.Doc, b)
+	}
+	if now.Held {
+		return nil
+	}
+	if len(rec.Fields) == 0 {
+		if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
+			AND user_id IS NULL AND via_claude = 0 AND field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))`,
+			rec.Doc, entry).Scan(&stays); err != nil || stays {
+			return err
+		}
+	}
+	// Ended, not deleted: filing it later carries on what the job holds.
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE jobs SET state = 'done', updated_at = ? WHERE document_id = ? AND state = 'queued' AND kind = 'classify'",
+		e.now, rec.Doc); err != nil {
+		return err
+	}
+	to := rec.Before
+	if _, queued, err = copyBusy(e.ctx, e.tx, rec.Doc); err != nil {
+		return err
+	}
+	if queued { // it is still to be read again, which keeps it waiting
+		to = now
+		to.Held = true
+	}
+	return e.setPaperState(rec.Doc, to)
 }
 
 // undoCollection moves the paper back to where it was. It stays where the answer

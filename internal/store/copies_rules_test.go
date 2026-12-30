@@ -33,6 +33,93 @@ func folder(t *testing.T, s *Store, id int) string {
 		int64(markOf("collection")), id)
 }
 
+func TestUndoHoldsThePaperAgainWhateverWasAnsweredOnItSince(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for name, since := range map[string]func(s *Store) error{
+		"no date": func(s *Store) error { _, err := s.NoDate(ctx, answerer, newScan); return err },
+		"a date": func(s *Store) error {
+			_, err := s.Edit(ctx, answerer, newScan, api.PatchRequest{Date: str("2026-02-03")})
+			return err
+		},
+		"confirmed": func(s *Store) error {
+			exec(t, s, "UPDATE documents SET step = 'retry', doubt = 1 WHERE id = 30")
+			_, err := s.Confirm(ctx, answerer, newScan)
+			return err
+		},
+		"filed again by the AI": func(s *Store) error {
+			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'title', '"beta"', '"Bill"')`)
+			exec(t, s, "UPDATE documents SET title = 'Bill', status = 'ready', step = '' WHERE id = 30")
+			return nil
+		},
+	} {
+		s := copyStore(t)
+		exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'date', reason = 'Which date?', doc_date = NULL WHERE id = 1")
+		exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (1, 50, 'title', '"beta"')`)
+		answerCopy(t, s, 7, "new")
+		if err := since(s); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := flags(t, s, newScan); got != "0|ready||0" {
+			t.Fatalf("%s: before undo %s", name, got)
+		}
+		undoKept(t, s, "new")
+		if got := flags(t, s, newScan); got != "1|needs_look|copy|0" {
+			t.Errorf("%s: after undo %s", name, got)
+		}
+		answerCopy(t, s, 7, "both")
+		if got := one[int](t, s, "SELECT COUNT(*) FROM jobs WHERE document_id = 30 AND kind = 'classify' AND state = 'queued'"); got != 1 {
+			t.Errorf("%s: %d jobs file it after keeping both", name, got)
+		}
+		// The confirmation from before counts for nothing the second time.
+		undoKept(t, s, "new")
+		if got := flags(t, s, newScan); got != "1|needs_look|copy|0" {
+			t.Errorf("%s: after the second undo %s", name, got)
+		}
+	}
+}
+
+func TestUndoWhileAScanIsReadAgain(t *testing.T) {
+	t.Parallel()
+	for state, want := range map[string]string{"queued": "1|processing|reading|0", "running": "0|processing|reading|0"} {
+		s := copyStore(t)
+		answerCopy(t, s, 7, "new")
+		exec(t, s, "UPDATE documents SET status = 'processing', step = 'reading' WHERE id = 30")
+		run(t, s, "INSERT INTO jobs (document_id, kind, state, created_at, updated_at) VALUES (30, 'extract', ?, 1, 1)", state)
+		undoKept(t, s, "new")
+		if got := flags(t, s, newScan); got != want {
+			t.Errorf("%s: %s, want %s", state, got, want)
+		}
+		if got := one[string](t, s, "SELECT state FROM jobs WHERE document_id = 30 AND kind = 'extract'"); got != state {
+			t.Errorf("%s: the reading is %s", state, got)
+		}
+	}
+}
+
+func TestUndoAsksAFiledScanItsOwnQuestionAgainUnlessItWasAnswered(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		old   string // the state of the old scan, which the new one takes
+		since api.PatchRequest
+		want  string
+	}{
+		"another question was answered": {"status = 'needs_look', step = 'sender', reason = 'No sender', sender_id = NULL",
+			api.PatchRequest{Sender: &api.SetRef{Name: "Acme Water"}}, "0|needs_look|date|0"},
+		"its own was answered": {"status = 'ready'", api.PatchRequest{Date: str("2026-02-03")}, "0|ready||0"},
+	} {
+		s := copyStore(t)
+		exec(t, s, "UPDATE documents SET held = 0, step = 'date', reason = 'Which date?' WHERE id = 30")
+		exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (1, 50, 'title', '"beta"')`)
+		exec(t, s, "UPDATE documents SET "+c.old+" WHERE id = 1")
+		answerCopy(t, s, 7, "new")
+		do(t, s, newScan, c.since)
+		undoKept(t, s, "new")
+		if got := flags(t, s, newScan); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
+	}
+}
+
 func TestACopyKeptInsteadGoesWhereTheOldOneWas(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {

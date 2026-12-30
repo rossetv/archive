@@ -15,7 +15,6 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/seclog"
-	"github.com/rossetv/archive/internal/store"
 )
 
 // How many entries lately has where none are asked for, and at most: far more
@@ -319,16 +318,12 @@ func (d *Docs) newestDocuments(ctx context.Context, p authz.Principal, limit int
 func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where string, args []any, limit int, several *sql.NullBool) ([]claudeEntry, error) {
 	var claude []claudeEntry
 	var err error
-	var runs, people []claudeEntry
-	// Answers of which scan to keep go to those who see changes to papers.
 	if where != "" {
 		if claude, err = d.claudeNewest(ctx, where, args, limit); err != nil {
 			return nil, err
 		}
-		if people, err = d.copyChanges(ctx, p, limit); err != nil {
-			return nil, err
-		}
 	}
+	var runs, people []claudeEntry
 	if p.Admin() {
 		lists, err := d.Taxonomy.ListedChanges(ctx, p, true, limit)
 		if err != nil {
@@ -345,7 +340,7 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 		if attrs, err = d.Attributes.Changes(ctx, p, false, limit); err != nil {
 			return nil, err
 		}
-		people = mergeChanges(people, lists, attrs)
+		people = mergeChanges(nil, lists, attrs)
 		if runs, err = d.runChanges(ctx, p); err != nil {
 			return nil, err
 		}
@@ -417,10 +412,6 @@ func (d *Docs) changeGet(w http.ResponseWriter, r *http.Request) {
 	}
 	where, args := claudeScope(p, set)
 	line, err := d.lineAt(ctx, p, where, args, r.PathValue("id"), r.PathValue("first"))
-	if err == nil && line.newest().answer != nil {
-		// Its line says it all.
-		err = store.ErrNotFound
-	}
 	if err != nil {
 		docsFail(w, err)
 		return

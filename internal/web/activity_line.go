@@ -182,11 +182,6 @@ func groupLines(changes []claudeEntry, reader int64, exhausted bool) []*changeLi
 		return l
 	}
 	for _, c := range changes {
-		// Each answer of which scan to keep is a line of its own, and runs past no other.
-		if c.answer != nil {
-			start(c, c.user == reader).closed = true
-			continue
-		}
 		// The undo of an add is a delete that no later one is to bring back.
 		if c.run != nil || c.attr != nil && c.attr.New.Undid != "" {
 			start(c, false).closed = true
@@ -465,8 +460,6 @@ func (f *lineFacts) state(c claudeEntry) state {
 		return state{undone: c.attr.Undone}
 	case c.run != nil:
 		return state{undone: c.run.Undone}
-	case c.answer != nil:
-		return state{undone: c.answer.undone}
 	}
 	var open, undone int
 	for _, e := range f.papers[c.row()] {
@@ -1414,9 +1407,6 @@ func (f *lineFacts) quoted(field, value string) string {
 // the sheet, which alone says how to.
 func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.ChangeLine, error) {
 	newest, oldest, told := l.newest(), l.oldest(), f.told(l.changes)
-	if newest.answer != nil {
-		return d.copyLine(ctx, f.p, newest)
-	}
 	out := api.ChangeLine{ID: newest.row(), First: oldest.row(), At: settingsTime(newest.at), From: settingsTime(oldest.at),
 		Claude: newest.claude, Changes: len(l.changes), What: f.sentence(told)}
 	if newest.claude && newest.run == nil {

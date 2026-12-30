@@ -50,7 +50,6 @@ type claudeEntry struct {
 	list     *taxonomy.Change
 	attr     *attrchange.Change
 	run      *claudeChange // the row of a reprocessing, already worded
-	answer   *copyAnswered // which of two scans to keep
 	claude   bool          // Claude made it
 	nameless bool          // who made it is left out
 }

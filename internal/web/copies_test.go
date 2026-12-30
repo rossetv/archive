@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // secondScan adds a scan of Alex's document that waits, with the open question
@@ -23,17 +25,6 @@ func (e *docsEnv) secondScan(t *testing.T) int64 {
 // answerPair answers the pair and gives the status and the body.
 func (e *docsEnv) answerPair(user, pair int64, answer string) (int, string) {
 	return e.send(user, "POST", fmt.Sprintf("/api/copies/%d/answer", pair), fmt.Sprintf(`{"answer":%q}`, answer))
-}
-
-func (e *docsEnv) copyLines(t *testing.T, user int64) []api.ChangeLine {
-	t.Helper()
-	var out []api.ChangeLine
-	for _, entry := range e.latelyAnswer(t, user, "?show=changes").Entries {
-		if entry.Line != nil {
-			out = append(out, *entry.Line)
-		}
-	}
-	return out
 }
 
 func TestACopyQuestionNobodyElseMayAnswerIsAsMissing(t *testing.T) {
@@ -69,55 +60,48 @@ func TestAnAnswerToACopyQuestionIsRefusedInWords(t *testing.T) {
 	check("old", http.StatusConflict, "This question has gone")
 }
 
-func TestAnAnswerIsOneLineInActivityAndItsUndoTakesItBack(t *testing.T) {
-	for answer, want := range map[string]string{"new": "Kept the new scan of ", "old": "Kept the old scan of ", "both": "Kept both scans of "} {
+// The message after an answer and the papers' history carry its Undo.
+func TestAnAnswerIsNotInActivityAndItsUndoTakesItBack(t *testing.T) {
+	for _, answer := range []string{"new", "old", "both"} {
 		e := newDocsEnv(t)
 		id := e.secondScan(t)
 		rec := e.call(e.Alex, "POST", "/api/copies/7/answer", strings.NewReader(`{"answer":"`+answer+`"}`))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", answer, rec.Code, rec.Body)
 		}
-		out := decodeInto[api.CopyAnswerResponse](t, rec)
-		lines := e.copyLines(t, e.Alex)
-		if len(lines) != 1 || !strings.HasPrefix(lines[0].What, want+"‘") || lines[0].Undo != fmt.Sprintf("/api/history/%d/undo", out.Entry) || lines[0].See {
-			t.Fatalf("%s: lines %+v, entry %d", answer, lines, out.Entry)
+		entry := decodeInto[api.CopyAnswerResponse](t, rec).Entry
+		for _, line := range e.latelyAnswer(t, e.Alex, "?show=changes").Entries {
+			t.Errorf("%s: in lately %+v", answer, line.Line)
 		}
-		if got := e.activityAnswer(t, e.Alex, "").Changed; len(got) != 1 || got[0].What != lines[0].What {
+		if got := e.activityAnswer(t, e.Alex, "").Changed; len(got) != 0 {
 			t.Errorf("%s: on the desk %+v", answer, got)
 		}
-		at := "/api/changes/" + lines[0].ID + "/" + lines[0].First
-		if code := e.call(e.Alex, "GET", at, nil).Code; code != http.StatusNotFound {
-			t.Errorf("%s: a sheet of it answers %d", answer, code)
+		at := fmt.Sprintf("/api/changes/h%d", entry)
+		if code := e.call(e.Alex, "GET", at+"/"+fmt.Sprintf("h%d", entry), nil).Code; code != http.StatusNotFound {
+			t.Errorf("%s: as a line it answers %d", answer, code)
 		}
-		if code := e.call(e.Alex, "POST", at+"/undo", strings.NewReader(`{"can":1}`)).Code; code != http.StatusNotFound {
-			t.Errorf("%s: taken back as a line it answers %d", answer, code)
+		if code := e.call(e.Alex, "POST", at+"/undo?all", strings.NewReader(`{}`)).Code; code != http.StatusNotFound {
+			t.Errorf("%s: taken back as a change it answers %d", answer, code)
 		}
-		if rec := e.call(e.Alex, "POST", lines[0].Undo, nil); rec.Code != http.StatusOK {
+		if rec := e.call(e.Alex, "POST", fmt.Sprintf("/api/history/%d/undo", entry), nil); rec.Code != http.StatusOK {
 			t.Fatalf("%s: undo %d %s", answer, rec.Code, rec.Body)
 		}
 		if n := e.count(t, `SELECT COUNT(*) FROM documents WHERE trashed_at IS NULL AND id IN (?, ?)`, e.AlexDoc, id); n != 2 {
 			t.Errorf("%s: %d of the two papers are out of the Trash", answer, n)
 		}
-		if after := e.copyLines(t, e.Alex); len(after) != 1 || !after[0].Undone || after[0].Undo != "" {
-			t.Errorf("%s: after undo %+v", answer, after)
-		}
 	}
 }
 
-func TestAnAnswerIsNoLineForWhoDoesNotSeeBothScans(t *testing.T) {
-	for _, seen := range []string{"the kept scan", "the dropped scan"} {
-		e := newDocsEnv(t)
-		id := e.secondScan(t)
-		if code, body := e.answerPair(e.Alex, 7, "new"); code != http.StatusOK {
-			t.Fatalf("%d %s", code, body)
-		}
-		if seen == "the dropped scan" {
-			id = e.AlexDoc
-		}
-		e.exec(t, `UPDATE documents SET collection_id = ? WHERE id = ?`, e.SamCol, id)
-		if lines := e.copyLines(t, e.Sam); len(lines) != 0 {
-			t.Errorf("who sees %s alone: %+v", seen, lines)
-		}
+func TestAnAnswerIsNotAmongWhatClaudeDid(t *testing.T) {
+	s := newSettingsEnv(t)
+	e := &docsEnv{sweepFixture: s.f}
+	e.secondScan(t)
+	if _, err := store.New(e.DB).AnswerCopy(context.Background(), e.principal(t, e.Alex), 7, "new"); err != nil {
+		t.Fatal(err)
+	}
+	got := decodeInto[api.ConnectorResponse](t, s.do(s.f.Alex, "GET", "/api/connector", ""))
+	if len(got.Activity) != 0 {
+		t.Errorf("%+v", got.Activity)
 	}
 }
 

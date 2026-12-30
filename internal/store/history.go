@@ -564,7 +564,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 // the undo's own doing, so there only a reading after the undo counts.
 func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 	var yes bool
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ? AND d.status = 'needs_look' AND (
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM documents d WHERE d.id = ? AND d.status = 'needs_look' AND d.held = 0 AND (
 		? = 'collection' AND d.step = 'collection' AND d.awaiting_rules = 0
 		OR EXISTS (SELECT 1 FROM history h
 			JOIN history o ON o.document_id = h.document_id AND o.field = h.field AND o.id < h.id AND o.undone_at = h.at

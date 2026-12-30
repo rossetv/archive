@@ -314,6 +314,28 @@ func TestAnEditOfAHeldPaperIsSavedAndSettlesNothing(t *testing.T) {
 	}
 }
 
+func TestUndoingClaudesUndoDoesNotFileAHeldPaper(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := copyStore(t)
+	claude := answerer
+	claude.ViaClaude = true
+	collection := int64(2)
+	if _, err := s.Edit(ctx, answerer, newScan, api.PatchRequest{Collection: &collection}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.UndoAsOne(ctx, claude, entry(t, s, newScan, "collection")); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s, "UPDATE documents SET step = 'collection' WHERE id = 30")
+	if _, err := s.Undo(ctx, answerer, entry(t, s, newScan, "collection")); err != nil {
+		t.Fatal(err)
+	}
+	if got := flags(t, s, newScan); got != "1|needs_look|collection|0" {
+		t.Errorf("new scan %s", got)
+	}
+}
+
 // oneSidedOn moves the old scan where oneSided cannot see it.
 func oneSidedOn(t *testing.T, s *Store) authz.Principal {
 	t.Helper()

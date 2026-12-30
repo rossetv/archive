@@ -28,7 +28,7 @@ const fieldCopy = "copy"
 const reasonCopyClaude = "It waits for a person to answer a question about it in Archive"
 
 var (
-	refusedCopyGone     = &refusal{"the question has gone", "This question has gone: one of the two scans is no longer here."}
+	refusedCopyGone     = &refusal{"the question has gone", "This question has gone."}
 	refusedCopyAnswered = &refusal{"the question is answered", "This question has been answered already."}
 	refusedCopyReading  = &refusal{"still being read", "Archive is still reading one of them. Try again when it has finished."}
 )

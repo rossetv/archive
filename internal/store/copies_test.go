@@ -221,7 +221,7 @@ func TestAQuestionWithAScanGoneOrBeingReadRefusesTheAnswer(t *testing.T) {
 	if err := s.MoveToTrash(ctx, answerer, oldScan); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AnswerCopy(ctx, answerer, 7, "old"); !errors.As(err, &said) || said.Text() != "This question has gone: one of the two scans is no longer here." {
+	if _, err := s.AnswerCopy(ctx, answerer, 7, "old"); !errors.As(err, &said) || said.Text() != "This question has gone." {
 		t.Errorf("after one left: %v", err)
 	}
 	if got := flags(t, s, newScan); got != "0|processing|classifying|0" || pairs(t, s) != "7 gone" {

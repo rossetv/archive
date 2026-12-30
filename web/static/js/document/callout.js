@@ -795,7 +795,8 @@ function secondCopy(d) {
     // Only the question itself says that a number differs.
     if (judged) {
       mine.ctx.api.get(`/api/documents/${asks}/review`).then(({ copy }) => {
-        if (!copy) return;
+        // The asking paper's first question may be about another scan than this one.
+        if (!copy || ![copy.new.id, copy.old.id].includes(d.id)) return;
         twin.why = firstSentence(reason(copy));
         if (st === mine && mine.twin === twin) draw();
       }, () => {});

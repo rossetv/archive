@@ -114,6 +114,25 @@ test('where a number differs the page says so in the question’s words', async 
   await expect(notice(page)).toContainText('The two look alike, but Archive can’t tell whether a number differs, so it suggests both.');
 });
 
+// The asking paper's first question can be about it and a third scan: it is put on the answers read.
+test('the words of a question about two other scans are not said of this one', async ({ page, isMobile }) => {
+  await page.goto('/#/library');
+  const id = await idOf(page, 'skylight-first-scan.pdf');
+  const asking = await idOf(page, 'skylight-scan.pdf');
+  await page.route(`**/api/documents/${asking}/review`, async (route) => {
+    const response = await route.fetch();
+    const review = await response.json();
+    review.copy.old.id = 999999;
+    await route.fulfill({ response, json: review });
+  });
+  const read = page.waitForResponse(`**/api/documents/${asking}/review`);
+  await onPaper(page, id, isMobile);
+  await read;
+  await ready(page);
+  await expect(notice(page)).toContainText('Second copy.');
+  await expect(notice(page)).not.toContainText('number');
+});
+
 test('an answer is taken back from the paper’s history, and both pages say so', async ({ page, isMobile }) => {
   test.skip(isMobile, 'the history of a phone is in a sheet, the same list');
   await page.goto('/#/library');

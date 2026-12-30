@@ -25,7 +25,10 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/devtools/fakes"
+	"github.com/rossetv/archive/internal/files"
 	"github.com/rossetv/archive/internal/health"
+	"github.com/rossetv/archive/internal/ingest"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/secrets"
 	"github.com/rossetv/archive/internal/settings"
@@ -821,5 +824,82 @@ func TestStoppingBeforeTheMessageIsGivenIsNoTry(t *testing.T) {
 	e.svc.pass(ctx)
 	if at, tries := e.next("m1"); tries != 0 || at != 0 {
 		t.Fatalf("%d tries, next %d", tries, at)
+	}
+}
+
+func TestAPaperThatWaitsForAnAnswerIsToldAsFiled(t *testing.T) {
+	e := newEnv(t, "tls")
+	e.doc(1, "Electricity bill", "processing", "", 1, 1)
+	e.sql(`UPDATE documents SET held = 1`)
+	e.row("m1", letter.File{Name: "scan.pdf", Document: 1, Was: letter.Filed})
+	e.pass()
+	if n := len(e.smtp.Sent()); n != 0 {
+		t.Fatalf("sent %d while it is still being read", n)
+	}
+	e.sql(`UPDATE documents SET status = 'needs_look', step = 'copy'`)
+	e.pass()
+	sent := e.smtp.Sent()
+	if len(sent) != 1 {
+		t.Fatalf("sent %d", len(sent))
+	}
+	all := sent[0].Subject + sent[0].Text + sent[0].HTML
+	for _, hidden := range []string{"Electricity bill", "Household", "February", "#/doc/", "look"} {
+		if strings.Contains(all, hidden) {
+			t.Errorf("%q is shown:\n%s", hidden, sent[0].Text)
+		}
+	}
+	if !strings.Contains(all, "scan.pdf") {
+		t.Errorf("the file sent is not named:\n%s", sent[0].Text)
+	}
+}
+
+// download is a one-page PDF as a website would serve it: n is in its date and
+// ID alone.
+func download(n int) []byte {
+	var b bytes.Buffer
+	b.WriteString("%PDF-1.7\n")
+	const content = "BT (Due 1 March) Tj ET"
+	var offs []int
+	for i, o := range []string{
+		"<< /Type /Catalog /Pages 2 0 R >>",
+		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+		"<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>",
+		fmt.Sprintf("<< /Length %d >>\nstream\n%s\nendstream", len(content), content),
+		fmt.Sprintf("<< /CreationDate (D:202401020304%02d) >>", n),
+	} {
+		offs = append(offs, b.Len())
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", i+1, o)
+	}
+	at := b.Len()
+	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offs)+1)
+	for _, o := range offs {
+		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	}
+	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R /Info 5 0 R /ID [<%032d> <%032d>] >>\nstartxref\n%d\n%%%%EOF\n",
+		len(offs)+1, n, n, at)
+	return b.Bytes()
+}
+
+func TestASecondDownloadIsToldAsAlreadyThere(t *testing.T) {
+	e := newEnv(t, "tls")
+	in := &ingest.Service{DB: e.d, Files: files.New(t.TempDir()), Queue: jobs.NewQueue(e.d), Now: e.svc.Now}
+	p := authz.Principal{UserID: 1, Perms: authz.View | authz.Upload, Collections: []int64{1}}
+	var res ingest.Result
+	for n := 1; n <= 2; n++ {
+		var err error
+		res, err = in.Ingest(context.Background(), p, ingest.Input{Filename: "statement.pdf", Source: "email", Reader: bytes.NewReader(download(n))})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !res.Duplicate {
+		t.Fatalf("the second download was added: %+v", res)
+	}
+	e.sql(`UPDATE documents SET status = 'ready'`)
+	e.row("m1", letter.File{Name: "statement.pdf", Document: res.DocumentID, Was: letter.Already})
+	e.pass()
+	sent := e.smtp.Sent()
+	if len(sent) != 1 || !strings.Contains(sent[0].Text, "Already in Archive, so not filed again.") {
+		t.Fatalf("sent %v", sent)
 	}
 }

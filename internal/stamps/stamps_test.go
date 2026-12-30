@@ -692,6 +692,24 @@ func TestNoHashWhereASearchForWhatIsNotThereFindsMore(t *testing.T) {
 		"replaced, in a stream":    update(packed(lacking(99), "", nil), lacking(99)),
 		"object stream not in use": classic(unused),
 	}
+	const info = "/Info 6 0 R"
+	nowhere := func(file []byte) []byte { return replace(file, info, "/Info 99 0 R") }
+	files["Info of an older trailer"] = update(nowhere(classic(sample())), sample())
+	for name, edit := range map[string]func([]byte) []byte{
+		"Info not there":             nowhere,
+		"Info of another generation": func(file []byte) []byte { return replace(file, info, "/Info 6 1 R") },
+		"Info without an offset": func(file []byte) []byte {
+			return replace(replace(file, info, "/Info 13 0 R"), "trailer", "13 1\n0000000000 00000 n \ntrailer")
+		},
+		"object of another generation": func(file []byte) []byte { return replace(file, "/Pages 2 0 R", "/Pages 2 1 R") },
+	} {
+		d := sample()
+		if hashOf(t, edit(classic(d))) == None {
+			t.Errorf("%s: no hash though nothing is to be found", name)
+		}
+		d.text = found
+		files[name] = edit(classic(d))
+	}
 	for name, set := range map[string]func(*doc, string){
 		"page":       func(d *doc, s string) { d.text = s },
 		"note":       func(d *doc, s string) { d.note = s },

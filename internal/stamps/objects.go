@@ -55,6 +55,9 @@ func (f *file) readObjects(x *xref) error {
 	for _, trailer := range x.trailers {
 		for key, v := range trailer {
 			if key == "Info" {
+				if num, gen, ok := v.ref(); ok {
+					o.follow(num, gen)
+				}
 				continue
 			}
 			if err := o.scan(v); err != nil {
@@ -158,6 +161,15 @@ func (o *objects) visit(in *file, num int64, v value) error {
 	return nil
 }
 
+// follow notes where a reference leads to no object: none has that number, or
+// the one that does is of another generation.
+func (o *objects) follow(num, gen int64) {
+	e := o.x.entries[num]
+	if e.kind == free || e.kind == inUse && e.off == 0 || gen != e.generation() {
+		o.missing = true
+	}
+}
+
 // scan counts the references in a value and looks for the refused names.
 func (o *objects) scan(v value) error {
 	for i, t := range v {
@@ -173,14 +185,13 @@ func (o *objects) scan(v value) error {
 				if i < 2 {
 					return errDoubt
 				}
-				num, _, ok := v[i-2 : i+1].ref()
+				num, gen, ok := v[i-2 : i+1].ref()
 				if !ok {
 					return errDoubt
 				}
+				o.follow(num, gen)
 				// Others are not there to be shown, and could be without end.
-				if o.x.entries[num].kind == free {
-					o.missing = true
-				} else {
+				if o.x.entries[num].kind != free {
 					o.refs[num]++
 				}
 			default:

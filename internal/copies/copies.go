@@ -179,13 +179,18 @@ func Asked(ctx context.Context, q db.Queryer, p authz.Principal, doc int64) (*Pa
 }
 
 // Hold makes the paper wait for the answer: unfiled, shown as needing a look,
-// and with nothing queued that would file it.
+// and with nothing queued that would file it. A queued classify job is ended, not
+// deleted: Release carries on what it holds.
 func Hold(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE documents SET held = 1, status = 'needs_look', step = 'copy', reason = '', ai_blocked = 0, updated_at = ?
 		WHERE id = ?`, now.Unix(), doc); err != nil {
 		return err
 	}
-	_, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind IN ('extract', 'ocr', 'classify')`, doc)
+	if _, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'done', updated_at = ? WHERE document_id = ? AND state = 'queued' AND kind = 'classify'`,
+		now.Unix(), doc); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind IN ('extract', 'ocr')`, doc)
 	return err
 }
 

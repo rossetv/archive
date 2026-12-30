@@ -290,6 +290,17 @@ func TestHoldingAPaperDropsWhatWouldFileIt(t *testing.T) {
 	}
 }
 
+func TestAPaperReleasedAfterWaitingStillKnowsThePagesWereGivenUpOn(t *testing.T) {
+	a := open(t)
+	a.paper(1, 1, alex)
+	a.job(1, "classify", "queued", `{"gave_up":true}`)
+	a.write(func(tx *sql.Tx) error { return Hold(context.Background(), tx, 1, now) })
+	a.release(1)
+	if got := a.jobs(1); got != `classify done {"gave_up":true}; classify queued {"gave_up":true}` {
+		t.Errorf("jobs %s", got)
+	}
+}
+
 func TestAPaperPutInTheTrashTakesItsQuestionsAway(t *testing.T) {
 	a := open(t)
 	for id := 1; id <= 3; id++ {

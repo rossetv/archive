@@ -22,6 +22,7 @@ type object struct {
 	dict        dict  // of a stream
 	start, size int64 // of the stream's data
 	end         int64 // after endobj
+	broken      bool  // no reader can be relied on to make anything of it
 }
 
 // objects is what reading every live object once gathers.
@@ -92,6 +93,9 @@ func (f *file) readObjects(x *xref) error {
 		if err != nil {
 			return err
 		}
+		if at.broken {
+			hidden = append(hidden, num)
+		}
 		areas = append(areas, area{e.off, at.end})
 		if err := o.visit(f, num, at.value); err != nil {
 			return err
@@ -105,7 +109,7 @@ func (f *file) readObjects(x *xref) error {
 		}
 	}
 	// Were one of these referred to, what is left out might show, or a reader
-	// might look for the object that is not there.
+	// might look for the object that is not there or is broken.
 	for _, num := range hidden {
 		if o.refs[num] > 0 {
 			return errDoubt
@@ -262,6 +266,21 @@ func (f *file) object(x *xref, num, gen int64) (object, error) {
 	t := l.next()
 	if t.kind == tWord && t.text == "endobj" {
 		o.end = t.end
+		return o, nil
+	}
+	if o.value[0].kind == tName {
+		// One generator leaves out the brackets of a dictionary, and the end of its stream.
+		for t.kind == tName || t.kind == tWord && t.text != "stream" {
+			if _, ok := (value{t}).number(); t.kind == tWord && !ok || len(o.value) == maxTokens {
+				return object{}, errDoubt
+			}
+			o.value = append(o.value, t)
+			t = l.next()
+		}
+		if t.kind != tWord {
+			return object{}, errDoubt
+		}
+		o.end, o.broken = t.end, true
 		return o, nil
 	}
 	if o.dict, err = o.value.dict(); err != nil {

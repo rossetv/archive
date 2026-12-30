@@ -460,6 +460,38 @@ func TestLengthElsewhere(t *testing.T) {
 	}
 }
 
+// unbracketed is the document with object 12 a stream that has neither the
+// brackets of its dictionary nor an end, as one generator writes.
+func unbracketed(d doc, start string) []byte {
+	d.other = map[int]string{12: start + "\n6\x00\x00\x00"}
+	return replace(classic(d), "\x00\nendobj\nxref", "\x00\x00\x00\x00\x00\x00\x00\x00\x00xref")
+}
+
+func TestStreamWithoutBracketsThatNothingRefersTo(t *testing.T) {
+	t.Parallel()
+	of := func(d doc, start string) string {
+		d.kids = "3 0 R"
+		return hashOf(t, unbracketed(d, start))
+	}
+	const start = "/Marker 948 /Type/Extra stream"
+	a := of(sample(), start)
+	if b := of(stamped(), start); a == None || a != b {
+		t.Errorf("only the stamps differ: %q and %q", a, b)
+	}
+	if b := of(sample(), "/Marker 947 /Type/Extra stream"); b == None || b == a {
+		t.Errorf("another number in it: %q", b)
+	}
+	for _, other := range []string{"/Marker 948 /Type/Extra", "/Marker [948] /Type/Extra stream", "948 /Type/Extra stream", "/Marker true /Type/Extra stream", "/Marker 948 /JS/Extra stream"} {
+		if got := of(sample(), other); got != None {
+			t.Errorf("%s: %q", other, got)
+		}
+	}
+	// A reader that opens it may take it any way it likes.
+	if got := hashOf(t, unbracketed(sample(), start)); got != None {
+		t.Errorf("shown as a page: %q", got)
+	}
+}
+
 func TestMaskedLengthCounts(t *testing.T) {
 	t.Parallel()
 	sum := func(data string, n int64) string {

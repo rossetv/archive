@@ -457,6 +457,15 @@ func TestAKeptNewScanAsksAboutItsUnreadPagesUntilTheyAreAccepted(t *testing.T) {
 			exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Unsure' WHERE id = 30")
 			exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 30")
 		}, settled},
+		"accepted for want of a key": {func(s *Store) {
+			exec(t, s, "UPDATE documents SET held = 0, status = 'needs_look', step = 'retry', reason = 'Set a model and its key in Settings', ai_blocked = 1 WHERE id = 30")
+			accept(s)
+		}, told},
+		"accepted for a doubt": {func(s *Store) {
+			exec(t, s, "UPDATE documents SET held = 0, status = 'needs_look', step = 'retry', reason = 'Is it 84.20?' WHERE id = 30")
+			exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 30")
+			accept(s)
+		}, told},
 		"filed with nobody told": {func(s *Store) {
 			exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '' WHERE id = 30")
 		}, told},
@@ -473,6 +482,28 @@ func TestAKeptNewScanAsksAboutItsUnreadPagesUntilTheyAreAccepted(t *testing.T) {
 		undoKept(t, s, "new")
 		if got := state(s); got != before {
 			t.Errorf("%s: after undo %s, want %s", name, got, before)
+		}
+	}
+}
+
+func TestAKeptNewScanWithUnreadPagesAlsoAsksWhatTheOldOneAsked(t *testing.T) {
+	t.Parallel()
+	for name, set := range map[string]string{
+		"date":  "step = 'date', reason = 'Which date?', doc_date = NULL",
+		"title": `step = 'retry', reason = 'The title may be wrong', doubts = '[{"field":"title","why":"The title may be wrong"}]'`,
+	} {
+		s := copyStore(t)
+		exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (1, 50, 'title', '"beta"')`)
+		exec(t, s, "UPDATE documents SET status = 'needs_look', "+set+" WHERE id = 1")
+		exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 1 AND step = 'retry'")
+		exec(t, s, "UPDATE documents SET missed_pages = '[2]' WHERE id = 30")
+		answerCopy(t, s, 7, "new")
+		r, err := s.Review(context.Background(), answerer, newScan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.Cause != "unread_pages" || len(r.Doubts) != 2 || r.Doubts[0].Field != name || r.Doubts[1].Field != "read" {
+			t.Errorf("%s: asks %s %+v", name, r.Cause, r.Doubts)
 		}
 	}
 }

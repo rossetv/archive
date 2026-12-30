@@ -14,6 +14,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/copies"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/jobs"
@@ -720,8 +721,8 @@ func (e *editor) carryOver(neu, old int64, rec *copyDoc) (left bool, err error) 
 
 // takeStatus files the new scan as the old one was filed: ready, or waiting on
 // the same open question, unless a person answered that on the new one. Pages
-// of its own that could not be read come before both, until a person accepts them.
-// One that still waits for the rules, which no job
+// of its own that could not be read are asked about along with that question,
+// until a person accepts them. One that still waits for the rules, which no job
 // will put to it, asks for its collection.
 func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	was, err := e.paperState(old)
@@ -738,6 +739,12 @@ func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 		return err
 	}
 	if unread != nil {
+		if asks {
+			if unread.Doubts, err = to.asDoubts(); err != nil {
+				return err
+			}
+			unread.Doubt = unread.Doubts != ""
+		}
 		to = *unread
 	}
 	if err := e.setPaperState(neu, to); err != nil {
@@ -749,27 +756,70 @@ func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	return e.askForCollection(neu)
 }
 
-// unreadState is how a paper with pages left to read is filed, nil when it has
-// none or a person accepted it without them. Being ready does not tell: a paper
-// can be filed with nobody told of its pages. It is worded and marked as the
-// pipeline files such a paper.
-func (e *editor) unreadState(doc int64) (*paperState, error) {
+// asDoubts is what a paper in this state asks about its details, as stored
+// doubts: a missing date or sender becomes one too.
+func (s paperState) asDoubts() (string, error) {
+	missing := s.Step == "date" || s.Step == "sender"
+	if !missing && !s.Doubt {
+		return "", nil // the doubts it still holds are answered
+	}
+	doubts, err := s.doubts()
+	if err != nil {
+		return "", err
+	}
+	if missing && !slices.ContainsFunc(doubts, func(d classify.Doubt) bool { return d.Field == s.Step }) {
+		d := classify.Doubt{Field: s.Step}
+		if !ReasonOfAnother(s.Reason, s.Step, doubts) {
+			d.Why = s.Reason
+		}
+		doubts = slices.Insert(doubts, 0, d)
+	}
+	if len(doubts) == 0 {
+		return "", nil
+	}
+	return marshal(doubts).String, nil
+}
+
+func (s paperState) doubts() (out []classify.Doubt, err error) {
+	if s.Doubts != "" {
+		err = json.Unmarshal([]byte(s.Doubts), &out)
+	}
+	return out, err
+}
+
+// unread names the pages of a paper that are left to read, "" for none.
+func (e *editor) unread(doc int64) (string, error) {
 	var list string
-	var gaveUp, accepted bool
-	// Read again, or waiting on its reading, it is to be accepted anew.
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT d.missed_pages, d.ai_blocked = 2 OR COALESCE((SELECT j.payload ->> '$.gave_up' FROM jobs j
-		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0),
-		NOT (d.step = 'retry' AND d.doubt = 0) AND EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.field = 'confirmed' AND h.undone_at IS NULL
-			AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field IN ('reread', 'reclassify') AND r.id > h.id))
-		FROM documents d WHERE d.id = ?`, doc).
-		Scan(&list, &gaveUp, &accepted); err != nil || accepted {
-		return nil, err
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT missed_pages FROM documents WHERE id = ?", doc).Scan(&list); err != nil {
+		return "", err
 	}
 	var pages []int
 	if err := json.Unmarshal([]byte(list), &pages); err != nil || len(pages) == 0 {
+		return "", err
+	}
+	return unreadReason(pages), nil
+}
+
+// unreadState is how a paper with pages left to read is filed, nil when it has
+// none or a person accepted it when asked about those pages. Being ready does not
+// tell: a paper can be filed with nobody told of its pages. It is worded and
+// marked as the pipeline files such a paper.
+func (e *editor) unreadState(doc int64) (*paperState, error) {
+	reason, err := e.unread(doc)
+	if err != nil || reason == "" {
 		return nil, err
 	}
-	out := &paperState{Status: "needs_look", Step: "retry", Reason: unreadReason(pages)}
+	var gaveUp, accepted bool
+	// Read again, or asking about them now, it is to be accepted anew.
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT d.ai_blocked = 2 OR COALESCE((SELECT j.payload ->> '$.gave_up' FROM jobs j
+		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0),
+		d.reason <> ?1 AND EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.field = 'confirmed' AND h.undone_at IS NULL AND h.old ->> '$.reason' = ?1
+			AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field IN ('reread', 'reclassify') AND r.id > h.id))
+		FROM documents d WHERE d.id = ?2`, reason, doc).
+		Scan(&gaveUp, &accepted); err != nil || accepted {
+		return nil, err
+	}
+	out := &paperState{Status: "needs_look", Step: "retry", Reason: reason}
 	if gaveUp {
 		out.Blocked = 2 // saving the AI settings reads them again
 	}

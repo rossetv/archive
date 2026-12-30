@@ -272,6 +272,8 @@ func reply(w http.ResponseWriter, anthropic bool, mode string, raw []byte) {
 	a, ours := redoai.Answer(raw)
 	if ours {
 		answer = a
+	} else if look, ok := copyLook(pics, raw); ok {
+		answer = look
 	} else if check, ok := ruleAnswer(content); ok {
 		answer = check
 	} else if len(pics) > 0 {

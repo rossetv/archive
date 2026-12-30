@@ -82,6 +82,7 @@ type options struct {
 	board, desk     bool
 	household, few  bool
 	noPiles         bool
+	copies          bool
 	many            int
 	trash           int
 }
@@ -101,6 +102,7 @@ func main() {
 	flag.StringVar(&o.rules, "rules", "", "add numbered rules, two collection rules and an attribute, checked: change, merge or ask (how the clash about amounts is settled), same (two near-duplicates), three (three rules in one clash) or cantwork (a clash and a rule that can't work)")
 	flag.BoolVar(&o.board, "board", false, "make the household that Settings is looked at with, instead of the usual one: Alex, Sam, Robin and someone invited, collections, groups, instructions, emails and what Claude did")
 	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with eight papers that wait for an answer (two of several pages), three held emails and changes of the last few days")
+	flag.BoolVar(&o.copies, "copies", false, "like -desk, with papers that are each here twice and wait to be asked about, one of them already filed twice")
 	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
@@ -121,6 +123,7 @@ func main() {
 	if o.rules != "" && o.attributes != "" {
 		log.Fatal("-rules and -attributes do not go together")
 	}
+	o.desk = o.desk || o.copies
 	o.board = o.board || o.desk
 	if o.board && (o.empty || o.attributes != "" || o.rules != "" || o.madeHome()) {
 		log.Fatal("-board and -desk do not go with -empty, -attributes, -rules, -household, -few or -many")
@@ -215,6 +218,9 @@ func run(o options) {
 	fresh := users == 0 && !o.empty
 	if o.desk && !fresh { // a paper tried again after a restart
 		addDeskPapers()
+		if o.copies {
+			addCopyPapers()
+		}
 	}
 	switch {
 	case fresh && o.board:
@@ -295,6 +301,9 @@ func run(o options) {
 		lib.boardLife(ctx, ms, ctl, ids, cfg.AIOptions)
 		if o.desk {
 			lib.deskLife(ctx, ms, ctl, ids)
+		}
+		if o.copies {
+			lib.copyLife(ctx, ids)
 		}
 	}
 

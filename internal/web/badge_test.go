@@ -84,3 +84,19 @@ func TestArrivalsLeavesWhatIsBeingReadOutOfTheBadge(t *testing.T) {
 		t.Errorf("viewer: %d, want 0", got)
 	}
 }
+
+func TestAPaperThatWaitsForSomeoneElseIsNotInTheBadge(t *testing.T) {
+	e := newDocsEnv(t)
+	e.secondScan(t)
+	count := func(user int64) int {
+		return decodeInto[api.ArrivalsResponse](t, e.call(user, "GET", "/api/arrivals", nil)).ActivityCount
+	}
+	if got := count(e.Alex); got != 1 {
+		t.Errorf("who may answer: %d, want 1", got)
+	}
+	// Without Trash, Robin sees both scans and may not choose.
+	e.exec(t, `UPDATE groups SET perms = ? WHERE name = 'Robin group'`, int64(authz.View|authz.Edit))
+	if got := count(e.Robin); got != 0 {
+		t.Errorf("who may not: %d, want 0", got)
+	}
+}

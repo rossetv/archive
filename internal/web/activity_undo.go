@@ -164,8 +164,8 @@ func (d *Docs) takeBack(w http.ResponseWriter, r *http.Request, req api.UndoRequ
 			return err
 		}
 		goes, err := pick(ctx, set)
-		if err == nil && goes.line[0].run != nil {
-			// A reprocessing is taken back at an address of its own.
+		if err == nil && (goes.line[0].run != nil || goes.line[0].answer != nil) {
+			// A reprocessing and an answer of which scan to keep are each taken back at an address of their own.
 			err = store.ErrNotFound
 		}
 		if err != nil {

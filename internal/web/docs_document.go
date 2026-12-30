@@ -34,6 +34,7 @@ func (d *Docs) document(r *Registry) {
 	r.Handle("POST", "/api/documents/{id}/restore", authz.Restore, d.restoreOne)
 	r.Handle("DELETE", "/api/documents/{id}", authz.EmptyTrash, d.deleteForever)
 	r.Handle("POST", "/api/history/{hid}/undo", 0, d.undo)
+	r.Handle("POST", "/api/copies/{id}/answer", authz.Edit|authz.Trash, d.answerCopy)
 }
 
 func docsNotFound(w http.ResponseWriter) { Error(w, http.StatusNotFound, "not found") }

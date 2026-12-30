@@ -550,12 +550,13 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	e.kept = nil
 	var gaveDate, gaveSender, gaveCollection bool
 	var corrected []string // changed fields that can answer the AI's doubt
-	text := func(field string, in *string, cur string, max int, nonEmpty bool) error {
+	// Two notes joined by an answer can be over the limit: they may be corrected, not made longer.
+	text := func(field string, in *string, cur string, limit int, nonEmpty bool) error {
 		if in == nil {
 			return nil
 		}
 		v := strings.TrimSpace(*in)
-		if (nonEmpty && v == "") || utf8.RuneCountInString(v) > max {
+		if (nonEmpty && v == "") || utf8.RuneCountInString(v) > max(limit, utf8.RuneCountInString(cur)) {
 			return invalid("bad %s", field)
 		}
 		if v == cur {

@@ -688,6 +688,23 @@ func TestTheNotesOfTwoScansAreJoinedWithoutSayingOrLosingAnything(t *testing.T) 
 	}
 }
 
+func TestAJoinedNoteOverTheLimitCanBeCorrectedButNotMadeLonger(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	do(t, s, oldScan, api.PatchRequest{Note: str(strings.Repeat("a", 1500))})
+	do(t, s, newScan, api.PatchRequest{Note: str(strings.Repeat("b", 1500))})
+	answerCopy(t, s, 7, "new")
+	joined := get(t, s, answerer, newScan).Note
+	corrected := "c" + joined[1:]
+	do(t, s, newScan, api.PatchRequest{Note: str(corrected)})
+	if _, err := s.Edit(context.Background(), answerer, newScan, api.PatchRequest{Note: str(corrected + "d")}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("made longer: %v", err)
+	}
+	if got := get(t, s, answerer, newScan).Note; got != corrected {
+		t.Errorf("the note holds %d characters", len(got))
+	}
+}
+
 func TestAnAnswerSaysWhenWhatAPersonSetGoesWithTheDroppedScan(t *testing.T) {
 	t.Parallel()
 	title := api.PatchRequest{Title: str("Window guarantee")}

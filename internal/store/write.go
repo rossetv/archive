@@ -106,6 +106,7 @@ type docState struct {
 	status     string
 	step       string
 	awaiting   bool // not yet shared through its collection
+	held       bool // waiting for which scan to keep: nothing settles or confirms it
 	doubt      bool // waiting because the AI was unsure of its details
 	reason     string
 }
@@ -173,9 +174,9 @@ func (e *editor) load(id int64, which authz.Which) (*docState, error) {
 	d := &docState{id: id, ids: map[string]sql.NullInt64{}}
 	var s, t sql.NullInt64
 	var bits int64
-	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason
+	err := e.tx.QueryRowContext(e.ctx, `SELECT d.collection_id, d.title, d.doc_date, d.sender_id, d.type_id, d.note, d.set_by_person, d.status, d.step, d.awaiting_rules, d.doubt, d.reason, d.held
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).
-		Scan(&d.collection, &d.title, &d.date, &s, &t, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason)
+		Scan(&d.collection, &d.title, &d.date, &s, &t, &d.note, &bits, &d.status, &d.step, &d.awaiting, &d.doubt, &d.reason, &d.held)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -746,6 +747,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if !changed {
 		return false, nil
 	}
+	if d.held {
+		return true, e.finish(d)
+	}
 	// An edit settles a document waiting on a date, sender or collection only by supplying
 	// that field, and one the AI doubted by correcting what it could have got wrong,
 	// on this document alone: a bulk change says nothing about its other details.
@@ -885,7 +889,7 @@ func (s *Store) save(e *editor, id int64, r api.PatchRequest) error {
 	switch {
 	case err != nil:
 		return err
-	case d.status != "needs_look" || d.awaiting || d.reason == ReasonProviderDown:
+	case d.status != "needs_look" || d.held || d.awaiting || d.reason == ReasonProviderDown:
 		return nil
 	case d.step == "date" && !d.date.Valid:
 		if r.Date != nil && *r.Date == "" {

@@ -276,6 +276,31 @@ func TestAHeldPaperIsNotConfirmed(t *testing.T) {
 	}
 }
 
+func TestAnEditOfAHeldPaperIsSavedAndSettlesNothing(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		step string
+		edit api.PatchRequest
+	}{
+		"confirmed without a date": {"date", api.PatchRequest{Note: str("seen"), Date: str(""), Confirm: true}},
+		"given the date":           {"date", api.PatchRequest{Note: str("seen"), Date: str("2026-02-03")}},
+		"given the sender":         {"sender", api.PatchRequest{Note: str("seen"), Sender: &api.SetRef{Name: "Acme Water"}}},
+	} {
+		s := copyStore(t)
+		run(t, s, "UPDATE documents SET step = ? WHERE id = 30", c.step)
+		do(t, s, newScan, c.edit)
+		if got, want := flags(t, s, newScan), "1|needs_look|"+c.step+"|0"; got != want {
+			t.Errorf("%s: %s", name, got)
+		}
+		if n := one[int](t, s, "SELECT COUNT(*) FROM documents WHERE id = 30 AND note = 'seen'"); n != 1 {
+			t.Errorf("%s: the edit is not saved", name)
+		}
+		if n := one[int](t, s, "SELECT COUNT(*) FROM history WHERE document_id = 30 AND field IN ('settled', 'confirmed')"); n != 0 {
+			t.Errorf("%s: %d answers recorded", name, n)
+		}
+	}
+}
+
 // oneSidedOn moves the old scan where oneSided cannot see it.
 func oneSidedOn(t *testing.T, s *Store) authz.Principal {
 	t.Helper()

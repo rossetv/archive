@@ -57,11 +57,12 @@ ALTER TABLE ai_use_new RENAME TO ai_use;
 -- The entry is of a person whose account is gone. With no user on it, it would read as Archive's own.
 ALTER TABLE history ADD COLUMN user_gone INTEGER NOT NULL DEFAULT 0 CHECK (user_gone IN (0, 1));
 -- Of the accounts gone by now nothing was kept, so an entry that may be a person's counts as one: taken for
--- Archive's, it would say that a paper was filed, and an answer could then open another to its readers. The
--- mark of a detail set by hand tells, but goes with an undo. Many papers changed at once are a person's
--- doing, unless a reprocessing did it.
+-- Archive's, it would say that a paper was filed, and an answer could then open another to its readers. An
+-- undo takes away the mark of a detail set by hand, so any undone entry counts. A batch counts only where a
+-- change to an attribute or its values recorded it: any other may be of a reprocessing deleted since.
 UPDATE history SET user_gone = 1 WHERE user_id IS NULL AND via_claude = 0 AND (
-    undone_at IS NOT NULL OR field IN ('trash', 'restored') OR batch NOT IN (SELECT batch FROM reprocess_runs)
+    undone_at IS NOT NULL OR field IN ('trash', 'restored', 'split')
+    OR batch IN (SELECT batch FROM attribute_changes UNION ALL SELECT batch FROM value_changes)
     OR EXISTS (SELECT 1 FROM documents d WHERE d.id = history.document_id AND d.set_by_person & CASE history.field
         WHEN 'title' THEN 1 WHEN 'date' THEN 2 WHEN 'sender' THEN 4 WHEN 'type' THEN 8
         WHEN 'tags' THEN 16 WHEN 'person' THEN 32 WHEN 'note' THEN 64 WHEN 'collection' THEN 128 ELSE 0 END <> 0)

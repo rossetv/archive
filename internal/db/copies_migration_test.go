@@ -73,15 +73,32 @@ func TestTheUpgradeForCopiesTakesNoEntryThatMayBeADeletedPersonsForArchives(t *t
 		`INSERT INTO attributes (id, key, name, kind, position, made_at, deleted_at, cleared_at) VALUES (20, 'a20', 'Policy', 'text', 20, 5, NULL, NULL),
 			(21, 'a21', 'Meter', 'text', 21, 5, NULL, NULL), (22, 'a22', 'Club', 'text', 22, 5, 6, 7)`,
 		`INSERT INTO document_by_hand VALUES (1, 20)`,
-		`INSERT INTO reprocess_runs (batch, way, attribute_id, rules, name, scope, provider, model, rate, state, started_at, estimate, tokens, priced, first_estimate, first_tokens)
-			VALUES ('run', 'redo', NULL, '[]', '', '{}', 'p', 'm', 'full', 'ended', 1, 0, 0, 0, 0, 0)`,
 		`INSERT INTO history (id, document_id, at, user_id, via_claude, field, batch, undone_at) VALUES
-			(1, 1, 1, NULL, 0, 'date', NULL, NULL), (2, 1, 1, NULL, 0, 'a21', NULL, NULL), (3, 1, 1, NULL, 0, 'sender', 'run', NULL),
+			(1, 1, 1, NULL, 0, 'date', NULL, NULL), (2, 1, 1, NULL, 0, 'a21', NULL, NULL),
 			(4, 1, 1, 1, 0, 'title', NULL, NULL), (5, 1, 1, NULL, 1, 'title', NULL, NULL),
 			(11, 1, 1, NULL, 0, 'title', NULL, NULL), (12, 1, 1, NULL, 0, 'tags', NULL, NULL), (13, 1, 1, NULL, 0, 'a20', NULL, NULL),
-			(14, 1, 1, NULL, 0, 'a22', NULL, NULL), (15, 1, 1, NULL, 0, 'type', NULL, 2), (16, 1, 1, NULL, 0, 'split', 'other', NULL),
+			(14, 1, 1, NULL, 0, 'a22', NULL, NULL), (15, 1, 1, NULL, 0, 'type', NULL, 2), (16, 1, 1, NULL, 0, 'split', 'b', NULL),
 			(17, 1, 1, NULL, 0, 'restored', NULL, NULL)`)
 	if got := one[string](t, d, `SELECT group_concat(id, ',' ORDER BY id) FROM history WHERE user_gone = 1`); got != "11,12,13,14,15,16,17" {
 		t.Errorf("counted as a deleted person's: %s", got)
+	}
+}
+
+func TestTheUpgradeForCopiesTellsABatchOfAPersonsFromAReprocessings(t *testing.T) {
+	const run = `INSERT INTO reprocess_runs (batch, way, attribute_id, rules, name, scope, provider, model, rate, state, started_at, estimate, tokens, priced, first_estimate, first_tokens)
+			VALUES ('run', 'redo', NULL, '[]', '', '{}', 'p', 'm', 'full', 'ended', 1, 0, 0, 0, 0, 0)`
+	for name, c := range map[string]struct{ add, batch, want string }{
+		"no batch, and no run in the table": {`SELECT 1`, `NULL`, "0"},
+		"a run since pruned":                {run, `'pruned'`, "0"},
+		"a run still there":                 {run, `'run'`, "0"},
+		"a person's merge of attributes": {`INSERT INTO attribute_changes (batch, at, via_claude, action, attribute_id, into_id, name, into_name, documents)
+			SELECT 'merge', 1, 0, 'merge', a.id, b.id, a.name, b.name, 1 FROM attributes a, attributes b WHERE a.key = 'type' AND b.key = 'sender'`, `'merge'`, "1"},
+		"a person's merge of senders": {`INSERT INTO value_changes (batch, at, via_claude, kind, action, old_id, old_name, new_id, new_name, documents)
+			VALUES ('merge', 1, 0, 'sender', 'merge', 1, 'Acme', 2, 'Acme Energy', 1)`, `'merge'`, "1"},
+	} {
+		d := upgradedForCopies(t, c.add, `INSERT INTO history (document_id, at, field, batch) VALUES (1, 1, 'sender', `+c.batch+`)`)
+		if got := one[string](t, d, `SELECT user_gone FROM history`); got != c.want {
+			t.Errorf("%s: %s, want %s", name, got, c.want)
+		}
 	}
 }

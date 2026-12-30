@@ -467,7 +467,7 @@ func TestPapersFromBeforeAreAskedAboutOnce(t *testing.T) {
 	<-done
 
 	w.want("filed paper", w.shown(2), "0|ready|")
-	w.want("still due", w.get(`SELECT COUNT(*) FROM copy_check_due`), "0")
+	w.want("still due", w.get(`SELECT group_concat(document_id) FROM copy_check_due`), "4")
 	w.want("printed", w.get(`SELECT group_concat(document_id ORDER BY document_id) FROM copy_prints`), "1,2,3")
 	w.paid(1)
 
@@ -673,4 +673,20 @@ func TestANumberThatCannotBeToldIsStillAskedAbout(t *testing.T) {
 	}
 	w.want("pairs", w.pairs(), "1-2:2 open")
 	w.want("suggestion", w.get(`SELECT json_extract(look, '$.numbers') || ' ' || json_extract(look, '$.suggest') FROM copy_pairs`), "real both")
+}
+
+func TestAPaperNeverFiledBeforeIsCheckedAtALaterStartOnceItIs(t *testing.T) {
+	t.Parallel()
+	w := open(t)
+	w.filed(1, guarantee)
+	w.paper(2, "needs_look", guarantee)
+	w.exec(`INSERT INTO copy_check_due (document_id) VALUES (2)`)
+	w.s.Upgrade(context.Background())
+	w.want("pairs", w.pairs(), "")
+
+	// Filed by hand, with no job that would have met the check.
+	w.exec(`UPDATE documents SET status = 'ready' WHERE id = 2`)
+	w.s.Upgrade(context.Background())
+	w.want("pairs", w.pairs(), "1-2:2 finding")
+	w.want("still due", w.get(`SELECT COUNT(*) FROM copy_check_due`), "0")
 }

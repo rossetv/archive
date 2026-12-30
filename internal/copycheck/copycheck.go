@@ -373,23 +373,25 @@ func (s *Service) checkOne(ctx context.Context, doc int64) error {
 // check is Upgrade's work on one paper.
 func (s *Service) check(ctx context.Context, tx *sql.Tx, c *comparison) error {
 	doc := c.doc
-	if _, err := tx.ExecContext(ctx, `DELETE FROM copy_check_due WHERE document_id = ?`, doc); err != nil {
-		return err
-	}
 	var printed, trashed bool
 	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM copy_prints WHERE document_id = d.id), trashed_at IS NOT NULL
 		FROM documents d WHERE id = ?`, doc).Scan(&printed, &trashed)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && printed {
-		return nil
-	}
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if !trashed {
-		// One that was never filed meets the check when it is.
+	gone := err != nil
+	if !gone && !printed && !trashed {
+		// One that was never filed stays due: it meets the check when it arrives,
+		// or, filed by hand, at a later start.
 		if filed, err := copies.Filed(ctx, tx, doc); err != nil || !filed {
 			return err
 		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM copy_check_due WHERE document_id = ?`, doc); err != nil {
+		return err
+	}
+	if gone || printed {
+		return nil
 	}
 	if !trashed {
 		found, err := c.matches(ctx, tx)

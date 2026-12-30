@@ -50,6 +50,21 @@ test.describe('answering', () => {
     });
   }
 
+  test('on a phone the message after an answer lies over neither the switch nor the answers', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'a laptop shows both scans, and no switch');
+    await page.goto('/#/activity');
+    await open(page, 'window');
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(toast(page)).toContainText('New scan kept');
+    await asks(page);
+    // Pointed at, the message stays while the rest is tried.
+    await page.locator('.toast').hover();
+    const under = page.getByRole('group', { name: 'Which scan is on show' }).getByRole('button').or(answers(page));
+    await expect(under).toHaveCount(5);
+    // Each takes a tap as it lies there: nothing is over its middle.
+    for (const one of await under.all()) await one.click({ trial: true, timeout: 2000 });
+  });
+
   test('an answered paper looked back at says what was done, and undoes it', async ({ page }) => {
     await page.goto('/#/activity');
     await open(page, 'window');

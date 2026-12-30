@@ -97,6 +97,11 @@
   .dk-grown.of-two .rv-now { display: none; }
   .dk-grown.of-two.told .rv-now { display: block; }
 }
+/* The message stands under the switch, not over it: a tap meant to compare must not reach its Undo. On its side a
+   phone has the switch at the very top, which the message is clear of where it is. */
+@media (width < 900px) and (orientation: portrait), (width < 900px) and (height >= 500px) {
+  html:has(#page .dk[data-open] .dk-grown.of-two):not(:has(.overlay)) .toasts { top: calc(var(--safe-top) + 148px); }
+}
 /* A short phone held upright: the scan keeps a height at which a page can be made out, and the question scrolls under
    it, with the answers held in sight and the warning above the reason. */
 @media (width < 900px) and (height < 760px) and (orientation: portrait) {

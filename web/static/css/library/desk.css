@@ -201,7 +201,8 @@
   .l-desk-left > .art-tray + .l-desk-lab { margin-top: 26px; }
   .l-desk-hold { width: 100%; height: 300px; }
   .l-desk .l-desk-asked, .l-desk-back { left: 12px; width: 206px; }
-  .l-desk-ask-cap { top: 262px; left: 16px; width: 320px; }
+  .l-desk-ask-cap { top: 262px; left: 16px; width: min(320px, 100% - 32px); }
+  .l-desk-ask-cap i { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .l-desk-group .l-desk-ask-cap { top: 262px; }
   /* A question of any height: the paper's title stands below the note, and the front of the tray goes down to it. */
   .l-desk-tray:has(> .l-desk-note:not([hidden], .l-desk-done)) { padding-bottom: 72px; box-sizing: border-box; }

@@ -431,3 +431,16 @@ test('a note half typed when the document turns out to be gone is said back and 
   await frames(page);
   expect(sent).toBe(0);
 });
+
+test('with names that cannot be looked up, a second Enter in the details adds the one typed', async ({ page, standin, samples, expectError }) => {
+  await open(page, samples.certificate, WIDE);
+  await page.route('**/api/values/**', (route) => route.abort());
+  for (let n = 0; n < 8; n++) expectError(0, `${standin.url}/api/values/`);
+  await side(page).getByRole('button', { name: 'Add person' }).click();
+  const box = side(page).getByRole('combobox', { name: 'Find or add a person' });
+  await box.fill('Robin Example');
+  await box.press('Enter');
+  await expect(page.getByRole('option', { name: 'Add “Robin Example”' })).toHaveAttribute('aria-selected', 'true');
+  await box.press('Enter');
+  await expect.poll(async () => JSON.stringify(await read(page, samples.certificate))).toContain('Robin Example');
+});

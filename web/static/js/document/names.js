@@ -31,8 +31,8 @@ export async function lookUp(api, kind, typed, { ids, of } = {}) {
 // Returns the list; enter(), which takes at once only what was typed, or the adding of it where that is all there is,
 // and else points at the nearest and waits to be told; settle(), which only says whether it would be taken;
 // lit(), the row pointed at; known(typed), the ref of what was typed where the list already tells; and
-// unanswered(), whether the list was made without an answer.
-export function offers(input, listId, { look, take }) {
+// unanswered(), whether the list was made without an answer. With retry, Enter then looks up again and adds nothing.
+export function offers(input, listId, { look, take, retry = false }) {
   let latest = 0;
   let timer;
   let drawn = null; // the text the rows stand for
@@ -106,8 +106,7 @@ export function offers(input, listId, { look, take }) {
     return false;
   }
   async function enter() {
-    // What the failed try offers is no answer to it.
-    if (lit() && !unanswered) lit().click();
+    if (lit() && !(retry && unanswered)) lit().click();
     else if (await settle()) take(drawn, word);
   }
 

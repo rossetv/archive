@@ -421,7 +421,7 @@ function typedAnswer(field) {
     giveName(field, value);
   };
   // An account is answered by one of its IDs, not by its name.
-  const names = isListed(field) ? offers(input, `answers-${field}`, { look: (typed) => look(mine, field, typed), take: given }) : null;
+  const names = isListed(field) ? offers(input, `answers-${field}`, { look: (typed) => look(mine, field, typed), take: given, retry: true }) : null;
   Object.assign(input, { enter: names?.enter, settle: names?.settle, lit: names?.lit, unanswered: names?.unanswered });
   const file = (e) => {
     if (early(e)) return;

@@ -283,13 +283,13 @@ func Left(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 
 // Back is called when the paper was taken out of the Trash by hand. An answer
 // that had dropped it counts as keeping both, and a question that went when it
-// left is asked again.
+// left is asked again, unless it went because the two were told apart.
 func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET answer = 'both', undo = NULL
 		WHERE state = 'answered' AND (answer = 'new' AND old_id = ?1 OR answer = 'old' AND new_id = ?1)`, doc); err != nil {
 		return err
 	}
-	gone, err := column(ctx, tx, `SELECT id FROM copy_pairs WHERE state = 'gone' AND (old_id = ?1 OR new_id = ?1)`, doc)
+	gone, err := column(ctx, tx, `SELECT id FROM copy_pairs WHERE state = 'gone' AND look ->> '$.apart' IS NOT 1 AND (old_id = ?1 OR new_id = ?1)`, doc)
 	if err != nil {
 		return err
 	}

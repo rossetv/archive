@@ -3,6 +3,7 @@ package copies
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -358,6 +359,21 @@ func TestADroppedScanTakenBackByHandKeepsBothAndOtherQuestionsReturn(t *testing.
 	a.write(func(tx *sql.Tx) error { return Back(context.Background(), tx, 1, now) })
 	if got := a.get(`SELECT answer FROM copy_pairs WHERE id = 1`); got != "old" {
 		t.Errorf("the answer became %s", got)
+	}
+}
+
+func TestTwoPapersToldApartAreNotAskedAboutWhenOneLeavesTheTrash(t *testing.T) {
+	a := open(t)
+	a.paper(1, 1, alex)
+	a.paper(2, 1, alex)
+	a.pair(1, 1, 2, 2, "gone")
+	a.exec(`UPDATE copy_pairs SET look = '{"judged":true,"other":true,"apart":true}'`)
+	a.write(func(tx *sql.Tx) error {
+		ctx := context.Background()
+		return errors.Join(Left(ctx, tx, 1, now), Back(ctx, tx, 1, now))
+	})
+	if got := a.states(); got != "1 gone" {
+		t.Errorf("pairs %s", got)
 	}
 }
 

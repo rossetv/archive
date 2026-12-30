@@ -340,11 +340,15 @@ export async function file(id, picks, seen, lost, filed) {
 }
 
 // Newest first, so that each entry is still the latest of its field when it is undone. after: only those newer than it.
+// Answers the scan that stays in the other one's collection, where the server says so of an answer about two.
 export async function takeBack(entries, after = 0) {
+  let stayed;
   for (const id of entries.filter((entry) => entry > after).sort((a, b) => b - a)) {
-    await api.post(`/api/history/${id}/undo`);
+    const doc = await api.post(`/api/history/${id}/undo`);
+    if (doc?.stayed) stayed = doc;
     entries.splice(entries.indexOf(id), 1);
   }
+  return stayed;
 }
 
 const undoneIn = (doc) => new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));

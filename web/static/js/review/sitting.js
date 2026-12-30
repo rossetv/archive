@@ -1280,8 +1280,7 @@ async function takeAll(step, ctx) {
   for (;;) {
     try {
       if (step.order) await takeOrder(step, step.docs[0].id);
-      await takeBack(step.undo);
-      return {};
+      return { stayed: await takeBack(step.undo) };
     } catch (e) {
       step.partly ||= step.undo.length < had;
       const refused = e.status >= 400 && e.status < 500;
@@ -1352,9 +1351,9 @@ async function undo(step, ctx, refuse) {
   const mine = R;
   const seq = mine?.seq;
   const total = step.undo.length;
-  let doc, field, refused;
+  let doc, field, refused, stayed;
   try {
-    ({ doc, field, refused } = await takeAll(step, ctx));
+    ({ doc, field, refused, stayed } = await takeAll(step, ctx));
   } catch (e) {
     if (e.unanswered && R?.steps.includes(step)) {
       // As it was filed, which is what the person knows it by.
@@ -1368,7 +1367,10 @@ async function undo(step, ctx, refuse) {
   }
   if (doc && doc.status !== 'needs') return showLatest(step, ctx, doc, field, refused, refuse);
   const others = othersBack(step.along, !refused);
-  const tell = () => ctx.toast(refused ? `${refused} ${others}`.trim() : others ? `Undone. ${others}` : 'Undone', { kind: refused && 'bad' });
+  // By its title, as this is not its page. Not why: that may tell what the other scan held.
+  const kept = stayed ? `“${stayed.title || stayed.file}” stays in ${stayed.collection.name}.` : '';
+  const also = [kept, others].filter(Boolean).join(' ');
+  const tell = () => ctx.toast(refused ? `${refused} ${others}`.trim() : also ? `Undone. ${also}` : 'Undone', { kind: refused && 'bad' });
   if (R?.steps.includes(step)) stow();
   // The question about two scans says in a message too that it is taken back.
   const scans = Boolean(step.copy);

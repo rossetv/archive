@@ -956,6 +956,20 @@ test('the desk is read anew only once the paper counts as filed here', async ({ 
   expect(got).toEqual(['filed']);
 });
 
+test('an Undo that leaves the kept scan in the other’s collection says where it stays', async ({ page }) => {
+  const said = await page.evaluate(async () => {
+    await w.askedTwice();
+    w.answer = () => {
+      w.answer = null;
+      return new Response(JSON.stringify({ title: 'Paper 2', file: '2.pdf', collection: { id: 2, name: 'Work' }, stayed: true }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    };
+    w.s.back(w.late());
+    await w.until(() => w.toasts.some((t) => t.text.startsWith('Undone')));
+    return w.toasts.at(-1).text;
+  });
+  expect(said).toBe('Undone. “Paper 2” stays in Work.');
+});
+
 test('once an Undo is refused, the later look for the one that was lost says nothing', async ({ page }) => {
   const said = await page.evaluate(async () => {
     [1, 2].forEach((id) => w.paper(id));

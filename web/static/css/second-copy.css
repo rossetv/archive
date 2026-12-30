@@ -84,7 +84,7 @@
   .dk-grown .rv-pair { display: block; inset: 74px 0 0; }
   .dk-grown .rv-copy { position: absolute; inset: 0; visibility: hidden; }
   .dk-grown .rv-copy.on { visibility: visible; }
-  .dk-grown .rv-copy > figcaption, .dk-grown .rv-zoom { display: none; }
+  .dk-grown .rv-copy > figcaption { display: none; }
   .dk-grown .rv-view { height: 100%; aspect-ratio: auto; border-radius: 0; box-shadow: none; touch-action: none; }
   .dk-grown .rv-view::after { display: none; }
   .dk-grown .rv-view > .rv-page { border-radius: var(--radius-page); box-shadow: var(--elevation-page); }
@@ -98,6 +98,8 @@
   .dk-grown.of-two .rv-now { display: none; }
   .dk-grown.of-two.told .rv-now { display: block; }
 }
+/* A finger taps to look closer. A mouse or a keyboard alone, in a narrow window or a zoomed one, keeps the pill. */
+@media (width < 900px) and (pointer: coarse) { .dk-grown .rv-zoom { display: none; } }
 /* The message stands under the switch, not over it: a tap meant to compare must not reach its Undo. On its side a
    phone has the switch at the very top, which the message is clear of where it is. */
 @media (width < 900px) and (orientation: portrait), (width < 900px) and (height >= 500px) {

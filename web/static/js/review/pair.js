@@ -218,7 +218,8 @@ export function pairView(question) {
   function place() {
     const grown = el.closest('.dk-grown') !== null;
     const room = grown && phone() ? 16 : 0;
-    const foot = room && pages > 1 ? 68 : room;
+    // A pill stands under the page.
+    const foot = room && [...over.children].some((pill) => pill.getClientRects().length) ? 68 : room;
     for (const side of SIDES) {
       const box = views[side];
       const sheet = sheets[side];

@@ -235,6 +235,15 @@ test('both pages start at the same height, however long their captions', async (
   await expect.poll(heights).toBe(1);
 });
 
+test('in a narrow window a keyboard can still look closer', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'a finger taps');
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.goto('/#/activity');
+  await open(page, 'window');
+  await button(page, 'Larger').press('Enter');
+  await expect(pair(page)).toHaveClass(/closer/);
+});
+
 test('several pages turn together, and the scan that has no more says so', async ({ page }) => {
   await page.goto('/#/activity');
   await open(page, 'lessons');
@@ -402,10 +411,11 @@ test('a button of the pair that goes off under the keyboard leaves Enter answeri
   await button(page, 'Next page').focus();
   for (let n = 0; n < 3; n++) await page.keyboard.press('Enter');
   await expect(page.locator('.rv-turn span')).toHaveText('Page 2 of 3');
-  // A window made narrow puts the zoom buttons away, one of them from under the keyboard.
+  // A window made wide puts the switch away, from under the keyboard.
   if (!isMobile) {
-    await button(page, 'Smaller').focus();
     await page.setViewportSize({ width: 800, height: 800 });
+    await page.getByRole('button', { name: /^Old scan/ }).focus();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await expect(bar(page).locator('.dk-q').locator('..')).toBeFocused();
     await page.keyboard.press('Enter');
   }

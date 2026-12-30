@@ -167,6 +167,8 @@ test.describe('in a tab whose session has ended', () => {
       expectError(0, '/api/me');
       expectError(401, '/api/me');
       await page.goto(url);
+      // Only the part after the # has changed, so the page before is still up for a moment, with buttons of the same names.
+      await expect(page.getByRole('heading', { name: 'Get back in' })).toBeVisible();
       const claims = [];
       page.on('request', (r) => { if (r.method() === 'POST' && new URL(r.url()).pathname === claim) claims.push(r); });
       await page.route('**/api/me', (route) => route.abort(), { times: 1 });

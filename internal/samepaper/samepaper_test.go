@@ -392,3 +392,19 @@ func TestTheNumbersOfAVeryLongStatementAreMatchedQuickly(t *testing.T) {
 		t.Fatalf("matching took %v", d)
 	}
 }
+
+func TestAFigureReadAsALetterIsStillThatFigure(t *testing.T) {
+	a := edit(t, letter, "number 40517", "number 325001")
+	for _, read := range []string{"32500l", "325OO1", "3250OI", "32S0O1"} {
+		b := edit(t, letter, "number 40517", "number "+read)
+		if ok, digits := Same([]string{a}, []string{b}); !ok || len(digits) != 0 {
+			t.Errorf("%s: same %v, digits %v", read, ok, digits)
+		}
+	}
+	// A reference or a name is no number with a letter in it.
+	for _, word := range []string{"SO-1503", "1503-SO", "O2", "B-1O0"} {
+		if got := figuresRead(word); got != word {
+			t.Errorf("%s read as %s", word, got)
+		}
+	}
+}

@@ -323,7 +323,7 @@ func onlyDigitApart(a, b string) int {
 func read(pages []string) reading {
 	r := reading{runs: map[uint64]bool{}}
 	for i, page := range pages {
-		text := db.Fold(page)
+		text := db.Fold(figuresRead(page))
 		on := strings.FieldsFunc(text, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
 		numbers := figuresIn(text, on, i+1)
 		r.digits = r.digits || len(numbers) > 0
@@ -340,6 +340,37 @@ func read(pages []string) reading {
 		r.runs[h.Sum64()] = true
 	}
 	return r
+}
+
+var (
+	token = regexp.MustCompile(`[\p{L}\p{N}]+(?:[.,'’/-][\p{L}\p{N}]+)*`)
+	// Digits, and the letters a text layer reads for 0, 1 and 5, an S only
+	// after one of the others.
+	lookalikes = regexp.MustCompile(`^(?:[0-9OolI]S*|[.,'’/-])+$`)
+	asDigits   = strings.NewReplacer("O", "0", "o", "0", "l", "1", "I", "1", "S", "5")
+)
+
+// figuresRead puts back the digits of a number that has letters read for some,
+// where most of it is digits.
+func figuresRead(text string) string {
+	return token.ReplaceAllStringFunc(text, func(t string) string {
+		if !lookalikes.MatchString(t) {
+			return t
+		}
+		digits, letters := 0, 0
+		for _, c := range t {
+			switch {
+			case unicode.IsDigit(c):
+				digits++
+			case unicode.IsLetter(c):
+				letters++
+			}
+		}
+		if digits <= letters {
+			return t
+		}
+		return asDigits.Replace(t)
+	})
 }
 
 var figure = regexp.MustCompile(`[0-9]+(?:[.,'’/-][0-9]+)*`)

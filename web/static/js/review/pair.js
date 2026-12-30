@@ -90,23 +90,28 @@ const isoDay = (t) => `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDa
 // The words for each side: long beside its page, phone on the switch, tag and short on the desk's papers.
 function whens(question) {
   const out = {};
+  const today = isoDay(new Date());
+  // "Here since" today's date says little of two that both came today, so those read as they came in.
+  const both = SIDES.every((side) => isoDay(new Date(question[side].added_at)) === today);
   for (const side of SIDES) {
     const { added_at: at, filed } = question[side];
     const t = new Date(at);
     const [d, month, year] = longDate(isoDay(t)).split(' ');
     const brief = `${d} ${month.slice(0, 3)} ${year}`;
     const name = side === 'new' ? 'New' : 'Old';
-    if (filed) {
+    if (filed && !both) {
       out[side] = { long: `Here since ${d} ${month} ${year}`, phone: `Here since ${brief}`, tag: `${name}, since ${brief}`, short: `${name}, ${month.slice(0, 3)} ${year}` };
       continue;
     }
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     const thisYear = t.getFullYear() === new Date().getFullYear();
-    const day = isoDay(t) === isoDay(new Date()) ? 'today' : isoDay(t) === isoDay(yesterday) ? 'yesterday' : '';
+    // A filed old scan of today came before the new one.
+    const day = isoDay(t) === today ? (filed && side === 'old' ? 'earlier today' : 'today') : isoDay(t) === isoDay(yesterday) ? 'yesterday' : '';
     const long = `Came in ${day || `${d} ${month}${thisYear ? '' : ` ${year}`}`}`;
     const short = `${name}, came in ${day || `${d} ${month.slice(0, 3)}${thisYear ? '' : ` ${year}`}`}`;
-    out[side] = { long, phone: day ? long : `Came in ${thisYear ? `${d} ${month.slice(0, 3)}` : brief}`, tag: short, short };
+    // Under the button that sits on the desk's papers there is no room for "came in earlier today".
+    out[side] = { long, phone: day ? long : `Came in ${thisYear ? `${d} ${month.slice(0, 3)}` : brief}`, tag: short, short: day === 'earlier today' ? `${name}, ${day}` : short };
   }
   if (out.new.long === out.old.long) {
     for (const side of SIDES) {

@@ -66,9 +66,9 @@ test.describe('answering', () => {
     await page.goto('/#/activity');
     await open(page, 'window');
     await button(bar(page), 'Keep the old scan').click();
-    await expect(toast(page)).toContainText(/until \d+ \w+\. What was typed on it went with it\./);
+    await expect(toast(page)).toContainText(/until \d+ \w+\. What was typed or chosen on it went with it\./);
     await page.locator('.rv-pip', { has: page.locator('.tick') }).click();
-    await expect(bar(page)).toContainText('What was typed on it went with it.');
+    await expect(bar(page)).toContainText('What was typed or chosen on it went with it.');
   });
 
   test('an answer whose reply is lost is found to have arrived', async ({ page, expectError }) => {

@@ -18,7 +18,7 @@ export const outcome = (answer, day) => (answer === 'both'
   : `The ${other(answer)} one is in the Trash until ${day}`);
 
 // Said where what somebody typed on the dropped scan could not go over to the kept one.
-export const WENT = 'What was typed on it went with it.';
+export const WENT = 'What was typed or chosen on it went with it.';
 
 /* ---------- the question's words ---------- */
 

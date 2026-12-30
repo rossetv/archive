@@ -641,19 +641,22 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     const { ids: [first], line } = await half(page, standin, expectError, { in_trash: true });
     await line.back();
     await expect(bar(page)).toContainText('already sorted out');
+    await expect(bar(page)).toContainText('Your answer was saved.');
     await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
     await expect(toast(page)).not.toContainText('Filed', SOON);
   });
 
   test('and is in the Trash on coming back to it, is not said to be filed', async ({ page, standin, expectError }) => {
     const { ids: [, second], line } = await half(page, standin, expectError, { in_trash: true });
-    line.down = false;
     await ready(page);
     await button(bar(page), 'Skip').click();
     await expect(page).toHaveURL(new RegExp(`#/review/${second}$`));
+    // Back only now, or the paper is found in the Trash before it is left.
+    line.down = false;
     await ready(page);
     await page.keyboard.press('ArrowLeft');
     await expect(bar(page)).toContainText('already sorted out');
+    await expect(bar(page)).toContainText('Your answer was saved.');
     await expect(toast(page)).not.toContainText('Filed', SOON);
   });
 });

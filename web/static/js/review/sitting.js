@@ -210,7 +210,7 @@ const typedOn = (step) => Object.fromEntries([...step.typed].map((f) => [f, step
 
 // kept holds typed answers that were not saved, which their fields open with again.
 function fresh(step, kept = {}) {
-  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, rerun: null, told: 0 });
+  Object.assign(step, { at: 0, picks: {}, seen: {}, kept, typed: new Set(Object.keys(kept)), lost: null, saved: false, rerun: null, told: 0 });
 }
 
 // Settles a step, or takes that back with null. When is kept, so that an older list does not undo it.
@@ -474,10 +474,8 @@ async function recognised(step, stillHere) {
   const left = await listAfter(filedAlong(doc, step.lost.batch, []), R);
   if (!stillHere() || step.done) return true;
   if (holding(sent)) { notSent(step, sent); return true; }
-  // Trashed, or no longer theirs, with more still to ask: there is no question to show.
   if (doc.status === 'needs') {
-    step.lost = null;
-    passOver(step);
+    passSaved(step, left);
     return true;
   }
   const title = nameOf(step);
@@ -548,6 +546,14 @@ function passOver(step, gone, lost) {
   else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   return next ? visit(next, 'next') : finish('next');
+}
+
+// A lost answer reached the server, with more still to ask of a paper that is trashed by now or no longer theirs: there
+// is no question to show, and nobody is moved on. left is what still waits, where the answer filed others along.
+function passSaved(step, left) {
+  Object.assign(step, { lost: null, saved: true });
+  passOver(step);
+  if (left) feed(left);
 }
 
 // Takes steps out of the sitting; the one on show may be among them only where another is turned to at once.
@@ -1208,10 +1214,8 @@ function settleLater(step) {
       notSent(step, sent);
       return;
     }
-    // Trashed, or no longer theirs, with more still to ask: there is no question to show, and nobody is moved on.
     if (doc.status === 'needs' && settled(doc)) {
-      step.lost = null;
-      passOver(step);
+      passSaved(step, left);
       return;
     }
     const title = nameOf(step);

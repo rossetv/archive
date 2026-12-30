@@ -129,8 +129,9 @@ function settledParts(args) {
   const next = primary('Next', on.skip);
   const { id } = step.docs[0];
   if (step.done === 'gone') {
+    const yours = step.saved ? 'Your answer was saved.' : 'Your answer was not needed.';
     return { title: nameOf(step.docs[0]), label: 'Settled', ask: by ? `${by.who} settled this one` : 'This one is already sorted out',
-      why: by?.how ? `${by.how}. Your answer was not needed.` : 'Your answer was not needed.',
+      why: by?.how ? `${by.how}. ${yours}` : yours,
       answers: [next, !step.group && !step.key && link('Open the document', '#/doc/' + id)] };
   }
   const title = step.group || step.key ? plural(step.docs.length, 'paper') : nameOf(data?.doc ?? step.docs[0]);

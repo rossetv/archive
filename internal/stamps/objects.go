@@ -36,6 +36,8 @@ type objects struct {
 	metadata value
 	unpacked int64
 	items    int64 // in the object streams, those no longer in use too
+	missing  bool  // something refers to an object that is not there
+	unread   bool  // an object stream holds more than was read
 }
 
 // readObjects reads every live object and adds the spans in them.
@@ -81,6 +83,7 @@ func (f *file) readObjects(x *xref) error {
 		hidden = append(hidden, num)
 	}
 	areas := x.areas
+	read := len(x.streams) // objects that stand in the file itself
 	for num, e := range x.entries {
 		if e.kind != inUse {
 			continue
@@ -97,6 +100,11 @@ func (f *file) readObjects(x *xref) error {
 		if at.broken {
 			hidden = append(hidden, num)
 		}
+		read++
+		// Only an object stream has this key, and this one is in no use.
+		if _, is := at.dict["First"]; is && packs[num] == nil {
+			o.unread = true
+		}
 		areas = append(areas, area{e.off, at.end})
 		if err := o.visit(f, num, at.value); err != nil {
 			return err
@@ -106,6 +114,13 @@ func (f *file) readObjects(x *xref) error {
 	slices.SortFunc(areas, func(a, b area) int { return cmp.Compare(a.from, b.from) })
 	for i := 1; i < len(areas); i++ {
 		if areas[i].from < areas[i-1].to {
+			return errDoubt
+		}
+	}
+	// An object that is not there is null, but some readers then search the file
+	// and take whatever they find, of any number.
+	if o.missing {
+		if n, err := f.headers(); err != nil || o.unread || n != read {
 			return errDoubt
 		}
 	}
@@ -159,11 +174,15 @@ func (o *objects) scan(v value) error {
 					return errDoubt
 				}
 				num, _, ok := v[i-2 : i+1].ref()
-				// A reader that misses an object may look for it outside the table.
-				if !ok || o.x.entries[num].kind == free {
+				if !ok {
 					return errDoubt
 				}
-				o.refs[num]++
+				// Others are not there to be shown, and could be without end.
+				if o.x.entries[num].kind == free {
+					o.missing = true
+				} else {
+					o.refs[num]++
+				}
 			default:
 				if strings.Trim(t.text, "+-.0123456789") != "" {
 					return errDoubt
@@ -238,6 +257,7 @@ func (o *objects) pack(num int64, live map[int64]int64) error {
 			return err
 		}
 		if _, is := live[it.num]; !is {
+			o.unread = true
 			continue
 		}
 		if n, ok := v.number(); ok {

@@ -17,7 +17,7 @@
 // those parts are compressed. That a stamp shows nowhere else, on a page say,
 // holds for a reader that takes the file's structure as this package does. So a
 // file gets no hash where readers are known to part ways, or where one might
-// have to repair it: a repair may find objects that this package never read.
+// repair it and could then find objects that this package never read.
 package stamps
 
 import (

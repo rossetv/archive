@@ -63,6 +63,26 @@ func isSpace(c byte) bool { return strings.IndexByte(whiteSpace, c) >= 0 }
 
 func isDelimiter(c byte) bool { return strings.IndexByte("()<>[]{}/%", c) >= 0 }
 
+// headers counts the places, in strings and streams too, that a reader which
+// searches the file may take for the start of an object: "obj" after a space.
+func (f *file) headers() (int, error) {
+	r := bufio.NewReader(f.from(0, f.size))
+	n := 0
+	for last := [4]byte{}; ; {
+		c, err := r.ReadByte()
+		if err == io.EOF {
+			return n, nil
+		}
+		if err != nil {
+			return 0, errDoubt
+		}
+		last = [4]byte{last[1], last[2], last[3], c}
+		if string(last[1:]) == "obj" && (last[0] <= ' ' || last[0] == 0x80 || last[0] == 0xFF) {
+			n++
+		}
+	}
+}
+
 // number reads a whole number without sign.
 func number(s string) (int64, bool) {
 	if len(s) == 0 || len(s) > 18 || s[0] < '0' || s[0] > '9' {

@@ -613,8 +613,6 @@ func noHash() map[string][]byte {
 		"linearized, end in a string":     linearized(sample(), true, 0, "/Extra (endobj)"),
 		"linearized, table in a string":   quoted,
 		"linearized, length unclear":      replace(linearized(sample(), false, 0, ""), "/L 0", "/L +"),
-		"reference to a number not there": with(func(d *doc) { d.catalog = "/Extra 99 0 R" }),
-		"reference to a free number":      with(func(d *doc) { d.catalog = "/Extra 0 0 R" }),
 		"no Size":                         replace(plain, "/Size 13", ""),
 		"Size beyond any reader":          replace(plain, "/Size 13", "/Size 99999999"),
 		"number beyond any reader":        replace(plain, "trailer", "99999999 1\n0000000000 00000 f \ntrailer"),
@@ -653,6 +651,70 @@ func noHash() map[string][]byte {
 		"stream of another filter":     replace(streamed(sample(), 2), "/FlateDecode", "/LZWDecode  "),
 		"stream shorter than it says":  replace(streamed(sample(), -1), "/Index [0 14]", "/Index [0 15]"),
 		"stream with too many entries": replace(streamed(sample(), -1), "/Index [0 14]", "/Index [0 99999999]"),
+	}
+}
+
+// lacking is the sample with a reference to an object that is not there.
+func lacking(num int) doc {
+	d := sample()
+	d.catalog = fmt.Sprintf("/Extra %d 0 R", num)
+	return d
+}
+
+func TestReferenceToWhatIsNotThereIsNull(t *testing.T) {
+	t.Parallel()
+	for _, l := range layouts[:3] {
+		hashes := map[string]bool{}
+		for _, num := range []int{0, 98, 99} { // the first is free, the others unheard of
+			one, two := lacking(num), stamped()
+			two.catalog = one.catalog
+			a, b := hashOf(t, l.build(one)), hashOf(t, l.build(two))
+			if a == None || a != b {
+				t.Errorf("%s, %d: %q and %q", l.name, num, a, b)
+			}
+			hashes[a] = true
+		}
+		if len(hashes) != 3 {
+			t.Errorf("%s: another missing number gives the same hash", l.name)
+		}
+	}
+}
+
+// Some readers search a file that lacks an object, and take what they find in
+// place of any other object too.
+func TestNoHashWhereASearchForWhatIsNotThereFindsMore(t *testing.T) {
+	t.Parallel()
+	const found = "3 0 obj <<>> endobj"
+	unused := lacking(99)
+	unused.other = map[int]string{9: stream("/Type /ObjStm /N 1 /First 5", "99 0 null")}
+	files := map[string][]byte{
+		"replaced object":          update(classic(lacking(99)), lacking(99)),
+		"replaced, in a stream":    update(packed(lacking(99), "", nil), lacking(99)),
+		"object stream not in use": classic(unused),
+	}
+	for name, set := range map[string]func(*doc, string){
+		"page":       func(d *doc, s string) { d.text = s },
+		"note":       func(d *doc, s string) { d.note = s },
+		"masked ID":  func(d *doc, s string) { d.id1 = "(" + s + ")" },
+		"attachment": func(d *doc, s string) { d.attachment = s },
+	} {
+		d := lacking(99)
+		set(&d, strings.ReplaceAll(found, " ", "_"))
+		if hashOf(t, classic(d)) == None {
+			t.Errorf("%s: no hash though nothing is to be found", name)
+		}
+		set(&d, found)
+		files[name] = classic(d)
+	}
+	for _, space := range []string{"\x00", "\t", "\n", "\v", "\f", "\r", "\x80", "\xff", " %\n"} {
+		d := lacking(99)
+		d.text = "3 0" + space + "obj"
+		files[fmt.Sprintf("after %q", space)] = classic(d)
+	}
+	for name, file := range files {
+		if got := hashOf(t, file); got != None {
+			t.Errorf("%s: %q", name, got)
+		}
 	}
 }
 

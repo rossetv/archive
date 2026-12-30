@@ -24,7 +24,8 @@ test.describe('on an Archive of its own', () => {
     await expect(line.getByRole('button')).toHaveText(['See changes']);
     const see = line.getByRole('button', { name: 'See what changed' });
     await ready(page);
-    await see.click();
+    // By the keyboard: WebKit on a Mac gives a button pressed with the mouse no focus to go back to.
+    await see.press('Enter');
     const sheet = page.locator('.dk-linesheet');
     const rows = sheet.locator('.dk-changes>li');
     await expect(rows).toHaveCount(2);

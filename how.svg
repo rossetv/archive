@@ -1,0 +1,210 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="830" height="940" viewBox="0 0 830 940" role="img" aria-label="What happens to a paper that comes in. The same file is not added. Otherwise Archive reads it and compares its words and numbers with the papers already there. A different paper is filed as usual. For the same paper, one AI look suggests a scan, and a person chooses which to keep; if AI cannot be reached, the question comes without a suggestion."><style>:root{--page:#ffffff;--edge:#d1d9e0;--ink:#1f2328;--quiet:#59636e;--line:#6e7781;--shade:#1f23280f;--grey-tint:#f6f8fa;--grey-edge:#d1d9e0;--grey-ink:#59636e;--grey-solid:#6e7781;--blue-tint:#ddf4ff;--blue-edge:#a5d8ff;--blue-ink:#0969da;--blue-solid:#0969da;--orange-tint:#fff1e5;--orange-edge:#ffcfa3;--orange-ink:#bc4c00;--orange-solid:#d4622a;--purple-tint:#fbefff;--purple-edge:#e2c5ff;--purple-ink:#8250df;--purple-solid:#8250df;--green-tint:#e6fbeb;--green-edge:#9fe3b0;--green-ink:#1a7f37;--green-solid:#1f883d;--yellow-tint:#fff8d6;--yellow-edge:#ecd47e;--yellow-ink:#7d4e00;--yellow-solid:#bf8700;--pink-tint:#ffeff7;--pink-edge:#ffadda;--pink-ink:#a8388c;--pink-solid:#bf3989;--teal-tint:#d9f5f1;--teal-edge:#8bd6cc;--teal-ink:#0b6660;--teal-solid:#0d857c;--red-tint:#ffebe9;--red-edge:#ffc1bc;--red-ink:#cf222e;--red-solid:#cf222e}@media (prefers-color-scheme:dark){:root{--page:#0d1117;--edge:#3d444d;--ink:#f0f6fc;--quiet:#9198a1;--line:#7d8590;--shade:#00000000;--grey-tint:#151b23;--grey-edge:#3d444d;--grey-ink:#9198a1;--grey-solid:#656c76;--blue-tint:#121d2f;--blue-edge:#25487a;--blue-ink:#79c0ff;--blue-solid:#1f6feb;--orange-tint:#241810;--orange-edge:#70401d;--orange-ink:#ffa657;--orange-solid:#bd561d;--purple-tint:#1d1530;--purple-edge:#4b3480;--purple-ink:#d2a8ff;--purple-solid:#8957e5;--green-tint:#11231a;--green-edge:#245c35;--green-ink:#56d364;--green-solid:#238636;--yellow-tint:#211b0c;--yellow-edge:#5f4a14;--yellow-ink:#e3b341;--yellow-solid:#9e6a03;--pink-tint:#2a1322;--pink-edge:#6e2d53;--pink-ink:#f778ba;--pink-solid:#bf4b8a;--teal-tint:#0b2321;--teal-edge:#1d5a54;--teal-ink:#5fd6c9;--teal-solid:#127a71;--red-tint:#2a1517;--red-edge:#6e2b2e;--red-ink:#f85149;--red-solid:#da3633}}
+.f-title{font:700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-sub{font:500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-head{font:650 15px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-bold{font:600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-text{font:400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-small{font:400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-label{font:600 12px -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif}.f-code{font:600 13px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}.f-file{font:500 12px ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace}
+.c-ink{fill:var(--ink)}.c-quiet{fill:var(--quiet)}.c-white{fill:#fff}.s-ink{stroke:var(--ink)}.s-quiet{stroke:var(--quiet)}.s-white{stroke:#fff}.page,.card{fill:var(--page);stroke:var(--edge)}.shade{fill:var(--shade)}.on-page{fill:var(--page)}
+.tint-grey{fill:var(--grey-tint);stroke:var(--grey-edge)}.c-grey{fill:var(--grey-ink)}.s-grey{stroke:var(--grey-ink)}.solid-grey{fill:var(--grey-solid)}.l-grey{stroke:var(--grey-solid)}.tint-blue{fill:var(--blue-tint);stroke:var(--blue-edge)}.c-blue{fill:var(--blue-ink)}.s-blue{stroke:var(--blue-ink)}.solid-blue{fill:var(--blue-solid)}.l-blue{stroke:var(--blue-solid)}.tint-orange{fill:var(--orange-tint);stroke:var(--orange-edge)}.c-orange{fill:var(--orange-ink)}.s-orange{stroke:var(--orange-ink)}.solid-orange{fill:var(--orange-solid)}.l-orange{stroke:var(--orange-solid)}.tint-purple{fill:var(--purple-tint);stroke:var(--purple-edge)}.c-purple{fill:var(--purple-ink)}.s-purple{stroke:var(--purple-ink)}.solid-purple{fill:var(--purple-solid)}.l-purple{stroke:var(--purple-solid)}.tint-green{fill:var(--green-tint);stroke:var(--green-edge)}.c-green{fill:var(--green-ink)}.s-green{stroke:var(--green-ink)}.solid-green{fill:var(--green-solid)}.l-green{stroke:var(--green-solid)}.tint-yellow{fill:var(--yellow-tint);stroke:var(--yellow-edge)}.c-yellow{fill:var(--yellow-ink)}.s-yellow{stroke:var(--yellow-ink)}.solid-yellow{fill:var(--yellow-solid)}.l-yellow{stroke:var(--yellow-solid)}.tint-pink{fill:var(--pink-tint);stroke:var(--pink-edge)}.c-pink{fill:var(--pink-ink)}.s-pink{stroke:var(--pink-ink)}.solid-pink{fill:var(--pink-solid)}.l-pink{stroke:var(--pink-solid)}.tint-teal{fill:var(--teal-tint);stroke:var(--teal-edge)}.c-teal{fill:var(--teal-ink)}.s-teal{stroke:var(--teal-ink)}.solid-teal{fill:var(--teal-solid)}.l-teal{stroke:var(--teal-solid)}.tint-red{fill:var(--red-tint);stroke:var(--red-edge)}.c-red{fill:var(--red-ink)}.s-red{stroke:var(--red-ink)}.solid-red{fill:var(--red-solid)}.l-red{stroke:var(--red-solid)}
+.marked{stroke:var(--blue-solid);stroke-width:1.5}.icon{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.line{fill:none;stroke:var(--line);stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}.dash{stroke-dasharray:5 4}.hot{fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}.ring{fill:none;stroke-width:2.2}.halo{opacity:.2}.play{opacity:0;animation:8.4s linear infinite}
+@keyframes k0{0%,5.92%{opacity:0}8.28%,10.3%{opacity:1}12.66%,100%{opacity:0}}@keyframes k1{0%,9.11%{opacity:0;stroke-dashoffset:38}9.35%{opacity:1;stroke-dashoffset:38}11.12%,14.67%{opacity:1;stroke-dashoffset:0}18.22%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k2{0%,9.11%{transform:translate(219px,162px);opacity:0}9.47%{transform:translate(219px,162px);opacity:1}11.12%{transform:translate(219px,200px);opacity:1}13.49%,100%{transform:translate(219px,200px);opacity:0}}@keyframes k3{0%,11.12%{opacity:0}13.49%,15.5%{opacity:1}17.87%,100%{opacity:0}}@keyframes k4{0%,14.32%{opacity:0;stroke-dashoffset:116}14.56%{opacity:1;stroke-dashoffset:116}16.33%,19.88%{opacity:1;stroke-dashoffset:0}23.43%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k5{0%,14.32%{transform:translate(414px,248px);opacity:0}14.67%{transform:translate(414px,248px);opacity:1}16.33%{transform:translate(530px,248px);opacity:1}18.7%,100%{transform:translate(530px,248px);opacity:0}}@keyframes k6{0%,16.33%{opacity:0}18.7%,20.71%{opacity:1}23.08%,100%{opacity:0}}@keyframes k7{0%,24.26%{opacity:0}26.63%,28.64%{opacity:1}31.01%,100%{opacity:0}}@keyframes k8{0%,27.46%{opacity:0;stroke-dashoffset:38}27.69%{opacity:1;stroke-dashoffset:38}29.47%,33.02%{opacity:1;stroke-dashoffset:0}36.57%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k9{0%,27.46%{transform:translate(219px,162px);opacity:0}27.81%{transform:translate(219px,162px);opacity:1}29.47%{transform:translate(219px,200px);opacity:1}31.83%,100%{transform:translate(219px,200px);opacity:0}}@keyframes k10{0%,29.47%{opacity:0}31.83%,33.85%{opacity:1}36.21%,100%{opacity:0}}@keyframes k11{0%,32.66%{opacity:0;stroke-dashoffset:46}32.9%{opacity:1;stroke-dashoffset:46}34.67%,38.22%{opacity:1;stroke-dashoffset:0}41.78%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k12{0%,32.66%{transform:translate(219px,296px);opacity:0}33.02%{transform:translate(219px,296px);opacity:1}34.67%{transform:translate(219px,342px);opacity:1}37.04%,100%{transform:translate(219px,342px);opacity:0}}@keyframes k13{0%,34.67%{opacity:0}37.04%,39.05%{opacity:1}41.42%,100%{opacity:0}}@keyframes k14{0%,37.87%{opacity:0;stroke-dashoffset:42}38.11%{opacity:1;stroke-dashoffset:42}39.88%,43.43%{opacity:1;stroke-dashoffset:0}46.98%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k15{0%,37.87%{transform:translate(219px,404px);opacity:0}38.22%{transform:translate(219px,404px);opacity:1}39.88%{transform:translate(219px,446px);opacity:1}42.25%,100%{transform:translate(219px,446px);opacity:0}}@keyframes k16{0%,39.88%{opacity:0}42.25%,44.26%{opacity:1}46.63%,100%{opacity:0}}@keyframes k17{0%,43.08%{opacity:0;stroke-dashoffset:54}43.31%{opacity:1;stroke-dashoffset:54}45.09%,48.64%{opacity:1;stroke-dashoffset:0}52.19%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k18{0%,43.08%{transform:translate(219px,542px);opacity:0}43.43%{transform:translate(219px,542px);opacity:1}45.09%{transform:translate(219px,596px);opacity:1}47.46%,100%{transform:translate(219px,596px);opacity:0}}@keyframes k19{0%,45.09%{opacity:0}47.46%,49.47%{opacity:1}51.83%,100%{opacity:0}}@keyframes k20{0%,48.28%{opacity:0;stroke-dashoffset:64}48.52%{opacity:1;stroke-dashoffset:64}50.3%,53.85%{opacity:1;stroke-dashoffset:0}57.4%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k21{0%,48.28%{transform:translate(40px,692px);opacity:0}48.64%{transform:translate(40px,692px);opacity:1}50.3%{transform:translate(40px,756px);opacity:1}52.66%,100%{transform:translate(40px,756px);opacity:0}}@keyframes k22{0%,50.3%{opacity:0}52.66%,54.67%{opacity:1}57.04%,100%{opacity:0}}@keyframes k23{0%,53.49%{opacity:0;stroke-dashoffset:116}53.73%{opacity:1;stroke-dashoffset:116}55.5%,59.05%{opacity:1;stroke-dashoffset:0}62.6%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k24{0%,53.49%{transform:translate(414px,790px);opacity:0}53.85%{transform:translate(414px,790px);opacity:1}55.5%{transform:translate(530px,790px);opacity:1}57.87%,100%{transform:translate(530px,790px);opacity:0}}@keyframes k25{0%,55.5%{opacity:0}57.87%,59.88%{opacity:1}62.25%,100%{opacity:0}}@keyframes k26{0%,63.43%{opacity:0}65.8%,67.81%{opacity:1}70.18%,100%{opacity:0}}@keyframes k27{0%,66.63%{opacity:0;stroke-dashoffset:42}66.86%{opacity:1;stroke-dashoffset:42}68.64%,72.19%{opacity:1;stroke-dashoffset:0}75.74%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k28{0%,66.63%{transform:translate(219px,404px);opacity:0}66.98%{transform:translate(219px,404px);opacity:1}68.64%{transform:translate(219px,446px);opacity:1}71.01%,100%{transform:translate(219px,446px);opacity:0}}@keyframes k29{0%,68.64%{opacity:0}71.01%,73.02%{opacity:1}75.38%,100%{opacity:0}}@keyframes k30{0%,71.83%{opacity:0;stroke-dashoffset:116}72.07%{opacity:1;stroke-dashoffset:116}73.85%,77.4%{opacity:1;stroke-dashoffset:0}80.95%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k31{0%,71.83%{transform:translate(414px,494px);opacity:0}72.19%{transform:translate(414px,494px);opacity:1}73.85%{transform:translate(530px,494px);opacity:1}76.21%,100%{transform:translate(530px,494px);opacity:0}}@keyframes k32{0%,73.85%{opacity:0}76.21%,78.22%{opacity:1}80.59%,100%{opacity:0}}@keyframes k33{0%,81.78%{opacity:0}84.14%,86.15%{opacity:1}88.52%,100%{opacity:0}}@keyframes k34{0%,84.97%{opacity:0;stroke-dashoffset:64}85.21%{opacity:1;stroke-dashoffset:64}86.98%,90.53%{opacity:1;stroke-dashoffset:0}94.08%,100%{opacity:0;stroke-dashoffset:0}}@keyframes k35{0%,84.97%{transform:translate(200px,692px);opacity:0}85.33%{transform:translate(200px,692px);opacity:1}86.98%{transform:translate(200px,756px);opacity:1}89.35%,100%{transform:translate(200px,756px);opacity:0}}@keyframes k36{0%,86.98%{opacity:0}89.35%,91.36%{opacity:1}93.73%,100%{opacity:0}}@keyframes k37{0%,5.92%{opacity:0}8.28%,20.71%{opacity:1}23.08%,100%{opacity:0}}@keyframes k38{0%,24.26%{opacity:0}26.63%,59.88%{opacity:1}62.25%,100%{opacity:0}}@keyframes k39{0%,63.43%{opacity:0}65.8%,78.22%{opacity:1}80.59%,100%{opacity:0}}@keyframes k40{0%,81.78%{opacity:0}84.14%,91.36%{opacity:1}93.73%,100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.play{animation:none}}</style>
+<rect x=".5" y=".5" width="829" height="939" rx="14" class="page"/>
+<text x="24" y="40" textLength="398.4" class="f-title c-ink">What happens to a paper that comes in</text>
+<text x="24" y="63" textLength="496.3" class="f-sub c-quiet">Archive spots one it already has, and asks you before it files a second scan.</text>
+<circle cx="29" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k37">
+<circle cx="29" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="43" y="90" textLength="175.1" class="f-label c-grey">Downloaded twice: not added</text>
+<circle cx="249.1" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k38">
+<circle cx="249.1" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="263.1" y="90" textLength="160.8" class="f-label c-grey">Scanned twice: you choose</text>
+<circle cx="455" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k39">
+<circle cx="455" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="469" y="90" textLength="132.5" class="f-label c-grey">Next month’s bill: filed</text>
+<circle cx="632.5" cy="85.8" r="4" class="solid-grey"/>
+<g class="play" style="animation-name:k40">
+<circle cx="632.5" cy="85.8" r="7.5" class="ring l-grey"/>
+</g>
+<text x="646.5" y="90" textLength="96.2" class="f-label c-grey">AI not reachable</text>
+<g transform="translate(0 28)">
+<rect x="24" y="97.5" width="390" height="66" rx="10" class="shade"/>
+<rect x="24" y="96" width="390" height="66" rx="10" class="card"/>
+<rect x="36" y="114" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 119.4) scale(0.8)" class="icon s-white"><path d="M6 3.4h8l4.4 4.4v12.8H6zM13.8 3.6V8h4.4M9 12.4h6.2M9 16h4.2"/></g>
+<text x="76" y="117" textLength="109.2" class="f-bold c-ink">A paper comes in</text>
+<text x="76" y="133.5" textLength="223.9" class="f-small c-quiet">uploaded, by email, by an upload link or</text>
+<text x="76" y="150" textLength="87.1" class="f-small c-quiet">through Claude</text>
+<rect x="24" y="201.5" width="390" height="96" rx="10" class="shade"/>
+<rect x="24" y="200" width="390" height="96" rx="10" class="card marked"/>
+<rect x="36" y="233" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 238.4) scale(0.8)" class="icon s-white"><circle cx="10.6" cy="10.6" r="6.4"/><path d="M15.4 15.4l5 5"/></g>
+<text x="76" y="227.8" textLength="65.3" class="f-bold c-ink">Same file?</text>
+<text x="76" y="244.3" textLength="269.3" class="f-small c-quiet">Archive compares the file. For a PDF it now also</text>
+<text x="76" y="260.8" textLength="271.5" class="f-small c-quiet">ignores the hidden date and ID that change with</text>
+<text x="76" y="277.3" textLength="88.8" class="f-small c-quiet">each download.</text>
+<rect x="530" y="201.5" width="276" height="96" rx="10" class="shade"/>
+<rect x="530" y="200" width="276" height="96" rx="10" class="card"/>
+<rect x="542" y="233" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(547.4 238.4) scale(0.8)" class="icon s-white"><path d="M6.8 6.8l10.4 10.4M17.2 6.8L6.8 17.2"/></g>
+<text x="582" y="236" textLength="65.8" class="f-bold c-ink">Not added</text>
+<text x="582" y="252.5" textLength="149.9" class="f-small c-quiet">Whoever sent it is told it is</text>
+<text x="582" y="269" textLength="77.9" class="f-small c-quiet">already there.</text>
+<rect x="24" y="343.5" width="390" height="62" rx="10" class="shade"/>
+<rect x="24" y="342" width="390" height="62" rx="10" class="card"/>
+<rect x="36" y="358" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(41.4 363.4) scale(0.8)" class="icon s-white"><path d="M2.8 12c4.6-7.2 13.8-7.2 18.4 0-4.6 7.2-13.8 7.2-18.4 0z"/><circle cx="12" cy="12" r="2.7"/></g>
+<text x="76" y="369.3" textLength="98.8" class="f-bold c-ink">Archive reads it</text>
+<text x="76" y="385.8" textLength="163.7" class="f-small c-quiet">It takes the text off the page.</text>
+<rect x="24" y="447.5" width="390" height="96" rx="10" class="shade"/>
+<rect x="24" y="446" width="390" height="96" rx="10" class="tint-blue marked"/>
+<rect x="36" y="479" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 484.4) scale(0.8)" class="icon s-white"><path d="M9.6 6.2H20M9.6 12H20M9.6 17.8H20M4 6.2l1.2 1.2L7.4 5M4 12l1.2 1.2 2.2-2.4M4 17.8L5.2 19l2.2-2.4"/></g>
+<text x="76" y="473.8" textLength="170.3" class="f-bold c-ink">Same words and numbers?</text>
+<text x="76" y="490.3" textLength="274.7" class="f-small c-quiet">Archive compares its text with that of the papers</text>
+<text x="76" y="506.8" textLength="282" class="f-small c-quiet">already there: no AI, no cost. Only papers the new</text>
+<text x="76" y="523.3" textLength="157.2" class="f-small c-quiet">one’s owner may see count.</text>
+<rect x="530" y="447.5" width="276" height="96" rx="10" class="shade"/>
+<rect x="530" y="446" width="276" height="96" rx="10" class="card"/>
+<rect x="542" y="479" width="30" height="30" rx="8.4" class="solid-grey"/>
+<g transform="translate(547.4 484.4) scale(0.8)" class="icon s-white"><path d="M5.2 12.6l4.4 4.4 9.2-9.8"/></g>
+<text x="582" y="490.3" textLength="85.6" class="f-bold c-ink">Filed as usual</text>
+<text x="582" y="506.8" textLength="183.3" class="f-small c-quiet">The paper goes into your library.</text>
+<rect x="24" y="597.5" width="390" height="96" rx="10" class="shade"/>
+<rect x="24" y="596" width="390" height="96" rx="10" class="tint-blue marked"/>
+<rect x="36" y="629" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 634.4) scale(0.8)" class="icon s-white"><rect x="3.4" y="4.6" width="17.2" height="14.8" rx="2.2"/><circle cx="8.8" cy="9.6" r="1.6"/><path d="M4 17.4l4.8-4.2 3.2 2.8 3.8-4 4.6 4.6"/></g>
+<text x="76" y="632" textLength="160.8" class="f-bold c-ink">One AI look at both scans</text>
+<text x="76" y="648.5" textLength="280.3" class="f-small c-quiet">On your own AI key, it sees which scan is sharper,</text>
+<text x="76" y="665" textLength="158.2" class="f-small c-quiet">whole, in colour and signed.</text>
+<rect x="24" y="757.5" width="390" height="112" rx="10" class="shade"/>
+<rect x="24" y="756" width="390" height="112" rx="10" class="tint-blue marked"/>
+<rect x="36" y="797" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(41.4 802.4) scale(0.8)" class="icon s-white"><path d="M8.6 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.6 1.2-1.6 2.5M12 18.4h.01"/></g>
+<text x="76" y="800" textLength="210" class="f-bold c-ink">Which scan do you want to keep?</text>
+<text x="76" y="816.5" textLength="263.7" class="f-small c-quiet">The paper waits, not filed, until a person picks.</text>
+<text x="76" y="833" textLength="128" class="f-small c-quiet">Claude cannot answer.</text>
+<rect x="530" y="737.5" width="276" height="152" rx="10" class="shade"/>
+<rect x="530" y="736" width="276" height="152" rx="10" class="tint-blue marked"/>
+<rect x="542" y="797" width="30" height="30" rx="8.4" class="solid-blue"/>
+<g transform="translate(547.4 802.4) scale(0.8)" class="icon s-white"><circle cx="12" cy="7.8" r="4"/><path d="M4.4 20.4a7.6 7.6 0 0 1 15.2 0"/></g>
+<text x="582" y="775.3" textLength="77.7" class="f-bold c-ink">Your answer</text>
+<text x="582" y="791.8" textLength="183.6" class="f-small c-quiet">Keep the new scan (it takes over</text>
+<text x="582" y="808.3" textLength="161" class="f-small c-quiet">the title, collection, tags and</text>
+<text x="582" y="824.8" textLength="162" class="f-small c-quiet">notes), keep the old, or keep</text>
+<text x="582" y="841.3" textLength="175.7" class="f-small c-quiet">both. The dropped one waits in</text>
+<text x="582" y="857.8" textLength="56.5" class="f-small c-quiet">the Trash.</text>
+<path d="M219 162L219 200" class="line"/>
+<path d="M215.4 195.2L219 200L222.6 195.2" class="line"/>
+<text x="231" y="185" textLength="38.8" class="f-small c-quiet">the file</text>
+<path d="M414 248L530 248" class="line"/>
+<path d="M525.2 244.4L530 248L525.2 251.6" class="line"/>
+<text x="472" y="239" text-anchor="middle" textLength="78.2" class="f-small c-quiet">yes: the same</text>
+<path d="M219 296L219 342" class="line"/>
+<path d="M215.4 337.2L219 342L222.6 337.2" class="line"/>
+<text x="231" y="323" textLength="141.7" class="f-small c-quiet">no: a file it does not have</text>
+<path d="M219 404L219 446" class="line"/>
+<path d="M215.4 441.2L219 446L222.6 441.2" class="line"/>
+<text x="231" y="429" textLength="38.4" class="f-small c-quiet">its text</text>
+<path d="M414 494L530 494" class="line"/>
+<path d="M525.2 490.4L530 494L525.2 497.6" class="line"/>
+<text x="472" y="470" text-anchor="middle" textLength="64.2" class="f-small c-quiet">no, such as</text>
+<text x="472" y="485" text-anchor="middle" textLength="92.5" class="f-small c-quiet">next month’s bill</text>
+<path d="M219 542L219 596" class="line"/>
+<path d="M215.4 591.2L219 596L222.6 591.2" class="line"/>
+<text x="231" y="573" textLength="88.5" class="f-small c-quiet">yes: both scans</text>
+<path d="M414 644L659 644Q668 644 668 635L668 542" class="line"/>
+<path d="M664.4 546.8L668 542L671.6 546.8" class="line"/>
+<text x="426" y="635" textLength="163.6" class="f-small c-quiet">they are two different papers</text>
+<path d="M40 692L40 756" class="line"/>
+<path d="M36.4 751.2L40 756L43.6 751.2" class="line"/>
+<text x="52" y="728" textLength="126.3" class="f-small c-quiet">a suggestion, and why</text>
+<path d="M200 692L200 756" class="line dash"/>
+<path d="M196.4 751.2L200 756L203.6 751.2" class="line"/>
+<text x="212" y="728" textLength="178.8" class="f-small c-quiet">AI not reachable: no suggestion</text>
+<path d="M414 790L530 790" class="line"/>
+<path d="M525.2 786.4L530 790L525.2 793.6" class="line"/>
+<text x="472" y="781" text-anchor="middle" textLength="81.9" class="f-small c-quiet">a person picks</text>
+<path d="M530 836L414 836" class="line dash"/>
+<path d="M418.8 832.4L414 836L418.8 839.6" class="line"/>
+<text x="472" y="827" text-anchor="middle" textLength="96.6" class="f-small c-quiet">Undo: asks again</text>
+<g class="play" style="animation-name:k0">
+<rect x="23" y="95" width="392" height="68" rx="11" class="ring l-grey"/>
+</g>
+<path d="M219 162L219 200" stroke-dasharray="38" class="play hot l-grey" style="animation-name:k1"/>
+<g class="play" style="animation-name:k2"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k3">
+<rect x="23" y="199" width="392" height="98" rx="11" class="ring l-blue"/>
+</g>
+<path d="M414 248L530 248" stroke-dasharray="116" class="play hot l-blue" style="animation-name:k4"/>
+<g class="play" style="animation-name:k5"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k6">
+<rect x="529" y="199" width="278" height="98" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k7">
+<rect x="23" y="95" width="392" height="68" rx="11" class="ring l-grey"/>
+</g>
+<path d="M219 162L219 200" stroke-dasharray="38" class="play hot l-grey" style="animation-name:k8"/>
+<g class="play" style="animation-name:k9"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k10">
+<rect x="23" y="199" width="392" height="98" rx="11" class="ring l-blue"/>
+</g>
+<path d="M219 296L219 342" stroke-dasharray="46" class="play hot l-grey" style="animation-name:k11"/>
+<g class="play" style="animation-name:k12"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k13">
+<rect x="23" y="341" width="392" height="64" rx="11" class="ring l-grey"/>
+</g>
+<path d="M219 404L219 446" stroke-dasharray="42" class="play hot l-grey" style="animation-name:k14"/>
+<g class="play" style="animation-name:k15"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k16">
+<rect x="23" y="445" width="392" height="98" rx="11" class="ring l-blue"/>
+</g>
+<path d="M219 542L219 596" stroke-dasharray="54" class="play hot l-blue" style="animation-name:k17"/>
+<g class="play" style="animation-name:k18"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k19">
+<rect x="23" y="595" width="392" height="98" rx="11" class="ring l-blue"/>
+</g>
+<path d="M40 692L40 756" stroke-dasharray="64" class="play hot l-blue" style="animation-name:k20"/>
+<g class="play" style="animation-name:k21"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k22">
+<rect x="23" y="755" width="392" height="114" rx="11" class="ring l-blue"/>
+</g>
+<path d="M414 790L530 790" stroke-dasharray="116" class="play hot l-blue" style="animation-name:k23"/>
+<g class="play" style="animation-name:k24"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k25">
+<rect x="529" y="735" width="278" height="154" rx="11" class="ring l-blue"/>
+</g>
+<g class="play" style="animation-name:k26">
+<rect x="23" y="341" width="392" height="64" rx="11" class="ring l-grey"/>
+</g>
+<path d="M219 404L219 446" stroke-dasharray="42" class="play hot l-grey" style="animation-name:k27"/>
+<g class="play" style="animation-name:k28"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k29">
+<rect x="23" y="445" width="392" height="98" rx="11" class="ring l-blue"/>
+</g>
+<path d="M414 494L530 494" stroke-dasharray="116" class="play hot l-grey" style="animation-name:k30"/>
+<g class="play" style="animation-name:k31"><circle r="9" class="solid-grey halo"/><circle r="4.5" class="solid-grey"/></g>
+<g class="play" style="animation-name:k32">
+<rect x="529" y="445" width="278" height="98" rx="11" class="ring l-grey"/>
+</g>
+<g class="play" style="animation-name:k33">
+<rect x="23" y="595" width="392" height="98" rx="11" class="ring l-blue"/>
+</g>
+<path d="M200 692L200 756" stroke-dasharray="64" class="play hot l-blue" style="animation-name:k34"/>
+<g class="play" style="animation-name:k35"><circle r="9" class="solid-blue halo"/><circle r="4.5" class="solid-blue"/></g>
+<g class="play" style="animation-name:k36">
+<rect x="23" y="755" width="392" height="114" rx="11" class="ring l-blue"/>
+</g>
+<rect x="322.9" y="189" width="77.1" height="22" rx="11" class="on-page"/>
+<text x="332.9" y="204.2" textLength="51" class="f-label c-blue">changed</text>
+<rect x="352.9" y="435" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="362.9" y="450.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="352.9" y="585" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="362.9" y="600.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="352.9" y="745" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="362.9" y="760.2" textLength="24.2" class="f-label c-blue">new</text>
+<rect x="744.9" y="725" width="47.1" height="22" rx="11" class="on-page"/>
+<text x="754.9" y="740.2" textLength="24.2" class="f-label c-blue">new</text>
+</g>
+</svg>

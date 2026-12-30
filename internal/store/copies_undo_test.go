@@ -321,3 +321,17 @@ func TestUndoTakesTheAnswersValuesOutOfAListChangedSince(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHistoryTellsWhichAnswerItWasAndWhatItLeft(t *testing.T) {
+	t.Parallel()
+	for answer, left := range map[string]bool{"new": false, "old": true, "both": false} {
+		s := copyStore(t)
+		do(t, s, newScan, api.PatchRequest{Title: str("Window guarantee")})
+		answerCopy(t, s, 7, answer)
+		for _, id := range []int64{oldScan, newScan} {
+			if h := get(t, s, answerer, id).History[0]; h.Answer != answer || h.Left != left {
+				t.Errorf("%s, on %d: %+v", answer, id, h)
+			}
+		}
+	}
+}

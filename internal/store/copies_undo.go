@@ -21,6 +21,9 @@ type copyNote struct {
 	This   string `json:"this"`
 	// Filed says that this scan took over what was filed on the other.
 	Filed bool `json:"filed,omitempty"`
+	// Left says that the dropped scan holds something a person set that the kept one
+	// does not.
+	Left bool `json:"left,omitempty"`
 }
 
 func readCopyNote(v sql.NullString) (n copyNote) {

@@ -20,6 +20,10 @@ type HistoryEntry struct {
 	At       string `json:"at"`
 	Undone   bool   `json:"undone"`
 	CanUndo  bool   `json:"can_undo"`
+	// Answer and Left are of an answer to which of two scans to keep, an entry on
+	// both papers: "new", "old" or "both", and CopyAnswerResponse.Left.
+	Answer string `json:"answer,omitempty"`
+	Left   bool   `json:"left,omitempty"`
 }
 
 // DocumentResponse answers GET /api/documents/{id} (perm view), and is also

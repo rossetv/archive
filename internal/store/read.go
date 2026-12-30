@@ -1216,6 +1216,10 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 				e.What = strings.TrimSuffix(TookBackAnswer, "people") + log.attrs.Word(h.field)
 			}
 		}
+		if h.field == fieldCopy {
+			n := readCopyNote(h.new)
+			e.Answer, e.Left = n.Answer, n.Left
+		}
 		hideCollections(p, h.field, h.old, h.new, &e)
 		out = append(out, e)
 	}

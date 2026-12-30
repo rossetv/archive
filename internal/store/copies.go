@@ -395,7 +395,7 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		if id == c.neu {
 			side = "new"
 		}
-		if err := e.logMarked(id, fieldCopy, nil, marshal(copyNote{Pair: c.id, Answer: answer, This: side, Filed: filed && id == kept}).String, sql.NullBool{}); err != nil {
+		if err := e.logMarked(id, fieldCopy, nil, marshal(copyNote{Pair: c.id, Answer: answer, This: side, Filed: filed && id == kept, Left: left}).String, sql.NullBool{}); err != nil {
 			return none, err
 		}
 		logged := e.wrote[len(e.wrote)-1]

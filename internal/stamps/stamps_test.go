@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -174,6 +175,35 @@ func streamed(d doc, filter int) []byte {
 	dict := fmt.Sprintf("/Type /XRef /W [%d 3 1] /Index [0 %d] /Filter /FlateDecode %s %s", 1+d.wide, len(rows), parms, d.trailerEntries(len(rows)))
 	fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\nstartxref\n%d\n%%%%EOF\n", len(rows)-1, stream(dict, z.String()), at)
 	return b.Bytes()
+}
+
+var inUseRow = regexp.MustCompile(`\d{10} 00000 n`)
+
+// linearized writes the document with a table after its first object and another
+// at its end. startxref leads to the first or the last. off is by how much the
+// length it gives is wrong, extra goes into its first object.
+func linearized(d doc, first bool, off int, extra string) []byte {
+	const header = "%PDF-1.7\n"
+	plain := classic(d)
+	at := startxref(plain)
+	table := plain[at:bytes.LastIndex(plain, []byte("startxref"))]
+	head := func(length int) string {
+		return fmt.Sprintf("%s13 0 obj\n<< /Linearized 1 /L %010d %s >>\nendobj\n", header, length, extra)
+	}
+	start := len(head(0))
+	moved := start + len(table) - len(header)
+	table = inUseRow.ReplaceAllFunc(table, func(row []byte) []byte {
+		var n int
+		fmt.Sscanf(string(row), "%d", &n)
+		return fmt.Appendf(nil, "%010d 00000 n", n+moved)
+	})
+	last := at + moved
+	if !first {
+		start = last
+	}
+	end := fmt.Sprintf("startxref\n%d\n%%%%EOF\n", start)
+	size := last + len(table) + len(end)
+	return slices.Concat([]byte(head(size+off)), table, plain[len(header):at], table, []byte(end))
 }
 
 func deflated(data []byte, level int) string {
@@ -552,6 +582,10 @@ func noHash() map[string][]byte {
 	nested.text = "6 0 obj\n<< /CreationDate (D:2024) >>\nendobj\n"
 	shown := classic(nested)
 	own := fmt.Sprintf("%010d 00000 n", bytes.LastIndex(shown, []byte("6 0 obj")))
+	padded := sample()
+	padded.trailer = "/Extra /PPPPPPPPPPPP"
+	quoted := replace(linearized(padded, true, 0, "/Extra /P"), "/P >>\nendobj\n", "(    \nendobj\n")
+	quoted = replace(quoted, "/Extra /PPPPPPPPPPPP >>", ">>) >>         endobj  ")
 	return map[string][]byte{
 		"Info inside a page's text":       replace(shown, own, fmt.Sprintf("%010d 00000 n", bytes.Index(shown, []byte("6 0 obj")))),
 		"Info used elsewhere, comment":    with(func(d *doc) { d.catalog = "/Extra 6 %x\n0 R" }),
@@ -575,10 +609,17 @@ func noHash() map[string][]byte {
 		"last row of 19 bytes":            replace(plain, "n \ntrailer", "n\ntrailer"),
 		"row with its second field moved": replace(plain, "0000000000 65535 f \n", "0000000000  5535 f \n"),
 		"row with its last field moved":   replace(plain, "0000000000 65535 f \n", "0000000000 65535  f\n"),
+		"linearized, from the last table": linearized(sample(), false, 0, ""),
+		"linearized, end in a string":     linearized(sample(), true, 0, "/Extra (endobj)"),
+		"linearized, table in a string":   quoted,
+		"linearized, length unclear":      replace(linearized(sample(), false, 0, ""), "/L 0", "/L +"),
 		"no Size":                         replace(plain, "/Size 13", ""),
 		"Size beyond any reader":          replace(plain, "/Size 13", "/Size 99999999"),
 		"number beyond any reader":        replace(plain, "trailer", "99999999 1\n0000000000 00000 f \ntrailer"),
 		"wide first field":                streamed(func() doc { d := sample(); d.wide = maxType; return d }(), -1),
+		"startxref in a longer word":      replace(plain, "\nstartxref", "\nxstartxref"),
+		"startxref and a tab":             replace(plain, "startxref\n", "startxref\t"),
+		"no end after startxref":          replace(plain, "%%EOF\n", ""),
 		"empty":                           nil,
 		"not a PDF":                       []byte("hello"),
 		"truncated":                       plain[:len(plain)-200],
@@ -755,6 +796,19 @@ func TestTooManySections(t *testing.T) {
 	}
 	if got := hashOf(t, update(file, d)); got != None {
 		t.Errorf("past the limit: %q", got)
+	}
+}
+
+// Being linearized is no doubt where every reader starts from the same table.
+func TestLinearized(t *testing.T) {
+	t.Parallel()
+	for name, file := range map[string][]byte{
+		"from its first table":    linearized(sample(), true, 0, ""),
+		"no longer of its length": linearized(sample(), false, 1, ""),
+	} {
+		if hashOf(t, file) == None {
+			t.Errorf("%s: no hash", name)
+		}
 	}
 }
 

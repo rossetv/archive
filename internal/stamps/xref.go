@@ -53,7 +53,9 @@ type xref struct {
 	lengths  map[int64]int64 // the numbers that are objects in object streams
 }
 
-var tail = regexp.MustCompile(`^startxref[\x00\t\n\f\r ]+(\d{1,18})[\x00\t\n\f\r ]`)
+// tail is the one form of the file's end that every reader takes. Without it
+// some repair the file, or start from an earlier startxref.
+var tail = regexp.MustCompile(`^[\n\r]startxref[\n\r ]+(\d{1,18})[\x00\t\n\f\r ]+%%EOF`)
 
 // readXref follows startxref and every /Prev.
 func (f *file) readXref() (*xref, error) {
@@ -62,7 +64,7 @@ func (f *file) readXref() (*xref, error) {
 	if err != nil {
 		return nil, err
 	}
-	last := max(0, bytes.LastIndex(end, []byte("startxref")))
+	last := max(0, bytes.LastIndex(end, []byte("startxref"))-1)
 	m := tail.FindSubmatchIndex(end[last:])
 	if m == nil {
 		return nil, errDoubt
@@ -72,6 +74,9 @@ func (f *file) readXref() (*xref, error) {
 	starts := map[int64]token{}
 	starts[from+int64(m[2])] = token{kind: tWord, at: from + int64(m[2]), end: from + int64(m[3]), text: string(end[last+m[2] : last+m[3]])}
 	off, ok := number(string(end[last+m[2] : last+m[3]]))
+	if !ok || !f.startsAt(off) {
+		return nil, errDoubt
+	}
 	x := &xref{entries: map[int64]entry{}, streams: map[int64]bool{}}
 	seen := map[int64]bool{}
 	for {
@@ -117,6 +122,47 @@ func (f *file) readXref() (*xref, error) {
 		}
 	}
 	return x, nil
+}
+
+// startsAt says whether every reader starts from the section at off, where the
+// last startxref leads. In a linearized file that is still as long as it was
+// written, some start from the section after the first object.
+func (f *file) startsAt(off int64) bool {
+	l, err := f.lexer(0, maxObject)
+	if err != nil {
+		return false
+	}
+	for range 3 { // num gen obj
+		l.next()
+	}
+	v, err := l.value()
+	if err != nil {
+		return false
+	}
+	if v[0].kind != tDictOpen {
+		return true
+	}
+	d, err := v.dict()
+	if err != nil {
+		return false
+	}
+	if _, linearized := d["Linearized"]; !linearized {
+		return true
+	}
+	if n, ok := d["L"].number(); ok && n != f.size {
+		return true
+	}
+	head, err := f.bytes(0, min(f.size, 1024))
+	if err != nil {
+		return false
+	}
+	end := int64(bytes.Index(head, []byte("endobj")))
+	if end < 0 || l.next().at != end {
+		return false
+	}
+	end += int64(len("endobj"))
+	between, err := f.bytes(end, off-end)
+	return err == nil && len(bytes.Trim(between, whiteSpace)) == 0
 }
 
 // point has a number hashed as the place it leads to.

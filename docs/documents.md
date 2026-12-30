@@ -59,7 +59,7 @@ Or open the document: its questions are with its details, and where Archive know
 
 ### Two scans of one paper
 
-When a paper has nearly the same words and the same numbers as one you have, Archive asks **Which scan do you want to keep?** in **Activity**, and shows both. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. Where it can, AI suggests an answer and says why, from one small look at both scans. Of a paper longer than 4 pages it looks at no more than 4 pages of each, so look through long ones yourself.
+When a paper has nearly the same words and the same numbers as one you have, Archive asks **Which scan do you want to keep?** in **Activity**, and shows both. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. Finding the two uses no AI; then, where it can, AI suggests an answer and says why, from one small look at both scans on your AI key. Of a paper longer than 4 pages it looks at no more than 4 pages of each, so look through long ones yourself.
 
 | Answer | What happens |
 |---|---|
@@ -67,15 +67,15 @@ When a paper has nearly the same words and the same numbers as one you have, Arc
 | **Keep the old scan** | It stays as it is, and gets any note or tags you put on the new one. The new scan goes to the Trash. |
 | **Keep both** | Both stay, the new one is filed as usual, and Archive does not ask about these two again. |
 
-Notes, tags or other things set by hand can stay behind on the dropped scan, where someone who sees the kept one could not see it. The message after your answer says so.
+Only what the table names goes over, so a title or date typed on the dropped scan can stay behind, and so can notes and tags where someone who sees the kept scan could not see the dropped one. The message after your answer says when something did.
 
 The scan you drop stays in the [Trash](#delete) for 30 days. **Undo** in the message, or **Back** in **Activity**, takes the answer back. Later, use **Undo** in the paper's **History**, while the dropped scan is still in the Trash.
 
-Only someone who may edit and delete both papers can answer; until then the new one waits. Where whoever added it can see the older paper but may not do that, they see **Waiting for someone else to answer a question about it.** Where they can't see the older paper, or nobody may answer, theirs is filed as usual and nothing is said. If one of the two is deleted first, the question goes and the other is filed as usual.
+Only someone who may edit and delete both papers can answer; until then a new one not filed yet waits. Where whoever added it can see the older paper but may not do that, they see **Waiting for someone else to answer a question about it.** Where they can't see the older paper, or nobody may answer, theirs is filed as usual and nothing is said. If one of the two is deleted first, the question goes and the other is filed as usual.
 
-Monthly or yearly papers that differ in their date or numbers are filed as usual. So are papers alike but for a name, such as one letter for each of two children, where the AI's look tells them apart; where it can't, or AI is not set up, you are asked. Archive does not catch photos with almost no text, very bad scans, a scan with a page missing, or newer versions of a document.
+Monthly or yearly papers that differ in their date or numbers are filed as usual. So are papers alike but for a name (one letter for each of two children) or for one digit that could be a misread, where the AI's look tells them apart; where it can't, or AI is not set up, you are asked. Archive does not catch photos with almost no text, very bad scans, a scan with a page missing, or newer versions of a document.
 
-Papers that were in Archive before it compared scans are checked once, in the background, after the upgrade. A paper added while that runs may be filed before its question comes.
+Papers that were in Archive before it compared scans are checked once, in the background, after the upgrade, with that same look for each pair found; those already filed stay filed while you are asked. A paper added while that runs may be filed before its question comes.
 
 ## Filing
 

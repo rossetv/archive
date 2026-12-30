@@ -118,9 +118,33 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	}
 	seen.First.into(&look.New)
 	seen.Second.into(&look.Old)
+	measureSharper(&look)
 	look.Suggest = suggest(look)
 	mark(&look, seen.Differences, shownA, shownB)
 	return look, look.Other || seen.says("real"), used, nil
+}
+
+// measureSharper takes the clearly higher resolution for the sharper scan where
+// the AI, which sees both scaled down, saw none. A scan that alone is cut off is
+// still not the better one.
+func measureSharper(l *api.CopyLook) {
+	if l.Sharper != "same" || l.New.DPI == 0 || l.Old.DPI == 0 {
+		return
+	}
+	var sharp string
+	var has, other api.CopySeen
+	switch {
+	case 2*l.New.DPI >= 3*l.Old.DPI:
+		sharp, has, other = "new", l.New, l.Old
+	case 2*l.Old.DPI >= 3*l.New.DPI:
+		sharp, has, other = "old", l.Old, l.New
+	default:
+		return
+	}
+	l.Sharper = sharp
+	if l.Better == "same" && (has.Cut == "" || other.Cut != "") {
+		l.Better = sharp
+	}
 }
 
 // suggest is which scan to keep, from a judged look.

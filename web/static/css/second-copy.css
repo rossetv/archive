@@ -113,7 +113,12 @@
 }
 @media (width < 900px) and (height < 600px) and (orientation: portrait) {
   .dk .dk-grown.of-two .rv-stage { min-height: 270px; }
-  .dk-grown.of-two .dk-col .rv-only { margin-top: var(--space-4); }
+  /* Closed up, so that under a warning the reason's first line still shows above the answers: with none of it in
+     sight nothing says that there is more. */
+  .dk .dk-grown.of-two .rv-bar.dk-col { padding-top: var(--space-6); }
+  .dk-grown.of-two .dk-col .rv-only { margin-top: var(--space-4); padding-block: var(--space-6); }
+  .dk-grown.of-two .rv-why { margin-top: var(--space-4); }
+  .dk-grown.of-two .rv-foot { margin-top: 0; }
   .dk-grown.of-two .rv-answers { margin-top: 0; padding-top: var(--space-4); }
 }
 @media (width < 360px) and (height < 600px) and (orientation: portrait) { .dk-grown.of-two .dk-col .dk-q:is(h2) { font-size: var(--font-size-headline); } }

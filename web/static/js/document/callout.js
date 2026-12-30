@@ -335,10 +335,9 @@ export function newlyAsked(ask) {
 }
 
 // A press this soon after a question appears was meant for the one before it, as was the second of a double click.
-// of: what has appeared, the question or the names under its box.
-function early(e, of = st.ask) {
+function early(e) {
   if (!st.ask?.data) return true;
-  const age = e.timeStamp - of.since;
+  const age = e.timeStamp - st.ask.since;
   return st.confirming || age < 350 || (e.detail > 1 && age < 1000);
 }
 
@@ -401,10 +400,9 @@ function tellUnchecked(box) {
   // The box was filed, cancelled or left while its name was looked up.
   if (!box.isConnected || box.dataset.done) return;
   const { ask } = st;
-  // Which name is meant is a new question: the second press of a double one was not meant for it.
-  // The list may also have opened right under that press.
-  if (box.lit()) newlyAsked(box);
-  if (box.lit() && !box.unanswered()) newlyAsked(ask);
+  // Which name is meant is a new question, and its list moves what is on the card: the second press of a double one
+  // was meant for neither.
+  if (box.lit()) newlyAsked(ask);
   const said = box.unanswered() ? UNCHECKED : ask.failed === UNCHECKED ? false : ask.failed;
   if (said === ask.failed) return;
   ask.failed = said;
@@ -427,7 +425,7 @@ function typedAnswer(field) {
     giveName(field, value);
   };
   // An account is answered by one of its IDs, not by its name.
-  const names = isListed(field) ? offers(input, `answers-${field}`, { look: (typed) => look(mine, field, typed), take: (value, ref, e) => { if (!e || !early(e, input)) given(value); }, retry: true }) : null;
+  const names = isListed(field) ? offers(input, `answers-${field}`, { look: (typed) => look(mine, field, typed), take: (value, ref, e) => { if (!e || !early(e)) given(value); }, retry: true }) : null;
   Object.assign(input, { enter: names?.enter, settle: names?.settle, lit: names?.lit, unanswered: names?.unanswered });
   const file = (e) => {
     if (early(e)) return;

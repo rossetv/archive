@@ -41,6 +41,13 @@ var (
 	}
 	shortYear = regexp.MustCompile(`(?:^|[^0-9])['’‘]([0-9]{2})\b`)
 
+	// Written as one figure with no year: a day and a month with a slash, or
+	// with dots and a leading zero, which no amount has, and a month and a year
+	// of two figures.
+	noYear      = regexp.MustCompile(`^(?:([0-9]{1,2})/([0-9]{1,2})|0[1-9]\.(?:0[1-9]|1[0-2]))$`)
+	monthOfYear = regexp.MustCompile(`^(?:0[1-9]|1[0-2])/[0-9]{2}$`)
+	quarter     = regexp.MustCompile(`\bq([1-4])\b`)
+
 	// What makes the digits before it the whole part of an amount, and those
 	// after it the cents. A colon would make it a time.
 	restOfAmount = regexp.MustCompile(`^[.,][0-9]{2,3}(?:[^0-9:]|$)`)
@@ -75,6 +82,24 @@ func kindsIn(text string) []kind {
 				}
 			}
 		}
+	}
+	for _, f := range figure.FindAllStringIndex(text, -1) {
+		from := f[0]
+		// Each end of a span of days stands for itself.
+		for _, part := range strings.Split(text[f[0]:f[1]], "-") {
+			if isShortDate(part) {
+				mark(from, from+len(part), date)
+			}
+			from += len(part) + 1
+		}
+	}
+	for _, r := range runs {
+		if to := r[1]; to-r[0] == 8 && isEightDigitDate(text[r[0]:to]) && !wholePart(text, to) {
+			mark(r[0], to, date)
+		}
+	}
+	for _, m := range quarter.FindAllStringSubmatchIndex(text, -1) {
+		mark(m[2], m[3], date)
 	}
 	for _, m := range shortYear.FindAllStringSubmatchIndex(text, -1) {
 		mark(m[2], m[3], date)
@@ -139,4 +164,22 @@ func upTo(s string, most int) bool {
 
 func isLongYear(s string) bool {
 	return len(s) == 4 && (strings.HasPrefix(s, "19") || strings.HasPrefix(s, "20"))
+}
+
+// isShortDate says whether a figure is a date written without a year, or a month
+// with a short one.
+func isShortDate(s string) bool {
+	if monthOfYear.MatchString(s) {
+		return true
+	}
+	m := noYear.FindStringSubmatch(s)
+	if m == nil || m[1] == "" {
+		return m != nil
+	}
+	return isDay(m[1]) && isDay(m[2]) && (isMonth(m[1]) || isMonth(m[2]))
+}
+
+// isEightDigitDate says whether eight digits make a date, the year first or last.
+func isEightDigitDate(s string) bool {
+	return isDate(s[:4], s[4:6], s[6:]) || isDate(s[:2], s[2:4], s[4:])
 }

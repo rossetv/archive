@@ -329,6 +329,14 @@ func TestADateOneDigitApartIsAnotherPaper(t *testing.T) {
 		{"Statement for 2023", "Statement for 2024"},
 		{"Invoice 2023-0042", "Invoice 2024-0042"},
 		{"March '24", "March '25"},
+		{"Due 01/03", "Due 01/04"},
+		{"Due 1/3", "Due 1/4"},
+		{"Due 01.03", "Due 01.04"},
+		{"Due 13/03-19/03", "Due 13/03-18/03"},
+		{"20240301", "20240401"},
+		{"01032024", "01042024"},
+		{"Q1 2024", "Q2 2024"},
+		{"Bill for 03/25", "Bill for 04/25"},
 	} {
 		if same(receipt+dates[0], receipt+dates[1]) {
 			t.Errorf("%s and %s taken for one receipt", dates[0], dates[1])
@@ -356,6 +364,10 @@ func TestAnAmountOneDigitApartMayStillBeAMisreading(t *testing.T) {
 		{"01/03/24 12.40", "01/03/24 12.48"},
 		{"2 4 12.40", "2 4 11.40"},
 		{"01/03/2024-4417", "01/03/2024-4477"},
+		{"12.05", "12.08"},
+		{"15.03", "15.08"},
+		{"ref 20241399", "ref 20241389"},
+		{"ref 120/25", "ref 180/25"},
 	} {
 		a := edit(t, receipt, "850.00", amounts[0]) + "01/03/2024"
 		b := edit(t, receipt, "850.00", amounts[1]) + "01/03/2024"

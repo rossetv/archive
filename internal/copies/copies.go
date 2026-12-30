@@ -31,8 +31,10 @@ const (
 	// running. An embed job does not count: it ends without filing.
 	busy = `EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.kind IN ('extract', 'ocr', 'classify'))`
 	// filing is true of a history entry h with which its paper was filed: by the
-	// AI, or by an answer that gave it what was filed on another scan.
-	filing = `(h.field = 'copy' AND h.undone_at IS NULL AND h.new ->> '$.filed' = 1
+	// AI, by a person who confirmed it, or by an answer that gave it what was filed
+	// on another scan.
+	filing = `(h.field = 'confirmed' AND h.undone_at IS NULL
+		OR h.field = 'copy' AND h.undone_at IS NULL AND h.new ->> '$.filed' = 1
 		OR h.user_id IS NULL AND h.via_claude = 0 AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))`
 )
 
@@ -61,14 +63,13 @@ func Filed(ctx context.Context, q db.Queryer, doc int64) (bool, error) {
 	var filed bool
 	err := q.QueryRowContext(ctx, `SELECT status = 'ready'
 		OR status = 'needs_look' AND NOT `+query.Held("d")+` AND (doubt = 1 OR step IN ('date', 'sender', 'collection'))
-		OR EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id
-		AND (h.field = 'confirmed' AND h.undone_at IS NULL OR `+filing+`))
+		OR EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND `+filing+`)
 		FROM documents d WHERE d.id = ?`, doc).Scan(&filed)
 	return filed, err
 }
 
 // FiledSince reports whether the paper was filed after the history entry, by the
-// AI or by an answer.
+// AI, a person or an answer.
 func FiledSince(ctx context.Context, q db.Queryer, doc, entry int64) (bool, error) {
 	var filed bool
 	err := q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history h WHERE h.document_id = ? AND h.id > ? AND `+filing+`)`, doc, entry).Scan(&filed)

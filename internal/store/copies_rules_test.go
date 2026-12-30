@@ -727,3 +727,19 @@ func TestUndoAsksForNoFolderOfAScanThatStaysInOne(t *testing.T) {
 		}
 	}
 }
+
+func TestUndoOfKeepingBothLeavesAPaperAPersonAccepted(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, "INSERT INTO pages (document_id, page, text, source) VALUES (30, 1, 'Guarantee', 'layer')")
+	answerCopy(t, s, 7, "both")
+	exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'Processing failed after several tries' WHERE id = 30")
+	exec(t, s, "UPDATE jobs SET state = 'failed' WHERE document_id = 30")
+	if _, err := s.Confirm(context.Background(), answerer, newScan); err != nil {
+		t.Fatal(err)
+	}
+	undoKept(t, s, "new")
+	if got := flags(t, s, newScan) + ", " + pairs(t, s); got != "0|ready||0, 7 open" {
+		t.Errorf("after undo %s", got)
+	}
+}

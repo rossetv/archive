@@ -235,7 +235,9 @@ func (e *editor) undoPaper(rec copyDoc, entry int64) error {
 }
 
 // holdAgain makes a paper that waited wait again. It does not while a job reads
-// or files it, nor once it was filed since by anything but this answer.
+// or files it, nor once it was filed since, unless this answer had filed it: what
+// the answer gave it is gone, and the AI wrote only what it saw otherwise, so left
+// as filed it would lack the rest.
 func (e *editor) holdAgain(rec copyDoc, entry int64) error {
 	now, err := e.paperState(rec.Doc)
 	if err != nil || now.Held {

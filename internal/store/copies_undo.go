@@ -278,8 +278,12 @@ func (e *editor) undoState(rec copyDoc, entry int64) error {
 	if err != nil {
 		return err
 	}
+	pages, err := e.asksPages(rec.Doc, to.Reason)
+	if err != nil {
+		return err
+	}
 	about := []string{to.Step}
-	if to.Doubt {
+	if to.Doubt && !pages { // no detail answers for unread pages
 		for _, d := range doubts {
 			about = append(about, attributes.HistoryField(d.Field))
 		}

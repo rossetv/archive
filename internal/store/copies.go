@@ -800,6 +800,13 @@ func (e *editor) unread(doc int64) (string, error) {
 	return unreadReason(pages), nil
 }
 
+// asksPages reports whether reason is that of a paper which asks about its pages
+// left to read.
+func (e *editor) asksPages(doc int64, reason string) (bool, error) {
+	unread, err := e.unread(doc)
+	return unread != "" && reason == unread, err
+}
+
 // unreadState is how a paper with pages left to read is filed, nil when it has
 // none or a person accepted it when asked about those pages. Being ready does not
 // tell: a paper can be filed with nobody told of its pages. It is worded and

@@ -753,6 +753,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	// An edit settles a document waiting on a date, sender or collection only by supplying
 	// that field, and one the AI doubted by correcting what it could have got wrong,
 	// on this document alone: a bulk change says nothing about its other details.
+	// Neither says anything about pages that could not be read.
+	pages, err := e.asksPages(id, d.reason)
+	if err != nil {
+		return false, err
+	}
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if d.step == "date" {
 			err = e.settleDate(d)
@@ -765,7 +770,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if err := e.logSettled(id, d.step, nil); err != nil {
 			return false, err
 		}
-	} else if d.status == "needs_look" && d.doubt && len(corrected) > 0 && !e.bulk {
+	} else if d.status == "needs_look" && d.doubt && !pages && len(corrected) > 0 && !e.bulk {
 		if err := e.markReady(id); err != nil {
 			return false, err
 		}

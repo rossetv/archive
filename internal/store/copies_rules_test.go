@@ -147,6 +147,8 @@ func TestUndoAsksAFiledScanItsOwnQuestionAgainUnlessItWasAnswered(t *testing.T) 
 		"another detail was corrected":   {title, 1, "status = 'ready'", edit(api.PatchRequest{Type: &api.SetRef{Name: "Bill"}}), "needs_look|retry|The title may be wrong"},
 		"its own doubt was corrected":    {title, 1, "status = 'ready'", edit(api.PatchRequest{Title: str("Window guarantee")}), "ready||"},
 		"its unread pages were accepted": {unread, 0, "status = 'ready'", accept, "ready||"},
+		"a detail it doubts beside its unread pages was corrected": {unread, 1, "status = 'ready'", edit(api.PatchRequest{Type: &api.SetRef{Name: "Bill"}}),
+			"needs_look|retry|Page 2 could not be read"},
 		"it was read again": {noDate, 0, "status = 'ready'", func(s *Store) error {
 			exec(t, s, "INSERT INTO history (document_id, at, user_id, field) VALUES (30, 60, 1, 'reread')")
 			return nil
@@ -602,5 +604,30 @@ func TestAKeptNewScanWithUnreadPagesAlsoAsksWhatTheOldOneAsked(t *testing.T) {
 		if r.Cause != "unread_pages" || len(r.Doubts) != 2 || r.Doubts[0].Field != name || r.Doubts[1].Field != "read" {
 			t.Errorf("%s: asks %s %+v", name, r.Cause, r.Doubts)
 		}
+	}
+}
+
+func TestACorrectionLeavesUnreadPagesAndAMissingDateToBeAsked(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := copyStore(t)
+	exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (1, 50, 'title', '"beta"')`)
+	exec(t, s, "UPDATE documents SET status = 'needs_look', step = 'date', reason = 'Which date?', doc_date = NULL WHERE id = 1")
+	exec(t, s, "UPDATE documents SET missed_pages = '[2]' WHERE id = 30")
+	answerCopy(t, s, 7, "new")
+	do(t, s, newScan, api.PatchRequest{Title: str("Window guarantee")})
+	r, err := s.Review(ctx, answerer, newScan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Cause != "unread_pages" || len(r.Doubts) != 2 || r.Doubts[0].Field != "date" || r.Doubts[1].Field != "read" {
+		t.Fatalf("after a correction it asks %q %+v", r.Cause, r.Doubts)
+	}
+	do(t, s, newScan, api.PatchRequest{Date: str("2026-02-03"), Confirm: true})
+	if got := flags(t, s, newScan); got != "0|ready||0" {
+		t.Errorf("once answered it is %s", got)
+	}
+	if n := one[int](t, s, "SELECT COUNT(*) FROM history WHERE document_id = 30 AND field = 'confirmed' AND old ->> '$.reason' = 'Page 2 could not be read'"); n != 1 {
+		t.Errorf("%d acceptances of the pages", n)
 	}
 }

@@ -265,16 +265,17 @@ func (p *Pipeline) lookAt(ctx context.Context, q db.Queryer, run reprocess.Run, 
 	var bits int64
 	var status, step, doubts string
 	var col sql.NullInt64
-	var held bool
-	err = q.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, status, step, doubts, trashed_at IS NOT NULL, held
-		FROM documents WHERE id = ?`, id).Scan(&f.title, &f.note, &f.date, &f.sender, &f.typ, &col, &bits, &status, &step, &doubts, &f.trashed, &held)
+	// A paper that waits is as good as not there: filing it later goes by the
+	// rules then in force, and a run must not stay open until it is answered.
+	err = q.QueryRowContext(ctx, `SELECT title, note, doc_date, sender_id, type_id, collection_id, set_by_person, status, step, doubts, trashed_at IS NOT NULL
+		FROM documents WHERE id = ? AND NOT `+query.Held("documents"), id).Scan(&f.title, &f.note, &f.date, &f.sender, &f.typ, &col, &bits, &status, &step, &doubts, &f.trashed)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, nil
 	}
 	if err != nil {
 		return f, err
 	}
-	f.found, f.processing, f.collection = true, status == "processing" || held, col.Int64
+	f.found, f.processing, f.collection = true, status == "processing", col.Int64
 	if f.set, err = attributes.Load(ctx, q); err != nil {
 		return f, err
 	}
@@ -651,7 +652,7 @@ func (p *Pipeline) Look(ctx context.Context, run reprocess.Run, doc int64, in re
 	}
 	return p.hold(ctx, run, doc, in, func(tx *sql.Tx, a *applier) (reprocess.Outcome, error) {
 		var processing bool
-		err := tx.QueryRowContext(ctx, `SELECT status = 'processing' OR `+query.Held("documents")+` FROM documents WHERE id = ? AND trashed_at IS NULL`, doc).Scan(&processing)
+		err := tx.QueryRowContext(ctx, `SELECT status = 'processing' FROM documents WHERE id = ? AND trashed_at IS NULL AND NOT `+query.Held("documents"), doc).Scan(&processing)
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
 			return reprocess.Same, nil

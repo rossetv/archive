@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -488,15 +489,15 @@ func TestCopyNothingIsPaidForAPaperThatWaits(t *testing.T) {
 			t.Fatal(err)
 		}
 		return strings.Join([]string{chosenN, strconv.Itoa(len(ids)), strconv.FormatInt(f.document, 10),
-			strconv.Itoa(index.Percent), strconv.FormatBool(filed.processing)}, " ")
+			strconv.Itoa(index.Percent), strconv.FormatBool(filed.found)}, " ")
 	}
 	c.exec(t, `DELETE FROM embeddings`)
-	want := "1 1 " + strconv.FormatInt(id, 10) + " 0 false"
+	want := "1 1 " + strconv.FormatInt(id, 10) + " 0 true"
 	if got := paid(); got != want {
 		t.Fatalf("before it waits: %q, want %q", got, want)
 	}
 	c.hold(t, id)
-	if got := paid(); got != "0 0 0 100 true" {
+	if got := paid(); got != "0 0 0 100 false" {
 		t.Errorf("while it waits: %q", got)
 	}
 
@@ -549,5 +550,32 @@ func TestCopyAnswerInHistoryIsNoFiling(t *testing.T) {
 	}
 	if got := c.str(t, `SELECT awaiting_rules FROM documents WHERE id = ?`, id); got != "1" {
 		t.Error("left as one the AI has read")
+	}
+}
+
+func TestCopyARunPassesAPaperThatWaitsAndPaysNothingForIt(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	ctx := context.Background()
+	doc := e.file(t, "Invoice from Harbour Glass for the kitchen window")
+	r := e.run(t, "redo", "", true, "title")
+	// Its answer was paid for before the paper began to wait.
+	sent := e.sent(t, r, doc)
+	e.exec(t, `UPDATE documents SET held = 1, status = 'needs_look', step = 'copy' WHERE id = ?`, doc)
+	before := e.filedAs(t, doc)
+
+	// Gone, unlike Later, lets the run end and sends nothing.
+	if _, _, need, err := e.p.Ask(ctx, r, doc); err != nil || need != reprocess.Gone {
+		t.Errorf("ask: need %v, %v", need, err)
+	}
+	if o := e.use(t, r, doc, sent, answerTo(map[string]any{"title": "Window invoice"}, "title")); o != reprocess.Same {
+		t.Errorf("use: outcome %v", o)
+	}
+	h := &held{}
+	if err := e.p.Look(ctx, r, doc, h); err != nil || !slices.Equal(h.outcomes, []reprocess.Outcome{reprocess.Same}) {
+		t.Errorf("look: %v, %v", h.outcomes, err)
+	}
+	if after := e.filedAs(t, doc); after != before {
+		t.Errorf("changed while it waits:\n%s\n%s", before, after)
 	}
 }

@@ -410,3 +410,21 @@ func TestDPIOfAScannedAndATypedPage(t *testing.T) {
 		t.Errorf("dpi = %d and %d, want 150 and 0", got.New.DPI, got.Old.DPI)
 	}
 }
+
+func TestTwoPapersThatAreOnlyAlikeAreBothKept(t *testing.T) {
+	t.Parallel()
+	answer := strings.Replace(said(bare, bare, "", ""), `\"same_document\":true`, `\"same_document\":false`, 1)
+	f := newAI(t, 200, answer)
+	got, _, err := looker(t).Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Judged || !got.Other || got.Suggest != "both" {
+		t.Errorf("look = %+v", got)
+	}
+	for _, compared := range []string{"who it is from", "who it is to", "about", "dates", "period", "reference numbers", "amounts", "hard to read"} {
+		if !strings.Contains(f.asked(), compared) {
+			t.Errorf("the question does not speak of %q", compared)
+		}
+	}
+}

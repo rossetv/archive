@@ -75,7 +75,10 @@ test('an answer about a date says which others it filed, and they leave the pile
   expect(seen).not.toContain(`#/review/${card}`);
   expect(seen).not.toContain(`#/review/${garden}`);
 
-  await press(page, button(toast(page), 'Undo'));
+  const undo = button(toast(page), 'Undo');
+  // Held, as by the keyboard: by itself the message goes after 7 seconds, however slow the machine.
+  await undo.focus();
+  await press(page, undo);
   await onShow(page, permit);
   await expect(bar(page)).toContainText(`${TAKEN} 2 other papers wait again too. You had answered “${ANSWER}”.`);
   expect(await stand(page, [permit, card, garden])).toEqual([WAITS, WAITS, WAITS]);

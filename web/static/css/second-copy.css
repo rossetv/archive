@@ -37,6 +37,8 @@
 
 /* Grown. */
 .dk-grown .rv-pair { position: absolute; inset: 30px 36px auto; }
+/* Closer, a finger moves the pages rather than the window. */
+.dk-grown .rv-pair.closer .rv-view { touch-action: none; }
 .rv-zoom { min-width: 0; }
 .dk-grown .rv-zoom > span { min-width: 92px; text-align: center; }
 .rv-zoom .sign { font-size: 22px; line-height: 1; font-weight: 300; }

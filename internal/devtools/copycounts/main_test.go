@@ -11,6 +11,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -109,6 +110,9 @@ func backup(t *testing.T) (dbPath, root string, hashes []string) {
 	return dbPath, root, hashes
 }
 
+// hashLike is any hash, or enough of one to tell a file by.
+var hashLike = regexp.MustCompile(`[0-9a-f]{16}`)
+
 // secrets fails the test if the output holds a word of the papers, or a hash.
 func secrets(t *testing.T, output string) {
 	t.Helper()
@@ -121,7 +125,7 @@ func secrets(t *testing.T, output string) {
 			t.Errorf("the output says %q:\n%s", w, output)
 		}
 	}
-	if strings.Contains(said, "1:") || strings.Contains(said, strings.Repeat("ab", 8)) {
+	if strings.Contains(said, stamps.None) || hashLike.MatchString(said) {
 		t.Errorf("the output holds a hash:\n%s", output)
 	}
 }

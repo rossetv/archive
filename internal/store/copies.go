@@ -172,6 +172,20 @@ func CopyEntryVisible(p authz.Principal, h string) (string, []any) {
 		"NOT EXISTS (SELECT 1 FROM copy_pairs cp WHERE cp.id = " + pair + ") AND " + gone + ")", args
 }
 
+// keptScan is the scan an answer kept in place of doc, 0 where none was, or p
+// may not see it. A paper put back by hand since counts as kept too.
+func (s *Store) keptScan(ctx context.Context, p authz.Principal, doc int64) (int64, error) {
+	live, args := authz.Visible(p, "d", authz.Live)
+	var id int64
+	//nolint:gosec // the condition is built by authz.Visible
+	err := s.db.R.QueryRowContext(ctx, `SELECT d.id FROM copy_pairs cp JOIN documents d ON d.id = IIF(cp.answer = 'new', cp.new_id, cp.old_id)
+		WHERE (cp.answer = 'new' AND cp.old_id = ? OR cp.answer = 'old' AND cp.new_id = ?) AND `+live, append([]any{doc, doc}, args...)...).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return id, err
+}
+
 // secondCopy is the oldest open question about the paper, on either side of it,
 // that p may answer.
 func (s *Store) secondCopy(ctx context.Context, p authz.Principal, doc int64) (*api.SecondCopy, error) {

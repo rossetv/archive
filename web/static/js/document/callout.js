@@ -777,6 +777,8 @@ function keptHere(d) {
     h('span', { class: 'vh' }, IN_TRASH),
     asks ? claudeNote(d) : leafRow(d),
     d.status === 'processing' && h('p', { class: 'td-say' }, 'Filing paused while in the Trash.'),
+    // "Put it back" keeps both: the answer itself is undone on the kept scan's page.
+    d.kept && h('p', { class: 'td-say' }, 'The other scan was kept. ', h('a', { href: `#/doc/${d.kept}` }, 'Open the kept scan')),
     h('div', { class: 'td-home' }, folderHome(d), !asks && (can('restore')
       ? putItBack('btn primary')
       : h('p', { class: 'td-say' }, 'Someone allowed to put papers back can bring it back.'))));

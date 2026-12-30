@@ -57,6 +57,9 @@ type DocumentResponse struct {
 	// SecondCopy is set while a question of which of two scans to keep is open
 	// about it, for who may answer.
 	SecondCopy *SecondCopy `json:"second_copy,omitempty"`
+	// Kept is set while the document is in the Trash as the scan such an answer
+	// dropped: the scan kept instead, for who may see that one.
+	Kept int64 `json:"kept,omitempty"`
 }
 
 // DateOrder is what a person's answer about a date printed in figures alone,

@@ -306,6 +306,23 @@ test.describe('the notes of two scans, joined by the answer', () => {
   });
 });
 
+test.describe('a dropped scan', () => {
+  test.use({ ownStandin: true });
+
+  test('leads from the Trash to the kept one, where the answer is undone', async ({ page, standin }) => {
+    const { kept, dropped } = await keepNew(page, standin, 'window');
+    await page.goto(`/#/doc/${dropped}`);
+    const where = await openDetails(page);
+    await where.getByRole('link', { name: 'Open the kept scan' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/doc/${kept}$`));
+    // A phone's sheet leaves a moment after the address has changed.
+    await expect(page.getByRole('dialog', { name: 'Details' })).toHaveCount(0);
+    const details = await openDetails(page);
+    await details.getByRole('button', { name: 'History' }).click();
+    await expect(details.locator('.history .ev', { hasText: 'Kept this scan instead of the old one' }).getByRole('button', { name: 'Undo' })).toBeVisible();
+  });
+});
+
 test.describe('two filed scans', () => {
   test.use({ user: 'robin' });
 

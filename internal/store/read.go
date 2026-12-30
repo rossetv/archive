@@ -848,10 +848,13 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 	if resp.DateOrder, err = s.dateOrder(ctx, p, id); err != nil {
 		return api.DocumentResponse{}, err
 	}
-	if !inTrash {
-		if resp.SecondCopy, err = s.secondCopy(ctx, p, id); err != nil {
-			return api.DocumentResponse{}, err
-		}
+	if inTrash {
+		resp.Kept, err = s.keptScan(ctx, p, id)
+	} else {
+		resp.SecondCopy, err = s.secondCopy(ctx, p, id)
+	}
+	if err != nil {
+		return api.DocumentResponse{}, err
 	}
 	return resp, nil
 }

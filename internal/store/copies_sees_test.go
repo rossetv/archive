@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
 	"testing"
@@ -242,5 +243,35 @@ func TestAWaitingScanInTheTrashTellsNothingToWhoSeesItAlone(t *testing.T) {
 	delete(want, "history")
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sent\n%v\nfor a queued paper\n%v", got, want)
+	}
+}
+
+func TestADroppedScanNamesTheKeptOneOnlyToWhoMaySeeIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := copyStore(t)
+	answerCopy(t, s, 7, "new")
+	if d := get(t, s, answerer, oldScan); d.Kept != newScan {
+		t.Errorf("dropped scan names %d", d.Kept)
+	}
+	if d := get(t, s, answerer, newScan); d.Kept != 0 {
+		t.Errorf("kept scan names %d", d.Kept)
+	}
+	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 30")
+	if d := get(t, s, oneSided, oldScan); d.Kept != 0 {
+		t.Errorf("names %d, which its reader does not see", d.Kept)
+	}
+	if err := s.MoveToTrash(ctx, answerer, newScan); err != nil {
+		t.Fatal(err)
+	}
+	if d := get(t, s, answerer, oldScan); d.Kept != 0 {
+		t.Errorf("names %d, which is in the Trash", d.Kept)
+	}
+	// Put back by hand, both are kept: thrown away again, it was not for the other.
+	if err := errors.Join(s.Restore(ctx, answerer, newScan), s.Restore(ctx, answerer, oldScan), s.MoveToTrash(ctx, answerer, oldScan)); err != nil {
+		t.Fatal(err)
+	}
+	if d := get(t, s, answerer, oldScan); d.Kept != 0 {
+		t.Errorf("names %d once both were kept", d.Kept)
 	}
 }

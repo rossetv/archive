@@ -50,6 +50,9 @@ type DocumentResponse struct {
 	// DateOrder is set for an editor while documents filed along with the last
 	// answer about this one's date still are.
 	DateOrder *DateOrder `json:"date_order,omitempty"`
+	// SecondCopy is set while a question of which of two scans to keep is open
+	// about it, for who may answer.
+	SecondCopy *SecondCopy `json:"second_copy,omitempty"`
 }
 
 // DateOrder is what a person's answer about a date printed in figures alone,
@@ -159,6 +162,8 @@ type ReviewResponse struct {
 	CanRetry bool    `json:"can_retry"`
 	Reason   string  `json:"reason"`
 	Doubts   []Doubt `json:"doubts"`
+	// Copy is the question of which of two scans to keep, asked before the doubts.
+	Copy *CopyQuestion `json:"copy,omitempty"`
 }
 
 // Doubt is one thing to settle. Field is "title", "date", "sender", "type",

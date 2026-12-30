@@ -4,4 +4,10 @@
   {"field": "account", "why": "Two numbers appear on it", "guess": {"value": "Acme Energy · 1234 5678", "id": "1234 5678", "page": 1}, "others": [{"value": "AE-20417", "id": "AE-20417"}]},
   {"field": "type", "why": "It could be either", "guess": {"value": "Invoice", "place": "not_printed"}, "others": []},
   {"field": "read","why": "Page 2 could not be read", "guess": null, "others": [], "page": 2}
-]}
+], "copy": {"id": 7, "title": "Electricity bill March 2026", "twice": true,
+  "new": {"id": 42, "added_at": "2026-03-14T09:12:00Z", "pages": 2, "photo": true, "filed": true},
+  "old": {"id": 17, "added_at": "2026-03-02T18:40:00Z", "pages": 2, "photo": false, "filed": true},
+  "look": {"suggest": "old", "judged": true, "better": "old", "sharper": "same", "numbers": "misread", "other": true,
+    "new": {"pages": 2, "dpi": 150, "colour": false, "cut": "last_line", "signed": true, "stamped": true, "written": true,
+      "marks": [{"page": 1, "box": {"x": 0.1, "y": 0.8, "w": 0.3, "h": 0.1}}]},
+    "old": {"pages": 2, "colour": true}}}}

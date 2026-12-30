@@ -304,3 +304,24 @@ for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
     await expect.poll(async () => (await read())[key]).toBe(was);
   });
 }
+
+test('a note typed in and rubbed out again does not write over one changed elsewhere meanwhile', async ({ page, standin }) => {
+  const { id, read } = await openOwn(page, standin);
+  await openDetails(page);
+  const field = page.getByRole('textbox', { name: 'Note' });
+  await field.click();
+  await field.press('x');
+  await field.press('Backspace');
+  const other = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { note: 'From elsewhere' } });
+  expect(other.ok(), await other.text()).toBe(true);
+  const again = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/documents/${id}`);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await again;
+  await expect.poll(() => field.evaluate((el) => el.defaultValue)).toBe('From elsewhere');
+  let sent = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
+  await field.blur();
+  await settled(page);
+  expect(sent).toBe(0);
+  expect((await read()).note).toBe('From elsewhere');
+});

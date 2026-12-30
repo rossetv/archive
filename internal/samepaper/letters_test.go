@@ -1,8 +1,13 @@
 package samepaper
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestALetterAfterANumberMayBeADigitOrALetter(t *testing.T) {
+	// So short that two words read otherwise make it another paper.
+	short := strings.Join(strings.Fields(letter)[:45], " ")
 	for _, pair := range [][2]string{
 		{"1000 l", "1000l"},
 		{"1 000 l", "1 000l"},
@@ -20,8 +25,9 @@ func TestALetterAfterANumberMayBeADigitOrALetter(t *testing.T) {
 		{"01/10", "01/1O"},
 		// One of each in a paper.
 		{"1000 l of 32501", "1000l of 325O1"},
+		{"12º Esq or 14º Dto", "12o Esq or 14o Dto"},
 	} {
-		a, b := edit(t, letter, "40517", pair[0]), edit(t, letter, "40517", pair[1])
+		a, b := edit(t, short, "88213", pair[0]), edit(t, short, "88213", pair[1])
 		for _, p := range [][2]string{{a, b}, {b, a}} {
 			if ok, digits := Same([]string{p[0]}, []string{p[1]}); !ok || digits != nil {
 				t.Errorf("%s and %s: same %v, digits %v", pair[0], pair[1], ok, digits)

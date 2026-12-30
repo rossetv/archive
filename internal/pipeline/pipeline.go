@@ -774,8 +774,7 @@ func (p *Pipeline) Rerun(ctx context.Context, pr authz.Principal, ids []int64, w
 }
 
 // filedByAI holds once the AI has set something on the document d.
-const filedByAI = `EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.user_id IS NULL AND h.via_claude = 0
-	AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))`
+const filedByAI = `EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND ` + copies.ByAI + `)`
 
 // rerunPlan says which job starts a rerun of the document. "retry" picks the
 // step that failed: reading when the pages are missing or incomplete,

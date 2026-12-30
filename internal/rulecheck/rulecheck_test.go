@@ -209,9 +209,8 @@ func TestAFailedCheckIsNotDueAgainAndCanBeAskedFor(t *testing.T) {
 
 func TestAnUnsentCheckStaysDue(t *testing.T) {
 	d := open(t)
-	s := httptest.NewServer(http.NotFoundHandler())
-	s.Close() // nothing listens, so no connection is made
-	c := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+	c := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL("http://127.0.0.1:1"))
 	a, err := Check(context.Background(), d, c, "m", Filing, reminder, 0)
 	if err == nil || !a.Failed || !a.Due {
 		t.Fatalf("%+v, %v", a, err)

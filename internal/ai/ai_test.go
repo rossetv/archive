@@ -202,10 +202,8 @@ func TestOpenAIRefusalIsPermanent(t *testing.T) {
 }
 
 func TestNetworkFailureIsTemporaryAndKeyFree(t *testing.T) {
-	s := httptest.NewServer(http.NotFoundHandler())
-	url := s.URL
-	s.Close()
-	err := New(OpenAI, fakeKey, WithBaseURL(url)).CheckKey(context.Background())
+	// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+	err := New(OpenAI, fakeKey, WithBaseURL("http://127.0.0.1:1")).CheckKey(context.Background())
 	if KindOf(err) != Temporary || strings.Contains(err.Error(), fakeKey) {
 		t.Fatalf("err = %v", err)
 	}

@@ -217,8 +217,6 @@ func TestACertificateForAnotherNameIsRefusedThroughTheProxy(t *testing.T) {
 }
 
 func TestWhatAProxyFailureSays(t *testing.T) {
-	gone := listen(t)
-	_ = gone.Close()
 	for name, c := range map[string]struct {
 		proxy *fakeProxy
 		url   string // in place of the fake proxy's address
@@ -230,7 +228,8 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 		"server error":   {proxy: &fakeProxy{status: "500 Internal Server Error"}, want: []string{"could not connect to mail.example.com:993", "500", "Check the server and port", "NO_PROXY"}},
 		"endless answer": {proxy: &fakeProxy{status: "200 " + strings.Repeat("x", 20000)}, want: []string{"proxy at HTTPS_PROXY could not be reached"}},
 		"silent":         {proxy: &fakeProxy{}, want: []string{"proxy at HTTPS_PROXY could not be reached"}},
-		"not listening":  {url: "http://" + gone.Addr().String(), want: []string{"proxy at HTTPS_PROXY could not be reached"}},
+		// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+		"not listening":  {url: "http://127.0.0.1:1", want: []string{"proxy at HTTPS_PROXY could not be reached"}},
 		"another scheme": {url: "socks5://127.0.0.1:1080", want: []string{"socks5", "http://", "NO_PROXY"}},
 		"cuts TLS":       {proxy: &fakeProxy{status: "200 OK", cut: true}, want: []string{"proxy at HTTPS_PROXY", "closed it", "some servers or ports"}},
 		"clear text":     {proxy: &fakeProxy{status: "200 OK"}, clear: true, want: []string{"HTTPS_PROXY", "Choose TLS or STARTTLS", "NO_PROXY"}},

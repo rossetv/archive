@@ -351,8 +351,6 @@ func TestRuleAdviceWaiterAsksWhenTheCheckItWaitedForNeverLeft(t *testing.T) {
 	e := newAdviceEnv(t)
 	e.useAI(t)
 	newAI := e.deps.NewAI
-	gone := httptest.NewServer(nil)
-	gone.Close()
 	building, joined := make(chan struct{}), make(chan struct{})
 	var once sync.Once
 	// The first check builds a client that cannot connect, and not before the second waits for it.
@@ -364,7 +362,8 @@ func TestRuleAdviceWaiterAsksWhenTheCheckItWaitedForNeverLeft(t *testing.T) {
 		}
 		close(building)
 		<-joined
-		return ai.New(p, k, ai.WithBaseURL(gone.URL))
+		// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+		return ai.New(p, k, ai.WithBaseURL("http://127.0.0.1:1"))
 	}
 	e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))
 	req := func() *http.Request {

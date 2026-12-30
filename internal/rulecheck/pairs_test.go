@@ -437,8 +437,6 @@ func TestACheckThatRanOutOfTimeCountsAgainstTheRule(t *testing.T) {
 }
 
 func TestTheProvidersTroubleCountsNothingAgainstARule(t *testing.T) {
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
 	for name, status := range map[string]int{
 		"a refused key": 401, "a refused model": 403, "no such model": 404,
 		"rate limited": 429, "a server error": 500, "overloaded": 529, "not reached": 0,
@@ -446,7 +444,8 @@ func TestTheProvidersTroubleCountsNothingAgainstARule(t *testing.T) {
 		d, p := open(t), &provider{status: status}
 		c := p.client(t)
 		if status == 0 {
-			c = ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(gone.URL))
+			// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+			c = ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL("http://127.0.0.1:1"))
 		}
 		for range 6 {
 			a, err := Check(context.Background(), d, c, "m", Filing, reminder, 0)

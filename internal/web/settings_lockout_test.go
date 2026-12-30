@@ -454,9 +454,8 @@ func TestAGatewayWhoseKeysCannotBeFetchedSaysSo(t *testing.T) {
 	_, token := fakeAccess(t)
 	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) }))
 	defer down.Close()
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
-	for name, keys := range map[string]string{"an error from Cloudflare": down.URL, "no connection": gone.URL} {
+	// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+	for name, keys := range map[string]string{"an error from Cloudflare": down.URL, "no connection": "http://127.0.0.1:1"} {
 		e := newSettingsEnv(t)
 		e.deps.Verifier = cfaccess.NewVerifierFrom(func(string) string { return keys })
 		e.h = newSweepServer(e.f, Routes(Areas{Settings: SettingsArea(e.deps)}))

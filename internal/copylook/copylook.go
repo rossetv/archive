@@ -159,10 +159,13 @@ func suggest(l api.CopyLook) string {
 		return "new"
 	case l.Old.Signed && !l.New.Signed:
 		return "old"
-	case l.Better == "same":
-		return "old"
+	case l.Better != "same":
+		return l.Better
+	// A whole page beats a cut one.
+	case l.Old.Cut != "" && l.New.Cut == "":
+		return "new"
 	}
-	return l.Better
+	return "old"
 }
 
 const system = "You compare two scans that read much alike, so that a person can choose which to keep. " +

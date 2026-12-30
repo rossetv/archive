@@ -47,6 +47,9 @@ func TestSuggest(t *testing.T) {
 		"a stamp on one only is not enough":  {api.CopyLook{Better: "new", New: plain, Old: stamped}, "new"},
 		"a misread number leaves the better": {api.CopyLook{Numbers: "misread", Better: "new"}, "new"},
 		"neither is better":                  {api.CopyLook{Better: "same"}, "old"},
+		"a whole page beats a cut one":       {api.CopyLook{Better: "same", Old: api.CopySeen{Cut: "edge"}}, "new"},
+		"both are cut":                       {api.CopyLook{Better: "same", New: api.CopySeen{Cut: "edge"}, Old: api.CopySeen{Cut: "edge"}}, "old"},
+		"a signature before a whole page":    {api.CopyLook{Better: "same", Old: api.CopySeen{Signed: true, Cut: "edge"}}, "old"},
 		"a cut line is not something lacked": {api.CopyLook{Better: "new", New: api.CopySeen{Written: true, Cut: "last_line"}}, "new"},
 	} {
 		if got := suggest(c.look); got != c.want {

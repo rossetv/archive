@@ -613,6 +613,8 @@ func noHash() map[string][]byte {
 		"linearized, end in a string":     linearized(sample(), true, 0, "/Extra (endobj)"),
 		"linearized, table in a string":   quoted,
 		"linearized, length unclear":      replace(linearized(sample(), false, 0, ""), "/L 0", "/L +"),
+		"reference to a number not there": with(func(d *doc) { d.catalog = "/Extra 99 0 R" }),
+		"reference to a free number":      with(func(d *doc) { d.catalog = "/Extra 0 0 R" }),
 		"no Size":                         replace(plain, "/Size 13", ""),
 		"Size beyond any reader":          replace(plain, "/Size 13", "/Size 99999999"),
 		"number beyond any reader":        replace(plain, "trailer", "99999999 1\n0000000000 00000 f \ntrailer"),

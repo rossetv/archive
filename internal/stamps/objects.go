@@ -158,13 +158,11 @@ func (o *objects) scan(v value) error {
 					return errDoubt
 				}
 				num, _, ok := v[i-2 : i+1].ref()
-				if !ok {
+				// A reader that misses an object may look for it outside the table.
+				if !ok || o.x.entries[num].kind == free {
 					return errDoubt
 				}
-				// Others are not there to be shown, and could be without end.
-				if _, known := o.x.entries[num]; known {
-					o.refs[num]++
-				}
+				o.refs[num]++
 			default:
 				if strings.Trim(t.text, "+-.0123456789") != "" {
 					return errDoubt

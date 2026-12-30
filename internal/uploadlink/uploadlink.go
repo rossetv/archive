@@ -34,6 +34,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/query"
 	"github.com/rossetv/archive/internal/seclog"
 	"github.com/rossetv/archive/internal/web"
 )
@@ -628,7 +629,7 @@ func (s *Service) filed(ctx context.Context, p authz.Principal, id int64) (title
 	}
 	vis, args := authz.Visible(p, "d", authz.Live)
 	//nolint:gosec // vis is built by authz.Visible
-	err = s.DB.R.QueryRowContext(ctx, `SELECT d.title, CASE d.status WHEN 'needs_look' THEN 'needs' ELSE d.status END
+	err = s.DB.R.QueryRowContext(ctx, `SELECT d.title, CASE WHEN `+query.Held("d")+` THEN 'processing' WHEN d.status = 'needs_look' THEN 'needs' ELSE d.status END
 		FROM documents d WHERE d.id = ? AND `+vis, append([]any{id}, args...)...).Scan(&title, &status)
 	return title, status, err
 }

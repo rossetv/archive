@@ -55,7 +55,7 @@ func (f *file) without(names ...string) error {
 		n, err := r.Read(buf[have:])
 		have += n
 		for _, name := range names {
-			if bytes.Contains(buf[:have], []byte(name)) {
+			if holds(buf[:have], name, err == io.EOF) {
 				return errDoubt
 			}
 		}
@@ -67,6 +67,25 @@ func (f *file) without(names ...string) error {
 		}
 		if have > keep {
 			have = copy(buf, buf[have-keep:have])
+		}
+	}
+}
+
+// holds says whether data has the name, whole: in compressed data its bytes
+// turn up by chance with others after them. Unless data ends the file, a name
+// at its very end is judged with the next piece.
+func holds(data []byte, name string, ended bool) bool {
+	for {
+		i := bytes.Index(data, []byte(name))
+		if i < 0 {
+			return false
+		}
+		data = data[i+len(name):]
+		if len(data) == 0 {
+			return ended
+		}
+		if isSpace(data[0]) || isDelimiter(data[0]) {
+			return true
 		}
 	}
 }

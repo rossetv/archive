@@ -457,3 +457,50 @@ func FuzzHash(f *testing.F) {
 		}
 	})
 }
+
+var refusedNames = []string{"/ByteRange", "/JavaScript", "/JS", "/XFA"}
+
+// nameEnds is every byte of white space and every delimiter of PDF.
+const nameEnds = "\x00\t\n\f\r ()<>[]{}/%"
+
+// The bytes of a name turn up by chance in compressed data.
+func TestBytesThatOnlyBeginANameStillHash(t *testing.T) {
+	t.Parallel()
+	for _, name := range refusedNames {
+		d := sample()
+		d.picture = "\x9c" + name + "x\x1f" + name + "\x8f\x0b" + name + "#"
+		if hashOf(t, classic(d)) == None {
+			t.Errorf("%s: no hash", name)
+		}
+	}
+}
+
+func TestAWholeNameGivesNoHash(t *testing.T) {
+	t.Parallel()
+	for _, name := range refusedNames {
+		for _, end := range []byte(nameEnds) {
+			d := sample()
+			d.picture = name + "x " + name + string(end) // a near miss first
+			if got := hashOf(t, classic(d)); got != None {
+				t.Errorf("%s before %q: %q", name, end, got)
+			}
+		}
+	}
+}
+
+// The file is searched in pieces of 64 KiB.
+func TestNameAtTheEdgeOfAPiece(t *testing.T) {
+	t.Parallel()
+	const piece = 64 << 10
+	for _, name := range refusedNames {
+		for at := piece - len(name) - 2; at <= piece+1; at++ {
+			for after, want := range map[string]error{"": errDoubt, "(": errDoubt, "x": nil} {
+				data := strings.Repeat(".", at) + name + after
+				f := &file{r: strings.NewReader(data), size: int64(len(data))}
+				if err := f.without(refusedNames...); err != want {
+					t.Errorf("%s%q at %d: %v", name, after, at, err)
+				}
+			}
+		}
+	}
+}

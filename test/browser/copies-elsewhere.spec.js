@@ -146,6 +146,14 @@ test.describe('somebody who may see both scans and not answer', () => {
     await expect(page.getByRole('button', { name: 'See both' })).toHaveCount(0);
   });
 
+  test('can read the pages of a paper that waits for someone else', async ({ page }) => {
+    await page.goto('/#/library');
+    await page.goto(`/#/doc/${await idOf(page, 'window-scan.pdf')}`);
+    await expect.poll(() => page.getByRole('img', { name: 'Page 1 of 1' }).evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: /^Enlarge/ })).toBeVisible();
+    await expect(notice(page)).toHaveText(`${WAITS}. You can leave this page.`);
+  });
+
   test('sees the lists count it apart from those waiting their turn', async ({ page }) => {
     await page.goto('/#/library');
     await expect(page.locator('.l-add-cap')).toContainText('waiting for someone else');
@@ -187,6 +195,9 @@ for (const who of ['sam', 'robin']) {
       await page.goto('/#/library');
       await page.goto(`/#/doc/${await idOf(page, 'roof-scan.pdf')}`);
       await expect(notice(page)).toHaveText('Waiting its turn. You can leave this page.');
+      // As any queued paper: no pages yet.
+      await expect(page.locator('.reader .paper.waiting')).toContainText('Waiting its turn');
+      await expect(page.getByRole('img', { name: /^Page / })).toHaveCount(0);
       await expect(page.locator('body')).not.toContainText(/someone else|second copy|roof-first/i);
     });
   });

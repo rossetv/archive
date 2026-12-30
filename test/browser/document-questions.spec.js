@@ -494,11 +494,12 @@ test.describe('answering', () => {
   for (const [how, press] of [['“File it”', (page) => card(page).getByRole('button', { name: 'File it' }).click()], ['Enter', (page) => card(page).locator('[data-q="0"] input').press('Enter')]]) {
     test(`${how} says that a name it could not look up is not saved, and adds none at the next press`, async ({ page, standin, samples, expectError }) => {
       await namesUnanswered(page, standin, expectError);
+      // Names can be looked up again the moment it is said that they could not.
+      await page.route('**/api/values/**', async (route) => (await card(page).getByRole('alert').count() ? route.continue() : route.abort()));
       await open(page, samples.certificate);
       await typeAnswer(page, 0, 'Globex');
       await press(page);
       await expect(card(page).getByRole('alert')).toContainText('Not saved');
-      await page.unroute('**/api/values/**');
       await pastMoment(page);
       await press(page);
       await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');

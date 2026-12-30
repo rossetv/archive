@@ -401,8 +401,9 @@ async function tellUnchecked(box) {
   if (said === ask.failed) return;
   ask.failed = said;
   draw();
-  // The redraw empties the list under a box that is not being typed in.
-  await box.settle();
+  // The redraw empties the list under a box that is not being typed in. After a failed look-up only the next press
+  // asks again: a name found meanwhile would be lit, and that press would take it.
+  if (said !== UNCHECKED) await box.settle();
 }
 
 function typedAnswer(field) {

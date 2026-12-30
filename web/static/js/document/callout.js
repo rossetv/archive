@@ -760,6 +760,9 @@ function folderHome(d) {
   return f && h('div', { class: 'td-home-fold', 'data-key': `home-${f.id}-${f.count}-${f.papers.length}` }, folderCard(f, { size: 'small' }));
 }
 
+// On a scan dropped as the second of two. "Put it back" keeps both: the answer itself is undone on the kept scan's page.
+export const otherKept = (d) => Boolean(d.kept) && h('p', { class: 'td-say', 'data-key': 'kept' }, 'The other scan was kept. ', h('a', { href: `#/doc/${d.kept}` }, 'Open the kept scan'));
+
 // In the Trash: when it goes, or Claude's question, then its folder and the way back.
 function keptHere(d) {
   const mine = st;
@@ -778,8 +781,7 @@ function keptHere(d) {
     h('span', { class: 'vh' }, IN_TRASH),
     asks ? claudeNote(d) : leafRow(d),
     d.status === 'processing' && h('p', { class: 'td-say' }, 'Filing paused while in the Trash.'),
-    // "Put it back" keeps both: the answer itself is undone on the kept scan's page.
-    d.kept && h('p', { class: 'td-say' }, 'The other scan was kept. ', h('a', { href: `#/doc/${d.kept}` }, 'Open the kept scan')),
+    otherKept(d),
     h('div', { class: 'td-home' }, folderHome(d), !asks && (can('restore')
       ? putItBack('btn primary')
       : h('p', { class: 'td-say' }, 'Someone allowed to put papers back can bring it back.'))));

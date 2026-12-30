@@ -3,7 +3,7 @@ import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { sheet } from '../sheet.js';
 import { draw, refresh } from '../document.js';
-import { askLine, askSheet, callout, kindOf, newlyAsked } from './callout.js';
+import { askLine, askSheet, callout, kindOf, newlyAsked, otherKept } from './callout.js';
 import { st as open, pill } from './state.js';
 import { along, head, summary, details, tags, note, addAttribute, actions, historyList, fitBoxes, savepill } from './side.js';
 
@@ -109,9 +109,10 @@ export function mountHead({ st, wide, els, onDraw }) {
     const onLine = !phone.matches && (st.ctx.navLine.contains(document.activeElement) || (fromLine && document.activeElement === document.body));
     fromLine = null;
     const card = callout();
-    // On a phone what asks something is a line on the tabs, so that nothing stands above the page.
+    // On a phone what asks something is a line on the tabs, so that nothing stands above the page. The way to the kept
+    // scan asks nothing and has no room there, so it stays in sight here.
     const asks = phone.matches ? kindOf(card) : null;
-    const next = h('div', null, along(savepill()), head(), summary(openDetails), !asks && card);
+    const next = h('div', null, along(savepill()), head(), summary(openDetails), asks ? st.doc.in_trash && otherKept(st.doc) : card);
     if (els.head.firstChild) refresh(els.head.firstChild, next);
     else {
       els.head.append(next);

@@ -422,6 +422,7 @@ test.describe('answering', () => {
     await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
     await button(page, 'File it').click();
     await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await pastMoment(page);
     await page.getByRole('option', { name: 'Globex Water', exact: true }).click();
     await expect(card(page).locator('input')).toHaveCount(0);
     await pastMoment(page);
@@ -486,6 +487,7 @@ test.describe('answering', () => {
     await expect(card(page).getByRole('alert')).toContainText('Not saved');
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
     await page.unroute('**/api/values/**');
+    await pastMoment(page);
     await button(page, 'Keep it as it is').click();
     await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(card(page).getByRole('alert')).toHaveCount(0);
@@ -527,6 +529,7 @@ test.describe('answering', () => {
       await route.continue();
     });
     const again = page.waitForRequest('**/api/values/sender?q=Globex');
+    await pastMoment(page);
     await box.press('Enter');
     await again;
     await box.pressSequentially(' W');
@@ -538,6 +541,41 @@ test.describe('answering', () => {
     await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
   });
+
+  // Both presses in the page itself, where nothing comes between them. Each tells of itself as a first one, as
+  // WebKit has it of a double tap.
+  const pressTwice = (page, first, second) => page.evaluate(async (presses) => {
+    for (const [what, name] of presses) {
+      if (what === 'Enter') document.querySelector('.callout [data-q="0"] input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      else [...document.querySelectorAll('.callout button')].find((b) => b.textContent === name).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      await new Promise((next) => setTimeout(next));
+    }
+  }, [first, second]);
+  for (const [how, first, second] of [
+    ['“File it” pressed twice at once', ['click', 'File it'], ['click', 'File it']],
+    ['Enter pressed twice at once', ['Enter'], ['Enter']],
+    // Which gives the keyboard to the box.
+    ['Enter pressed twice at once on “Keep it as it is”', ['click', 'Keep it as it is'], ['Enter']],
+  ]) {
+    test(`${how} asks which name is meant and takes none, until it is pressed again`, async ({ page, samples }) => {
+      // A phone puts Keep away while a box is open.
+      if (how.includes('Keep')) await page.setViewportSize({ width: 1280, height: 800 });
+      await open(page, samples.certificate);
+      if (phone(page)) await turn(page, 'Next question').click();
+      await pastMoment(page);
+      await button(page, '11 March 2026').click();
+      await pastMoment(page);
+      await typeAnswer(page, 0, 'Globex');
+      const name = page.getByRole('option', { name: 'Globex Water', exact: true });
+      await expect(name).toBeVisible();
+      await pressTwice(page, first, second);
+      await expect(name).toHaveAttribute('aria-selected', 'true');
+      await pastMoment(page);
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe('Globex Water');
+    });
+  }
 
   test('an answer cancelled while “Keep it as it is” looks its name up again is not said to be unsaved', async ({ page, standin, samples, expectError }) => {
     // A phone puts Keep away while a box is open.
@@ -554,11 +592,94 @@ test.describe('answering', () => {
         ? new Promise((_, fail) => { window.failLookUp ??= () => fail(new TypeError('Failed to fetch')); })
         : ask(url, ...rest));
     });
+    await pastMoment(page);
     await button(page, 'Keep it as it is').click();
     await page.waitForFunction(() => window.failLookUp);
     await button(page, 'Cancel').click();
     await expect(card(page).locator('input')).toHaveCount(0);
     await page.evaluate(() => new Promise((dealtWith) => { window.failLookUp(); setTimeout(dealtWith); }));
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+  });
+
+  const middle = async (what) => {
+    const { x, y, width, height } = await what.boundingBox();
+    return [x + width / 2, y + height / 2];
+  };
+  // What opens does not count as seen until the page is painted, which waits here for the second press.
+  const holdPaint = (page) => page.evaluate(() => {
+    const { requestAnimationFrame: paint } = window;
+    const held = [];
+    window.requestAnimationFrame = (fn) => held.push(fn);
+    window.paintAgain = () => {
+      window.requestAnimationFrame = paint;
+      held.forEach((fn) => paint(fn));
+    };
+  });
+  for (const looked of ['found', 'not looked up']) {
+    test(`a second press at once takes no name from the list that opens under it: the name ${looked}`, async ({ page, standin, samples, expectError, hasTouch }) => {
+      if (looked !== 'found') await namesUnanswered(page, standin, expectError);
+      await open(page, samples.certificate);
+      if (phone(page)) await turn(page, 'Next question').click();
+      await pastMoment(page);
+      await button(page, '11 March 2026').click();
+      await pastMoment(page);
+      await typeAnswer(page, 0, 'Globex');
+      const offered = page.getByRole('option', { name: looked === 'found' ? 'Globex Water' : 'Add “Globex”', exact: true });
+      await expect(offered).toBeVisible();
+      // As when a phone's keyboard is put away.
+      await card(page).locator('[data-q="0"] input').blur();
+      await expect(offered).toBeHidden();
+      const at = await middle(button(page, 'File it'));
+      const press = () => (hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+      await holdPaint(page);
+      await press();
+      await expect(offered).toHaveAttribute('aria-selected', 'true');
+      expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top).closest('[role=option]')?.textContent, at)).toBe(await offered.textContent());
+      await press();
+      await page.evaluate(() => window.paintAgain());
+      await pastMoment(page);
+      await expect(offered).toHaveAttribute('aria-selected', 'true');
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+    });
+  }
+
+  test('a second press at once on “Keep it as it is” changes no other answer that has moved under it', async ({ page, standin, samples, expectError }) => {
+    // A phone puts Keep away while a box is open.
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await pastMoment(page);
+    await typeAnswer(page, 0, 'Globex');
+    const offered = page.getByRole('option', { name: 'Add “Globex”', exact: true });
+    await expect(offered).toBeVisible();
+    await card(page).locator('[data-q="0"] input').blur();
+    await expect(offered).toBeHidden();
+    const at = await middle(button(page, 'Keep it as it is'));
+    await holdPaint(page);
+    await page.mouse.click(...at);
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top).closest('.callout button')?.textContent, at)).toBe('No date');
+    await page.mouse.click(...at);
+    await page.evaluate(() => window.paintAgain());
+    await pastMoment(page);
+    await expect(button(page, '11 March 2026')).toHaveAttribute('aria-pressed', 'true');
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+  });
+
+  test('Cancel takes back that a name could not be looked up, with another question answered', async ({ page, standin, samples, expectError }) => {
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    if (phone(page)) await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await pastMoment(page);
+    await typeAnswer(page, 0, 'Globex');
+    await button(page, 'File it').click();
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    await button(page, 'Cancel').click();
+    await expect(card(page).locator('input')).toHaveCount(0);
     await expect(card(page).getByRole('alert')).toHaveCount(0);
   });
 

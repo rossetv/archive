@@ -35,6 +35,9 @@ import (
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
+// opImageSize asks for the size of the largest picture on a page.
+const opImageSize = opSizes + 1
+
 const (
 	jpegQuality = 80
 	lineHyphen  = "\x02"
@@ -307,6 +310,8 @@ func (w *worker) do(q request) (a answer, err error) {
 		a.Sizes, err = w.pageSizes(doc)
 	case opFind:
 		a.Box, a.Found, err = find(w.inst, pg, q.Find)
+	case opImageSize:
+		a.Width, a.Height, err = imageSize(w.inst, pg)
 	default:
 		// pdfium is sound, so a page it will not draw never will be.
 		if a, err = w.draw(q, pg); err != nil && !broke(err) {
@@ -471,6 +476,61 @@ func imageArea(p pdfium.Pdfium, obj references.FPDF_PAGEOBJECT, m [6]float64, de
 		return area, nil
 	}
 	return 0, nil
+}
+
+// imageSize is what Doc.ImageSize reports.
+func imageSize(p pdfium.Pdfium, pg requests.Page) (w, h int, err error) {
+	count, err := p.FPDFPage_CountObjects(&requests.FPDFPage_CountObjects{Page: pg})
+	if err != nil {
+		return 0, 0, fmt.Errorf("pdf: count objects: %w", err)
+	}
+	for i := 0; i < count.Count; i++ {
+		obj, err := p.FPDFPage_GetObject(&requests.FPDFPage_GetObject{Page: pg, Index: i})
+		if err != nil {
+			return 0, 0, fmt.Errorf("pdf: page object: %w", err)
+		}
+		if w, h, err = largestImage(p, obj.PageObject, w, h, 0); err != nil {
+			return 0, 0, err
+		}
+	}
+	return w, h, nil
+}
+
+// largestImage is w by h, or the size of an image in or under obj that has more
+// pixels.
+func largestImage(p pdfium.Pdfium, obj references.FPDF_PAGEOBJECT, w, h, depth int) (int, int, error) {
+	typ, err := p.FPDFPageObj_GetType(&requests.FPDFPageObj_GetType{PageObject: obj})
+	if err != nil {
+		return 0, 0, fmt.Errorf("pdf: object type: %w", err)
+	}
+	switch typ.Type {
+	case enums.FPDF_PAGEOBJ_IMAGE:
+		s, err := p.FPDFImageObj_GetImagePixelSize(&requests.FPDFImageObj_GetImagePixelSize{ImageObject: obj})
+		if err != nil {
+			return 0, 0, fmt.Errorf("pdf: image size: %w", err)
+		}
+		if int(s.Width)*int(s.Height) > w*h {
+			w, h = int(s.Width), int(s.Height)
+		}
+	case enums.FPDF_PAGEOBJ_FORM:
+		if depth >= maxFormDepth {
+			return w, h, nil
+		}
+		n, err := p.FPDFFormObj_CountObjects(&requests.FPDFFormObj_CountObjects{PageObject: obj})
+		if err != nil {
+			return 0, 0, fmt.Errorf("pdf: count form objects: %w", err)
+		}
+		for i := 0; i < n.Count; i++ {
+			c, err := p.FPDFFormObj_GetObject(&requests.FPDFFormObj_GetObject{PageObject: obj, Index: uint64(i)})
+			if err != nil {
+				return 0, 0, fmt.Errorf("pdf: form object: %w", err)
+			}
+			if w, h, err = largestImage(p, c.PageObject, w, h, depth+1); err != nil {
+				return 0, 0, err
+			}
+		}
+	}
+	return w, h, nil
 }
 
 // multiply returns the matrix that applies a, then b.

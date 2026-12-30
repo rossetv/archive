@@ -2,7 +2,7 @@
 
 Send or forward a document to an address of its own and Archive files it. Archive can also email you once it is filed.
 
-![An email arrives. If your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin files it (this email, or the sender from now on) or discards it. Mail an admin files gives no email.](images/email.svg)
+![An email arrives. At Amazon SES, Amazon checks it for viruses; for a mailbox (IMAP), Archive has no such check. An email with a virus is refused: nothing is filed, nor held for an admin, it is deleted at Amazon and listed in Settings, Email, and an email tells the Archive user which files and why, if you switch that on and the sender is confirmed and on your list. If Amazon could not tell, it is held. With no virus, if your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin files it (this email, or the sender from now on) or discards it. Mail an admin files gives no email.](images/email.svg)
 
 Archive takes email in one of two ways, chosen in **Settings, Email** (**Set it up**, or **Change** once it is):
 

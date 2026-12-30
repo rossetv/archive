@@ -58,6 +58,10 @@ func start(t *testing.T, data string, args ...string) *running {
 	cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-data", data, "-port", "0", "-docs", "0"}, args...)...)
 	cmd.Env = append(os.Environ(), "STANDIN_RUN=1")
 	cmd.Stderr = os.Stderr
+	// Asked to stop, not killed: killed, it leaves its PDF helper behind, which goes on
+	// writing to data while the test removes it.
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = 20 * time.Second
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -65,7 +69,7 @@ func start(t *testing.T, data string, args ...string) *running {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	t.Cleanup(func() { _ = cmd.Wait() })
 	if line, err := bufio.NewReader(out).ReadString('\n'); !strings.HasPrefix(line, "ready http") {
 		t.Fatalf("first line = %q %v", line, err)
 	}

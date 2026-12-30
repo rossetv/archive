@@ -8,24 +8,33 @@ const WHY = {
   auth: ['May be forged: the sender couldn’t be checked', 'It could not be checked that this sender really sent it, so it may be forged.'],
   no_upload: ['Its person may not upload', 'The person this sender’s mail is filed for may not upload documents.'],
   failed: ['Filing it failed', 'Filing it failed.'],
+  virus: ['It holds a virus', 'Amazon’s virus check found a virus in it, so it can’t be filed.'],
+  virus_unsure: ['The virus check couldn’t tell', 'Amazon’s virus check couldn’t tell whether it holds a virus. File it only if you trust it.'],
   in_part: ['Not all of it was filed', 'Not all of it was read or filed. File it once more for the next files it holds. If nothing more comes, ask for what is missing in another message.'],
   no_document: ['Nothing in it can be filed', 'It has nothing Archive can file.'],
 };
 
 export const forged = (m) => m.reason === 'auth';
+// Nothing of it can be opened or filed: it can only be discarded.
+export const infected = (m) => m.reason === 'virus';
 export const shortWhy = (m) => WHY[m.reason]?.[0] || '';
 
 export function fullWhy(m) {
-  if (!m.filed) return WHY[m.reason]?.[1] || 'It waits for someone to decide.';
   const papers = `${m.filed} ${m.filed === 1 ? 'paper is' : 'papers are'} in the archive.`;
+  if (infected(m)) return m.filed ? `${WHY.virus[1]} ${papers}` : WHY.virus[1];
+  if (!m.filed) return WHY[m.reason]?.[1] || 'It waits for someone to decide.';
   return [
-    ['auth', 'no_upload', 'failed'].includes(m.reason) && WHY[m.reason][1],
+    ['auth', 'no_upload', 'failed', 'virus_unsure'].includes(m.reason) && WHY[m.reason][1],
     `Partly filed: ${papers} File it once more for the next files it holds.`,
     m.reason === 'in_part' && 'If nothing more comes, ask for what is missing in another message.',
   ].filter(Boolean).join(' ');
 }
 
-export const ask = (m) => (m.filed > 0 ? 'File the rest?' : m.reason === 'no_document' ? 'Nothing here to file' : 'File this email?');
+export function ask(m) {
+  if (infected(m)) return 'This one holds a virus';
+  if (m.filed > 0) return 'File the rest?';
+  return m.reason === 'no_document' ? 'Nothing here to file' : 'File this email?';
+}
 
 export const mayAllow = (m) => m.can_allow !== false && !forged(m) && !!m.from && !m.from.includes('*');
 

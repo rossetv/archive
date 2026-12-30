@@ -494,11 +494,12 @@ test.describe('answering', () => {
   for (const [how, press] of [['“File it”', (page) => card(page).getByRole('button', { name: 'File it' }).click()], ['Enter', (page) => card(page).locator('[data-q="0"] input').press('Enter')]]) {
     test(`${how} says that a name it could not look up is not saved, and adds none at the next press`, async ({ page, standin, samples, expectError }) => {
       await namesUnanswered(page, standin, expectError);
+      // Names can be looked up again the moment it is said that they could not.
+      await page.route('**/api/values/**', async (route) => (await card(page).getByRole('alert').count() ? route.continue() : route.abort()));
       await open(page, samples.certificate);
       await typeAnswer(page, 0, 'Globex');
       await press(page);
       await expect(card(page).getByRole('alert')).toContainText('Not saved');
-      await page.unroute('**/api/values/**');
       await pastMoment(page);
       await press(page);
       await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
@@ -506,6 +507,60 @@ test.describe('answering', () => {
       expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
     });
   }
+
+  test('words typed on while a name is looked up again are not answered by a press made before them', async ({ page, standin, samples, expectError }) => {
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    if (phone(page)) await turn(page, 'Next question').click();
+    await pastMoment(page);
+    await button(page, '11 March 2026').click();
+    await pastMoment(page);
+    await typeAnswer(page, 0, 'Globex');
+    const box = card(page).locator('[data-q="0"] input');
+    await box.press('Enter');
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    await page.unroute('**/api/values/**');
+    let answer;
+    const slow = new Promise((resolve) => { answer = resolve; });
+    await page.route('**/api/values/sender?q=Globex', async (route) => {
+      await slow;
+      await route.continue();
+    });
+    const again = page.waitForRequest('**/api/values/sender?q=Globex');
+    await box.press('Enter');
+    await again;
+    await box.pressSequentially(' W');
+    await expect(page.getByRole('option', { name: 'Add “Globex W”', exact: true })).toBeVisible();
+    answer();
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+    await expect(page.getByRole('option', { selected: true })).toHaveCount(0);
+    await box.press('Enter');
+    await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+    expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+  });
+
+  test('an answer cancelled while “Keep it as it is” looks its name up again is not said to be unsaved', async ({ page, standin, samples, expectError }) => {
+    // A phone puts Keep away while a box is open.
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await namesUnanswered(page, standin, expectError);
+    await open(page, samples.certificate);
+    await typeAnswer(page, 0, 'Globex');
+    await button(page, 'Keep it as it is').click();
+    await expect(card(page).getByRole('alert')).toContainText('Not saved');
+    // Held in the page itself, which can then tell when the end of the look-up has been dealt with.
+    await page.evaluate(() => {
+      const ask = window.fetch;
+      window.fetch = (url, ...rest) => (String(url).includes('/api/values/')
+        ? new Promise((_, fail) => { window.failLookUp ??= () => fail(new TypeError('Failed to fetch')); })
+        : ask(url, ...rest));
+    });
+    await button(page, 'Keep it as it is').click();
+    await page.waitForFunction(() => window.failLookUp);
+    await button(page, 'Cancel').click();
+    await expect(card(page).locator('input')).toHaveCount(0);
+    await page.evaluate(() => new Promise((dealtWith) => { window.failLookUp(); setTimeout(dealtWith); }));
+    await expect(card(page).getByRole('alert')).toHaveCount(0);
+  });
 
   for (const [how, ask] of [['a click', (box) => box.click()], ['an arrow key', (box) => box.press('ArrowDown')]]) {
     test(`${how} brings the names back to an answer box the page was drawn again under`, async ({ page, samples }) => {

@@ -2,7 +2,7 @@
 import { busy } from '../api.js';
 import { h } from '../dom.js';
 import { when } from '../common.js';
-import { drop, forged, shortWhy } from './held.js';
+import { ask, drop, forged, fullWhy, infected, shortWhy } from './held.js';
 import { away } from './motion.js';
 import { envelope } from './things.js';
 import { A, guarded, lettersOf } from './ui.js';
@@ -13,7 +13,7 @@ const LARGE = { turns: [-1.2, 3.2, -4.5], up: [0, 46, 82] };
 
 const open = (m) => A.st.ctx.navigate(`#/activity/${m.id}`);
 
-const spoken = (m) => `Open “${m.subject || '(no subject)'}” from ${m.from || 'Unknown sender'}${forged(m) ? ', may be forged' : ''}`;
+const spoken = (m) => `Open “${m.subject || '(no subject)'}” from ${m.from || 'Unknown sender'}${forged(m) ? ', may be forged' : ''}${infected(m) ? ', holds a virus' : ''}`;
 
 // The first is the top one, so that the keyboard reaches it first.
 const stack = (letters, { turns, up }) => h('div', { class: 'dk-envs', 'data-box': '', 'data-key': 'envs' }, letters.slice(0, 3).map((m, i) => h('button', {
@@ -46,23 +46,24 @@ export function strangers() {
   return h('section', { class: 'dk-post', 'data-box': '', 'data-key': 'post', onkeydown: once },
     h('div', { class: 'dk-line', 'data-key': 'line' }, h('h2', null, 'From strangers'), h('span', { class: 'dk-waiting-n' }, `${letters.length} waiting`)),
     stack(letters, SMALL),
-    h('p', { class: ['dk-under', forged(m) && 'dk-bad'], 'data-key': 'why', title: shortWhy(m) }, why),
-    h('div', { class: 'dk-pair', 'data-key': 'pair', 'data-as': JSON.stringify(m) }, file(m, 'btn small'), dropIt(m, 'btn small ghost')));
+    h('p', { class: ['dk-under', (forged(m) || infected(m)) && 'dk-bad'], 'data-key': 'why', title: shortWhy(m) }, why),
+    h('div', { class: 'dk-pair', 'data-key': 'pair', 'data-as': JSON.stringify(m) }, infected(m) ? dropIt(m, 'btn small') : [file(m, 'btn small'), dropIt(m, 'btn small ghost')]));
 }
 
 // In the pile's place. What the envelope on top asks, as a card with its two answers.
 export function strangersLarge() {
   const letters = lettersOf(A.st);
   const [m] = letters;
-  const bad = forged(m) || m.reason === 'no_document';
+  const virus = infected(m);
+  const bad = virus || forged(m) || m.reason === 'no_document';
   return h('section', { class: 'dk-post-large', 'data-box': '', 'data-key': 'letters', onkeydown: once },
     stack(letters, LARGE),
     h('section', { class: 'dk-ask', 'data-key': 'ask', 'data-as': JSON.stringify([m, letters.length]), 'aria-label': 'Needs you' },
       h('div', { class: 'dk-ask-top' }, h('span', null, `${when(m.received_at)} · ${m.files} ${m.files === 1 ? 'file' : 'files'}`),
         h('span', { class: 'dk-waiting-n' }, `${letters.length} left`)),
-      h('h2', { class: 'dk-q' }, 'Do you want this one?'),
-      h('p', { class: ['dk-why', forged(m) && 'dk-bad'] }, shortWhy(m)),
+      h('h2', { class: 'dk-q' }, virus ? ask(m) : 'Do you want this one?'),
+      h('p', { class: ['dk-why', (virus || forged(m)) && 'dk-bad'] }, virus ? fullWhy(m) : shortWhy(m)),
       h('div', { class: 'dk-acts' },
-        file(m, bad ? 'btn' : 'btn primary', !bad),
+        !virus && file(m, bad ? 'btn' : 'btn primary', !bad),
         dropIt(m, bad ? 'btn primary' : 'btn', bad))));
 }

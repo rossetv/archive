@@ -1,5 +1,6 @@
 /* The paper close up is a sheet that takes the whole window. */
-.sheet-layer:has(.closeup-panel) { place-items: stretch; padding: 0; }
+/* It opens in its place: a slide would have the pages measured where they do not stay. */
+.sheet-layer:has(.closeup-panel) { place-items: stretch; padding: 0; transition: none; }
 .sheet-layer > .panel.closeup-panel { max-width: none; max-height: none; height: 100dvh; padding: 0; overflow: hidden; border-radius: 0; background: var(--colour-bg); animation: none; }
 .panel.closeup-panel > .grabber { display: none; }
 /* Gone at once, so that the page under it is seen to take its place; kept in the layout to be measured. */

@@ -224,11 +224,6 @@ func TestACertificateForAnotherNameIsRefusedThroughTheProxy(t *testing.T) {
 }
 
 func TestWhatAProxyFailureSays(t *testing.T) {
-	gone, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = gone.Close()
 	for name, c := range map[string]struct {
 		proxy    *fakeProxy
 		url      string // in place of the fake proxy's address
@@ -244,7 +239,8 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 		"gateway timed":  {proxy: &fakeProxy{status: "504 Gateway Timeout"}, want: []string{"could not connect to mail.example.com:993", "504"}},
 		"endless answer": {proxy: &fakeProxy{status: "200 " + strings.Repeat("x", 20000)}, want: []string{"proxy at HTTPS_PROXY could not be reached"}},
 		"silent":         {proxy: &fakeProxy{}, want: []string{"proxy at HTTPS_PROXY could not be reached"}},
-		"not listening":  {url: "http://" + gone.Addr().String(), want: []string{"proxy at HTTPS_PROXY could not be reached"}},
+		// Nothing listens there: a port that a closed server gives back can be another test's a moment later.
+		"not listening":  {url: "http://127.0.0.1:1", want: []string{"proxy at HTTPS_PROXY could not be reached"}},
 		"another scheme": {url: "socks5://127.0.0.1:1080", want: []string{"socks5", "http://", "NO_PROXY"}},
 		"cuts STARTTLS":  {proxy: &fakeProxy{status: "200 OK", cut: true, greet: "* OK ready\r\n"}, security: "starttls", want: []string{"HTTPS_PROXY closed the connection during STARTTLS", "port 993"}},
 		"cuts TLS":       {proxy: &fakeProxy{status: "200 OK", cut: true}, want: []string{"proxy at HTTPS_PROXY", "closed it", "some servers or ports"}},
@@ -254,6 +250,7 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t)
 			var u *url.URL
+			var err error
 			if c.proxy != nil {
 				u = startProxy(t, c.proxy, nil).url
 			} else if u, err = url.Parse(c.url); err != nil {
@@ -267,7 +264,7 @@ func TestWhatAProxyFailureSays(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 			defer cancel()
 			started := time.Now()
-			err := e.try(ctx, "mail.example.com", c.security, 993)
+			err = e.try(ctx, "mail.example.com", c.security, 993)
 			if err == nil {
 				t.Fatal("passed")
 			}

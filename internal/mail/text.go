@@ -2,8 +2,6 @@ package mail
 
 import (
 	"context"
-	"database/sql"
-	"errors"
 	"html"
 	"io"
 	"regexp"
@@ -31,15 +29,7 @@ const (
 // plain one where a message gives both. They are a stranger's: show
 // them only as text. cut is set when not all of them are returned.
 func (s *Service) HeldText(ctx context.Context, id int64) (text string, cut bool, err error) {
-	var sha string
-	err = s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256 FROM held_mail WHERE id = ? AND dropped_at IS NULL`, id).Scan(&sha)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, ErrNotFound
-	}
-	if err != nil {
-		return "", false, err
-	}
-	e, read, done, err := s.openHeld(sha)
+	e, read, done, err := s.openToShow(ctx, id)
 	if err != nil {
 		return "", false, err
 	}

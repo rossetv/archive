@@ -21,6 +21,9 @@ const mayNotAdd = 98
 
 // AllowHeld is what the real service does, recorded so the route can be checked.
 func (f *fakeHeld) AllowHeld(_ context.Context, id, userID int64) (mail.Allowed, error) {
+	if f.infected {
+		return mail.Allowed{}, mail.ErrInfected
+	}
 	if userID == noSuchUser {
 		return mail.Allowed{}, mail.ErrNoUser
 	}
@@ -58,6 +61,16 @@ func TestHeldAllowFilesAndLogsWhoDecided(t *testing.T) {
 	}
 	if rec := e.json(e.Sam, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam}); rec.Code != 403 {
 		t.Errorf("allow by a non-admin: %d", rec.Code)
+	}
+}
+
+func TestAllowingMailWithAVirusSaysItCanOnlyBeDiscarded(t *testing.T) {
+	e := newDocsEnv(t)
+	grantEverything(t, e.sweepFixture, e.Alex)
+	e.Held.infected = true
+	rec := e.json(e.Alex, "POST", "/api/held/7/allow", api.AllowHeldRequest{UserID: e.Sam})
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), "holds a virus, so it can only be discarded") {
+		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
 

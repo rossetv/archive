@@ -87,6 +87,8 @@ type fakeHeld struct {
 	attachments                          [][]byte
 	// givesNothing makes filing held mail file nothing and keep the message.
 	givesNothing bool
+	// infected makes allowing refuse the message for a virus.
+	infected bool
 }
 
 func (f *fakeHeld) ListHeld(context.Context) ([]mail.Held, error) {

@@ -322,3 +322,20 @@ func TestEverySubjectIsKnownAgainWhenForwarded(t *testing.T) {
 		}
 	}
 }
+
+func TestAVirusIsSaidPlainly(t *testing.T) {
+	const why = "Your files were not taken: Amazon’s virus check found a virus in your message."
+	foot := "About your message “Post” to " + inbox + ".\n"
+	for name, c := range map[string]struct {
+		entries []Entry
+		names   string
+	}{
+		"with names":    {[]Entry{{What: Virus, Name: "a.pdf"}, {What: Virus, Name: "b.pdf"}}, "a.pdf\n\nb.pdf\n\n"},
+		"with no names": {[]Entry{{What: Virus}}, ""},
+	} {
+		got := Compose(c.entries, "Post", inbox, base)
+		if got.Subject != "Nothing filed: Post" || got.Text != why+"\n\n"+c.names+foot {
+			t.Errorf("%s: %q\n%s", name, got.Subject, got.Text)
+		}
+	}
+}

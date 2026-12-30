@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><body><script src="kit.js"></script><script>{
+// Icons the kit lacks, on its grid of 24.
+Object.assign(ICONS, {
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2.4"/><path d="M3.6 7.2l8.4 6.2 8.4-6.2"/>',
+  people: '<circle cx="9" cy="8.4" r="3.5"/><path d="M2.8 19.6c.6-3.8 3-5.6 6.2-5.6s5.6 1.8 6.2 5.6M15.6 5.2a3.5 3.5 0 0 1 0 6.4M17.8 14.6c1.9.8 3 2.5 3.4 5"/>',
+  pause: '<circle cx="12" cy="12" r="8.8"/><path d="M9.8 8.8v6.4M14.2 8.8v6.4"/>',
+  bug: '<rect x="7.4" y="8.6" width="9.2" height="11.8" rx="4.6"/><path d="M9 8.8a3 3 0 0 1 6 0M12 12v8.2M9.6 5.8L8 3.6M14.4 5.8L16 3.6M7.4 14.4H3.4M16.6 14.4h4M7.8 11L4.4 8.6M16.2 11l3.4-2.4M8 17.8l-3.4 2.4M16 17.8l3.4 2.4"/>',
+})
+
+// An envelope travels each arrow, its seal in the story's colour, over the kit's coloured line.
+const line_ = travel
+travel = (points, color, a, b) => {
+  line_(points, color, a, b)
+  const to = ([x, y]) => `transform:translate(${x}px,${y}px)`, [from, end] = [points[0], points.at(-1)]
+  const frames = moving(`0%,${when(a - 0.1)}{${to(from)};opacity:0}${when(a)}{${to(from)};opacity:1}${when(b)}{${to(end)};opacity:1}${when(b + 0.12)},100%{${to(end)};opacity:0}`)
+  on(playing, () => put(`<g class="play" style="animation-name:${frames}"><g transform="translate(-15 -10) scale(0.5)"><rect width="60" height="40" rx="4" class="tint-yellow"/><path d="M1.5 38.5L24 19M58.5 38.5L36 19M1.5 2l25.5 20.5a5 5 0 0 0 6 0L58.5 2" class="s-yellow" fill="none" stroke-width="1.6" stroke-linejoin="round"/><circle cx="30" cy="22" r="5.5" class="solid-${color}"/></g></g>`))
+}
+
+title('What happens to an email', 'Archive looks in your inbox every 10 minutes, or as often as you set.')
+
+// ---- the way down
+const email = [24, 96, 390, 62], virus = [24, 192, 390, 130], real = [24, 356, 390, 78], listed = [24, 468, 390, 78], filed = [24, 580, 390, 62], told = [24, 676, 390, 62]
+node(email, { icon: 'mail', color: 'blue', title: 'An email with an attachment', text: 'PDF, JPEG, PNG or HEIC' })
+node(virus, { icon: 'bug', title: 'Does it hold a virus?', text: 'at Amazon SES, Amazon checks each email; for a mailbox (IMAP), Archive has no such check' })
+node(real, { icon: 'shield', title: 'Is the sender real?', text: 'your mail provider or Amazon SES confirms it (SPF,\u00a0DKIM\u00a0or\u00a0DMARC)' })
+node(listed, { icon: 'people', title: 'Is the sender on your list?', text: 'one address, or *@example.com for everyone there' })
+node(filed, { icon: 'check', color: 'green', title: 'Filed', text: 'as the Archive user you chose for that sender', tint: true })
+node(told, { icon: 'send', title: 'An email tells that user', text: 'if you switch it on; not for mail an admin files', dash: true })
+const down = (from, to, dash) => { const path = [[219, from[1] + from[3]], [219, to[1]]]; arrow(path, { dash }); return path }
+const arrives = down(email, virus), clean = down(virus, real), isReal = down(real, listed), isListed = down(listed, filed), tells = down(filed, told, true)
+line(251, 343, 'no', 'label', 'green')
+line(251, 455, 'yes', 'label', 'green')
+line(251, 567, 'yes', 'label', 'green')
+
+// ---- a virus: refused
+const refused = [480, 96, 326, 166], letter = [496, 168, 294, 80]
+box(refused, 'tint-red', 14)
+tile(496, 112, 34, 'cross', 'red')
+line(540, 122, 'Refused', 'head')
+note(540, 139, 'nothing is filed, nor held for an admin')
+note(540, 155.5, 'deleted at Amazon; listed in Settings, Email')
+node(letter, { icon: 'send', title: 'An email tells the Archive user', text: 'which files and why, if you switch\u00a0it\u00a0on and the sender is real and on your list', dash: true })
+
+// ---- held: an admin decides
+const held = [480, 284, 326, 358], once = [496, 368, 294, 74], always = [496, 456, 294, 74], discard = [496, 544, 294, 74]
+panel(held, 'An admin decides', { color: 'blue', tint: 'blue' })
+tile(496, 316, 34, 'pause', 'yellow')
+line(540, 330, 'Held, not filed', 'head')
+note(540, 347, 'under Activity, for up to 30 days')
+node(once, { icon: 'check', color: 'green', title: 'File…, only this email', text: 'the sender is not added to your list' })
+node(always, { icon: 'person', color: 'blue', title: 'File…, this sender from now on', text: 'adds them to your list' })
+node(discard, { icon: 'cross', title: 'Discard', text: 'files nothing' })
+
+// ---- the ways out, each named above its line
+const out = (y, words, color, back) => {
+  const path = back ? [[480, y], [414, y]] : [[414, y], [480, y]]
+  arrow(path)
+  words.forEach((w, i) => line(447, y - 12 - 15 * (words.length - 1 - i), w, 'label', color, 'middle'))
+  return path
+}
+const infected = out(226, ['yes'], 'red')
+out(306, ['could not', 'tell'], 'yellow')
+out(395, ['no'], 'red')
+const stranger = out(507, ['no'], 'red')
+const files = out(611, ['file'], 'green', true)
+
+const lit = (box, time = 0.3) => ({ box, time })
+story('From someone on your list: it files itself.', 'green', [lit(email), arrives, lit(virus), clean, lit(real), isReal, lit(listed), isListed, lit(filed), tells, lit(told)])
+story('A virus: the email is refused.', 'red', [lit(email), arrives, lit(virus), infected, lit(refused, 0.5), lit(letter, 0.4)])
+story('Someone new: an admin allows them.', 'blue', [lit(email), arrives, clean, isReal, lit(listed), stranger, lit(always, 0.4), files, lit(filed)])
+
+finish(762, 'An email arrives. At Amazon SES, Amazon checks it for viruses; for a mailbox (IMAP), Archive has no such check. An email with a virus is refused: nothing is filed, nor held for an admin, it is deleted at Amazon and listed in Settings, Email, and an email tells the Archive user which files and why, if you switch that on and the sender is confirmed and on your list. If Amazon could not tell, it is held. With no virus, if your mail provider or Amazon SES confirms the sender, and the sender is on your list, it is filed, and an email tells the Archive user it is filed as, if you switch that on. If not, it is held under Activity for up to 30 days, where an admin presses File…, for only this email or for this sender from now on, or Discard. Mail an admin files gives no email.')
+}</script></body>

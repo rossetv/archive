@@ -22,7 +22,7 @@ func (e *env) leftUnfiled(why string) {
 		strings.Contains(got[0].Outcome, "unknown") {
 		e.t.Fatalf("skipped = %+v", got)
 	}
-	if e.n(`SELECT count(*) FROM held_mail WHERE from_addr <> 'x@example.net'`) != 0 || e.count("Processed") != 1 {
+	if e.n(`SELECT count(*) FROM held_mail WHERE from_addr <> 'x@example.edu'`) != 0 || e.count("Processed") != 1 {
 		e.t.Fatal("the mail was held, or was not put away")
 	}
 }
@@ -72,7 +72,7 @@ func TestAPutAwayLargeMailIsNotedForItsOwnReason(t *testing.T) {
 	t.Run("held mail has no room for it", func(t *testing.T) {
 		e := newEnv(t)
 		if _, err := e.d.W.Exec(`INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('x@example.net', 1, ?, ?, ?)`,
-			strings.Repeat("a", 64), limits.HeldMailMaxCount*limits.HeldMailMaxBytes, e.svc.Now().Add(time.Hour).Unix()); err != nil {
+			strings.Repeat("a", 64), limits.HeldMailMaxTotalBytes, e.svc.Now().Add(time.Hour).Unix()); err != nil {
 			t.Fatal(err)
 		}
 		e.deliver(msg("alex@example.org", acceptAddr, "big4@example.org", "", largePDF("big4")))

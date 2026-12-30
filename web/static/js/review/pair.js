@@ -46,7 +46,7 @@ export function reason({ look, twice }) {
 
 // { title, text } of what is lost by dropping one of the two, or null.
 export function warning({ look }) {
-  if (!look.suggest || look.numbers === 'real' || look.other) return null;
+  if (!look.suggest || look.other) return null;
   const has = { new: only(look, 'new'), old: only(look, 'old') };
   // The signed one is named first.
   const holders = SIDES.filter((s) => has[s].length).sort((a, b) => has[b].includes('signed') - has[a].includes('signed') || (a === 'old' ? -1 : 1));

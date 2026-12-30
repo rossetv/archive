@@ -131,6 +131,19 @@ test('a number that differs suggests keeping both, with no warning', async ({ pa
   await expect(bar(page).locator('.callout')).toHaveCount(0);
 });
 
+test('where a number may differ, a signature on one scan only is still warned of', async ({ page }) => {
+  await page.route('**/api/documents/*/review', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    if (json.copy) Object.assign(json.copy.look, { numbers: 'real', suggest: 'both' });
+    await route.fulfill({ response, json });
+  });
+  await page.goto('/#/activity');
+  await open(page, 'back-door');
+  await expect(bar(page)).toContainText('so it suggests both.');
+  await expect(bar(page)).toContainText('Only the old scan is signed');
+});
+
 test('two scans that were both filed already are said to be had twice', async ({ page }) => {
   await page.goto('/#/activity');
   await open(page, 'gutter');

@@ -100,3 +100,30 @@ func TestClaudeCannotTakeBackAChoiceOfScan(t *testing.T) {
 		t.Errorf("undo: %v %s, %d in Trash", isErr, got, trashed)
 	}
 }
+
+func TestAChoiceOfScanIsNoHistoryForClaudeWithoutBothScans(t *testing.T) {
+	f := newFixture(t)
+	id := secondScan(t, f)
+	person := f.Alex
+	person.ViaClaude = false
+	out, err := f.Deps.Store.AnswerCopy(context.Background(), person, 7, "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.DB.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE documents SET collection_id = ? WHERE id = ?`, f.SamCol, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cs := f.session(t, f.Sam)
+	got, isErr := call(t, cs, "get_documents", m{"ids": []int64{id}, "include_history": true})
+	if isErr || strings.Contains(got, "Kept this scan") {
+		t.Errorf("history: %s", got)
+	}
+	got, isErr = call(t, cs, "undo", m{"history_id": out.Entry})
+	want, wantErr := call(t, cs, "undo", m{"history_id": 999999})
+	if !isErr || isErr != wantErr || got != want {
+		t.Errorf("undo: %s, of a missing entry %s", got, want)
+	}
+}

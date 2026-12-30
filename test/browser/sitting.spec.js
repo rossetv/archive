@@ -75,7 +75,7 @@ test.beforeEach(async ({ page }) => {
     };
 
     const ctx = {
-      api, me: () => ({ user: { id: 1, name: 'Alex' }, attributes: ['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
+      api, me: () => ({ user: { id: 1, name: 'Alex' }, trash_days: 30, attributes:['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
       can: (right) => right !== 'manage_settings' || w.admin,
       refreshMe: async () => {}, navigate: () => {},
       toast(text, more = {}) { w.toasts.push({ text, ...more }); w.log.push(`said ${text}`); return { close() {} }; },
@@ -997,6 +997,24 @@ test('an answer found to have arrived does not move on somebody who went back to
     return { show: w.show(), said: w.toasts.at(-1).text };
   });
   expect(got).toEqual({ show: '2 filed', said: 'Filed from Northwind' });
+});
+
+test('an answer about two scans whose reply was lost still says that what was typed went with the other', async ({ page }) => {
+  const said = await page.evaluate(async () => {
+    w.paper(1);
+    const doc = w.paper(2, { copy: { id: 20, title: 'Paper 2', look: { suggest: '' }, new: { id: 2 }, old: { id: 12 } } });
+    await w.open({});
+    w.answer = () => {
+      w.answer = null;
+      doc.status = 'ready';
+      doc.history = [{ id: 7, field: 'copy', what: 'Kept this scan instead of the old one', answer: 'new', left: true, who: 'Alex' }];
+      throw new TypeError('lost');
+    };
+    w.s.keep(w.s.on, 'new', w.late());
+    await w.until(() => w.toasts.length);
+    return w.toasts.at(-1).text;
+  });
+  expect(said).toContain('What was typed or chosen on it went with it.');
 });
 
 test('a lost answer found while its paper is being looked at again is not called sorted out', async ({ page }) => {

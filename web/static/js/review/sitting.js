@@ -979,13 +979,12 @@ async function landed(id, had, ctx) {
 }
 
 // The answer as the server would have given it, where only the history says that it arrived. That entry is the asking
-// paper's, and its words say which answer got there, which need not be the last one pressed.
+// paper's, and it says which answer got there, which need not be the last one pressed.
 function inferred(step, question, entry, ctx) {
-  const side = question.new.id === step.docs[0].id ? 'new' : 'old';
-  const answer = entry.what === 'Kept both scans' ? 'both' : entry.what.startsWith('Moved to Trash') ? (side === 'new' ? 'old' : 'new') : side;
+  const { answer, left } = entry;
   const kept = answer === 'both' ? step.docs[0].id : question[answer].id;
   const goes = answer === 'both' ? '' : new Date(Date.now() + ctx.me().trash_days * 86_400_000).toISOString();
-  return { answer, entry: entry.id, kept, goes_at: goes, on: step.docs[0].id };
+  return { answer, left, entry: entry.id, kept, goes_at: goes, on: step.docs[0].id };
 }
 
 function keep(answer) {

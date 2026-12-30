@@ -394,11 +394,14 @@ const giveName = (field, value) => after(() => {
   return take(field, withTyped(st.ask, field, value), true);
 });
 
-// Says that a name was not saved because it could not be looked up, or takes that back.
+// Once a box has been looked up and not filed. Says that its name was not saved because it could not be looked up, or
+// takes that back.
 function tellUnchecked(box) {
   // The box was filed, cancelled or left while its name was looked up.
   if (!box.isConnected || box.dataset.done) return;
   const { ask } = st;
+  // Which name is meant is a new question: the second press of a double one was not meant for it.
+  if (box.lit() && !box.unanswered()) newlyAsked(ask);
   const said = box.unanswered() ? UNCHECKED : ask.failed === UNCHECKED ? false : ask.failed;
   if (said === ask.failed) return;
   ask.failed = said;

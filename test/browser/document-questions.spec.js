@@ -539,6 +539,41 @@ test.describe('answering', () => {
     expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
   });
 
+  // Both presses in the page itself, where nothing comes between them. Each tells of itself as a first one, as
+  // WebKit has it of a double tap.
+  const pressTwice = (page, first, second) => page.evaluate(async (presses) => {
+    for (const [what, name] of presses) {
+      if (what === 'Enter') document.querySelector('.callout [data-q="0"] input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      else [...document.querySelectorAll('.callout button')].find((b) => b.textContent === name).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+      await new Promise((next) => setTimeout(next));
+    }
+  }, [first, second]);
+  for (const [how, first, second] of [
+    ['“File it” pressed twice at once', ['click', 'File it'], ['click', 'File it']],
+    ['Enter pressed twice at once', ['Enter'], ['Enter']],
+    // Which gives the keyboard to the box.
+    ['Enter pressed twice at once on “Keep it as it is”', ['click', 'Keep it as it is'], ['Enter']],
+  ]) {
+    test(`${how} asks which name is meant and takes none, until it is pressed again`, async ({ page, samples }) => {
+      // A phone puts Keep away while a box is open.
+      if (how.includes('Keep')) await page.setViewportSize({ width: 1280, height: 800 });
+      await open(page, samples.certificate);
+      if (phone(page)) await turn(page, 'Next question').click();
+      await pastMoment(page);
+      await button(page, '11 March 2026').click();
+      await pastMoment(page);
+      await typeAnswer(page, 0, 'Globex');
+      const name = page.getByRole('option', { name: 'Globex Water', exact: true });
+      await expect(name).toBeVisible();
+      await pressTwice(page, first, second);
+      await expect(name).toHaveAttribute('aria-selected', 'true');
+      await pastMoment(page);
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+      await page.keyboard.press('Enter');
+      await expect.poll(async () => (await read(page, samples.certificate)).sender.name).toBe('Globex Water');
+    });
+  }
+
   test('an answer cancelled while “Keep it as it is” looks its name up again is not said to be unsaved', async ({ page, standin, samples, expectError }) => {
     // A phone puts Keep away while a box is open.
     await page.setViewportSize({ width: 1280, height: 800 });

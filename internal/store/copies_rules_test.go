@@ -642,3 +642,24 @@ func TestACorrectionLeavesUnreadPagesAndAMissingDateToBeAsked(t *testing.T) {
 		t.Errorf("%d acceptances of the pages", n)
 	}
 }
+
+func TestTheNotesOfTwoScansAreJoinedWithoutSayingOrLosingAnything(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ old, neu, want string }{
+		"written on after an undo": {"private", "private, paid", "private, paid"},
+		"joined before":            {"private\n\npaid", "paid", "private\n\npaid"},
+		"a word in another word":   {"paid", "unpaid", "paid\n\nunpaid"},
+		"a longer figure":          {"Paid 84", "Paid 84.20", "Paid 84\n\nPaid 84.20"},
+		"said to be otherwise":     {"paid", "not paid", "paid\n\nnot paid"},
+	} {
+		for _, answer := range []string{"new", "old"} {
+			s := copyStore(t)
+			do(t, s, oldScan, api.PatchRequest{Note: str(c.old)})
+			do(t, s, newScan, api.PatchRequest{Note: str(c.neu)})
+			out := answerCopy(t, s, 7, answer)
+			if got := get(t, s, answerer, out.Kept).Note; got != c.want || out.Left {
+				t.Errorf("%s, %s kept: %q, left %v", name, answer, got, out.Left)
+			}
+		}
+	}
+}

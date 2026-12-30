@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -644,14 +645,22 @@ func (e *editor) joinNotes(d *docState, old int64) error {
 	return e.setColumn(d, "note", appended(first, second))
 }
 
+// appended is the two notes as one, which says once what both begin with.
 func appended(first, second string) string {
 	switch {
-	case first == "" || first == second:
+	case noteHolds(second, first):
 		return second
-	case second == "":
+	case noteHolds(first, second):
 		return first
 	}
 	return first + "\n\n" + second
+}
+
+// noteHolds reports whether a paragraph of the note begins with all of part, as after
+// a join or once more was written behind it. Found further in, or as half a word
+// or figure, it may say something else there.
+func noteHolds(note, part string) bool {
+	return part == "" || regexp.MustCompile(`(?:^|\n\n)`+regexp.QuoteMeta(part)+`[.,;]?(?:\s|$)`).MatchString(note)
 }
 
 // typed reports whether a person put on the scan from something in one of the

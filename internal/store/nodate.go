@@ -68,9 +68,20 @@ func (n noDateNote) words() string {
 }
 
 // asksAgain reports whether undoing a noDateNote can put its question: the
-// document waits for nothing, or for an answer about what was read.
+// document waits for nothing, or for an answer about what was read. Unread pages
+// are asked about first: an answer to the date would settle them unseen.
 func (d docLog) asksAgain() bool {
-	return canReopen(d.status, d.step) || d.status == "needs_look" && (d.doubt || d.step == "sender")
+	return canReopen(d.status, d.step) || d.status == "needs_look" && !d.pages && (d.doubt || d.step == "sender")
+}
+
+// AsksPages reports whether reason is that of a paper which asks about its pages
+// left to read, the stored list missed.
+func AsksPages(missed, reason string) (bool, error) {
+	var pages []int
+	if err := json.Unmarshal([]byte(missed), &pages); err != nil {
+		return false, err
+	}
+	return len(pages) > 0 && reason == UnreadReason(pages), nil
 }
 
 // dateNote is the noDateNote that the entry hid holds, else the one whose question
@@ -106,8 +117,12 @@ func (e *editor) askDateAgain(doc, hid int64) (bool, error) {
 	if id != hid {
 		var d docLog
 		var dated bool
-		if err := e.tx.QueryRowContext(e.ctx, "SELECT status, step, doubt, doc_date IS NOT NULL FROM documents WHERE id = ?", doc).
-			Scan(&d.status, &d.step, &d.doubt, &dated); err != nil {
+		var reason, missed string
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT status, step, doubt, doc_date IS NOT NULL, reason, missed_pages FROM documents WHERE id = ?", doc).
+			Scan(&d.status, &d.step, &d.doubt, &dated, &reason, &missed); err != nil {
+			return false, err
+		}
+		if d.pages, err = AsksPages(missed, reason); err != nil {
 			return false, err
 		}
 		if dated || !d.asksAgain() {

@@ -36,6 +36,7 @@ type logged struct {
 type docLog struct {
 	status, step string
 	doubt        bool
+	pages        bool // it asks about its unread pages
 	trashed      sql.NullInt64
 	entries      []logged
 	attrs        attributes.Set
@@ -50,10 +51,15 @@ type querier interface {
 
 func readLog(ctx context.Context, q querier, doc int64) (docLog, error) {
 	var d docLog
-	if err := q.QueryRowContext(ctx, "SELECT status, step, doubt, trashed_at FROM documents WHERE id = ?", doc).Scan(&d.status, &d.step, &d.doubt, &d.trashed); err != nil {
+	var reason, missed string
+	err := q.QueryRowContext(ctx, "SELECT status, step, doubt, trashed_at, reason, missed_pages FROM documents WHERE id = ?", doc).
+		Scan(&d.status, &d.step, &d.doubt, &d.trashed, &reason, &missed)
+	if err != nil {
 		return d, err
 	}
-	var err error
+	if d.pages, err = AsksPages(missed, reason); err != nil {
+		return d, err
+	}
 	if d.attrs, err = attributes.Load(ctx, q); err != nil {
 		return d, err
 	}

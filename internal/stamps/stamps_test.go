@@ -447,6 +447,15 @@ func TestDatesInObjectsOfTheirOwn(t *testing.T) {
 	}
 }
 
+func TestMetadataIDInBase64(t *testing.T) {
+	t.Parallel()
+	a, b := sample(), sample()
+	a.xmpID, b.xmpID = "AAEC/+8gISIjJCUmJygpKg==", "Kikp+CcmJSQjIiEgAv8B/w=="
+	if x, y := hashOf(t, classic(a)), hashOf(t, classic(b)); x == None || x != y {
+		t.Errorf("%q and %q", x, y)
+	}
+}
+
 func TestCompressedMetadata(t *testing.T) {
 	t.Parallel()
 	build := func(d doc) []byte {

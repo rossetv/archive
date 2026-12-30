@@ -77,7 +77,7 @@ var (
 	pdfDate = regexp.MustCompile(`^D:\d{4}(\d\d){0,5}([Zz+-](\d\d'?){0,2})?$`)
 	xmpDate = regexp.MustCompile(`^\d{4}(-\d\d(-\d\d(T\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?)?)?)?$`)
 	hexID   = regexp.MustCompile(`^[0-9A-Fa-f]+$`)
-	xmpID   = regexp.MustCompile(`^[A-Za-z0-9:._-]+$`)
+	xmpID   = regexp.MustCompile(`^[A-Za-z0-9:._+/=-]+$`)
 )
 
 // Hash returns the stored form of the file's hash, or None where there is none.

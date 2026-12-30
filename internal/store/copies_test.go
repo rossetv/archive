@@ -124,6 +124,22 @@ func TestKeepingTheNewScanFilesItAndTrashesTheOldOne(t *testing.T) {
 	}
 }
 
+func TestAKeptNewScanWithUnreadPagesStillWarnsOfThem(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET missed_pages = '[2,3]' WHERE id = 30")
+	exec(t, s, `INSERT INTO jobs (document_id, kind, state, payload, created_at, updated_at) VALUES (30, 'classify', 'done', '{"gave_up":true}', 1, 1)`)
+	answerCopy(t, s, 7, "new")
+	got := one[string](t, s, "SELECT concat_ws('|', status, step, reason, ai_blocked) FROM documents WHERE id = 30")
+	if got != "needs_look|retry|Pages 2 and 3 could not be read|2" {
+		t.Errorf("new scan %s", got)
+	}
+	undoKept(t, s, "new")
+	if f := flags(t, s, newScan); f != "1|needs_look|copy|0" {
+		t.Errorf("after undo the new scan is %s", f)
+	}
+}
+
 func TestKeepingTheOldScanTakesOnlyTheNoteAndTagsPutOnTheNewOne(t *testing.T) {
 	t.Parallel()
 	s := copyStore(t)

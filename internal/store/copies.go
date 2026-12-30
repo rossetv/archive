@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -653,7 +654,8 @@ func (e *editor) carryOver(neu, old int64, rec *copyDoc) error {
 }
 
 // takeStatus files the new scan as the old one was filed: ready, or waiting on
-// the same open question, unless a person answered that on the new one.
+// the same open question, unless a person answered that on the new one. Pages
+// of its own that could not be read come before both.
 func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	was, err := e.paperState(old)
 	if err != nil {
@@ -664,11 +666,56 @@ func (e *editor) takeStatus(old, neu int64, kept map[string]bool) error {
 	if asks {
 		to = paperState{Status: was.Status, Step: was.Step, Reason: was.Reason, Doubts: was.Doubts, Doubt: was.Doubt}
 	}
+	unread, err := e.unreadState(neu)
+	if err != nil {
+		return err
+	}
+	if unread != nil {
+		to = *unread
+	}
 	if err := e.setPaperState(neu, to); err != nil {
 		return err
 	}
 	_, err = e.tx.ExecContext(e.ctx, "DELETE FROM jobs WHERE document_id = ? AND state = 'queued' AND kind IN ('extract', 'ocr', 'classify')", neu)
 	return err
+}
+
+// unreadState is how a paper with pages left to read is filed, nil when it has
+// none. It is worded and marked as the pipeline files such a paper.
+func (e *editor) unreadState(doc int64) (*paperState, error) {
+	var list string
+	var gaveUp bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT d.missed_pages, d.ai_blocked = 2 OR COALESCE((SELECT j.payload ->> '$.gave_up' FROM jobs j
+		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0) FROM documents d WHERE d.id = ?`, doc).
+		Scan(&list, &gaveUp); err != nil {
+		return nil, err
+	}
+	var pages []int
+	if err := json.Unmarshal([]byte(list), &pages); err != nil || len(pages) == 0 {
+		return nil, err
+	}
+	out := &paperState{Status: "needs_look", Step: "retry", Reason: unreadReason(pages)}
+	if gaveUp {
+		out.Blocked = 2 // saving the AI settings reads them again
+	}
+	return out, nil
+}
+
+// unreadReason names the pages that could not be read.
+func unreadReason(pages []int) string {
+	const most = 8
+	names := make([]string, 0, most+1)
+	for _, n := range pages[:min(len(pages), most)] {
+		names = append(names, strconv.Itoa(n))
+	}
+	if more := len(pages) - most; more > 0 {
+		names = append(names, strconv.Itoa(more)+" more")
+	}
+	if len(names) == 1 {
+		return "Page " + names[0] + " could not be read"
+	}
+	last := len(names) - 1
+	return "Pages " + strings.Join(names[:last], ", ") + " and " + names[last] + " could not be read"
 }
 
 // paperState is the status a paper has, apart from what is filed on it.

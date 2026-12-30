@@ -347,6 +347,22 @@ test.describe('another answer than the one pressed', () => {
     await expect(bar(page)).toContainText(/In the Trash, .*Your answer was not needed\./);
     await expect(bar(page)).not.toContainText('Filed in');
   });
+
+  test('who kept both is named, though the new scan has been filed since', async ({ page, standin, expectError }) => {
+    await page.goto('/#/activity');
+    const id = await open(page, 'window');
+    const path = await answerPath(page, id);
+    expectError(409, path);
+    await elsewhere(standin, 'sam', path, 'both');
+    // The AI files the new scan before this screen reads it.
+    await page.route(`**/api/documents/${id}`, async (route) => {
+      const json = await (await route.fetch()).json();
+      const filing = { id: 900000, kind: 'edit', field: 'sender', what: '', who: 'Archive', by_claude: false, at: new Date().toISOString(), undone: false, can_undo: false };
+      await route.fulfill({ json: { ...json, status: 'ready', history: [filing, ...json.history] } });
+    });
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(bar(page).getByRole('heading')).toHaveText('Sam Okafor settled this one');
+  });
 });
 
 test.describe('an answer that leads to one more question', () => {

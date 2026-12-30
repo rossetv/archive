@@ -410,6 +410,43 @@ func TestOnlyReadableMetadataIsMasked(t *testing.T) {
 	}
 }
 
+// apart is d with its two dates in objects of their own, 12 and 9, as some
+// generators write them.
+func apart(d doc) doc {
+	d.kids = "3 0 R"
+	d.other = map[int]string{12: d.created, 9: d.modified}
+	d.created, d.modified = "12 0 R", "9 0 R"
+	return d
+}
+
+func TestDatesInObjectsOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	for _, l := range layouts[:3] {
+		a, b := hashOf(t, l.build(apart(sample()))), hashOf(t, l.build(apart(stamped())))
+		if a == None || a != b {
+			t.Errorf("%s: only the stamps differ: %q and %q", l.name, a, b)
+		}
+		for name, change := range map[string]func(*doc){
+			"in the catalog too":    func(d *doc) { d.catalog = "/Extra 12 0 R" },
+			"shown on a page":       func(d *doc) { d.other[8] = "<< /Type /Annot /Subtype /Text /Contents 12 0 R >>" },
+			"the title too":         func(d *doc) { d.info = "/Title 12 0 R" },
+			"in the trailer too":    func(d *doc) { d.trailer = "/Extra 12 0 R" },
+			"of another generation": func(d *doc) { d.created = "12 1 R" },
+			"not a date alone":      func(d *doc) { d.other[12] = "[" + d.other[12] + "]" },
+			"of another form":       func(d *doc) { d.other[12] = strings.Replace(d.other[12], "D:", "on ", 1) },
+		} {
+			one, two := sample(), sample()
+			two.created = stamped().created
+			one, two = apart(one), apart(two)
+			change(&one)
+			change(&two)
+			if x, y := hashOf(t, l.build(one)), hashOf(t, l.build(two)); x == None || x == y {
+				t.Errorf("%s, %s: %q and %q", l.name, name, x, y)
+			}
+		}
+	}
+}
+
 func TestCompressedMetadata(t *testing.T) {
 	t.Parallel()
 	build := func(d doc) []byte {
@@ -849,6 +886,7 @@ func TestAnyOtherByteChangesTheHash(t *testing.T) {
 	}
 	whole := func(file []byte) string { return hashOf(t, file) }
 	sweep("table", classic(d), whole)
+	sweep("dates apart", classic(apart(d)), whole)
 	sweep("update", update(classic(d), d)[len(classic(d)):], func(end []byte) string { return hashOf(t, append(classic(d), end...)) })
 	sweep("object stream", packed(d, "", nil), whole)
 	sweep("unpacked", slices.Clone(packedHead()), func(inner []byte) string {

@@ -28,18 +28,35 @@ type objects struct {
 	x        *xref
 	root     int64
 	info     int64           // 0 for none
+	dates    dict            // the Info dictionary
+	datesIn  *file           // and where it stands
+	strings  map[int64]spot  // the short strings that are objects of their own
 	refs     map[int64]int   // how often each number is referred to
 	numbers  map[int64]int64 // the packed objects that are a number, which may be a length
 	metadata value
+	held     []pack // the object streams read
 	unpacked int64
 	items    int64 // in the object streams, those no longer in use too
 	missing  bool  // something refers to an object that is not there
 	unread   bool  // an object stream holds more than was read
 }
 
+// spot is where a string stands, in the file or in what an object stream holds.
+type spot struct {
+	in      *file
+	at, end int64
+}
+
+// pack is an object stream, what it holds and the bytes after that.
+type pack struct {
+	object
+	in   *file
+	rest []byte
+}
+
 // readObjects reads every live object and adds the spans in them.
 func (f *file) readObjects(x *xref) error {
-	o := &objects{file: f, x: x, refs: map[int64]int{}, numbers: map[int64]int64{}}
+	o := &objects{file: f, x: x, strings: map[int64]spot{}, refs: map[int64]int{}, numbers: map[int64]int64{}}
 	newest := x.trailers[0]
 	root, _, ok := newest["Root"].ref()
 	if !ok {
@@ -131,6 +148,14 @@ func (f *file) readObjects(x *xref) error {
 			return errDoubt
 		}
 	}
+	if err := o.maskInfo(); err != nil {
+		return err
+	}
+	for _, p := range o.held {
+		if err := f.replace(p.object, p.in, p.rest); err != nil {
+			return err
+		}
+	}
 	if num, gen, ok := o.metadata.ref(); ok && o.refs[num] == 1 && x.entries[num].kind == inUse {
 		return f.maskXMP(x, num, gen)
 	}
@@ -141,6 +166,9 @@ func (f *file) readObjects(x *xref) error {
 func (o *objects) visit(in *file, num int64, v value) error {
 	if err := o.scan(v); err != nil {
 		return err
+	}
+	if len(v) == 1 && v[0].kind == tString && v[0].end-v[0].at-2 <= maxDate {
+		o.strings[num] = spot{in, v[0].at, v[0].end}
 	}
 	if num != o.root && num != o.info {
 		return nil
@@ -153,7 +181,7 @@ func (o *objects) visit(in *file, num int64, v value) error {
 		o.metadata = d["Metadata"]
 	}
 	if num == o.info {
-		return in.maskInfo(d)
+		o.dates, o.datesIn = d, in
 	}
 	return nil
 }
@@ -275,7 +303,8 @@ func (o *objects) pack(num int64, live map[int64]int64) error {
 			return err
 		}
 	}
-	return o.replace(at, in, rest)
+	o.held = append(o.held, pack{at, in, rest})
+	return nil
 }
 
 // object reads the object that the table puts at an offset, which must carry

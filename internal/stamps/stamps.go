@@ -227,24 +227,33 @@ func literalLen(b []byte) int64 {
 }
 
 // maskInfo masks the two dates of the Info dictionary.
-func (f *file) maskInfo(info dict) error {
+func (o *objects) maskInfo() error {
 	for _, key := range []struct {
 		name string
 		kind byte
 	}{{"CreationDate", 'C'}, {"ModDate", 'M'}} {
-		v := info[key.name]
-		if len(v) != 1 || v[0].kind != tString || v[0].end-v[0].at-2 > maxDate {
+		v := o.dates[key.name]
+		var date spot
+		if num, gen, ok := v.ref(); ok {
+			// Nothing refers to Info, so a date that only Info refers to shows on no page.
+			if gen == o.x.entries[num].generation() && o.refs[num] == 1 {
+				date = o.strings[num]
+			}
+		} else if len(v) == 1 && v[0].kind == tString {
+			date = spot{o.datesIn, v[0].at, v[0].end}
+		}
+		if date.in == nil || date.end-date.at-2 > maxDate {
 			continue
 		}
-		s := stamp(key.kind, v[0].at+1, v[0].end-v[0].at-2)
-		b, err := f.bytes(s.off, s.len)
+		s := stamp(key.kind, date.at+1, date.end-date.at-2)
+		b, err := date.in.bytes(s.off, s.len)
 		if err != nil {
 			return err
 		}
 		if !pdfDate.Match(b) {
 			continue
 		}
-		if err := f.mask(s); err != nil {
+		if err := date.in.mask(s); err != nil {
 			return err
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/copies"
 	"github.com/rossetv/archive/internal/jobs"
@@ -58,7 +59,7 @@ type copyDoc struct {
 	Before paperState  `json:"before"`
 	After  paperState  `json:"after"`
 	Fields []copyField `json:"fields,omitempty"`
-	Extra  *copyExtras `json:"extra,omitempty"` // as they were before
+	Extra  *copyExtras `json:"extra,omitempty"` // as they were before, where the answer filed the paper
 }
 
 // copyField is a field an answer wrote: its value before and after, as history
@@ -68,14 +69,6 @@ type copyField struct {
 	Was    json.RawMessage `json:"was,omitempty"`
 	Became json.RawMessage `json:"became,omitempty"`
 	Mark   bool            `json:"mark,omitempty"`
-}
-
-func copyBusy(ctx context.Context, q querier, doc int64) (running, queued bool, err error) {
-	err = q.QueryRowContext(ctx, `SELECT
-		EXISTS (SELECT 1 FROM jobs WHERE document_id = ?1 AND state = 'running' AND kind IN ('extract', 'ocr', 'classify')),
-		EXISTS (SELECT 1 FROM jobs WHERE document_id = ?1 AND state = 'queued' AND kind IN ('extract', 'ocr', 'classify'))`, doc).
-		Scan(&running, &queued)
-	return running, queued, err
 }
 
 // copyMoved is why the answer of the entry hid can no longer be undone, nil
@@ -168,7 +161,7 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 		}
 	}
 	for _, d := range u.Docs {
-		if err := e.undoPaper(d, u.Dropped, slices.Max(u.Entries)); err != nil {
+		if err := e.undoPaper(d, slices.Max(u.Entries)); err != nil {
 			return 0, err
 		}
 	}
@@ -200,9 +193,8 @@ func (e *editor) reopenPair(g gonePair) error {
 }
 
 // undoPaper puts back what an answer changed on one paper. What was changed
-// since stays. dropped is the scan the answer dropped, 0 for none, and entry the
-// last history entry it wrote.
-func (e *editor) undoPaper(rec copyDoc, dropped, entry int64) error {
+// since stays. entry is the last history entry the answer wrote.
+func (e *editor) undoPaper(rec copyDoc, entry int64) error {
 	var trashed bool
 	if err := e.tx.QueryRowContext(e.ctx, "SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?", rec.Doc).Scan(&trashed); errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -213,13 +205,10 @@ func (e *editor) undoPaper(rec copyDoc, dropped, entry int64) error {
 	if trashed {
 		return nil
 	}
-	now, err := e.paperState(rec.Doc)
-	if err != nil {
-		return err
-	}
 	for _, f := range rec.Fields {
+		var err error
 		if f.Field == "collection" {
-			err = e.undoCollection(rec.Doc, dropped, entry, f)
+			err = e.undoCollection(rec.Doc, entry, f)
 		} else {
 			err = e.undoField(rec.Doc, f)
 		}
@@ -232,46 +221,35 @@ func (e *editor) undoPaper(rec copyDoc, dropped, entry int64) error {
 			return err
 		}
 	}
-	if err := e.undoState(rec, now, entry); err != nil {
+	restate := e.undoState
+	if rec.Before.Held {
+		restate = e.holdAgain
+	}
+	if err := restate(rec, entry); err != nil {
+		return err
+	}
+	if err := e.askForCollection(rec.Doc); err != nil {
 		return err
 	}
 	return Reindex(e.ctx, e.tx, []int64{rec.Doc})
 }
 
-// undoState puts back the state a paper had before the answer.
-//
-// One that waited waits again, whatever a person settled on it since, or no
-// answer could file it any more. It does not while a job reads or files it, nor
-// once the AI has filed it after an answer that filed nothing on it.
-//
-// Any other gets back a state the answer changed, unless it was read again since
-// or its own question was answered.
-func (e *editor) undoState(rec copyDoc, now paperState, entry int64) error {
-	running, queued, err := copyBusy(e.ctx, e.tx, rec.Doc)
-	if err != nil || running {
+// holdAgain makes a paper that waited wait again. It does not while a job reads
+// or files it, nor once it was filed since by anything but this answer.
+func (e *editor) holdAgain(rec copyDoc, entry int64) error {
+	now, err := e.paperState(rec.Doc)
+	if err != nil || now.Held {
 		return err
 	}
-	var stays bool
-	if !rec.Before.Held {
-		if queued || rec.Before == rec.After {
-			return nil
-		}
-		b := rec.Before
-		if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ? AND undone_at IS NULL
-			AND (field IN ('reread', 'reclassify', ?) OR field = 'confirmed' AND ?
-			OR ? AND field NOT IN ('created', 'settled', 'confirmed', 'copy', 'collection', 'tags', 'person', 'note', 'trash', 'restored')))`,
-			rec.Doc, entry, b.Step, b.Step == rec.After.Step && b.Doubt == rec.After.Doubt, b.Doubt).Scan(&stays); err != nil || stays {
-			return err
-		}
-		return e.setPaperState(rec.Doc, b)
+	var running, reading bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT
+		EXISTS (SELECT 1 FROM jobs WHERE document_id = ?1 AND state = 'running' AND kind IN ('extract', 'ocr', 'classify')),
+		EXISTS (SELECT 1 FROM jobs WHERE document_id = ?1 AND state = 'queued' AND kind IN ('extract', 'ocr'))`, rec.Doc).
+		Scan(&running, &reading); err != nil || running {
+		return err
 	}
-	if now.Held {
-		return nil
-	}
-	if len(rec.Fields) == 0 {
-		if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
-			AND user_id IS NULL AND via_claude = 0 AND field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))`,
-			rec.Doc, entry).Scan(&stays); err != nil || stays {
+	if rec.Extra == nil {
+		if filed, err := copies.FiledSince(e.ctx, e.tx, rec.Doc, entry); err != nil || filed {
 			return err
 		}
 	}
@@ -281,52 +259,88 @@ func (e *editor) undoState(rec copyDoc, now paperState, entry int64) error {
 		return err
 	}
 	to := rec.Before
-	if _, queued, err = copyBusy(e.ctx, e.tx, rec.Doc); err != nil {
-		return err
-	}
-	if queued { // it is still to be read again, which keeps it waiting
+	if reading { // still to be read again, which keeps it waiting
 		to = now
 		to.Held = true
 	}
 	return e.setPaperState(rec.Doc, to)
 }
 
-// undoCollection moves the paper back to where it was. It stays where the answer
-// put it if it holds, or its history tells, what was edited since out of the
-// dropped scan's details, and someone would then read that who does not see the
-// dropped scan.
-func (e *editor) undoCollection(doc, dropped, entry int64, f copyField) error {
-	was, err := e.value(doc, "collection")
+// undoState gives a paper that did not wait the state back that the answer took
+// from it, unless it is being read again or was since. What it asked then stays
+// answered if a person has since accepted just that, or what it was about was set.
+func (e *editor) undoState(rec copyDoc, entry int64) error {
+	to := rec.Before
+	if to == rec.After {
+		return nil
+	}
+	doubts, err := to.doubts()
 	if err != nil {
 		return err
 	}
-	mark, err := e.marked(doc, "collection")
+	about := []string{to.Step}
+	if to.Doubt {
+		for _, d := range doubts {
+			about = append(about, attributes.HistoryField(d.Field))
+		}
+	}
+	// One reason can stand for several doubts.
+	same := !to.Doubt || to.Doubts == rec.After.Doubts
+	var reread, answered bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT
+		EXISTS (SELECT 1 FROM documents WHERE id = ?1 AND status = 'processing')
+			OR EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND id > ?2 AND field IN ('reread', 'reclassify')),
+		EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND id > ?2 AND undone_at IS NULL
+			AND (field IN (SELECT value FROM json_each(?3)) OR field = 'confirmed' AND ?4 AND old ->> '$.reason' = ?5))`,
+		rec.Doc, entry, marshal(about).String, same, to.Reason).Scan(&reread, &answered); err != nil || reread {
+		return err
+	}
+	if answered && to.Status == "needs_look" {
+		to = paperState{Status: "ready", Doubts: to.Doubts}
+	}
+	return e.setPaperState(rec.Doc, to)
+}
+
+// undoCollection moves the paper back to where it was. If a detail was edited
+// since in another collection, or what the dropped scan asked was accepted, the
+// paper stays there, where the rules leave it too: it or its history can tell what
+// the dropped scan held.
+func (e *editor) undoCollection(doc, entry int64, f copyField) error {
+	var was, became nameRef
+	if err := errors.Join(json.Unmarshal(f.Was, &was), json.Unmarshal(f.Became, &became)); err != nil {
+		return err
+	}
+	if was.ID == became.ID && was.Waiting == became.Waiting {
+		return e.undoField(doc, f)
+	}
+	fields, err := e.copyFields()
 	if err != nil {
 		return err
 	}
-	if err := e.undoField(doc, f); err != nil {
+	fields = slices.DeleteFunc(fields, func(f string) bool { return f == "collection" })
+	unread, err := e.unread(doc)
+	if err != nil {
 		return err
 	}
-	var edited bool
+	// An edit taken back counts: its entry is still there to read.
+	var tells bool
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
-		AND field NOT IN ('copy', 'settled', 'collection'))`, doc, entry).Scan(&edited); err != nil || !edited {
+		AND (field IN (SELECT value FROM json_each(?)) OR field = 'confirmed' AND old ->> '$.reason' <> ?))`,
+		doc, entry, marshal(fields).String, unread).Scan(&tells); err != nil {
 		return err
 	}
-	if all, err := copies.SeenWith(e.ctx, e.tx, doc, dropped); err != nil || all {
-		return err
+	if !tells {
+		return e.undoField(doc, f)
 	}
-	var to nameRef
-	if err := json.Unmarshal([]byte(was.String), &to); err != nil {
-		return err
-	}
-	if err := e.putCollection(doc, to); err != nil {
+	cur, err := e.value(doc, "collection")
+	if err != nil || became.Waiting || !sameValue(cur, f.Became) {
 		return err
 	}
 	d, err := e.load(doc, authz.Live)
 	if err != nil {
 		return err
 	}
-	if err := e.mark(d, "collection", mark); err != nil {
+	if err := e.mark(d, "collection", true); err != nil {
 		return err
 	}
 	return e.finish(d)

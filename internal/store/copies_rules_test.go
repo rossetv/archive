@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -118,25 +119,100 @@ func TestUndoWhileAScanIsReadAgain(t *testing.T) {
 
 func TestUndoAsksAFiledScanItsOwnQuestionAgainUnlessItWasAnswered(t *testing.T) {
 	t.Parallel()
+	ctx := context.Background()
+	const (
+		noDate   = "step = 'date', reason = 'Which date?'"
+		noSender = "status = 'needs_look', step = 'sender', reason = 'No sender', sender_id = NULL"
+		unread   = `step = 'retry', reason = 'Page 2 could not be read', missed_pages = '[2]', doubts = '[{"field":"type","why":"A bill?"}]'`
+		title    = `step = 'retry', reason = 'The title may be wrong', doubts = '[{"field":"title","why":"The title may be wrong"}]'`
+		kind     = `step = 'retry', reason = 'A bill?', doubts = '[{"field":"type","why":"A bill?"}]'`
+	)
+	edit := func(r api.PatchRequest) func(*Store) error {
+		return func(s *Store) error { _, err := s.Edit(ctx, answerer, newScan, r); return err }
+	}
+	accept := func(s *Store) error { _, err := s.Confirm(ctx, answerer, newScan); return err }
 	for name, c := range map[string]struct {
+		own   string // what the new scan waits on, a doubt where it has a doubtful detail
+		doubt int
 		old   string // the state of the old scan, which the new one takes
-		since api.PatchRequest
+		since func(*Store) error
 		want  string
 	}{
-		"another question was answered": {"status = 'needs_look', step = 'sender', reason = 'No sender', sender_id = NULL",
-			api.PatchRequest{Sender: &api.SetRef{Name: "Acme Water"}}, "0|needs_look|date|0"},
-		"its own was answered": {"status = 'ready'", api.PatchRequest{Date: str("2026-02-03")}, "0|ready||0"},
+		"another question was answered":           {noDate, 0, noSender, edit(api.PatchRequest{Sender: &api.SetRef{Name: "Acme Water"}}), "needs_look|date|Which date?"},
+		"its own was answered":                    {noDate, 0, "status = 'ready'", edit(api.PatchRequest{Date: str("2026-02-03")}), "ready||"},
+		"its own was, and not the one taken over": {noDate, 0, noSender, edit(api.PatchRequest{Date: str("2026-02-03")}), "ready||"},
+		"another doubt was accepted":              {title, 1, "status = 'needs_look', " + kind, accept, "needs_look|retry|The title may be wrong"},
+		"another doubt in the same words was accepted": {strings.ReplaceAll(title, "The title may be wrong", "Look again"), 1,
+			"status = 'needs_look', " + strings.ReplaceAll(kind, "A bill?", "Look again"), accept, "needs_look|retry|Look again"},
+		"another detail was corrected":   {title, 1, "status = 'ready'", edit(api.PatchRequest{Type: &api.SetRef{Name: "Bill"}}), "needs_look|retry|The title may be wrong"},
+		"its own doubt was corrected":    {title, 1, "status = 'ready'", edit(api.PatchRequest{Title: str("Window guarantee")}), "ready||"},
+		"its unread pages were accepted": {unread, 0, "status = 'ready'", accept, "ready||"},
+		"it was read again": {noDate, 0, "status = 'ready'", func(s *Store) error {
+			exec(t, s, "INSERT INTO history (document_id, at, user_id, field) VALUES (30, 60, 1, 'reread')")
+			return nil
+		}, "ready||"},
+		"it is being read again": {noDate, 0, "status = 'ready'", func(s *Store) error {
+			exec(t, s, "UPDATE documents SET status = 'processing', step = 'reading' WHERE id = 30")
+			return nil
+		}, "processing|reading|"},
 	} {
 		s := copyStore(t)
-		exec(t, s, "UPDATE documents SET held = 0, step = 'date', reason = 'Which date?' WHERE id = 30")
 		exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (1, 50, 'title', '"beta"')`)
 		exec(t, s, "UPDATE documents SET "+c.old+" WHERE id = 1")
+		exec(t, s, "UPDATE documents SET held = 0, "+c.own+" WHERE id = 30")
+		run(t, s, "UPDATE documents SET doubt = ? WHERE id = 30", c.doubt)
+		exec(t, s, "UPDATE documents SET doubt = 1 WHERE id = 1 AND step = 'retry'")
 		answerCopy(t, s, 7, "new")
-		do(t, s, newScan, c.since)
+		if err := c.since(s); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
 		undoKept(t, s, "new")
-		if got := flags(t, s, newScan); got != c.want {
+		if got := one[string](t, s, "SELECT concat_ws('|', status, step, reason) FROM documents WHERE id = 30"); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
+	}
+}
+
+func TestUndoLeavesAScanThatAnotherAnswerFiledSince(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	paper(t, s, 20, 1, "second.pdf", "ready", "", 0)
+	paper(t, s, 31, 1, "third.pdf", "needs_look", "copy", 1)
+	pair(t, s, 8, oldScan, 31, 31, "open")
+	pair(t, s, 9, 20, 31, 31, "open")
+	answerCopy(t, s, 7, "new")
+	answerCopy(t, s, 9, "new")
+	undoKept(t, s, "new")
+	if got := flags(t, s, 31) + ", " + pairs(t, s); got != "0|ready||0, 7 open, 8 open, 9 answered" {
+		t.Errorf("third scan %s", got)
+	}
+}
+
+func TestUndoOfKeepingTheOldScanLeavesAFilingMadeSince(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	unfiled(t, s)
+	do(t, s, newScan, api.PatchRequest{Note: str("paid in May")})
+	answerCopy(t, s, 7, "old")
+	exec(t, s, "UPDATE documents SET status = 'ready', step = '' WHERE id = 1")
+	exec(t, s, "UPDATE jobs SET state = 'done' WHERE document_id = 1")
+	exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (1, 60, 'title', '"beta"', '"Bill"')`)
+	undoKept(t, s, "old")
+	if got := flags(t, s, oldScan); got != "0|ready||0" || get(t, s, answerer, oldScan).Note != "" {
+		t.Errorf("old scan %s, note %q", got, get(t, s, answerer, oldScan).Note)
+	}
+}
+
+func TestAScanHeldAgainStillKnowsItsPagesWereGivenUpOn(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, `INSERT INTO jobs (document_id, kind, state, payload, created_at, updated_at) VALUES (30, 'classify', 'done', '{"gave_up":true}', 1, 1)`)
+	answerCopy(t, s, 7, "both")
+	exec(t, s, "DELETE FROM jobs WHERE state = 'done'") // as time does
+	undoKept(t, s, "new")
+	answerCopy(t, s, 7, "both")
+	if got := one[int](t, s, "SELECT COUNT(*) FROM jobs WHERE document_id = 30 AND state = 'queued' AND payload ->> '$.gave_up' = 1"); got != 1 {
+		t.Errorf("%d jobs that know", got)
 	}
 }
 
@@ -273,17 +349,38 @@ func TestUndoPutsAScanBackToWaitingForTheRules(t *testing.T) {
 
 func TestUndoGivesNobodyWhatWasEditedOutOfTheOldScan(t *testing.T) {
 	t.Parallel()
-	for name, c := range map[string]struct {
-		readers bool // someone reads the new scan's folder and not the old one's
-		want    string
-	}{"others read the first folder": {true, "2|0|0"}, "nobody else does": {false, "1|0|0"}} {
-		s := copyStore(t)
-		if c.readers {
-			oneFolder(t, s)
-		}
-		exec(t, s, "UPDATE documents SET collection_id = 2, note = 'private' WHERE id = 1")
-		answerCopy(t, s, 7, "new")
+	ctx := context.Background()
+	edit := func(t *testing.T, s *Store) {
 		do(t, s, newScan, api.PatchRequest{Note: str("private, and paid")})
+	}
+	accept := func(t *testing.T, s *Store) {
+		if _, err := s.Confirm(ctx, answerer, newScan); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, c := range map[string]struct {
+		set   string // the new scan, and with a second statement the old one
+		since func(t *testing.T, s *Store)
+		want  string
+	}{
+		"edited": {"", edit, "2|0|1"},
+		"edited, the new one still waiting for the rules": {"UPDATE documents SET awaiting_rules = 1 WHERE id = 30", edit, "2|0|1"},
+		"edited, and only the rules to wait for":          {"UPDATE documents SET awaiting_rules = 1 WHERE id = 30; UPDATE documents SET collection_id = 1 WHERE id = 1", edit, "1|0|1"},
+		"the old one's question accepted":                 {"UPDATE documents SET status = 'needs_look', step = 'sender', reason = 'Is it Harbour Glass?' WHERE id = 1", accept, "2|0|1"},
+		"its own unread pages accepted":                   {"UPDATE documents SET missed_pages = '[2]' WHERE id = 30", accept, "1|0|0"},
+		"put in Trash and back": {"", func(t *testing.T, s *Store) {
+			if err := errors.Join(s.MoveToTrash(ctx, answerer, newScan), s.Restore(ctx, answerer, newScan)); err != nil {
+				t.Fatal(err)
+			}
+		}, "1|0|0"},
+	} {
+		s := copyStore(t)
+		exec(t, s, "UPDATE documents SET collection_id = 2, note = 'private' WHERE id = 1")
+		if c.set != "" {
+			exec(t, s, c.set)
+		}
+		answerCopy(t, s, 7, "new")
+		c.since(t, s)
 		undoKept(t, s, "new")
 		if got := folder(t, s, newScan); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)

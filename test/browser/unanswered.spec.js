@@ -637,6 +637,14 @@ test.describe('in Review, an answer that had gone through and leaves more to ask
     await expect(bar(page)).toContainText('Two titles fit it');
   });
 
+  test('and is in the Trash once the line is back, stays on show and is said to be sorted out', async ({ page, standin, expectError }) => {
+    const { ids: [first], line } = await half(page, standin, expectError, { in_trash: true });
+    await line.back();
+    await expect(bar(page)).toContainText('already sorted out');
+    await expect(page).toHaveURL(new RegExp(`#/review/${first}$`));
+    await expect(toast(page)).not.toContainText('Filed', SOON);
+  });
+
   test('and is in the Trash on coming back to it, is not said to be filed', async ({ page, standin, expectError }) => {
     const { ids: [, second], line } = await half(page, standin, expectError, { in_trash: true });
     line.down = false;

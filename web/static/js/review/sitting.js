@@ -1208,6 +1208,12 @@ function settleLater(step) {
       notSent(step, sent);
       return;
     }
+    // Trashed, or no longer theirs, with more still to ask: there is no question to show, and nobody is moved on.
+    if (doc.status === 'needs' && settled(doc)) {
+      step.lost = null;
+      passOver(step);
+      return;
+    }
     const title = nameOf(step);
     asHeld(step, doc, sent);
     if (left) feed(left);

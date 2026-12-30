@@ -300,18 +300,25 @@ func TestTheHigherResolutionCountsWhereTheAISeesNoDifference(t *testing.T) {
 	for name, c := range map[string]struct {
 		newer, older           string
 		newSheet               image.Image
+		photographed           bool // the newer one
 		wantSuggest, wantSharp string
 	}{
-		"twice as sharp":                 {bare, bare, double, "new", "new"},
-		"about as sharp":                 {bare, bare, paperSheet(), "old", "same"},
-		"sharper but cut":                {lineGone, bare, double, "old", "new"},
-		"sharper but not the one signed": {bare, signed, double, "old", "new"},
+		"twice as sharp":                 {bare, bare, double, false, "new", "new"},
+		"about as sharp":                 {bare, bare, paperSheet(), false, "old", "same"},
+		"sharper but cut":                {lineGone, bare, double, false, "old", "new"},
+		"sharper but not the one signed": {bare, signed, double, false, "old", "new"},
+		// Its resolution only assumes that it shows a whole sheet.
+		"a photo of more pixels": {bare, bare, double, true, "old", "same"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newAI(t, 200, reply("end_turn", `{"same_document":true,"first":`+c.newer+`,"second":`+c.older+
 				`,"sharper":"same","better":"same","numbers":[],"differences":[]}`))
-			got, _, _, err := looker(t).Look(context.Background(), photo(t, c.newSheet), photo(t, paperSheet()), nil, f.ask)
+			newer := scanned(t, c.newSheet)
+			if c.photographed {
+				newer = photo(t, c.newSheet)
+			}
+			got, _, _, err := looker(t).Look(context.Background(), newer, scanned(t, paperSheet()), nil, f.ask)
 			if err != nil || got.Suggest != c.wantSuggest || got.Sharper != c.wantSharp {
 				t.Errorf("suggests %q, sharper %q, %v", got.Suggest, got.Sharper, err)
 			}

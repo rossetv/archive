@@ -116,7 +116,11 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	}
 	seen.First.into(&look.New)
 	seen.Second.into(&look.Old)
-	measureSharper(&look)
+	// A photo's resolution only assumes that it shows a whole A4 sheet, so it
+	// cannot be held against a scan's.
+	if newer.Kind == "" && older.Kind == "" {
+		measureSharper(&look)
+	}
 	look.Suggest = suggest(look)
 	mark(&look, seen.Differences, shownA, shownB)
 	return look, look.Other || seen.says("real"), used, nil

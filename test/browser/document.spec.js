@@ -261,8 +261,10 @@ for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
     if (key === 'note') await openDetails(page);
     const field = page.getByRole('textbox', { name: box });
     const was = (await read())[key];
+    await field.click();
     const save = async (to) => {
-      await field.fill(to);
+      await field.press('ControlOrMeta+a');
+      await field.pressSequentially(to);
       // The note keeps its Enter for a new line: it is saved as a change, with the cursor still in it.
       if (key === 'title') await field.press('Enter');
       else await field.dispatchEvent('change');
@@ -278,8 +280,27 @@ for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
     await field.press('End');
     await field.pressSequentially('!');
     await field.press('ControlOrMeta+z');
-    // The box's own undo takes the mark back, and the save stays.
-    await expect(field).toHaveValue('Saved again');
+    // The box's own undo takes the mark back, on a Mac Safari's all that was typed, and the save stays.
+    await expect(field).not.toHaveValue(/!/);
     expect((await read())[key]).toBe('Saved again');
+  });
+
+  test(`a ${box.toLowerCase()} taken back past its save with the box's own undo is saved as it stands`, async ({ page, standin }) => {
+    const { read } = await openOwn(page, standin);
+    if (key === 'note') await openDetails(page);
+    const field = page.getByRole('textbox', { name: box });
+    const was = (await read())[key];
+    await field.click();
+    await field.press('ControlOrMeta+a');
+    await field.pressSequentially('New');
+    if (key === 'title') await field.press('Enter');
+    else await field.dispatchEvent('change');
+    await expect.poll(async () => (await read())[key]).toBe('New');
+    await field.press('End');
+    await field.pressSequentially('!');
+    for (let n = 0; n < 5 && await field.inputValue() !== was; n++) await field.press('ControlOrMeta+z');
+    await expect(field).toHaveValue(was);
+    await field.blur();
+    await expect.poll(async () => (await read())[key]).toBe(was);
   });
 }

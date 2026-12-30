@@ -229,6 +229,19 @@ func TestAQuestionWithAScanGoneOrBeingReadRefusesTheAnswer(t *testing.T) {
 	}
 }
 
+func TestTrashingTheOtherScanInBulkWakesTheQueueForTheWaitingOne(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	woken := false
+	s.Wake = func() { woken = true }
+	if _, err := s.Bulk(context.Background(), answerer, api.BulkRequest{IDs: []int64{oldScan}, Op: "trash"}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := flags(t, s, newScan); got != "0|processing|classifying|0" || !woken {
+		t.Errorf("waiting scan %s, woken %v", got, woken)
+	}
+}
+
 func TestPuttingATrashedScanBackByHandAsksAgain(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

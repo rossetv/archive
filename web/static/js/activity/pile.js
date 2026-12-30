@@ -1335,6 +1335,10 @@ function onKey(e) {
 }
 
 function onResize() {
+  // A narrower window puts away buttons of a pair, and Enter must not answer from the bare page one of them leaves the
+  // keyboard on. Chromium may have taken it off the hidden button by now, or not yet.
+  const at = document.activeElement;
+  if (V.pair && (onPage() || V.box.contains(at) && !at.getClientRects().length)) toQuestion();
   V.pair?.resize();
   if (!S || S.ended || S.pos < 0 || !sheet()) return;
   const turned = innerWidth !== V.width;

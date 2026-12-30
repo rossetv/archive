@@ -124,6 +124,16 @@ const STEPS = [1, 1.5, 2, 3, 4];
 const phone = () => innerWidth < 900;
 const percent = (n) => `${n * 100}%`;
 
+// A button that goes off while it has the keyboard hands it to its partner: from the bare page the next Enter would
+// give the suggested answer.
+function setOff(first, firstOff, second, secondOff) {
+  const at = document.activeElement;
+  first.disabled = firstOff;
+  second.disabled = secondOff;
+  if (at === first && firstOff) second.focus({ preventScroll: true });
+  else if (at === second && secondOff) first.focus({ preventScroll: true });
+}
+
 // Both papers are always as close and at the same place, whichever is moved. el goes where a page goes, and which
 // and over beside it; resize() after the window has changed, destroy() before the next.
 export function pairView(question) {
@@ -197,8 +207,7 @@ export function pairView(question) {
       views[side].replaceChildren(sheets[side]);
     }
     pageLabel.textContent = `Page ${view.page + 1} of ${pages}`;
-    back.disabled = view.page === 0;
-    fore.disabled = view.page === pages - 1;
+    setOff(back, view.page === 0, fore, view.page === pages - 1);
   }
 
   function place() {
@@ -228,8 +237,7 @@ export function pairView(question) {
     // Closer than its room, a finger moves the page and turns to no other paper.
     el.closest('.rv-sheet')?.classList.toggle('close', view.k > 1);
     zoomLabel.textContent = view.k === 1 ? 'Whole page' : `${Math.round(view.k * 100)}%`;
-    less.disabled = view.k === 1;
-    more.disabled = view.k === STEPS.at(-1);
+    setOff(less, view.k === 1, more, view.k === STEPS.at(-1));
   }
 
   function zoom(by) {

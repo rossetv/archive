@@ -224,3 +224,27 @@ test('on a phone one scan shows at a time, and switching keeps how close and whe
   const [now] = await places(page);
   expect(now).toEqual(was);
 });
+
+test('a button of the pair that goes off under the keyboard leaves Enter answering nothing', async ({ page, isMobile }) => {
+  await page.goto('/#/activity');
+  await open(page, 'lessons');
+  const sent = writes(page);
+  // A phone zooms by tapping and has no buttons for it.
+  if (!isMobile) {
+    await button(page, 'Larger').focus();
+    for (let n = 0; n < 6; n++) await page.keyboard.press('Enter');
+    await expect(page.locator('.rv-zoom > span')).toHaveText('200%');
+  }
+  await button(page, 'Next page').focus();
+  for (let n = 0; n < 3; n++) await page.keyboard.press('Enter');
+  await expect(page.locator('.rv-turn span')).toHaveText('Page 2 of 3');
+  // A window made narrow puts the zoom buttons away, one of them from under the keyboard.
+  if (!isMobile) {
+    await button(page, 'Smaller').focus();
+    await page.setViewportSize({ width: 800, height: 800 });
+    await expect(bar(page).locator('.dk-q').locator('..')).toBeFocused();
+    await page.keyboard.press('Enter');
+  }
+  await asks(page);
+  expect(sent).toEqual([]);
+});

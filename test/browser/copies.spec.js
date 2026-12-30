@@ -212,10 +212,16 @@ test('a press on a page looks closer at the same place on both, and a drag moves
   const box = await view.boundingBox();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
   await expect(page.locator('.rv-zoom > span')).toHaveText('300%');
+  const sheet = view.locator('.rv-page');
+  const from = await sheet.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 - 60, box.y + box.height / 2 - 40, { steps: 4 });
+  await page.mouse.move(box.x + box.width / 2 - 200, box.y + box.height / 2 - 40, { steps: 8 });
   await page.mouse.up();
+  // The page goes all the way the mouse went: the browser starts no drag of the picture's own.
+  const to = await sheet.boundingBox();
+  expect(to.x - from.x).toBeCloseTo(-200, -1);
+  expect(to.y - from.y).toBeCloseTo(-40, -1);
   const [a, b] = await places(page);
   expect(a).toEqual(b);
   await view.click();

@@ -184,7 +184,7 @@ export function pairView(question) {
     const scan = question[side];
     // data-big: the desk shows no page without it.
     if (n > scan.pages) return h('div', { class: 'rv-page rv-ends', 'data-big': '' }, h('p', null, `The ${side} scan ends at page ${scan.pages}`));
-    const img = h('img', { alt: `${NAME[side]}, page ${n}`, draggable: false });
+    const img = h('img', { alt: `${NAME[side]}, page ${n}`, draggable: 'false' });
     const marks = (look[side].marks ?? []).filter((m) => m.page === n).map(({ box }) => h('span', {
       class: 'rv-mark shown cur', 'aria-hidden': 'true', style: { left: percent(box.x), top: percent(box.y), width: percent(box.w), height: percent(box.h) },
     }));

@@ -375,6 +375,10 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 				skip(id, whyGone)
 				continue
 			}
+			if errors.Is(err, refusedWaitingPair) {
+				skip(id, WhyWaitingPair)
+				continue
+			}
 			if err != nil {
 				return err
 			}

@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"database/sql"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -125,5 +126,85 @@ func TestAChoiceOfScanIsNoHistoryForClaudeWithoutBothScans(t *testing.T) {
 	want, wantErr := call(t, cs, "undo", m{"history_id": 999999})
 	if !isErr || isErr != wantErr || got != want {
 		t.Errorf("undo: %s, of a missing entry %s", got, want)
+	}
+}
+
+func trashedIDs(t *testing.T, f *fixture) (out string) {
+	t.Helper()
+	if err := f.DB.R.QueryRow(`SELECT COALESCE(group_concat(id, ',' ORDER BY id), '') FROM documents WHERE trashed_at IS NOT NULL`).Scan(&out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestClaudeCannotTrashAScanOfAPairThatWaits(t *testing.T) {
+	f := newFixture(t)
+	id := secondScan(t, f)
+	cs := f.session(t, f.Alex)
+	for _, scan := range []int64{f.AlexDoc, id} {
+		got, isErr := call(t, cs, "move_to_trash", m{"id": scan})
+		if !isErr || !strings.Contains(got, "which to keep") {
+			t.Errorf("move_to_trash %d: %v %s", scan, isErr, got)
+		}
+	}
+	got, isErr := call(t, cs, "bulk_edit", m{"ids": []int64{f.AlexDoc, id}, "op": "trash"})
+	if isErr || strings.Count(got, "which to keep") != 2 {
+		t.Errorf("bulk_edit: %v %s", isErr, got)
+	}
+	if got := trashedIDs(t, f); got != "" {
+		t.Errorf("in Trash: %s", got)
+	}
+}
+
+func TestClaudeTrashesAScanWhosePairItSeesOnlyHalfOf(t *testing.T) {
+	f := newFixture(t)
+	id := secondScan(t, f)
+	if err := f.DB.Write(context.Background(), func(tx *sql.Tx) error {
+		_, err := tx.Exec(`UPDATE documents SET collection_id = ? WHERE id = ?`, f.SamCol, id)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, isErr := call(t, f.session(t, f.Sam), "move_to_trash", m{"id": id})
+	if isErr || trashedIDs(t, f) != strconv.FormatInt(id, 10) {
+		t.Errorf("move_to_trash: %v %s", isErr, got)
+	}
+}
+
+func TestClaudeCannotPutBackTheScanAPersonDidNotKeep(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		apart bool // the kept scan is out of the sight of whoever Claude acts for
+	}{{"sees both", false}, {"sees the dropped one alone", true}} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t)
+			id := secondScan(t, f)
+			person := f.Alex
+			person.ViaClaude = false
+			if _, err := f.Deps.Store.AnswerCopy(context.Background(), person, 7, "old"); err != nil {
+				t.Fatal(err)
+			}
+			who := f.Alex
+			if c.apart {
+				who = f.Sam
+				if err := f.DB.Write(context.Background(), func(tx *sql.Tx) error {
+					_, err := tx.Exec(`UPDATE documents SET collection_id = ? WHERE id = ?`, f.SamCol, id)
+					return err
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, isErr := call(t, f.session(t, who), "restore_from_trash", m{"id": id})
+			if !isErr || !strings.Contains(got, "only a person can put this one back") || strings.Contains(got, "other scan") == c.apart {
+				t.Errorf("restore: %v %s", isErr, got)
+			}
+			var answer string
+			if err := f.DB.R.QueryRow(`SELECT answer FROM copy_pairs WHERE id = 7`).Scan(&answer); err != nil {
+				t.Fatal(err)
+			}
+			if answer != "old" || trashedIDs(t, f) == "" {
+				t.Errorf("answer %q, in Trash %q", answer, trashedIDs(t, f))
+			}
+		})
 	}
 }

@@ -195,14 +195,19 @@ func TestClaudeCannotPutBackTheScanAPersonDidNotKeep(t *testing.T) {
 				}
 			}
 			got, isErr := call(t, f.session(t, who), "restore_from_trash", m{"id": id})
-			if !isErr || !strings.Contains(got, "only a person can put this one back") || strings.Contains(got, "other scan") == c.apart {
+			// Out of sight of the kept one, a refusal would tell that there is one.
+			want, trashed := "old", strconv.FormatInt(id, 10)
+			if c.apart {
+				want, trashed = "both", ""
+			}
+			if isErr == c.apart || !c.apart && !strings.Contains(got, "only a person can put this one back") {
 				t.Errorf("restore: %v %s", isErr, got)
 			}
 			var answer string
 			if err := f.DB.R.QueryRow(`SELECT answer FROM copy_pairs WHERE id = 7`).Scan(&answer); err != nil {
 				t.Fatal(err)
 			}
-			if answer != "old" || trashedIDs(t, f) == "" {
+			if answer != want || trashedIDs(t, f) != trashed {
 				t.Errorf("answer %q, in Trash %q", answer, trashedIDs(t, f))
 			}
 		})

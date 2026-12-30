@@ -63,7 +63,7 @@ func (e *editor) claudeMayRestore(id int64) error {
 	if err != nil {
 		return err
 	}
-	const why = "only a person can put this one back, from the Trash in Archive"
+	// With the kept one out of sight it may: a refusal would tell of it.
 	places := []authz.Which{authz.Live}
 	if canSeeTrash(e.p) {
 		places = append(places, authz.InTrash)
@@ -71,12 +71,12 @@ func (e *editor) claudeMayRestore(id int64) error {
 	for _, which := range places {
 		switch _, err := e.load(kept, which); {
 		case err == nil:
-			return invalid("a person chose to keep the other scan of this paper, so " + why)
+			return invalid("a person chose to keep the other scan of this paper, so only a person can put this one back, from the Trash in Archive")
 		case !errors.Is(err, ErrNotFound):
 			return err
 		}
 	}
-	return invalid(why)
+	return nil
 }
 
 // moveToTrash trashes one live document p may see, as the caller's own act.

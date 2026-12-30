@@ -268,6 +268,8 @@ test('a press on a page looks closer at the same place on both, and a drag moves
   await page.goto('/#/activity');
   await open(page, 'window');
   const view = scan(page, 'new').locator('.rv-view');
+  // Until its picture is there a page has the paper's usual shape, and then takes the picture's own.
+  await expect(view.locator('.rv-page')).not.toHaveClass(/loading/);
   const box = await view.boundingBox();
   await page.mouse.click(box.x + box.width * 0.3, box.y + box.height * 0.4);
   await expect(page.locator('.rv-zoom > span')).toHaveText('300%');

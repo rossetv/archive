@@ -395,15 +395,14 @@ const giveName = (field, value) => after(() => {
 });
 
 // Says that a name was not saved because it could not be looked up, or takes that back.
-async function tellUnchecked(box) {
+function tellUnchecked(box) {
+  // The box was filed, cancelled or left while its name was looked up.
+  if (!box.isConnected || box.dataset.done) return;
   const { ask } = st;
   const said = box.unanswered() ? UNCHECKED : ask.failed === UNCHECKED ? false : ask.failed;
   if (said === ask.failed) return;
   ask.failed = said;
   draw();
-  // The redraw empties the list under a box that is not being typed in. After a failed look-up only the next press
-  // asks again: a name found meanwhile would be lit, and that press would take it.
-  if (said !== UNCHECKED) await box.settle();
 }
 
 function typedAnswer(field) {
@@ -429,7 +428,7 @@ function typedAnswer(field) {
     const box = e.target.closest('.answers').querySelector('input');
     const value = box.value.trim();
     if (!box.lit?.() && (!value || !box.validity.valid)) { box.setAttribute('aria-invalid', 'true'); box.focus(); return; }
-    if (box.enter) box.enter().then(() => { if (box.isConnected && !box.dataset.done) return tellUnchecked(box); });
+    if (box.enter) box.enter().then(() => tellUnchecked(box));
     else given(value);
   };
   const cancel = () => after(() => {
@@ -590,7 +589,7 @@ async function keepIt() {
   // Part of a name there is waits to be told which is meant.
   for (const box of all(mine, '.callout .answers input')) {
     if (box.settle && box.value.trim() && !(await box.settle())) {
-      if (st === mine && mine.ask === ask) await tellUnchecked(box);
+      if (st === mine && mine.ask === ask) tellUnchecked(box);
       return;
     }
     if (st !== mine || mine.ask !== ask || mine.confirming) return;

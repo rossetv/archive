@@ -133,13 +133,11 @@ func (s *Store) showCopies(ctx context.Context, p authz.Principal, rows []docRow
 				r.Reason = reasonCopyClaude
 			}
 		default:
-			// Exactly a paper waiting its turn: nothing here may tell of a question.
-			r.Status, r.Queued, r.Step = "processing", true, nil
+			// Exactly a paper that is read and waits its turn to be filed: nothing here may
+			// tell of a question.
+			step := slices.Index(stepNames, "text")
+			r.Status, r.Queued, r.Step = "processing", true, &step
 			r.Reason, r.Fix, r.Cause, r.CanRetry, r.Retried = "", "", "", false, false
-			// In the Trash nothing is reading it, and a person looks at what they dropped.
-			if !r.trashedAt.Valid {
-				r.Pages, r.textCut = 0, false
-			}
 			r.Waits = c.sees
 		}
 	}

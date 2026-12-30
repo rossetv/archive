@@ -33,8 +33,9 @@ func TestSomeoneWhoSeesOnlyTheNewScanSeesAQueuedPaper(t *testing.T) {
 	ctx := context.Background()
 	s := copyStore(t)
 	p := oneSidedOn(t, s)
-	exec(t, s, "UPDATE documents SET pages = 2, text_cut = 1 WHERE id = 30")
-	paper(t, s, 31, 1, "queued.pdf", "processing", "", 0)
+	// As one is once read, until its filing starts.
+	paper(t, s, 31, 1, "queued.pdf", "processing", "text", 0)
+	exec(t, s, "UPDATE documents SET pages = 2, text_cut = 1 WHERE id IN (30, 31)")
 	got, want := sent(t, s, p, newScan), sent(t, s, p, 31)
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("sent\n%v\nfor a queued paper\n%v", got, want)
@@ -59,8 +60,12 @@ func TestWhoSeesBothButMayNotAnswerIsToldThatItWaits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET pages = 2, text_cut = 1 WHERE id = 30")
 	for name, p := range map[string]authz.Principal{"viewer": viewer, "editor without Trash": noTrash} {
 		d := get(t, s, p, newScan)
+		if d.Pages != 2 || !d.TextCut {
+			t.Errorf("%s: %d pages, cut %v", name, d.Pages, d.TextCut)
+		}
 		if d.Status != "processing" || !d.Queued || !d.Waits || d.Cause != "" || d.Reason != "" || d.SecondCopy != nil {
 			t.Errorf("%s: %+v, second %v", name, d.DocumentRow, d.SecondCopy)
 		}
@@ -224,7 +229,7 @@ func TestAWaitingScanInTheTrashTellsNothingToWhoSeesItAlone(t *testing.T) {
 	ctx := context.Background()
 	s := copyStore(t)
 	p := oneSidedOn(t, s)
-	paper(t, s, 31, 1, "queued.pdf", "processing", "", 0)
+	paper(t, s, 31, 1, "queued.pdf", "processing", "text", 0)
 	exec(t, s, "UPDATE documents SET pages = 2, text_cut = 1 WHERE id IN (30, 31)")
 	for _, id := range []int64{newScan, 31} {
 		if err := s.MoveToTrash(ctx, p, id); err != nil {

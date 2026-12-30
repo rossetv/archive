@@ -283,7 +283,11 @@ func TestAHeldPaperIsNotConfirmed(t *testing.T) {
 			t.Errorf("%s filed it: %s", name, flags(t, s, newScan))
 		}
 	}
-	_, err := s.Confirm(ctx, oneSidedOn(t, s), newScan)
+	_, err := s.Confirm(ctx, noTrash, newScan)
+	if err == nil || !strings.Contains(err.Error(), "someone who may move papers to the Trash") {
+		t.Errorf("without Trash: %v", err)
+	}
+	_, err = s.Confirm(ctx, oneSidedOn(t, s), newScan)
 	if err == nil || !strings.Contains(err.Error(), "this document does not need a look") {
 		t.Errorf("one side: %v", err)
 	}

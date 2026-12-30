@@ -42,6 +42,10 @@ func (s *Store) Confirm(ctx context.Context, p authz.Principal, id int64) (api.D
 		}
 		if held {
 			if sees {
+				// The answer drops a scan, so it takes the right to.
+				if !p.Has(authz.Trash) {
+					return invalid("It waits for someone who may move papers to the Trash to choose in Archive which scan to keep")
+				}
 				return invalid("Choose in Archive which scan to keep")
 			}
 			return invalid("this document does not need a look")

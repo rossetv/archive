@@ -241,11 +241,11 @@ func misreadOf(n number, others []number) int {
 			return false
 		}
 		at := onlyDigitApart(n.key, m.key)
-		return at >= 0 && n.kinds[at] != date && m.kinds[at] != date && (n.kinds[at] != year || m.kinds[at] != year)
+		return at >= 0 && !n.kinds[at].inDate() && !m.kinds[at].inDate() && (n.kinds[at] != year || m.kinds[at] != year)
 	})
 }
 
-// unrelated says that neither number tells one date from another, and that they
+// unrelated says that neither number is a month, a year or a date in full, and that they
 // are too unlike in length to be one field of a form filled in on another line.
 func unrelated(a, b number) bool {
 	dated := func(n number) bool {

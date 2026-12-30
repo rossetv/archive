@@ -91,6 +91,19 @@ func TestScansThatLostNumbersInDifferentPlacesAreTheSame(t *testing.T) {
 	}
 }
 
+func TestAPageCountMayBeTheNumberAScanLost(t *testing.T) {
+	for _, count := range []string{"1/2", "1/1", "12/14"} {
+		full := letter + "\n" + bill + "\n" + contract + "\nPage " + count
+		cut := edit(t, full, "\nPage "+count, "")
+		other := edit(t, full, "48213907", "")
+		for _, p := range [][2]string{{cut, other}, {other, cut}} {
+			if ok, digits := Same([]string{p[0]}, []string{p[1]}); !ok || digits != nil {
+				t.Errorf("%s: same %v, digits %v", count, ok, digits)
+			}
+		}
+	}
+}
+
 func TestAnyOtherNumberInALetterMakesAnotherPaperOrADigitToLookAt(t *testing.T) {
 	others := map[string][]string{
 		"ref":   {"55219", "7730148", "918", "40-2291-7", "120775310"},

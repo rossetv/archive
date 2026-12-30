@@ -13,13 +13,19 @@ import (
 
 type kind byte
 
+// The later of two kinds holds where both fit.
 const (
 	_ kind = iota // part of no date
+	// A day and a month, or a month and a short year. It may be a page count too,
+	// which a scan loses with the foot of the page.
+	shortDate
 	// A year on its own may be any number of four digits, so it takes two of
 	// them, one in each reading, to make another paper. One date is enough.
 	year
 	date
 )
+
+func (k kind) inDate() bool { return k == shortDate || k == date }
 
 const (
 	space  = `[ \x{a0}\x{202f}]`
@@ -59,7 +65,7 @@ func kindsIn(text string) []kind {
 	kinds := make([]kind, len(text))
 	mark := func(from, to int, k kind) {
 		for i := from; i < to; i++ {
-			kinds[i] = k
+			kinds[i] = max(kinds[i], k)
 		}
 	}
 	runs := digitRun.FindAllStringIndex(text, -1)
@@ -88,7 +94,7 @@ func kindsIn(text string) []kind {
 		// Each end of a span of days stands for itself.
 		for _, part := range strings.Split(text[f[0]:f[1]], "-") {
 			if isShortDate(part) {
-				mark(from, from+len(part), date)
+				mark(from, from+len(part), shortDate)
 			}
 			from += len(part) + 1
 		}

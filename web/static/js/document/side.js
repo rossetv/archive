@@ -88,7 +88,11 @@ function textField(key, el) {
   const saved = () => st.doc[key] || '';
   // The default, not only the value, so that what has been typed since can be told apart.
   el.defaultValue = value(key, saved());
-  el.addEventListener('change', () => {
+  let typed = false;
+  let sent; // what this box last saved
+  el.addEventListener('input', () => { typed = true; });
+  const keep = () => {
+    typed = false;
     if (el.dataset.done) return;
     const v = key === 'title' ? el.value.trim() : el.value;
     if (key === 'title' && !v) {
@@ -96,8 +100,15 @@ function textField(key, el) {
       el.value = saved();
       discard(key);
     } else if (failed(key) && v === saved()) discard(key);
-    else if (v !== value(key, saved())) patch({ [key]: v }, key, v);
-  });
+    else if (v !== value(key, saved())) {
+      sent = v;
+      patch({ [key]: v }, key, v);
+    }
+  };
+  el.addEventListener('change', keep);
+  // The browser tells of no change where its own undo took the box back past a save to what it held when entered.
+  // Only past this box's own save, or it would write over what somebody else has changed meanwhile.
+  el.addEventListener('blur', () => { if (typed && sent?.trim() === value(key, saved()).trim()) keep(); });
   el.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     e.preventDefault();

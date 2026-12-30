@@ -261,8 +261,10 @@ for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
     if (key === 'note') await openDetails(page);
     const field = page.getByRole('textbox', { name: box });
     const was = (await read())[key];
+    await field.click();
     const save = async (to) => {
-      await field.fill(to);
+      await field.press('ControlOrMeta+a');
+      await field.pressSequentially(to);
       // The note keeps its Enter for a new line: it is saved as a change, with the cursor still in it.
       if (key === 'title') await field.press('Enter');
       else await field.dispatchEvent('change');
@@ -278,8 +280,48 @@ for (const [box, key] of [['Title', 'title'], ['Note', 'note']]) {
     await field.press('End');
     await field.pressSequentially('!');
     await field.press('ControlOrMeta+z');
-    // The box's own undo takes the mark back, and the save stays.
-    await expect(field).toHaveValue('Saved again');
+    // The box's own undo takes the mark back, on a Mac Safari's all that was typed, and the save stays.
+    await expect(field).not.toHaveValue(/!/);
     expect((await read())[key]).toBe('Saved again');
   });
+
+  test(`a ${box.toLowerCase()} taken back past its save with the box's own undo is saved as it stands`, async ({ page, standin }) => {
+    const { read } = await openOwn(page, standin);
+    if (key === 'note') await openDetails(page);
+    const field = page.getByRole('textbox', { name: box });
+    const was = (await read())[key];
+    await field.click();
+    await field.press('ControlOrMeta+a');
+    await field.pressSequentially('New');
+    if (key === 'title') await field.press('Enter');
+    else await field.dispatchEvent('change');
+    await expect.poll(async () => (await read())[key]).toBe('New');
+    await field.press('End');
+    await field.pressSequentially('!');
+    for (let n = 0; n < 5 && await field.inputValue() !== was; n++) await field.press('ControlOrMeta+z');
+    await expect(field).toHaveValue(was);
+    await field.blur();
+    await expect.poll(async () => (await read())[key]).toBe(was);
+  });
 }
+
+test('a note typed in and rubbed out again does not write over one changed elsewhere meanwhile', async ({ page, standin }) => {
+  const { id, read } = await openOwn(page, standin);
+  await openDetails(page);
+  const field = page.getByRole('textbox', { name: 'Note' });
+  await field.click();
+  await field.press('x');
+  await field.press('Backspace');
+  const other = await page.request.patch(`/api/documents/${id}`, { headers: { 'X-Archive': '1', Origin: standin.url }, data: { note: 'From elsewhere' } });
+  expect(other.ok(), await other.text()).toBe(true);
+  const again = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/documents/${id}`);
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded')));
+  await again;
+  await expect.poll(() => field.evaluate((el) => el.defaultValue)).toBe('From elsewhere');
+  let sent = 0;
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent++; });
+  await field.blur();
+  await settled(page);
+  expect(sent).toBe(0);
+  expect((await read()).note).toBe('From elsewhere');
+});

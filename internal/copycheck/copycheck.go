@@ -367,14 +367,16 @@ func (s *Service) scan(ctx context.Context, doc int64) (copylook.Scan, []string,
 func (s *Service) Upgrade(ctx context.Context) {
 	due, err := s.ids(ctx, `SELECT c.document_id FROM copy_check_due c JOIN documents d ON d.id = c.document_id ORDER BY d.created_at, d.id`)
 	if err != nil {
-		slog.Error("could not list the papers to check for second scans", "err", err)
+		if ctx.Err() == nil {
+			slog.Error("could not list the papers to check for second scans", "err", err)
+		}
 		return
 	}
 	for _, doc := range due {
 		if ctx.Err() != nil {
 			return
 		}
-		if err := s.checkOne(ctx, doc); err != nil {
+		if err := s.checkOne(ctx, doc); err != nil && ctx.Err() == nil {
 			slog.Error("could not check a paper for second scans", "document", doc, "err", err)
 		}
 	}

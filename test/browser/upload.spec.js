@@ -61,7 +61,8 @@ async function posted(page) {
 test('a file pasted outside a text field is added, and words or a paste into a field are not', async ({ page }) => {
   const sent = await posted(page);
   await page.goto('/#/library?sort=newest');
-  await expect(account(page)).toBeVisible();
+  // Not the account button, which a phone hides while the Library is open.
+  await expect(addButton(page)).toBeVisible();
   await paste(page.locator('body'), 'words');
   await paste(page.locator('#q'), { name: 'field', text: {} });
   await paste(page.locator('body'), 'file');

@@ -25,6 +25,7 @@ type doc struct {
 	kids                        string         // the pages in their order
 	other                       map[int]string // objects in place of the usual ones
 	level                       int            // of compression
+	wide                        int            // bytes more in the first field of a cross-reference stream
 	afterPack, afterTable       string         // follows the compressed data
 }
 
@@ -144,7 +145,7 @@ func streamed(d doc, filter int) []byte {
 	above := make([]byte, 5)
 	for i, r := range rows {
 		if filter < 0 {
-			plain = append(plain, r...)
+			plain = append(append(plain, make([]byte, d.wide)...), r...)
 			continue
 		}
 		f := filter
@@ -170,7 +171,7 @@ func streamed(d doc, filter int) []byte {
 	if filter >= 0 {
 		parms = "/DecodeParms << /Predictor 12 /Columns 5 >>"
 	}
-	dict := fmt.Sprintf("/Type /XRef /W [1 3 1] /Index [0 %d] /Filter /FlateDecode %s %s", len(rows), parms, d.trailerEntries(len(rows)))
+	dict := fmt.Sprintf("/Type /XRef /W [%d 3 1] /Index [0 %d] /Filter /FlateDecode %s %s", 1+d.wide, len(rows), parms, d.trailerEntries(len(rows)))
 	fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\nstartxref\n%d\n%%%%EOF\n", len(rows)-1, stream(dict, z.String()), at)
 	return b.Bytes()
 }
@@ -568,6 +569,16 @@ func noHash() map[string][]byte {
 		"reference to what is not there":  replace(plain, offset("12 0 obj"), "0000000000 00000 n"),
 		"a space to some, before number":  with(func(d *doc) { d.catalog = "/Extra /Some\xff6\xff0\xffR" }),
 		"a space to some, after a script": with(func(d *doc) { d.catalog = "/OpenAction << /S /JavaScript\x80 >>" }),
+		"comment in the table":            replace(plain, "\n0 13\n", "\n0 13 %\n"),
+		"NUL in the table":                replace(plain, "65535 f \n", "65535 f\x00\n"),
+		"row of 19 bytes":                 replace(plain, "65535 f \n", "65535 f\n"),
+		"last row of 19 bytes":            replace(plain, "n \ntrailer", "n\ntrailer"),
+		"row with its second field moved": replace(plain, "0000000000 65535 f \n", "0000000000  5535 f \n"),
+		"row with its last field moved":   replace(plain, "0000000000 65535 f \n", "0000000000 65535  f\n"),
+		"no Size":                         replace(plain, "/Size 13", ""),
+		"Size beyond any reader":          replace(plain, "/Size 13", "/Size 99999999"),
+		"number beyond any reader":        replace(plain, "trailer", "99999999 1\n0000000000 00000 f \ntrailer"),
+		"wide first field":                streamed(func() doc { d := sample(); d.wide = maxType; return d }(), -1),
 		"empty":                           nil,
 		"not a PDF":                       []byte("hello"),
 		"truncated":                       plain[:len(plain)-200],
@@ -744,6 +755,15 @@ func TestTooManySections(t *testing.T) {
 	}
 	if got := hashOf(t, update(file, d)); got != None {
 		t.Errorf("past the limit: %q", got)
+	}
+}
+
+func TestWideFirstFieldAtTheLimit(t *testing.T) {
+	t.Parallel()
+	d := sample()
+	d.wide = maxType - 1
+	if hashOf(t, streamed(d, -1)) == None {
+		t.Error("no hash")
 	}
 }
 

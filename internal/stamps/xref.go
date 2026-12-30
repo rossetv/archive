@@ -11,7 +11,10 @@ const (
 	maxSections = 64
 	maxEntries  = 1 << 19
 	maxTable    = 32 << 20 // bytes of one classic table with its trailer
+	maxNumber   = 1 << 23  // of an object
 	maxWidth    = 8        // bytes of one field of a cross-reference stream
+	maxType     = 4        // and of the field that says the kind
+	rowSize     = 20       // bytes of one row of a classic table
 )
 
 type entryKind byte
@@ -80,6 +83,9 @@ func (f *file) readXref() (*xref, error) {
 		if err != nil {
 			return nil, err
 		}
+		if size, ok := trailer["Size"].number(); !ok || size > maxNumber {
+			return nil, errDoubt
+		}
 		for _, key := range []string{"Encrypt", "XRefStm"} {
 			if _, has := trailer[key]; has {
 				return nil, errDoubt
@@ -130,7 +136,7 @@ func (f *file) section(x *xref, off int64) (trailer dict, end int64, err error) 
 	}
 	here := map[int64]bool{} // the numbers this section has spoken of
 	add := func(num int64, e entry) error {
-		if here[num] || x.total == maxEntries {
+		if here[num] || num > maxNumber || x.total == maxEntries {
 			return errDoubt
 		}
 		here[num] = true
@@ -151,12 +157,17 @@ func (f *file) table(l *lexer, add func(int64, entry) error) (dict, int64, error
 	from := l.pos
 	var offs []token
 	var to []int64
+	row := from - rowSize // where the last one read starts
 	for {
 		t := l.next()
+		if t.at < row+rowSize {
+			return nil, 0, errDoubt
+		}
 		if t.kind == tWord && t.text == "trailer" {
 			body, err := f.bytes(from, t.at-from)
-			if err != nil {
-				return nil, 0, err
+			// Some readers repair a table that holds one of these.
+			if err != nil || bytes.ContainsAny(body, "%\x00") {
+				return nil, 0, errDoubt
 			}
 			for _, o := range offs {
 				clear(body[o.at-from : o.end-from])
@@ -170,13 +181,17 @@ func (f *file) table(l *lexer, add func(int64, entry) error) (dict, int64, error
 			return nil, 0, errDoubt
 		}
 		for i := range count {
-			at := l.next()
+			at, second, state := l.next(), l.next(), l.next()
 			off, ok := value{at}.number()
-			gen, ok2 := num()
-			state := l.next()
+			gen, ok2 := value{second}.number()
 			if !ok || !ok2 || state.text != "n" && state.text != "f" {
 				return nil, 0, errDoubt
 			}
+			// Some readers go by the bytes and not by the words.
+			if i > 0 && at.at != row+rowSize || second.at != at.at+11 || state.at != at.at+17 {
+				return nil, 0, errDoubt
+			}
+			row = at.at
 			e := entry{}
 			if state.text == "n" {
 				e = entry{kind: inUse, off: off, gen: gen}
@@ -229,7 +244,7 @@ func (f *file) streamSection(x *xref, off int64, add func(int64, entry) error) (
 		return nil, 0, errDoubt
 	}
 	w, ok := numbers(d["W"])
-	if !ok || len(w) != 3 || w[0] > maxWidth || w[1] > maxWidth || w[2] > maxWidth || w[1] == 0 {
+	if !ok || len(w) != 3 || w[0] > maxType || w[1] > maxWidth || w[2] > maxWidth || w[1] == 0 {
 		return nil, 0, errDoubt
 	}
 	size, ok := d["Size"].number()

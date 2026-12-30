@@ -446,10 +446,10 @@ async function check(step, stillHere) {
 async function recognised(step, stillHere) {
   if (!step.lost && !step.rerun) return false;
   if (step.lost?.question) {
-    const { had, question, answer } = step.lost;
+    const { had, question } = step.lost;
     const entry = await landed(step.docs[0].id, had, R.ctx).catch(() => null);
     if (!stillHere() || step.done) return true;
-    if (entry) await answered(step, R, answer, inferred(step, question, answer, entry, R.ctx), stillHere, 'late');
+    if (entry) await answered(step, R, inferred(step, question, entry, R.ctx), stillHere, 'late');
     return !!entry;
   }
   const doc = await R.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
@@ -972,15 +972,17 @@ function answerEach(answers) {
 // The entry of this person's answer about the two scans that the history of id has and had did not.
 async function landed(id, had, ctx) {
   const doc = await ctx.api.get(`/api/documents/${id}`);
-  return doc.history.find((e) => e.field === 'copy' && !e.undone && !had.has(e.id) && isOwn(e, ctx))?.id;
+  return doc.history.find((e) => e.field === 'copy' && !e.undone && !had.has(e.id) && isOwn(e, ctx));
 }
 
 // The answer as the server would have given it, where only the history says that it arrived. That entry is the asking
-// paper's.
-function inferred(step, question, answer, entry, ctx) {
+// paper's, and its words say which answer got there, which need not be the last one pressed.
+function inferred(step, question, entry, ctx) {
+  const side = question.new.id === step.docs[0].id ? 'new' : 'old';
+  const answer = entry.what === 'Kept both scans' ? 'both' : entry.what.startsWith('Moved to Trash') ? (side === 'new' ? 'old' : 'new') : side;
   const kept = answer === 'both' ? step.docs[0].id : question[answer].id;
   const goes = answer === 'both' ? '' : new Date(Date.now() + ctx.me().trash_days * 86_400_000).toISOString();
-  return { entry, kept, goes_at: goes, on: step.docs[0].id };
+  return { answer, entry: entry.id, kept, goes_at: goes, on: step.docs[0].id };
 }
 
 function keep(answer) {
@@ -1004,7 +1006,7 @@ function keep(answer) {
           if (R?.steps.includes(step)) settleKeptLater(step);
           throw Object.assign(e, { unanswered: true });
         }
-        out = inferred(step, question, answer, entry, ctx);
+        out = inferred(step, question, entry, ctx);
       } else {
         if (e.status !== 409) throw e;
         const data = await read(step.docs[0].id, ctx).catch(() => undefined);
@@ -1024,16 +1026,17 @@ function keep(answer) {
           if (stillHere()) await passSettled(step);
           return;
         }
-        out = inferred(step, question, answer, entry, ctx);
+        out = inferred(step, question, entry, ctx);
       }
     }
-    await answered(step, mine, answer, out, stillHere);
+    await answered(step, mine, { answer, ...out }, stillHere);
   }).finally(() => { mine.answering = null; });
 }
 
 // Takes in an answer the server has: the next thing this paper asks, or the paper done.
-async function answered(step, mine, answer, out, stillHere, how = 'filed') {
+async function answered(step, mine, out, stillHere, how = 'filed') {
   const { ctx } = mine;
+  const { answer } = out;
   step.lost = null;
   step.copy = { entry: out.entry, on: out.on ?? out.kept, answer, goes: out.goes_at, left: out.left, question: step.data.copy };
   step.undo.push(out.entry);
@@ -1069,7 +1072,7 @@ function settleKeptLater(step) {
   const stillAsked = () => R === mine && !mine.ended && cur() === step && !!step.lost;
   step.waiting = whenBack(async () => {
     if (!stillAsked()) return;
-    const { had, question, answer } = step.lost;
+    const { had, question } = step.lost;
     const entry = await landed(step.docs[0].id, had, mine.ctx);
     if (!stillAsked() || mine.saving || mine.loading) return;
     if (!entry) {
@@ -1079,7 +1082,7 @@ function settleKeptLater(step) {
       failed(mine, step, `Not saved: “${nameOf(step)}”`);
       return;
     }
-    await answered(step, mine, answer, inferred(step, question, answer, entry, mine.ctx), () => mine.seq === seq, 'late');
+    await answered(step, mine, inferred(step, question, entry, mine.ctx), () => mine.seq === seq, 'late');
   });
 }
 

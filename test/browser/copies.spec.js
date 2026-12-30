@@ -1,4 +1,5 @@
 // Which of two scans to keep: the question in the pile and larger, and what each answer does.
+const { request } = require('@playwright/test');
 const { test, expect } = require('./support/fixtures');
 const { bar } = require('./support/pile');
 const { ready } = require('./support/helpers');
@@ -223,6 +224,35 @@ test('on a phone one scan shows at a time, and switching keeps how close and whe
   await expect(pair(page)).toHaveClass(/closer/);
   const [now] = await places(page);
   expect(now).toEqual(was);
+});
+
+// Sends an answer outside the page: as somebody else would, or as the server does once a gateway has given up on it.
+async function elsewhere(standin, who, path, answer) {
+  const context = await request.newContext({ baseURL: standin.url, ignoreHTTPSErrors: true, extraHTTPHeaders: { Cookie: `__Host-archive=${standin.info[who].session}`, 'X-Archive': '1', Origin: standin.url } });
+  expect((await context.post(path, { data: { answer } })).ok()).toBe(true);
+  await context.dispose();
+}
+
+test.describe('another answer than the one pressed', () => {
+  test.use({ ownStandin: true });
+
+  test('an answer found to have arrived late is told as the one that was given, not the one pressed since', async ({ page, standin, expectError }) => {
+    let lost = true;
+    await page.route('**/api/copies/*/answer', (route) => {
+      if (!lost) return route.continue();
+      lost = false;
+      return route.fulfill({ status: 504, json: { error: 'Gateway timeout' } });
+    });
+    await page.goto('/#/activity');
+    const path = await answerPath(page, await open(page, 'window'));
+    expectError(504, path);
+    expectError(409, path);
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(bar(page).locator('.rv-wrong')).not.toBeEmpty();
+    await elsewhere(standin, 'alex', path, 'new');
+    await button(bar(page), 'Keep the old scan').click();
+    await expect(toast(page)).toContainText('New scan kept. The old one is in the Trash');
+  });
 });
 
 test('a button of the pair that goes off under the keyboard leaves Enter answering nothing', async ({ page, isMobile }) => {

@@ -136,7 +136,10 @@ func (s *Store) showCopies(ctx context.Context, p authz.Principal, rows []docRow
 			// Exactly a paper waiting its turn: nothing here may tell of a question.
 			r.Status, r.Queued, r.Step = "processing", true, nil
 			r.Reason, r.Fix, r.Cause, r.CanRetry, r.Retried = "", "", "", false, false
-			r.Pages, r.textCut = 0, false
+			// In the Trash nothing is reading it, and a person looks at what they dropped.
+			if !r.trashedAt.Valid {
+				r.Pages, r.textCut = 0, false
+			}
 			r.Waits = c.sees
 		}
 	}

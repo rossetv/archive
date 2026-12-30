@@ -191,3 +191,46 @@ func TestAKeptPaperDoesNotTellOfADroppedScanTheReaderMayNotSee(t *testing.T) {
 		}
 	}
 }
+
+func TestAWaitingScanInTheTrashKeepsItsPages(t *testing.T) {
+	t.Parallel()
+	for name, drop := range map[string]func(*testing.T, *Store){
+		"not kept": func(t *testing.T, s *Store) { answerCopy(t, s, 7, "old") },
+		"moved by hand": func(t *testing.T, s *Store) {
+			if err := s.MoveToTrash(context.Background(), answerer, newScan); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := copyStore(t)
+			exec(t, s, "UPDATE documents SET pages = 2, text_cut = 1 WHERE id = 30")
+			drop(t, s)
+			if d := get(t, s, answerer, newScan); d.Pages != 2 || !d.TextCut || d.Status != "processing" {
+				t.Errorf("pages %d, cut %v, status %s", d.Pages, d.TextCut, d.Status)
+			}
+		})
+	}
+}
+
+func TestAWaitingScanInTheTrashTellsNothingToWhoSeesItAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := copyStore(t)
+	p := oneSidedOn(t, s)
+	paper(t, s, 31, 1, "queued.pdf", "processing", "", 0)
+	exec(t, s, "UPDATE documents SET pages = 2, text_cut = 1 WHERE id IN (30, 31)")
+	for _, id := range []int64{newScan, 31} {
+		if err := s.MoveToTrash(ctx, p, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, want := sent(t, s, p, newScan), sent(t, s, p, 31)
+	// Each entry has its own number.
+	delete(got, "history")
+	delete(want, "history")
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("sent\n%v\nfor a queued paper\n%v", got, want)
+	}
+}

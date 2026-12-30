@@ -69,7 +69,10 @@ func TestHouseholdMakesTheOneTheLibraryIsDrawnWith(t *testing.T) {
 	// The browser tests ask every stand-in for twelve documents of the usual kind.
 	s := start(t, t.TempDir(), "-household", "-docs", "12")
 	// Gone before its folder is removed, or it writes into it meanwhile.
-	defer s.stop()
+	defer func() {
+		s.stop()
+		alikeAreNotAsked(t, s.data)
+	}()
 
 	var who struct{ Robin struct{ Session string } }
 	b, err := os.ReadFile(filepath.Join(s.data, "standin.json"))

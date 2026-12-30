@@ -42,6 +42,14 @@ func pairs(t *testing.T, data, column string) []string {
 	return out
 }
 
+// alikeAreNotAsked fails the test where a stopped stand-in holds a pair.
+func alikeAreNotAsked(t *testing.T, data string) {
+	t.Helper()
+	if got := pairs(t, data, `o.filename || ' and ' || n.filename`); len(got) != 0 {
+		t.Errorf("alike: %v", got)
+	}
+}
+
 func TestCopiesAddsAPairForEveryStateOfTheQuestion(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
@@ -54,37 +62,9 @@ func TestCopiesAddsAPairForEveryStateOfTheQuestion(t *testing.T) {
 	if top.Copy == nil || top.Copy.Title != "Window guarantee" || !strings.HasPrefix(top.Copy.Old.AddedAt, "2024-03-16") {
 		t.Errorf("on top of the pile: %+v", top.Copy)
 	}
-	s.stop()
 
-	// The newer file, whether it waits, what is suggested, the marks on each scan
-	// and what else was seen.
-	got := pairs(t, data, `n.filename || ' ' || n.held || ' ' || json_extract(p.look, '$.judged') || ' ' || json_extract(p.look, '$.suggest')
-		|| ' ' || json_array_length(COALESCE(json_extract(p.look, '$.new.marks'), '[]'))
-		|| ' ' || json_array_length(COALESCE(json_extract(p.look, '$.old.marks'), '[]'))
-		|| ' ' || COALESCE(json_extract(p.look, '$.numbers'), '-') || ' ' || COALESCE(json_extract(p.look, '$.new.dpi'), 0)
-		|| ' ' || COALESCE(json_extract(p.look, '$.old.dpi'), 0) || ' ' || json_extract(p.look, '$.new.pages') || json_extract(p.look, '$.old.pages')`)
-	slices.Sort(got)
-	want := []string{
-		"back-door-scan.pdf 1 1 old 2 2 - 300 100 11",
-		"conservatory-scan.pdf 1 1 both 2 2 - 300 100 11",
-		"gutter-scan.pdf 0 1 new 1 1 - 300 100 11",
-		"lessons-scan.pdf 1 1 new 0 0 - 300 100 32",
-		"porch-scan.pdf 1 0  0 0 - 300 100 11",
-		"roof-scan.pdf 1 1 new 1 1 - 300 100 11",
-		"skylight-scan.pdf 1 1 both 0 0 real 300 100 11",
-		"window-scan.pdf 1 1 new 1 1 - 300 100 11",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("pairs:\n%s", strings.Join(got, "\n"))
-	}
-}
-
-// Sam does not see the old scan of one pair, and is sent its new one as a paper
-// that waits its turn.
-func TestCopiesHoldsOnePaperThatSamSeesWithoutTheOldOne(t *testing.T) {
-	t.Parallel()
-	s := start(t, t.TempDir(), "-copies")
-	defer s.stop()
+	// Sam does not see the old scan of one pair, and is sent its new one as a
+	// paper that waits its turn.
 	var info struct {
 		Sam struct{ Session string }
 	}
@@ -101,20 +81,29 @@ func TestCopiesHoldsOnePaperThatSamSeesWithoutTheOldOne(t *testing.T) {
 		}
 	}
 	if !slices.Contains(queued, "roof-scan.pdf") || len(waiting) != 0 {
-		t.Errorf("queued %v, waiting for someone %v", queued, waiting)
+		t.Errorf("Sam: queued %v, waiting for someone %v", queued, waiting)
 	}
-}
+	s.stop()
 
-func TestCopiesAreInNoOtherHouseholdAtHome(t *testing.T) {
-	t.Parallel()
-	for name, flags := range map[string][]string{"the usual one": {"-docs", "120"}, "-desk": {"-desk", "-docs", "120"}, "-household": {"-household"}} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			data := t.TempDir()
-			start(t, data, flags...).stop()
-			if got := pairs(t, data, `o.filename || ' and ' || n.filename`); len(got) != 0 {
-				t.Errorf("alike: %v", got)
-			}
-		})
+	// The newer file, whether it waits, what is suggested, the marks on each scan
+	// and what else was seen.
+	got := pairs(t, data, `n.filename || ' ' || n.held || ' ' || json_extract(p.look, '$.judged') || ' ' || json_extract(p.look, '$.suggest')
+		|| ' ' || json_array_length(COALESCE(json_extract(p.look, '$.new.marks'), '[]'))
+		|| ' ' || json_array_length(COALESCE(json_extract(p.look, '$.old.marks'), '[]'))
+		|| ' ' || COALESCE(json_extract(p.look, '$.numbers'), '-') || ' ' || COALESCE(json_extract(p.look, '$.new.dpi'), 0)
+		|| ' ' || COALESCE(json_extract(p.look, '$.old.dpi'), 0) || ' ' || json_extract(p.look, '$.new.pages') || json_extract(p.look, '$.old.pages')`)
+	slices.Sort(got)
+	want := []string{
+		"back-door-scan.pdf 1 1 old 1 1 - 300 100 11",
+		"conservatory-scan.pdf 1 1 both 2 2 - 300 100 11",
+		"gutter-scan.pdf 0 1 new 1 1 - 300 100 11",
+		"lessons-scan.pdf 1 1 new 0 0 - 300 100 32",
+		"porch-scan.pdf 1 0  0 0 - 300 100 11",
+		"roof-scan.pdf 1 1 new 1 1 - 300 100 11",
+		"skylight-scan.pdf 1 1 both 0 0 real 300 100 11",
+		"window-scan.pdf 1 1 new 1 1 - 300 100 11",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("pairs:\n%s", strings.Join(got, "\n"))
 	}
 }

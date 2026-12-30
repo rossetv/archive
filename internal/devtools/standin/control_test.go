@@ -127,7 +127,8 @@ func TestEmbeddingsCanBeDownOrHangAndWhatWasSentAloneIsListed(t *testing.T) {
 func TestVectorsOfAllDocumentsAreThereWhenItSaysReady(t *testing.T) {
 	t.Parallel()
 	data := t.TempDir()
-	start(t, data).stop()
+	// Filler too, or nothing shows that alike papers of it are not asked about.
+	start(t, data, "-docs", "120").stop()
 	// As a folder whose documents were never embedded.
 	d, err := db.Open(t.Context(), filepath.Join(data, "archive.db"))
 	if err != nil {
@@ -156,4 +157,5 @@ func TestVectorsOfAllDocumentsAreThereWhenItSaysReady(t *testing.T) {
 		t.Errorf("sent before anybody searched: %q", sent)
 	}
 	s.stop()
+	alikeAreNotAsked(t, data)
 }

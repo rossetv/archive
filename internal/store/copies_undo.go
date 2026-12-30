@@ -43,15 +43,9 @@ func (n copyNote) words() string {
 
 // copyUndo is what an answer changed, kept with its pair until it is undone.
 type copyUndo struct {
-	Entries []int64    `json:"entries"`
-	Dropped int64      `json:"dropped,omitempty"`
-	Pairs   []gonePair `json:"pairs,omitempty"` // other questions the drop ended
-	Docs    []copyDoc  `json:"docs"`
-}
-
-type gonePair struct {
-	ID    int64  `json:"id"`
-	State string `json:"state"`
+	Entries []int64   `json:"entries"`
+	Dropped int64     `json:"dropped,omitempty"`
+	Docs    []copyDoc `json:"docs"`
 }
 
 type copyDoc struct {
@@ -151,14 +145,12 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 		if err := jobs.Unpark(e.ctx, e.tx, u.Dropped); err != nil {
 			return 0, err
 		}
+		if err := copies.Reopen(e.ctx, e.tx, u.Dropped); err != nil {
+			return 0, err
+		}
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'open', answer = NULL, answered_at = NULL, undo = NULL WHERE id = ?", pair); err != nil {
 		return 0, err
-	}
-	for _, g := range u.Pairs {
-		if err := e.reopenPair(g); err != nil {
-			return 0, err
-		}
 	}
 	for _, d := range u.Docs {
 		if err := e.undoPaper(d, slices.Max(u.Entries)); err != nil {
@@ -171,25 +163,6 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 		}
 	}
 	return doc, nil
-}
-
-// reopenPair asks again a question that went with the dropped scan, unless one
-// of its papers has left since.
-func (e *editor) reopenPair(g gonePair) error {
-	var a, b int64
-	err := e.tx.QueryRowContext(e.ctx, "SELECT old_id, new_id FROM copy_pairs WHERE id = ? AND state = 'gone'", g.ID).Scan(&a, &b)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	ok, err := copies.Eligible(e.ctx, e.tx, a, b)
-	if err != nil || !ok {
-		return err
-	}
-	_, err = e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = ? WHERE id = ?", g.State, g.ID)
-	return err
 }
 
 // undoPaper puts back what an answer changed on one paper. What was changed

@@ -306,6 +306,16 @@ func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 		WHERE state = 'answered' AND (answer = 'new' AND old_id = ?1 OR answer = 'old' AND new_id = ?1)`, doc); err != nil {
 		return err
 	}
+	if err := Reopen(ctx, tx, doc); err != nil {
+		return err
+	}
+	return Release(ctx, tx, doc, now)
+}
+
+// Reopen asks again the questions that went when the paper left, now that it is
+// back, but none that went because the two were told apart, nor one whose other
+// paper is still away.
+func Reopen(ctx context.Context, tx *sql.Tx, doc int64) error {
 	gone, err := column(ctx, tx, `SELECT id FROM copy_pairs WHERE state = 'gone' AND look ->> '$.apart' IS NOT 1 AND (old_id = ?1 OR new_id = ?1)`, doc)
 	if err != nil {
 		return err
@@ -322,7 +332,7 @@ func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 			return err
 		}
 	}
-	return Release(ctx, tx, doc, now)
+	return nil
 }
 
 // EligiblePair is Eligible of the two papers of a pair. An answer asks it too,

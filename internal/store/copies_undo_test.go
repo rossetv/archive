@@ -242,3 +242,25 @@ func TestUndoIsRefusedOnceItCannotPutThingsBack(t *testing.T) {
 		}
 	}
 }
+
+func TestAQuestionBetweenTwoDroppedScansIsAskedAgainOnceBothAreBack(t *testing.T) {
+	t.Parallel()
+	for name, order := range map[string][2]int64{"the first drop undone first": {newScan, 20}, "the last drop undone first": {20, newScan}} {
+		s := copyStore(t)
+		paper(t, s, 20, 1, "second.pdf", "ready", "", 0)
+		paper(t, s, 31, 1, "third.pdf", "needs_look", "copy", 1)
+		pair(t, s, 8, oldScan, 31, 31, "open")
+		pair(t, s, 9, 20, 31, 31, "open")
+		answerCopy(t, s, 7, "new")
+		answerCopy(t, s, 9, "old")
+		for _, kept := range order {
+			hid := one[int64](t, s, "SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'copy'", kept)
+			if _, err := s.Undo(context.Background(), answerer, hid); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if got := pairs(t, s) + ", third " + flags(t, s, 31); got != "7 open, 8 open, 9 open, third 1|needs_look|copy|0" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}

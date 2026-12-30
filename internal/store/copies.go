@@ -312,19 +312,18 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 	// Every paper the answer can move: the two, and those that wait for the dropped one.
 	touched := map[int64]bool{c.old: true, c.neu: true}
 	if dropped != 0 {
-		rows, err := e.tx.QueryContext(e.ctx, `SELECT id, state, asks_id FROM copy_pairs
+		rows, err := e.tx.QueryContext(e.ctx, `SELECT asks_id FROM copy_pairs
 			WHERE state IN ('finding', 'open') AND id <> ? AND (old_id = ? OR new_id = ?)`, c.id, dropped, dropped)
 		if err != nil {
 			return none, err
 		}
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
-			var g gonePair
 			var asks int64
-			if err := rows.Scan(&g.ID, &g.State, &asks); err != nil {
+			if err := rows.Scan(&asks); err != nil {
 				return none, err
 			}
-			undo.Pairs, touched[asks] = append(undo.Pairs, g), true
+			touched[asks] = true
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 			return none, err

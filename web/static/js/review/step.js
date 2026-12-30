@@ -13,7 +13,7 @@ export const unpaidTitle = (reason = '') => `The AI account ${reason.includes('h
 export const LABEL = { date: 'Date', sender: 'Sender', title: 'Title', type: 'Type', person: 'Person', collection: 'Collection', tag: 'Tags', note: 'Note' };
 
 // The fields a question can be about that are no attribute the household added.
-const BUILT_IN = new Set([...Object.keys(LABEL), 'none', 'read']);
+const BUILT_IN = new Set([...Object.keys(LABEL), 'none', 'read', 'copy']);
 export const isAdded = (field) => !BUILT_IN.has(field);
 // The names the attributes of the five fixed places come with.
 const DEFAULTS = { sender: 'Sender', type: 'Type', person: 'People', tag: 'Tags', note: 'Note' };
@@ -67,6 +67,8 @@ export async function read(id, context) {
     throw e;
   }
   if (settled(doc)) return null;
+  // Which of two scans to keep comes first: the paper's other questions are asked only of one that is kept.
+  if (review.copy) return { doc, review, doubts: [{ field: 'copy' }], known: {}, copy: review.copy };
   // A document a collection rule may still claim takes no other answer until it has one.
   const first = doc.waiting || doc.fix === 'collection' ? [{ field: 'collection', why: reasonText(doc.reason) }] : [];
   const doubts = first.concat(review.doubts.filter((q) => q.field !== 'collection'));

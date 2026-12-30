@@ -6,6 +6,8 @@ import { looksRightButton } from '../document/callout.js';
 import { S as library } from '../library/state.js';
 import { folder } from '../activity/things.js';
 import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, unplaced, valueOf } from './answers.js';
+import { ANSWER, KEPT, outcome, reason, smallPrint, warning, WENT } from './pair.js';
+import { dayOf, longDay } from '../trash/words.js';
 import { attributeOf, current, isAdded, labelFor, othersBack, plural, said, saidWithOthers, shown, unpaidTitle } from './step.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
@@ -65,6 +67,7 @@ export function barParts(args) {
   const { step, data, on } = args;
   if (step.done) return settledParts(args);
   if (step.key || step.group) return groupParts(step, on);
+  if (data.copy) return copyParts(args);
   const name = step.picks.title || nameOf(data.doc);
   const q = data.doubts[step.at];
   const of = data.doubts.length;
@@ -89,12 +92,40 @@ function given({ step, data, on, me }) {
 function before({ step, me }, q) {
   const value = step.was[q.field];
   if (value === undefined && !(step.back && q.field === 'none')) return null;
-  const what = value === undefined ? '' : q.field === 'collection' ? me.collections?.find((c) => c.id === value)?.name : shown(q.field, value);
+  const what = value === undefined ? '' : q.field === 'copy' ? ANSWER[value] : q.field === 'collection' ? me.collections?.find((c) => c.id === value)?.name : shown(q.field, value);
   const words = [step.back && 'Taken back, so it waits again.', step.back && othersBack(step.along, true), what && `You had answered “${what}”.`].filter(Boolean).join(' ');
   return h('div', { class: 'rv-given was' }, icon('undo', 's'), h('span', null, words));
 }
 
-function settledParts({ step, data, on, by }) {
+function copyParts(args) {
+  const { step, data: { copy }, on, me } = args;
+  const { suggest } = copy.look;
+  // The suggested one comes first, and is the one Enter gives.
+  const answers = ['new', 'old', 'both'].sort((a, b) => (b === suggest) - (a === suggest)).map((a) => button(
+    [step.was.copy === a && icon('check', 's'), h('span', { class: 't' }, ANSWER[a])], (e) => on.keep(a, e), a === suggest && 'primary', { 'data-answer': a, 'data-main': a === suggest && 'true' }));
+  const lost = warning(copy);
+  return {
+    title: copy.title, label: 'Second copy', ask: 'Which scan do you want to keep?', why: reason(copy), answers,
+    warn: lost && h('div', { class: 'callout rv-only' }, icon('warning', 's'), h('div', null, h('strong', null, lost.title), h('p', null, lost.text))),
+    now: smallPrint(me.trash_days), given: [before(args, { field: 'copy' })].filter(Boolean),
+  };
+}
+
+// An answer about two scans, looked back at.
+function keptParts({ step, on }) {
+  const { answer, goes, left, question } = step.copy;
+  const said = `${outcome(answer, goes && longDay(dayOf(goes)))}.${left ? ` ${WENT}` : ''}`;
+  return {
+    title: question.title, label: 'Done', ask: KEPT[answer], why: step.refused || said, told: Boolean(step.refused),
+    answers: [primary('Next', on.skip), step.undo.length > 0 && !step.refused && h('button', { type: 'button', class: 'btn', onclick: on.undo }, icon('undo', 's'), 'Undo'),
+      step.refused && link('Open the document', '#/doc/' + step.docs[0].id)],
+  };
+}
+
+function settledParts(args) {
+  const { step, data, on, by } = args;
+  // With questions of its own answered since, it says how it was filed.
+  if (step.done === 'filed' && step.copy && !Object.keys(step.picks).length) return keptParts(args);
   const next = primary('Next', on.skip);
   const { id } = step.docs[0];
   if (step.done === 'gone') {

@@ -9,6 +9,7 @@ import { likeliest, placeOfValue } from '../review/answers.js';
 import { clearer } from '../review/clearer.js';
 import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
+import { pairView, versus } from '../review/pair.js';
 import { keyless, cameFrom, reviewable } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
@@ -128,6 +129,15 @@ export function mount(box, ctx) {
   part.bar.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') point(null); });
   part.bar.addEventListener('focusin', (e) => { if (!mine.putting && answerAt(e) && e.target.matches(':focus-visible')) focused(answerAt(e)); });
   part.bar.addEventListener('focusout', (e) => { if (answerAt(e) && !answerAt({ target: e.relatedTarget }) && mine.focused) unsee(); });
+  // Pointed at, or come to by Tab, an answer about two scans shows which paper it keeps.
+  for (const [type, on] of [['pointerover', true], ['pointerout', false], ['focusin', true], ['focusout', false]]) {
+    part.bar.addEventListener(type, (e) => {
+      const answer = e.target.closest('[data-answer]');
+      if (!answer || (e.pointerType && e.pointerType !== 'mouse')) return;
+      if (type === 'focusin' && (mine.putting || !answer.matches(':focus-visible'))) return;
+      mine.pair?.keep(on ? answer.dataset.answer : null);
+    });
+  }
 }
 
 // After each read of /api/activity. asked: performance.now() as it was asked for.
@@ -227,8 +237,9 @@ export function shrink() {
     el.scrollTop = 0;
     el.classList.remove('close');
     el.querySelector('.rv-pages')?.removeAttribute('style');
-    lay1(V.at);
+    if (!V.pair) lay1(V.at);
   }
+  V.pair?.reset();
   layout();
   paged();
   clearOfCard();
@@ -247,6 +258,7 @@ export function unmount() {
   clearTimeout(V.slow);
   clearTimeout(V.wait);
   V.sizes.disconnect();
+  V.pair?.destroy();
   V.clearer.stop();
   if (S && V.grown && V.from && location.hash === V.from) tellCount();
   S?.end();
@@ -278,6 +290,8 @@ function layout() {
   // On the desk a card with nowhere to go to from it has no foot.
   foot.hidden = !S || footless();
   V.look.hidden = grown || !V.looks;
+  // The card asks without the small print.
+  V.now.hidden = !grown && box.classList.contains('of-two');
 }
 
 // Nor has one with a box open in it, or one being typed in: the card grows upwards, so a foot that comes would move the box.
@@ -329,6 +343,11 @@ function draw(how) {
   const more = how === 'filed' && V.shown === step;
   V.shown = step;
   V.keyFor = V.keyed = null;
+  // Two scans of one paper lie side by side in place of its page.
+  V.pair?.destroy();
+  V.pair = !S.ended && !S.problem && !step.done && step.data?.copy ? pairView(step.data.copy) : null;
+  V.box.classList.toggle('of-two', Boolean(V.pair));
+  V.box.classList.toggle('paged', V.pair?.pages > 1);
   if (S.ended) {
     clear(V.stage);
     clear(V.field);
@@ -343,12 +362,13 @@ function draw(how) {
     }
     const [doc, doubts] = step.data ? [step.data.doc, step.data.doubts] : [{ ...step.docs[0], pages: Math.min(1, step.docs[0].pages) }, [{}]];
     // One more question about the same paper leaves its page alone.
-    swap(V.stage, pagesOf(doc, doubts), more ? undefined : how === 'to' ? 'next' : how, !V.grown && angleOf(step));
+    swap(V.stage, V.pair?.el ?? pagesOf(doc, doubts), more ? undefined : how === 'to' ? 'next' : how, !V.grown && angleOf(step));
+    if (V.pair) V.stage.append(V.pair.which, V.pair.over);
     question(how);
     show();
-    warm();
+    if (!V.pair) warm();
     // The doubt is found once its page has a size; pages that load after that one move nothing.
-    for (const img of V.stage.querySelectorAll('img:not(.page-soft)')) {
+    for (const img of V.pair ? [] : V.stage.querySelectorAll('img:not(.page-soft)')) {
       img.addEventListener('load', () => {
         if (!V || S?.step !== step || !img.isConnected) return;
         // The place looked at is known once its page has a size.
@@ -362,7 +382,8 @@ function draw(how) {
     }
     // What is left waits for somebody else.
     if (V.grown && step.others && how) shut();
-    pages();
+    if (V.pair) V.pager.hidden = V.unsure.hidden = true;
+    else pages();
     if (step.done === 'gone') whoSettled(step);
   }
   address();
@@ -400,6 +421,7 @@ function question(how) {
       skip: forward,
       undo: () => S.undo(step),
       pick: (value, e) => S.answer(on, value, false, e),
+      keep: (scan, e) => S.keep(on, scan, e),
       asIs: (e) => S.asIs(on, e),
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
@@ -435,7 +457,7 @@ function question(how) {
   }), how);
 }
 
-function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
+function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
   const { bar } = V;
   const at = document.activeElement;
   // Undone in the message at the foot, the question it brings back has the keyboard, which goes with the message.
@@ -451,8 +473,8 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   bar.classList.toggle('editing', Boolean(field));
   named(title);
   V.looks = Boolean(step && !step.others && !bad);
-  V.look.setAttribute('aria-label', `See ${title.split(' · ')[0]} larger`);
-  put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: (bad || told) && 'alert' }, why) : null);
+  V.look.setAttribute('aria-label', V.pair ? 'See both larger' : `See ${title.split(' · ')[0]} larger`);
+  put(V.q, label ? h('p', { class: 'rv-lab' }, label) : null, h('h2', { class: 'dk-q' }, asked), why ? h('p', { class: 'dk-why rv-why', role: (bad || told) && 'alert' }, why) : null, warn || null);
   V.group = step?.docs.length ?? 0;
   V.extras = extras;
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
@@ -467,7 +489,9 @@ function fill({ title = '', label, ask: asked, why, told, bad, given, now, chips
   V.now.textContent = now || '';
   V.hint.textContent = '';
   clear(V.wrong);
-  put(V.facts, step?.data && !bad ? facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
+  // The table of the two scans stands in the place of the paper's facts.
+  const two = step?.data?.copy && !step.done;
+  put(V.facts, step?.data && !bad ? two ? versus(step.data.copy.look) : facts(V.ctx, step.data.doc, step.done ? '' : S.doubt().field) : null);
   V.told.hidden = !V.facts.firstChild;
   // An offer that comes while a box of this question is open waits for it to close: the foot it brings would move the box.
   const boxed = !V.grown && asking && Boolean(field || at?.matches?.('.rv-find'));
@@ -896,6 +920,8 @@ function show(value) {
   const { step } = S;
   // Nothing is marked for a question that is not about one paper.
   if (!step.data) return mark(V.stage, '');
+  // The marks of two scans are their own, and stay.
+  if (V.pair) return clearOfCard();
   const q = S.doubt();
   const meant = step.done ? step.picks[q.field] : value ?? likeliest(step.data.doc, q);
   mark(V.stage, step.done ? '' : q.field, meant == null ? undefined : String(meant));
@@ -904,6 +930,7 @@ function show(value) {
 
 // Brings the place asked about into sight.
 function settle() {
+  if (V.pair) return clearOfCard();
   if (V.grown && !S.editing && !S.ended && S.step.data) V.zoomed = frame(sheet(), S.doubt());
   else if (!V.grown && !V.scrolled && !V.home && figures().length > 1 && V.at !== first()) flipTo(first());
   clearOfCard();
@@ -1162,6 +1189,8 @@ const outOfReach = () => Boolean(V.bar.closest('[inert], [hidden]'));
 // Somebody's answer has filed the paper, which leaves for the folder in the message.
 function filed(step, doc, picks) {
   settled(1);
+  // An answer about two scans alone says what it did, and no folder.
+  if (step.copy && !Object.keys(picks).length) return { undone: () => settled(-1) };
   const folderOf = folder(doc.collection);
   // The message comes with the next paper, right after this.
   if (S.step === step && !S.ended) flyTo(folderOf);
@@ -1306,6 +1335,7 @@ function onKey(e) {
 }
 
 function onResize() {
+  V.pair?.resize();
   if (!S || S.ended || S.pos < 0 || !sheet()) return;
   const turned = innerWidth !== V.width;
   if (turned) unsee();

@@ -25,6 +25,8 @@ import { composed, joinable, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
+import { KEPT, outcome, WENT } from './pair.js';
+import { dayOf, longDay } from '../trash/words.js';
 import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
@@ -443,6 +445,13 @@ async function check(step, stillHere) {
 // A step found settled on coming back to it may be the person's own doing, by a request whose answer was lost.
 async function recognised(step, stillHere) {
   if (!step.lost && !step.rerun) return false;
+  if (step.lost?.question) {
+    const { had, question, answer } = step.lost;
+    const entry = await landed(step.docs[0].id, had, R.ctx).catch(() => null);
+    if (!stillHere() || step.done) return true;
+    if (entry) await answered(step, R, answer, inferred(step, question, answer, entry, R.ctx), stillHere, 'late');
+    return !!entry;
+  }
   const doc = await R.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
   if (!doc) return false;
   // Settled by now: whoever did that has shown and said it.
@@ -936,6 +945,8 @@ function record(q, value, byHand) {
 
 function answer(value, byHand) {
   const step = cur();
+  // Which scan to keep is only ever answered by keep(): accepting a paper as it is must not drop one.
+  if (step.data.copy) return;
   record(doubt(), value, byHand);
   if (step.at < step.data.doubts.length - 1) {
     step.at++;
@@ -951,8 +962,125 @@ function answer(value, byHand) {
 // All that is still asked, from one press. The step stays where it is, so that a save that fails leaves every field up.
 function answerEach(answers) {
   const step = cur();
+  if (step.data.copy) return;
   answers.forEach(([value, byHand], i) => record(step.data.doubts[step.at + i], value, byHand));
   submit(step);
+}
+
+/* ---------- which of two scans to keep ---------- */
+
+// The entry of this person's answer about the two scans that the history of id has and had did not.
+async function landed(id, had, ctx) {
+  const doc = await ctx.api.get(`/api/documents/${id}`);
+  return doc.history.find((e) => e.field === 'copy' && !e.undone && !had.has(e.id) && isOwn(e, ctx))?.id;
+}
+
+// The answer as the server would have given it, where only the history says that it arrived. That entry is the asking
+// paper's.
+function inferred(step, question, answer, entry, ctx) {
+  const kept = answer === 'both' ? step.docs[0].id : question[answer].id;
+  const goes = answer === 'both' ? '' : new Date(Date.now() + ctx.me().trash_days * 86_400_000).toISOString();
+  return { entry, kept, goes_at: goes, on: step.docs[0].id };
+}
+
+function keep(answer) {
+  const step = cur();
+  const mine = R;
+  const question = step.data.copy;
+  step.chosen = answer;
+  mine.tried = mine.on;
+  mine.answering = sending(async (stillHere) => {
+    const ctx = R.ctx;
+    const title = nameOf(step);
+    const had = step.lost?.had ?? new Set(step.data.doc.history.map((e) => e.id));
+    let out;
+    try {
+      out = await ctx.api.post(`/api/copies/${question.id}/answer`, { answer });
+    } catch (e) {
+      if (e.unanswered || late(e)) {
+        const entry = await landed(step.docs[0].id, had, ctx).catch(() => null);
+        if (!entry) {
+          step.lost = { had, tries: [], question, answer, late: late(e) };
+          if (R?.steps.includes(step)) settleKeptLater(step);
+          throw Object.assign(e, { unanswered: true });
+        }
+        out = inferred(step, question, answer, entry, ctx);
+      } else {
+        if (e.status !== 409) throw e;
+        const data = await read(step.docs[0].id, ctx).catch(() => undefined);
+        // Still the question it was, so the server's reason stands.
+        if (data === undefined || data?.copy?.id === question.id) throw e;
+        if (data) {
+          fresh(step);
+          step.data = null;
+          if (stillHere()) await visit(step);
+          if (step.done !== 'gone') ctx.toast(`“${title}” was changed meanwhile, so nothing was saved`);
+          return;
+        }
+        // Nothing left to ask: perhaps by this answer, sent before and lost.
+        const entry = step.lost && await landed(step.docs[0].id, had, ctx).catch(() => null);
+        if (!entry) {
+          step.lost = null;
+          if (stillHere()) await passSettled(step);
+          return;
+        }
+        out = inferred(step, question, answer, entry, ctx);
+      }
+    }
+    await answered(step, mine, answer, out, stillHere);
+  }).finally(() => { mine.answering = null; });
+}
+
+// Takes in an answer the server has: the next thing this paper asks, or the paper done.
+async function answered(step, mine, answer, out, stillHere, how = 'filed') {
+  const { ctx } = mine;
+  step.lost = null;
+  step.copy = { entry: out.entry, on: out.on ?? out.kept, answer, goes: out.goes_at, left: out.left, question: step.data.copy };
+  step.undo.push(out.entry);
+  step.answered = { ...step.answered, copy: answer };
+  const doc = await ctx.api.get(`/api/documents/${out.kept}`).catch(() => null);
+  const text = `${KEPT[answer]}. ${outcome(answer, out.goes_at && longDay(dayOf(out.goes_at)))}${out.left ? `. ${WENT}` : ''}`;
+  // Only a paper that is kept and still has questions asks them.
+  if (doc && out.kept === step.docs[0].id && !settled(doc)) {
+    ctx.refreshMe();
+    fresh(step);
+    step.data = null;
+    if (stillHere()) await visit(step, 'filed');
+    toastFiled(step, ctx, { text });
+    return;
+  }
+  turn(step, 'filed', { partly: false });
+  if (doc) step.data.doc = doc;
+  ctx.refreshMe();
+  if (R !== mine && mine.groups) keepFiled(step, ctx);
+  const words = { ...(R === mine && R.view.filed?.(step, step.data.doc, {})), text };
+  step.undone = words.undone;
+  step.refused = '';
+  if (stillHere()) forward(how);
+  else if (R === mine) draw();
+  toastFiled(step, ctx, words);
+}
+
+// As settleLater, for an answer about two scans.
+function settleKeptLater(step) {
+  const mine = R;
+  const { seq } = mine;
+  step.waiting?.();
+  const stillAsked = () => R === mine && !mine.ended && cur() === step && !!step.lost;
+  step.waiting = whenBack(async () => {
+    if (!stillAsked()) return;
+    const { had, question, answer } = step.lost;
+    const entry = await landed(step.docs[0].id, had, mine.ctx);
+    if (!stillAsked() || mine.saving || mine.loading) return;
+    if (!entry) {
+      // The server may yet do what the gateway gave up on.
+      if (step.lost.late) throw new Error('still in doubt');
+      step.lost = null;
+      failed(mine, step, `Not saved: “${nameOf(step)}”`);
+      return;
+    }
+    await answered(step, mine, answer, inferred(step, question, answer, entry, mine.ctx), () => mine.seq === seq, 'late');
+  });
 }
 
 function submit(step) {
@@ -1029,7 +1157,8 @@ function submit(step) {
 function tryAgain() {
   const input = R.view.field();
   const { field } = doubt();
-  if (input && 'changed' in input.dataset && (input.validity.badInput || input.value.trim() !== typedPart(field, cur().picks[field]))) save();
+  if (field === 'copy') keep(cur().chosen);
+  else if (input && 'changed' in input.dataset && (input.validity.badInput || input.value.trim() !== typedPart(field, cur().picks[field]))) save();
   else submit(cur());
 }
 
@@ -1103,7 +1232,7 @@ function backAgain(step, own = true) {
   step.waiting?.();
   if (own) step.undone?.();
   // What they had answered stays in sight while it is asked again.
-  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [], order: own ? step.order : null, along: own ? step.along : null, was: own ? { ...step.answered, ...step.picks } : {}, answered: {}, back: own, old: false });
+  turn(step, null, { data: null, undone: null, undo: own ? step.undo : [], order: own ? step.order : null, along: own ? step.along : null, was: own ? { ...step.answered, ...step.picks } : {}, answered: {}, back: own, old: false, copy: null });
   fresh(step, typedOn(step));
 }
 
@@ -1135,7 +1264,9 @@ async function takeAll(step, ctx) {
       step.partly ||= step.undo.length < had;
       const refused = e.status >= 400 && e.status < 500;
       if (!refused && !e.unanswered) throw e;
-      const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`).catch((unread) => { throw refused ? unread : e; });
+      // An answer about two scans is refused in a sentence of its own.
+      if (refused && step.undo.length === 1 && step.undo[0] === step.copy?.entry) throw e;
+      const doc = await ctx.api.get(`/api/documents/${step.copy?.on ?? step.docs[0].id}`).catch((unread) => { throw refused ? unread : e; });
       // An undo whose answer was lost has still been done: the rest is sent without it.
       const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
       const left = step.undo.filter((id) => !undone.has(id));
@@ -1165,7 +1296,7 @@ function undoLater(step, ctx, name, total, slow) {
   const stillFiled = () => R === mine && (step.done === 'filed' || !step.done && Boolean(step.order));
   step.waiting = whenBack(async () => {
     if (!stillFiled()) return;
-    const doc = await ctx.api.get(`/api/documents/${step.docs[0].id}`);
+    const doc = await ctx.api.get(`/api/documents/${step.copy?.on ?? step.docs[0].id}`);
     if (!stillFiled()) return;
     if (mine.saving || mine.loading) throw new Error('busy');
     const undone = new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
@@ -1176,7 +1307,7 @@ function undoLater(step, ctx, name, total, slow) {
     step.undo.splice(0, step.undo.length, ...left);
     const count = total - left.length;
     // Waiting again, so no longer counted as filed; the person is left where they are.
-    if (doc.status === 'needs') reopen(step);
+    if (doc.status === 'needs' || step.copy && !left.length) reopen(step);
     else if (cur() === step && !mine.ended) {
       step.data.doc = doc;
       question();
@@ -1219,6 +1350,8 @@ async function undo(step, ctx, refuse) {
   const others = othersBack(step.along, !refused);
   const tell = () => ctx.toast(refused ? `${refused} ${others}`.trim() : others ? `Undone. ${others}` : 'Undone', { kind: refused && 'bad' });
   if (R?.steps.includes(step)) stow();
+  // The question about two scans says in a message too that it is taken back.
+  const scans = Boolean(step.copy);
   backAgain(step);
   ctx.refreshMe();
   if (!R?.steps.includes(step)) {
@@ -1238,7 +1371,7 @@ async function undo(step, ctx, refuse) {
   R.trail = R.trail.slice(0, i + 1);
   R.pos = i;
   await visit(step, 'undo');
-  if (refused) tell();
+  if (refused || scans) tell();
 }
 
 // It stays filed, as somebody else left it, with nothing more to take back.
@@ -1562,6 +1695,8 @@ const ACTIONS = {
   press: (on, fn, e) => once(on, e, fn),
   drop: (id) => remove(id),
   asIs: (on, e) => once(on, e, () => answer()),
+  // Which of two scans to keep: "new", "old" or "both".
+  keep: (on, scan, e) => once(on, e, () => keep(scan)),
   retry: (on, e) => once(on, e, retry),
   // For a group: all of it again, or one by one from here on.
   retryAll: (on, e) => !!on?.step.group && once(on, e, retryAll),

@@ -13,9 +13,11 @@
 //   - The numbers that move with the size of those parts: the offsets, for
 //     which the place they lead to counts, and the lengths, which are checked.
 //
-// Two files with the same hash are thus alike to any reader, up to the stamps.
-// That a stamp shows nowhere else needs a file all readers take the same way,
-// so one whose structure is in any doubt gets no hash.
+// Two files with the same hash thus differ in nothing but the stamps and in how
+// those parts are compressed. That a stamp shows nowhere else, on a page say,
+// holds for a reader that takes the file's structure as this package does. So a
+// file gets no hash where readers are known to part ways, or where one might
+// have to repair it: a repair may find objects that this package never read.
 package stamps
 
 import (

@@ -46,7 +46,8 @@ type reading struct {
 
 type number struct {
 	key, written string // key is what is compared
-	kinds        []kind // of each digit of key
+	more         string // the digit that a letter right after it may be, as in "1000l"
+	kinds        []kind // of each digit of key and more
 	page         int
 	month        bool
 	first        bool   // it opens its page
@@ -199,15 +200,22 @@ func shareOfRuns(x, y reading) float64 {
 
 // unmatched is what each list has that the other has not, counting repeats. A
 // number is matched first with one that is as much of a date, and in its own place,
-// so that what is left is the number that is really missing.
+// so that what is left is the number that is really missing. Last, and only in its
+// own place, a number with a letter after it is matched with one that has none.
 func unmatched(a, b []number) (restA, restB []number) {
-	type place struct{ key, kinds, after string }
+	type place struct {
+		key, more, kinds, after string
+		doubt                   bool
+	}
 	taken := make([]bool, len(b))
-	take := func(from []number, placeOf func(number) place) (left []number) {
+	take := func(from []number, placeOf, placeOfB func(number) place) (left []number) {
+		if len(from) == 0 {
+			return nil
+		}
 		free := map[place][]int{}
 		for i, n := range b {
 			if !taken[i] {
-				free[placeOf(n)] = append(free[placeOf(n)], i)
+				free[placeOfB(n)] = append(free[placeOfB(n)], i)
 			}
 		}
 		for _, n := range from {
@@ -221,9 +229,19 @@ func unmatched(a, b []number) (restA, restB []number) {
 		}
 		return left
 	}
-	restA = take(a, func(n number) place { return place{n.key, string(n.kinds), n.place} })
-	restA = take(restA, func(n number) place { return place{key: n.key, kinds: string(n.kinds)} })
-	restA = take(restA, func(n number) place { return place{key: n.key} })
+	inPlace := func(n number) place {
+		return place{key: n.key, more: n.more, kinds: string(n.kinds), after: n.place}
+	}
+	ofKind := func(n number) place { return place{key: n.key, more: n.more, kinds: string(n.kinds)} }
+	anywhere := func(n number) place { return place{key: n.key, more: n.more} }
+	asDigit := func(n number) place { return place{key: n.key + n.more, after: n.place} }
+	asLetter := func(n number) place { return place{key: n.key, after: n.place, doubt: n.more != ""} }
+	noLetter := func(n number) place { return place{key: n.key, after: n.place, doubt: n.more == ""} }
+	restA = take(a, inPlace, inPlace)
+	restA = take(restA, ofKind, ofKind)
+	restA = take(restA, anywhere, anywhere)
+	restA = take(restA, asDigit, asDigit)
+	restA = take(restA, asLetter, noLetter)
 	for i, n := range b {
 		if !taken[i] {
 			restB = append(restB, n)
@@ -240,8 +258,11 @@ func misreadOf(n number, others []number) int {
 		if n.month || m.month || n.place != m.place {
 			return false
 		}
-		at := onlyDigitApart(n.key, m.key)
-		return at >= 0 && !n.kinds[at].inDate() && !m.kinds[at].inDate() && (n.kinds[at] != year || m.kinds[at] != year)
+		apart := func(a, b string) bool {
+			at := onlyDigitApart(a, b)
+			return at >= 0 && !n.kinds[at].inDate() && !m.kinds[at].inDate() && (n.kinds[at] != year || m.kinds[at] != year)
+		}
+		return apart(n.key+n.more, m.key+m.more) || (n.more == "") != (m.more == "") && apart(n.key, m.key)
 	})
 }
 
@@ -334,16 +355,23 @@ func onlyDigitApart(a, b string) int {
 func read(pages []string) reading {
 	r := reading{runs: map[uint64]bool{}}
 	for i, page := range pages {
-		text := db.Fold(figuresRead(page))
+		sure, all := figuresRead(page)
+		text, digits := db.Fold(sure), db.Fold(all)
 		on := strings.FieldsFunc(text, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
-		numbers := figuresIn(text, on, i+1)
+		numbers := figuresIn(text, digits, on, i+1)
 		r.digits = r.digits || len(numbers) > 0
 		for _, n := range append(numbers, monthsIn(on, i+1)...) {
 			n.first = n.word == 0
 			n.word += len(r.words)
 			r.numbers = append(r.numbers, n)
 		}
-		r.words = append(r.words, on...)
+		for _, w := range on {
+			// One way to write "12º" and "12o", or "325000" and "32500O".
+			if w[0] >= '0' && w[0] <= '9' {
+				w = foldedDigits.Replace(w)
+			}
+			r.words = append(r.words, w)
+		}
 	}
 	for i := 0; i+runWords <= len(r.words); i++ {
 		h := fnv.New64a()
@@ -359,14 +387,19 @@ var (
 	// after one of the others.
 	lookalikes = regexp.MustCompile(`^(?:[0-9OolI]S*|[.,'’/-])+$`)
 	asDigits   = strings.NewReplacer("O", "0", "o", "0", "l", "1", "I", "1", "S", "5")
+	// The same for a word that db.Fold has been over.
+	foldedDigits = strings.NewReplacer("o", "0", "º", "0", "l", "1", "i", "1", "s", "5")
 )
 
 // figuresRead puts back the digits of a number that has letters read for some,
-// where most of it is digits.
-func figuresRead(text string) string {
-	return token.ReplaceAllStringFunc(text, func(t string) string {
+// where most of it is digits. A letter at the end may be one after all, such as a
+// unit, so only all has the digit for it; sure and all are equally long.
+func figuresRead(text string) (sure, all string) {
+	some, every := []byte(text), []byte(text)
+	for _, at := range token.FindAllStringIndex(text, -1) {
+		t := text[at[0]:at[1]]
 		if !lookalikes.MatchString(t) {
-			return t
+			continue
 		}
 		digits, letters := 0, 0
 		for _, c := range t {
@@ -377,27 +410,48 @@ func figuresRead(text string) string {
 				letters++
 			}
 		}
-		if digits <= letters {
-			return t
+		if letters == 0 || digits <= letters {
+			continue
 		}
-		return asDigits.Replace(t)
-	})
+		t = asDigits.Replace(t)
+		copy(every[at[0]:], t)
+		copy(some[at[0]:], t[:len(t)-1])
+	}
+	return string(some), string(every)
 }
 
 var figure = regexp.MustCompile(`[0-9]+(?:[.,'’/-][0-9]+)*`)
 
 // figuresIn are the numbers written in digits, those grouped by spaces in
-// thousands taken whole. words are those of the text.
-func figuresIn(text string, words []string, page int) (out []number) {
+// thousands taken whole. digits is the text with each letter that may be a digit
+// read as one, and words are those of the text.
+func figuresIn(text, digits string, words []string, page int) (out []number) {
 	var spans [][2]int
 	for _, at := range figure.FindAllStringIndex(text, -1) {
-		if n := len(spans); n > 0 && thousands(text[spans[n-1][0]:spans[n-1][1]], text[spans[n-1][1]:at[0]], text[at[0]:at[1]]) {
-			spans[n-1][1] = at[1]
-			continue
+		if n := len(spans); n > 0 {
+			before, gap := text[spans[n-1][0]:spans[n-1][1]], text[spans[n-1][1]:at[0]]
+			// No unit is an O, so one that fills up a group of three is a nought.
+			if to := at[1]; to < len(text) && text[to] == 'o' && digits[to] == '0' && thousands(before, gap, digits[at[0]:to+1]) {
+				at[1]++
+			}
+			if thousands(before, gap, digits[at[0]:at[1]]) {
+				spans[n-1][1] = at[1]
+				continue
+			}
 		}
 		spans = append(spans, [2]int{at[0], at[1]})
 	}
 	kinds := kindsIn(text)
+	from := 0
+	for line := range strings.Lines(digits) {
+		// No date runs over a line, and finding them is slow.
+		if text[from:from+len(line)] != line {
+			for i, k := range kindsIn(line) {
+				kinds[from+i] = max(kinds[from+i], k)
+			}
+		}
+		from += len(line)
+	}
 	word, end := -1, 0 // the word the number is in, and where that ends
 	for _, s := range spans {
 		for end <= s[0] {
@@ -407,11 +461,23 @@ func figuresIn(text string, words []string, page int) (out []number) {
 		n := number{written: text[s[0]:s[1]], page: page, word: word}
 		var key []byte
 		for i := s[0]; i < s[1]; i++ {
-			if text[i] >= '0' && text[i] <= '9' {
-				key, n.kinds = append(key, text[i]), append(n.kinds, kinds[i])
+			if digits[i] >= '0' && digits[i] <= '9' {
+				key, n.kinds = append(key, digits[i]), append(n.kinds, kinds[i])
 			}
 		}
 		n.key = string(key)
+		at := s[1]
+		if at < len(text) && (text[at] == '.' || text[at] == ',') {
+			at++
+		}
+		if at < len(text) && text[at] != digits[at] {
+			n.more, n.written = digits[at:at+1], text[s[0]:at+1]
+			n.kinds = append(n.kinds, kinds[at])
+			// A letter that completes a date is a digit of it.
+			if kinds[at].inDate() {
+				n.key, n.more = n.key+n.more, ""
+			}
+		}
 		out = append(out, n)
 	}
 	return out

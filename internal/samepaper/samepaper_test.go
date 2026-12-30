@@ -403,7 +403,7 @@ func TestAFigureReadAsALetterIsStillThatFigure(t *testing.T) {
 	}
 	// A reference or a name is no number with a letter in it.
 	for _, word := range []string{"SO-1503", "1503-SO", "O2", "B-1O0"} {
-		if got := figuresRead(word); got != word {
+		if _, got := figuresRead(word); got != word {
 			t.Errorf("%s read as %s", word, got)
 		}
 	}

@@ -37,7 +37,7 @@ var (
 	dateGap  = regexp.MustCompile(`^(?:` + space + `?[/.-]` + space + `?|` + space + `)$`)
 
 	monthName = `(?:` + strings.Join(slices.Concat(slices.Collect(maps.Keys(months)), slices.Collect(maps.Keys(shortMonths))), "|") + `)\b`
-	day       = `([0-9]{1,2})(?:st|nd|rd|th|er|º)?`
+	day       = `([0-9]{1,2})(?:st|nd|rd|th|er|º|o)?`
 	until     = `\.?` + space + `?[/–-]` + space + `?`
 	between   = `[ \x{a0}\x{202f},.-]*(?:(?:de|del|di|of)` + space + `+)?`
 

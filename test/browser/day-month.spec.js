@@ -54,6 +54,9 @@ async function press(page, control) {
   await control.click();
 }
 
+// Keeps a message until its button is pressed, as the keyboard does: by itself it goes after 7 seconds, however slow the machine.
+const hold = (page, name) => button(toast(page), name).focus();
+
 // All three wait, and the first is answered.
 async function answered(page, standin) {
   const ids = await waiting(page, standin, ['permit', 'card', 'garden']);
@@ -69,16 +72,14 @@ test('an answer about a date says which others it filed, and they leave the pile
   page.on('framenavigated', () => seen.push(new URL(page.url()).hash));
   const { permit, card, garden, other } = await answered(page, standin);
   await expect(toast(page)).toContainText(FILED);
+  await hold(page, 'Undo');
   await onShow(page, other);
   await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
   expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
   expect(seen).not.toContain(`#/review/${card}`);
   expect(seen).not.toContain(`#/review/${garden}`);
 
-  const undo = button(toast(page), 'Undo');
-  // Held, as by the keyboard: by itself the message goes after 7 seconds, however slow the machine.
-  await undo.focus();
-  await press(page, undo);
+  await press(page, button(toast(page), 'Undo'));
   await onShow(page, permit);
   await expect(bar(page)).toContainText(`${TAKEN} 2 other papers wait again too. You had answered “${ANSWER}”.`);
   expect(await stand(page, [permit, card, garden])).toEqual([WAITS, WAITS, WAITS]);
@@ -134,6 +135,7 @@ test('where the paper answered on was changed since, Back says so and that the o
 test('an Undo whose reply is lost still tells of the others', async ({ page, standin, expectError }) => {
   const { permit, card, garden } = await answered(page, standin);
   await expect(toast(page)).toContainText(FILED);
+  await hold(page, 'Undo');
   // The server does it, and the line drops before it can say so.
   await page.route('**/api/bulk/*/undo', async (route) => {
     expectError(0, new URL(route.request().url()).pathname);
@@ -161,6 +163,7 @@ test('a paper with one more thing to ask tells at once what its date filed, and 
   await press(page, button(bar(page), ANSWER));
   await expect(asks(page)).toHaveText('Where does it belong?');
   await expect(toast(page)).toContainText('2 other papers from Example Parish Council filed, day first.');
+  await hold(page, 'Undo');
   await expect(bar(page).locator('.rv-left')).toHaveText('2 left');
   await press(page, button(toast(page), 'Undo'));
   await expect(asks(page)).toHaveText(DATE);
@@ -202,6 +205,7 @@ test('answered on its own page, the date says which others it filed, and Undo ta
   await pastMoment(page);
   await answer.click();
   await expect(toast(page)).toContainText(FILED);
+  await hold(page, 'Undo');
   expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
   const changed = await page.request.patch(`/api/documents/${card}`, { headers: headers(standin), data: { date: '2022-04-13' } });
   expect(changed.ok(), await changed.text()).toBe(true);
@@ -216,6 +220,7 @@ test('on the Library’s desk, the note says what Undo did with the others', asy
   const note = page.locator('.l-note-paper');
   await press(page, button(note, ANSWER));
   await expect(toast(page)).toContainText('2 other papers from Example Parish Council filed too, day first.');
+  await hold(page, 'Undo');
   expect(await stand(page, [permit, card, garden])).toEqual([FILED_SO, FILED_SO, FILED_SO]);
   await button(toast(page), 'Undo').click();
   await expect(note.locator('.l-note-why')).toHaveText('2 other papers wait again too.');
@@ -233,6 +238,7 @@ test('put right later on its own page, the date offers to take back those it fil
   // As picked from the calendar, which saves at once.
   await page.getByLabel('Date', { exact: true }).fill('2022-12-04');
   await expect(toast(page)).toContainText('Date saved');
+  await hold(page, 'Take them back');
   await expect(toast(page)).toContainText('2 other papers were filed the other way, day first.');
   await button(toast(page), 'Take them back').click();
   await expect(toast(page)).toContainText('2 other papers wait again.');
@@ -250,9 +256,11 @@ test('answered anew the other way, it offers to take back those an earlier answe
   await page.goto('about:blank');
   await page.goto(`/#/review/${permit}`);
   await press(page, button(bar(page), '4 December 2022'));
-  await onShow(page, other);
   // Activity shows one message at a time, the one with Undo first.
+  await hold(page, 'Undo');
+  await onShow(page, other);
   await press(page, button(toast(page), 'Undo'));
+  await hold(page, 'Take them back');
   await onShow(page, permit);
   expect(await stand(page, [permit, card, garden])).toEqual([WAITS, FILED_SO, FILED_SO]);
   await expect(toast(page)).toContainText('2 other papers were filed the other way, day first.');
@@ -271,6 +279,7 @@ test('on the Library’s desk too, both messages stand', async ({ page, standin 
   await page.goto('/#/library');
   await press(page, button(page.locator('.l-note-paper'), '4 December 2022'));
   await button(toast(page), 'Take them back').click();
+  await hold(page, 'Undo');
   await expect(toast(page)).toContainText('2 other papers wait again.');
   expect(await stand(page, [permit, card, garden])).toEqual(['ready 2022-12-04', WAITS, WAITS]);
   await press(page, button(toast(page), 'Undo'));

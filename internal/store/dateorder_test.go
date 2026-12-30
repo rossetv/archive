@@ -409,6 +409,30 @@ func takeBack(t *testing.T, s *Store, id int64, field string) {
 	}
 }
 
+func TestAHeldPaperIsNotFiledByTheOrderOfItsDate(t *testing.T) {
+	const hold = `UPDATE documents SET held = 1 WHERE id = ?1`
+	for name, c := range map[string]struct {
+		text string
+		file func(*testing.T, *Store)
+	}{
+		"an answer about another paper": {stampLine, func(t *testing.T, s *Store) {
+			stamped(t, s, 101, april, stampLine)
+			answer(t, s, boss, 101, april)
+		}},
+		"the order it shows itself": {stampLine + "\nRECEIVED 15/02/2022 by post", func(t *testing.T, s *Store) { arrives(t, s, 102) }},
+	} {
+		s := dated(t)
+		stamped(t, s, 102, april, c.text, hold)
+		c.file(t, s)
+		if now := filedNow(t, s, 102); now != waitsApril {
+			t.Errorf("%s: it is %q", name, now)
+		}
+		if n := one[int](t, s, "SELECT COUNT(*) FROM history WHERE document_id = 102"); n != 0 {
+			t.Errorf("%s: %d entries", name, n)
+		}
+	}
+}
+
 func TestAcceptingTheDateThatIsShownIsAnAnswer(t *testing.T) {
 	s, seen := dated(t), april
 	stamped(t, s, 101, april, stampLine)

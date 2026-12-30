@@ -2,6 +2,53 @@ package attrchange_test
 
 import "testing"
 
+const unread = "Page 2 could not be read"
+
+// unreadWaits leaves a document as a kept scan that asks about a page it could
+// not read and, beside it, what is doubted.
+func (w *world) unreadWaits(doubts string) {
+	w.exec(`UPDATE documents SET missed_pages = '[2]' WHERE id = 1`)
+	w.waits(1, "retry", unread, doubts, 1)
+}
+
+func TestAnAttributeTurnedOffLeavesUnreadPagesAsked(t *testing.T) {
+	for name, c := range map[string]struct{ doubts, while string }{
+		"beside its question":  {`[{"field":"type","why":"Two types fit."}]`, "needs_look|retry|" + unread + "|0"},
+		"beside two questions": {`[{"field":"type","why":"Two types fit."},{"field":"sender","why":"Two names."}]`, "needs_look|retry|" + unread + "|1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.unreadWaits(c.doubts)
+			was, asked := w.rows(state), len(w.review(1).Doubts)
+			w.patch("type", on(false))
+			w.want(state, c.while)
+			if got := w.review(1); got.Cause != "unread_pages" || len(got.Doubts) != asked-1 {
+				t.Errorf("while off it asks %+v", got)
+			}
+			w.patch("type", on(true))
+			w.want(state, was)
+			if got := w.review(1); len(got.Doubts) != asked {
+				t.Errorf("back on it asks %+v", got.Doubts)
+			}
+			w.want(`SELECT COUNT(*) FROM held_questions`, "0")
+		})
+	}
+}
+
+func TestAQuestionBroughtBackDoesNotAskAgainAboutAcceptedPages(t *testing.T) {
+	w := newWorld(t)
+	w.unreadWaits(`[{"field":"type","why":"Two types fit."},{"field":"sender","why":"Two names."}]`)
+	w.patch("type", on(false))
+	w.patch("sender", on(false))
+	if _, err := w.store.Confirm(ctx, admin, 1); err != nil {
+		t.Fatal(err)
+	}
+	w.patch("type", on(true))
+	w.want(state, "needs_look|retry|Two types fit.|1")
+	w.patch("sender", on(true))
+	w.want(state, "needs_look|retry|Two types fit.|1")
+}
+
 // A document waiting on its sender keeps one reason, which may be another
 // question's.
 func TestASenderBroughtBackIsNotAskedWithAnotherQuestionsReason(t *testing.T) {

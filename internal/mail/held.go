@@ -176,6 +176,13 @@ func partlyFiled(n int) string {
 	return partlyMark + strconv.Itoa(n) + " documents are in the archive"
 }
 
+// The outcomes of a stranger's mail that held mail cannot take: it is full, or
+// only the share of the sender's domain is.
+const (
+	droppedFull  = "dropped: held mail is full"
+	droppedShare = "dropped: share of held mail is full"
+)
+
 // leftUnfiled is the outcome of a listed sender's mail that is put away with a
 // note of its own.
 const leftUnfiled = "skipped: left unfiled"
@@ -189,11 +196,20 @@ const leftUnfiled = "skipped: left unfiled"
 // An allowed sender's mail that fails the sender check, that the virus check
 // cannot tell about, or that cannot be filed, is held up to the size filing
 // takes. All of held mail stays within HeldMailMaxCount messages and
-// HeldMailMaxTotalBytes, and that of one domain within its share of both.
+// HeldMailMaxTotalBytes, and that of one domain within its share of both, save a
+// listed sender's that passed the sender check.
 func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, reason string, in *inbox, uid msgUID) (string, error) {
 	cfg, box, uv := in.cfg, in.box, in.uv
-	// The sender is looked up only for mail that may be left out, so that holding
-	// the rest does not hang on it.
+	// A listed sender's mail that passed the sender check is not kept out by its
+	// domain's share, which anyone can use up by writing that domain in a From.
+	var exempt bool
+	if reason != reasonAuth {
+		owner, _, err := s.owner(ctx, from)
+		if err != nil {
+			return "", err
+		}
+		exempt = owner != 0
+	}
 	var listed bool
 	maxBytes := limits.HeldMailMaxBytes
 	if len(raw) > maxBytes {
@@ -242,24 +258,28 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 		return leftUnfiled, note("the message is too large to hold")
 	}
 	// noRoom is the outcome of mail that held mail cannot take.
-	noRoom := func() (string, error) {
+	noRoom := func(r room) (string, error) {
+		outcome, block := droppedFull, "held mail is full"
+		if !r.full {
+			outcome, block = droppedShare, "the share of held mail for this sender’s domain is full"
+		}
 		owner, _, err := s.owner(ctx, from)
 		if err != nil {
 			return "", err
 		}
 		if owner == 0 {
-			return "dropped: held mail is full", nil
+			return outcome, nil
 		}
-		return leftUnfiled, note("held mail is full")
+		return leftUnfiled, note(block)
 	}
 	// Asked before the file is written, so that refused mail takes no disk.
 	sum := sha256.Sum256(raw)
-	room, err := heldRoom(ctx, s.DB.R, from, hex.EncodeToString(sum[:]), len(raw), box, uv)
+	room, err := heldRoom(ctx, s.DB.R, from, exempt, hex.EncodeToString(sum[:]), len(raw), box, uv)
 	if err != nil {
 		return "", err
 	}
-	if room.full {
-		return noRoom()
+	if room.none() {
+		return noRoom(room)
 	}
 	sha, size, err := s.Files.Put(ctx, bytes.NewReader(raw), int64(maxBytes))
 	if err != nil {
@@ -272,7 +292,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 	now := s.Now()
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
 		// Asked again, with nothing able to be added in between.
-		if room, err = heldRoom(ctx, tx, from, sha, int(size), box, uv); err != nil || room.full {
+		if room, err = heldRoom(ctx, tx, from, exempt, sha, int(size), box, uv); err != nil || room.none() {
 			return err
 		}
 		switch {
@@ -304,11 +324,11 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 	if err != nil {
 		return "", err
 	}
-	if room.full {
+	if room.none() {
 		if err := s.removeUnheld(ctx, sha); err != nil {
 			return "", err
 		}
-		return noRoom()
+		return noRoom(room)
 	}
 	if room.before && !room.present {
 		// It is moved away with nothing held, so say where it went.
@@ -333,12 +353,16 @@ func (s *Service) removeUnheld(ctx context.Context, sha string) error {
 
 type room struct {
 	// present: held now; dropped: held and dropped; before: held once, under
-	// another numbering or mailbox; full: none of these, and no room for it.
-	present, dropped, before, full bool
+	// another numbering or mailbox. Of one that is none of these, full: held mail
+	// has no room for it; share: its domain's share has none.
+	present, dropped, before, full, share bool
 }
 
-// heldRoom is what held mail makes of a message of size bytes from from.
-func heldRoom(ctx context.Context, q querier, from, sha string, size int, box string, uv uint32) (r room, err error) {
+func (r room) none() bool { return r.full || r.share }
+
+// heldRoom is what held mail makes of a message of size bytes from from. One
+// exempt has no domain's share to stay within.
+func heldRoom(ctx context.Context, q querier, from string, exempt bool, sha string, size int, box string, uv uint32) (r room, err error) {
 	err = q.QueryRowContext(ctx, `SELECT coalesce(max(blob_sha256 = ?1 AND dropped_at IS NULL), 0),
 		coalesce(max(blob_sha256 = ?1 AND dropped_at IS NOT NULL), 0),
 		EXISTS (SELECT 1 FROM mail_seen WHERE sha256 = ?1 AND outcome = 'held' AND NOT (mailbox = ?2 AND uidvalidity = ?3))
@@ -374,8 +398,8 @@ func heldRoom(ctx context.Context, q querier, from, sha string, size int, box st
 			}
 		}
 	}
-	r.full = n >= limits.HeldMailMaxCount || total+int64(size) > limits.HeldMailMaxTotalBytes ||
-		ofDomain >= limits.HeldMailDomainMaxCount || domainTotal+int64(size) > limits.HeldMailDomainMaxBytes
+	r.full = n >= limits.HeldMailMaxCount || total+int64(size) > limits.HeldMailMaxTotalBytes
+	r.share = !exempt && (ofDomain >= limits.HeldMailDomainMaxCount || domainTotal+int64(size) > limits.HeldMailDomainMaxBytes)
 	return r, rows.Err()
 }
 
@@ -528,6 +552,35 @@ func (s *Service) PruneHeld(ctx context.Context) error {
 	return nil
 }
 
+// openToShow opens a held message to show what is in it. One with a virus is not
+// there to be shown.
+func (s *Service) openToShow(ctx context.Context, id int64) (*entity, *trackReader, func(), error) {
+	var sha, kind string
+	err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, kind FROM held_mail WHERE id = ? AND dropped_at IS NULL`, id).Scan(&sha, &kind)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	e, read, done, err := s.openHeld(sha)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if hasVirus(kind, e) {
+		done()
+		return nil, nil, nil, ErrNotFound
+	}
+	return e, read, done, nil
+}
+
+// hasVirus reports a held message of this kind that Amazon found a virus in. It
+// is asked of the stored message, which may have been held before the verdict
+// was read.
+func hasVirus(kind string, e *entity) bool {
+	return virusReason(settings.Mail{Kind: kind}, e.Header) == reasonVirus
+}
+
 // ListHeld returns the held messages, newest first.
 func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 	cfg, err := s.Settings.SavedMail(ctx)
@@ -561,19 +614,25 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 	s.verdictMu.Lock()
 	defer s.verdictMu.Unlock()
 	// Rebuilt each time, so it holds only what is still listed. Kept in memory: a new version of the check starts afresh.
-	verdicts := make(map[string]bool, len(out))
+	verdicts := make(map[string]string, len(out))
 	for i := range out {
 		h := &out[i]
-		if h.Reason != reasonAuth && cfg.RequireAuthenticated {
-			key := kinds[i] + "\x00" + trustedAuthserv(cfg) + "\x00" + shas[i]
-			passed, known := s.verdicts[key]
+		// The stored header may say more than what the message was held for: of the
+		// sender check, and of a virus in mail from Amazon.
+		if kinds[i] == settings.KindSES || h.Reason != reasonAuth && cfg.RequireAuthenticated {
+			key := kinds[i] + "\x00" + strconv.FormatBool(cfg.RequireAuthenticated) + "\x00" + trustedAuthserv(cfg) + "\x00" + shas[i]
+			stored, known := s.verdicts[key]
 			if !known {
-				passed, known = s.checkStored(asHeld(cfg, kinds[i]), shas[i])
+				stored, known = s.checkStored(asHeld(cfg, kinds[i]), shas[i])
 			}
 			if known {
-				verdicts[key] = passed
+				verdicts[key] = stored
 			}
-			if !passed {
+			switch {
+			case stored == reasonVirus:
+				h.Reason = reasonVirus
+			// One that cannot be read does not pass the sender check.
+			case cfg.RequireAuthenticated && (!known || stored == reasonAuth):
 				h.Reason = reasonAuth
 			}
 		}
@@ -586,19 +645,28 @@ func (s *Service) ListHeld(ctx context.Context) ([]Held, error) {
 // mayAllow reports whether a held message's sender can go on the allow-list. A
 // forged "*@domain" sender must not allow the whole domain.
 func mayAllow(reason, from string) bool {
-	return reason != reasonAuth && from != "" && !strings.Contains(from, "*")
+	return reason != reasonAuth && reason != reasonVirus && from != "" && !strings.Contains(from, "*")
 }
 
-// holdReason is why a message is held: a failed sender check comes before the
-// virus check, and that before whatever else holds it.
+// holdReason is why a message is held: a virus comes first, then a failed sender
+// check, then a virus check that could not tell, and that before whatever else
+// holds it.
 func holdReason(cfg settings.Mail, e *entity, otherwise string) string {
-	if cfg.RequireAuthenticated && !vouched(cfg, e, fromAddress(e.Header)) {
+	virus := virusReason(cfg, e.Header)
+	switch {
+	case virus == reasonVirus:
+		return virus
+	case forged(cfg, e):
 		return reasonAuth
-	}
-	if r := virusReason(cfg, e.Header); r != "" {
-		return r
+	case virus != "":
+		return virus
 	}
 	return otherwise
+}
+
+// forged reports a message that fails the sender check, where that is asked for.
+func forged(cfg settings.Mail, e *entity) bool {
+	return cfg.RequireAuthenticated && !vouched(cfg, e, fromAddress(e.Header))
 }
 
 // virusReason is why Amazon's virus check keeps a message from being filed
@@ -622,19 +690,20 @@ func (s *Service) heldVerified(cfg settings.Mail, sha string) bool {
 	if !cfg.RequireAuthenticated {
 		return true
 	}
-	passed, _ := s.checkStored(cfg, sha)
-	return passed
+	reason, read := s.checkStored(cfg, sha)
+	return read && reason != reasonAuth
 }
 
-// checkStored reads a stored message only as far as its header. read is false
-// when it could not be read, which says nothing lasting about it.
-func (s *Service) checkStored(cfg settings.Mail, sha string) (passed, read bool) {
+// checkStored reads a stored message only as far as its header, and gives what
+// that holds it for, or "". read is false when it could not be read, which says
+// nothing lasting about it.
+func (s *Service) checkStored(cfg settings.Mail, sha string) (reason string, read bool) {
 	e, _, done, err := s.openHeld(sha)
 	if err != nil {
-		return false, false
+		return "", false
 	}
 	defer done()
-	return holdReason(cfg, e, "") != reasonAuth, true
+	return holdReason(cfg, e, ""), true
 }
 
 // HeldFiles lists the attachments of a held message.
@@ -654,15 +723,7 @@ func (s *Service) HeldFiles(ctx context.Context, id int64) ([]HeldFile, error) {
 // HeldAttachment returns attachment n of a held message, counted from 0 in the
 // order HeldFiles lists them. The bytes are a stranger's and unchecked.
 func (s *Service) HeldAttachment(ctx context.Context, id int64, n int) ([]byte, error) {
-	var sha string
-	err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256 FROM held_mail WHERE id = ? AND dropped_at IS NULL`, id).Scan(&sha)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	e, read, done, err := s.openHeld(sha)
+	e, read, done, err := s.openToShow(ctx, id)
 	if errors.Is(err, ErrUnreadable) {
 		return nil, ErrNotFound
 	}
@@ -743,12 +804,12 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	if err != nil {
 		return a, err
 	}
-	if allow && (!mayAllow(reason, from) || !s.heldVerified(asHeld(cfg, kind), sha)) {
+	infected := !unreadable && hasVirus(kind, e)
+	if allow && (infected || !mayAllow(reason, from) || !s.heldVerified(asHeld(cfg, kind), sha)) {
 		return a, ErrCannotAllow
 	}
 	n := 0
 	var listed []letter.File
-	infected := !unreadable && virusReason(asHeld(cfg, kind), e.Header) == reasonVirus
 	if !unreadable && !infected {
 		if n, listed, err = s.file(ctx, p, e, asHeld(cfg, kind), "held/"+sha, held); err != nil {
 			return a, err

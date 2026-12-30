@@ -114,9 +114,10 @@ type Service struct {
 	sums sync.Map
 	// triesOver holds the keys of tries that ended, until their count is cleared.
 	triesOver sync.Map
-	// verdicts is what the sender check said of each listed held message, by trusted id and content.
+	// verdicts is what the stored header of each listed held message says of why it is held, by the
+	// kind of inbox, the sender check's settings and content.
 	verdictMu sync.Mutex
-	verdicts  map[string]bool
+	verdicts  map[string]string
 	// Checks are numbered as they begin: begun is the latest, done the latest
 	// finished, and came the messages that one handled.
 	begun, done, came int
@@ -712,11 +713,62 @@ func (s *Service) putAway(ctx context.Context, in *inbox, uid msgUID) error {
 		return err
 	}
 	if raw, _, found, err := in.header(ctx, uid); err == nil && found {
-		if e, err := readEntity(raw); err == nil {
+		e, err := readEntity(raw)
+		if err == nil {
 			s.nameSkipped(ctx, ref, e.Header)
+		}
+		// The outcome is already written, so a try that ends here too is not a third.
+		if virusAtop(in.cfg, raw) {
+			if err := s.refusePutAway(ctx, in, uid, e); err != nil {
+				return err
+			}
 		}
 	}
 	return s.handle(ctx, in, uid)
+}
+
+// refusePutAway refuses, for its virus, a message put away unopened. e is its
+// header, and nil where that cannot be parsed. No part of the message is read.
+func (s *Service) refusePutAway(ctx context.Context, in *inbox, uid msgUID, e *entity) error {
+	ref := messageRef(in.box, in.uv, uid)
+	var h message.Header
+	var told *confirmation
+	if e != nil {
+		var err error
+		h = e.Header
+		if told, err = s.refusal(ctx, in.cfg, e, false); err != nil {
+			return err
+		}
+	}
+	if err := s.recordOutcome(ctx, in.box, in.uv, uid, neverEnded, virusRefused, told); err != nil {
+		return err
+	}
+	// The note that it stays is no longer true.
+	if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM mail_skipped WHERE ref = ?`, ref); err != nil {
+		return err
+	}
+	s.noteOutcome(ctx, ref, h, virusRefused)
+	return nil
+}
+
+// virusAtop reports a virus in raw, also where its whole header cannot be
+// parsed: Amazon's block is on top, so it is parsed as far as its receipt.
+func virusAtop(cfg settings.Mail, raw []byte) bool {
+	e, err := readEntity(raw)
+	if err != nil {
+		at := bytes.Index(raw, []byte("\nX-SES-RECEIPT:"))
+		if at < 0 {
+			return false
+		}
+		end := bytes.IndexByte(raw[at+1:], '\n')
+		if end < 0 {
+			return false
+		}
+		if e, err = readEntity(append(slices.Clip(raw[:at+end+2]), "\r\n"...)); err != nil {
+			return false
+		}
+	}
+	return virusReason(cfg, e.Header) == reasonVirus
 }
 
 // The outcomes of mail put away without its work done.
@@ -818,7 +870,11 @@ func (s *Service) giveUp(ctx context.Context, in *inbox, uid msgUID, h message.H
 	}
 	e, err := readEntity(raw)
 	if err != nil {
-		if err := s.setAside(ctx, box, uv, uid, h, unreadable); err != nil {
+		outcome := unreadable
+		if virusAtop(cfg, raw) {
+			outcome = virusRefused
+		}
+		if err := s.setAside(ctx, box, uv, uid, h, outcome); err != nil {
 			return err
 		}
 		return s.handle(ctx, in, uid)
@@ -829,7 +885,7 @@ func (s *Service) giveUp(ctx context.Context, in *inbox, uid msgUID, h message.H
 			return err
 		}
 		s.noteOutcome(ctx, messageRef(box, uv, uid), e.Header, virusRefused)
-		if err := s.recordOutcome(ctx, box, uv, uid, virusRefused, told); err != nil {
+		if err := s.recordOutcome(ctx, box, uv, uid, "", virusRefused, told); err != nil {
 			return err
 		}
 		return s.handle(ctx, in, uid)
@@ -1002,7 +1058,7 @@ func (s *Service) work(ctx context.Context, in *inbox, uid msgUID) (string, erro
 		return "", &headedError{h, err}
 	}
 	s.noteOutcome(ctx, messageRef(box, uv, uid), h, outcome)
-	if err := s.recordOutcome(ctx, box, uv, uid, outcome, told); err != nil {
+	if err := s.recordOutcome(ctx, box, uv, uid, "", outcome, told); err != nil {
 		return "", err
 	}
 	return outcome, nil
@@ -1019,11 +1075,17 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 		if err != nil || !found {
 			return "", nil, err
 		}
-		if e, err := readEntity(hdr); err == nil && virusReason(cfg, e.Header) == reasonVirus {
-			told, err := s.refusal(ctx, cfg, e, false)
-			return virusRefused, told, err
+		if !virusAtop(cfg, hdr) {
+			return "skipped: message too large", nil, nil
 		}
-		return "skipped: message too large", nil, nil
+		var told *confirmation
+		// Where the header cannot be parsed there is no sender to write to.
+		if e, err := readEntity(hdr); err == nil {
+			if told, err = s.refusal(ctx, cfg, e, false); err != nil {
+				return "", nil, err
+			}
+		}
+		return virusRefused, told, nil
 	}
 	raw, found, err := in.whole(ctx, uid)
 	if err != nil || !found {
@@ -1031,6 +1093,9 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 	}
 	e, err := readEntity(raw)
 	if err != nil {
+		if virusAtop(cfg, raw) {
+			return virusRefused, nil, nil
+		}
 		return unreadable, nil, nil
 	}
 	if virusReason(cfg, e.Header) == reasonVirus {
@@ -1085,7 +1150,7 @@ const virusRefused = "refused: virus"
 func (s *Service) refusal(ctx context.Context, cfg settings.Mail, e *entity, whole bool) (*confirmation, error) {
 	from, subject := fromAddress(e.Header), subjectOf(e.Header)
 	owner, known, err := s.owner(ctx, from)
-	if err != nil || !known || holdReason(cfg, e, "") == reasonAuth || automatic(e.Header) || letter.OwnSubject(subject) {
+	if err != nil || !known || forged(cfg, e) || automatic(e.Header) || letter.OwnSubject(subject) {
 		return nil, err
 	}
 	var files []letter.File

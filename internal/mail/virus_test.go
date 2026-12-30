@@ -4,13 +4,16 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/devtools/fakes"
 	"github.com/rossetv/archive/internal/letter"
 	"github.com/rossetv/archive/internal/limits"
+	"github.com/rossetv/archive/internal/settings"
 )
 
 // scanned is a message from from as Amazon saves it, with its virus verdict.
@@ -101,10 +104,17 @@ func TestAVirusInAMessageTooLargeToFileIsRefused(t *testing.T) {
 
 func TestAVirusThatKeptFailingIsNotHeld(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	e, s3 := newSESEnv(t)
 	raw := scanned("sam@example.net", "FAIL", plain("sam@example.net", "v@example.net", pdfAtt("a.pdf", "a")))
 	s3.Put("inbox/v", raw)
+	e.giveUpOn(t)
+	e.nothingTaken(t, s3, raw)
+}
+
+// giveUpOn gives up on the one message in the bucket, as after a day of failing.
+func (e *env) giveUpOn(t *testing.T) {
+	t.Helper()
+	ctx := context.Background()
 	in, _, err := e.svc.connect(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +128,6 @@ func TestAVirusThatKeptFailingIsNotHeld(t *testing.T) {
 	if err := e.svc.giveUp(ctx, in, uids[0], headerOf(nil)); err != nil {
 		t.Fatal(err)
 	}
-	e.nothingTaken(t, s3, raw)
 }
 
 func TestOnlyAmazonsVirusVerdictCounts(t *testing.T) {
@@ -202,14 +211,11 @@ func TestAllowingASenderLeavesWhatTheVirusCheckDidNotPass(t *testing.T) {
 	}
 }
 
-// Mail held before the verdict was read may hold a virus.
-func TestAHeldVirusIsNotFiledByHand(t *testing.T) {
-	t.Parallel()
+// holdAsOld holds raw as a version that did not read the virus verdict did.
+func (e *env) holdAsOld(t *testing.T, s3 *amazon, key, reason string, raw []byte) int64 {
+	t.Helper()
 	ctx := context.Background()
-	e, s3 := newSESEnv(t)
-	from := "sam@example.net"
-	raw := scanned(from, "FAIL", plain(from, "v@example.net", pdfAtt("a.pdf", "a")))
-	s3.Put("inbox/v", raw)
+	s3.Put(key, raw)
 	in, _, err := e.svc.connect(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -219,14 +225,204 @@ func TestAHeldVirusIsNotFiledByHand(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.svc.hold(ctx, raw, from, m, reasonUnknown, in, 1); err != nil {
+	if _, err := e.svc.hold(ctx, raw, fromAddress(m.Header), m, reason, in, objectUID(key)); err != nil {
 		t.Fatal(err)
 	}
-	id := int64(e.n(`SELECT id FROM held_mail`))
-	if n, kept, err := e.svc.AcceptHeld(ctx, id, 1); err != nil || n != 0 || !kept {
-		t.Errorf("accept = %d, %v, %v", n, kept, err)
+	return int64(e.n(`SELECT max(id) FROM held_mail`))
+}
+
+// Mail held before the verdict was read may hold a virus.
+func TestAHeldVirusIsNeitherShownNorFiledNorItsSenderAllowed(t *testing.T) {
+	t.Parallel()
+	const from = "sam@example.net"
+	bill := func(id string) string { return plain(from, id+"@example.net", pdfAtt(id+".pdf", id)) }
+	for name, tc := range map[string]struct {
+		result, held string
+		check        bool
+	}{
+		"passed the sender check": {fakes.Pass, reasonUnknown, true},
+		"failed the sender check": {fakes.Fail, reasonAuth, true},
+		"no sender check":         {fakes.Pass, reasonUnknown, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			e, s3 := newSESEnv(t)
+			e.save(func(c *settings.Mail) { c.RequireAuthenticated = tc.check })
+			id := e.holdAsOld(t, s3, "inbox/v", tc.held,
+				fakes.AmazonMail(from, acceptAddr, fakes.Verdict{Result: tc.result, Virus: "FAIL"}, []byte(bill("v"))))
+			other := e.holdAsOld(t, s3, "inbox/c", reasonUnknown, scanned(from, "PASS", bill("c")))
+
+			held, err := e.svc.ListHeld(ctx)
+			if err != nil || len(held) != 2 {
+				t.Fatalf("held = %+v, %v", held, err)
+			}
+			for _, h := range held {
+				if h.ID == id && (h.Reason != reasonVirus || h.CanAllow) || h.ID == other && h.Reason == reasonVirus {
+					t.Errorf("listed as %+v", h)
+				}
+			}
+			if _, _, err := e.svc.HeldText(ctx, id); !errors.Is(err, ErrNotFound) {
+				t.Errorf("words: %v", err)
+			}
+			if _, err := e.svc.HeldAttachment(ctx, id, 0); !errors.Is(err, ErrNotFound) {
+				t.Errorf("attachment: %v", err)
+			}
+			if _, err := e.svc.AllowHeld(ctx, id, 1); !errors.Is(err, ErrCannotAllow) {
+				t.Errorf("allow: %v", err)
+			}
+			if n := e.n(`SELECT count(*) FROM mail_senders WHERE address = ?`, from); n != 0 {
+				t.Error("the sender is on the list")
+			}
+			if n, kept, err := e.svc.AcceptHeld(ctx, id, 1); err != nil || n != 0 || !kept {
+				t.Errorf("accept = %d, %v, %v", n, kept, err)
+			}
+			if e.n(`SELECT count(*) FROM documents`) != 0 || e.n(`SELECT count(*) FROM held_mail`) != 2 {
+				t.Error("something was filed")
+			}
+			// The clean one beside it opens as before.
+			if _, _, err := e.svc.HeldText(ctx, other); err != nil {
+				t.Errorf("the clean one's words: %v", err)
+			}
+		})
 	}
-	if got := e.text(`SELECT reason FROM held_mail`); got != reasonVirus || e.n(`SELECT count(*) FROM documents`) != 0 {
-		t.Errorf("reason %q", got)
+}
+
+// Anyone can write a listed sender's domain in a From, and so use up its share.
+func TestAFullShareDoesNotKeepOutAListedSenderWhoPassed(t *testing.T) {
+	t.Parallel()
+	fill := func(e *env) {
+		for i := range limits.HeldMailDomainMaxCount {
+			if _, err := e.d.W.Exec(`INSERT INTO held_mail (from_addr, received_at, blob_sha256, size, expires_at) VALUES ('x@example.org', 1, ?, 1, ?)`,
+				fmt.Sprintf("%064d", i), e.svc.Now().Add(time.Hour).Unix()); err != nil {
+				e.t.Fatal(err)
+			}
+		}
+	}
+	for name, tc := range map[string]struct {
+		from, result, virus string
+		held                int
+		note                string
+	}{
+		"listed, unsure":           {"alex@example.org", fakes.Pass, "GRAY", 1, ""},
+		"listed, forged":           {"alex@example.org", fakes.Fail, "PASS", 0, "share of held mail for this sender’s domain is full"},
+		"a stranger at the domain": {"sam@example.org", fakes.Pass, "PASS", 0, "domain has used up its share"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e, s3 := newSESEnv(t)
+			fill(e)
+			s3.Put("inbox/s", fakes.AmazonMail(tc.from, acceptAddr, fakes.Verdict{Result: tc.result, Virus: tc.virus},
+				[]byte(plain(tc.from, "s@example.org", pdfAtt("a.pdf", "a")))))
+			e.poll()
+			if n := e.n(`SELECT count(*) FROM held_mail`) - limits.HeldMailDomainMaxCount; n != tc.held {
+				t.Errorf("%d held", n)
+			}
+			got := strings.Join(e.outcomes(), "\n")
+			if !strings.Contains(got, tc.note) || tc.note == "" && got != "" || strings.Contains(got, "held mail is full") {
+				t.Errorf("notes = %q", got)
+			}
+		})
+	}
+}
+
+// broken puts a line no header may hold below Amazon's block.
+func broken(t *testing.T, raw []byte) []byte {
+	t.Helper()
+	out := bytes.Replace(raw, []byte("\r\nFrom: "), []byte("\r\nno colon here\r\nFrom: "), 1)
+	if _, err := readEntity(out); err == nil {
+		t.Fatal("the header can still be read")
+	}
+	return out
+}
+
+func TestAVirusBelowAHeaderThatCannotBeReadIsRefused(t *testing.T) {
+	t.Parallel()
+	raw := func(t *testing.T, virus string) []byte {
+		return broken(t, scanned("alex@example.org", virus, plain("alex@example.org", "v@example.org", pdfAtt("a.pdf", "a"))))
+	}
+	check := func(t *testing.T, e *env, s3 *amazon, raw []byte) {
+		e.nothingTaken(t, s3, raw)
+		if n := e.n(`SELECT count(*) FROM confirmations`); n != 0 {
+			t.Errorf("%d letters with no sender to read", n)
+		}
+	}
+	t.Run("read", func(t *testing.T) {
+		t.Parallel()
+		e, s3 := newSESEnv(t)
+		e.confirmations()
+		m := raw(t, "FAIL")
+		s3.Put("inbox/v", m)
+		e.poll()
+		check(t, e, s3, m)
+	})
+	t.Run("too large", func(t *testing.T) {
+		t.Parallel()
+		e, s3 := newSESEnv(t)
+		m := append(raw(t, "FAIL"), bytes.Repeat([]byte("x"), limits.MaxUploadBytes)...)
+		s3.Put("inbox/v", m)
+		e.poll()
+		if len(s3.Names()) != 0 {
+			t.Errorf("left %v", s3.Names())
+		}
+	})
+	t.Run("kept failing", func(t *testing.T) {
+		t.Parallel()
+		e, s3 := newSESEnv(t)
+		m := raw(t, "FAIL")
+		s3.Put("inbox/v", m)
+		e.giveUpOn(t)
+		check(t, e, s3, m)
+	})
+	t.Run("put away", func(t *testing.T) {
+		t.Parallel()
+		e, s3 := newSESEnv(t)
+		m := raw(t, "FAIL")
+		s3.Put("inbox/v", m)
+		e.triedTwice(t, "inbox/v")
+		e.poll()
+		check(t, e, s3, m)
+	})
+	t.Run("no virus", func(t *testing.T) {
+		t.Parallel()
+		e, s3 := newSESEnv(t)
+		s3.Put("inbox/v", raw(t, "PASS"))
+		e.poll()
+		if len(s3.Names()) != 1 {
+			t.Error("an unreadable message left the bucket")
+		}
+	})
+}
+
+// triedTwice marks the object as one two checks did not outlive.
+func (e *env) triedTwice(t *testing.T, key string) {
+	t.Helper()
+	in, _, err := e.svc.connect(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = in.close() }()
+	if _, err := e.d.W.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)`,
+		"mail.trying/"+messageRef(in.box, in.uv, objectUID(key)), maxTries); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAVirusPutAwayUnopenedIsRefused(t *testing.T) {
+	t.Parallel()
+	e, s3 := newSESEnv(t)
+	e.confirmations()
+	raw := scanned("alex@example.org", "FAIL", plain("alex@example.org", "v@example.org", pdfAtt("a.pdf", "a")))
+	s3.Put("inbox/v", raw)
+	e.triedTwice(t, "inbox/v")
+	e.poll()
+	e.poll()
+	e.nothingTaken(t, s3, raw)
+	if n := e.n(`SELECT count(*) FROM confirmations`); n != 1 {
+		t.Fatalf("%d letters", n)
+	}
+	// No part of it was read, so no names are given.
+	if told := e.toldOf(t); !slices.Equal(told, []letter.File{{Was: letter.Virus}}) {
+		t.Errorf("told of %+v", told)
 	}
 }

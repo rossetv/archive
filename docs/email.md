@@ -48,17 +48,17 @@ A message is held, and nothing is filed, when:
 
 Held mail waits in **Activity**, as envelopes, for up to 30 days, where an admin files it once, allows the sender or discards it. A message with more than 50 files stays there after the first 50 are filed: file it once more for the next 50.
 
-Held mail takes at most 200 messages and 500 MB, and the senders of one domain, its subdomains counted with it, 40 and 100 MB of that. What does not fit is not held.
+Held mail takes at most 200 messages and 500 MB. The senders of one domain, its subdomains counted with it, get 40 messages and 100 MB of that, unless the sender is on your list and passes the sender check. What does not fit is not held.
 
 Press an envelope, or **File…** for the one on top, to open the email. Choose whom to **File as** and, under **Next time**, **Only this email** or **This sender from now on**; a message that may be forged offers no way to allow its sender. **Discard** throws it away.
 
 ## Viruses
 
-Amazon SES scans each message for viruses (a mailbox leaves that to your provider). Archive takes nothing of a message with a virus, neither filing nor holding it, whoever sent it, and deletes it from the bucket. The list of emails left out says so, and a listed sender's Archive user is told by the [confirmation email](#confirmation-emails), if those are on. Where Amazon could not tell, the message is held for you to decide, also from a listed sender.
+Amazon SES scans each message for viruses (a mailbox leaves that to your provider). Archive takes nothing of a message with a virus, neither filing nor holding it, whoever sent it, and deletes it from the bucket. The list of emails left out says so, and a listed sender's Archive user is told by the [confirmation email](#confirmation-emails), if those are on. No email is sent where the sender check fails, or for an automatic reply or a bounce. Where Amazon could not tell, the message is held for you to decide, also from a listed sender. A message with a virus that was held before Archive checked for one can only be discarded.
 
 ## Confirmation emails
 
-One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file, or a virus. It goes to the account address of the Archive user the sender files as, not to the sender's address.
+One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. It goes to the account address of the Archive user the sender files as, not to the sender's address.
 
 Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](running.md#https)): the emails link to it. Then open **Settings, Email** and turn on **Email us once it's filed**. The first time, it asks how they are sent: fill in your own email provider's details. It need not be the provider your inbox is with.
 

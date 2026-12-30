@@ -5,7 +5,7 @@ import { clear, h, radios } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtSize, when } from '../common.js';
 import { close, load, turnTo } from '../activity.js';
-import { ask, deciding, drop, file, forged, fullWhy, mayAllow, people, unanswered } from './held.js';
+import { ask, deciding, drop, file, forged, fullWhy, infected, mayAllow, people, unanswered } from './held.js';
 import { away, fly, spring, still } from './motion.js';
 import { envelope, face } from './things.js';
 import { A, lettersOf, newlyThere, guarded } from './ui.js';
@@ -84,7 +84,8 @@ function show(id) {
   view.mail = h('div', { class: 'dk-mail' }, letter, files);
   clear(view.well).append(view.mail);
   paint();
-  fetched(words, `/api/held/${m.id}/text`, ({ text, cut }) => (text
+  if (infected(m)) words.append(h('p', { class: 'dk-note-under' }, 'Archive doesn’t open a message with a virus.'));
+  else fetched(words, `/api/held/${m.id}/text`, ({ text, cut }) => (text
     ? [h('p', { dir: 'auto', tabindex: '0', role: 'group', 'aria-label': 'Words of the email' }, text),
       cut && h('p', { class: 'dk-note-under' }, 'Only the beginning of the email is shown.')]
     : [h('p', { class: 'dk-note-under' }, 'This email has no words.')]));
@@ -95,10 +96,11 @@ function show(id) {
 
 function attachment(m, f, n) {
   const name = f.name || 'Unnamed file';
+  const none = () => h('div', { class: 'dk-none' }, icon('document', 'l'), 'No preview of this file');
   // loading comes before src: set after it, WebKit asks for the picture at once, and some versions then once more.
-  const image = h('img', { loading: 'lazy', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`,
-    onerror: () => image.parentNode.replaceWith(h('div', { class: 'dk-none' }, icon('document', 'l'), 'No preview of this file')) });
-  return h('figure', null, h('span', { class: 'dk-att' }, image), h('figcaption', null, h('bdi', null, name), h('span', null, ` · ${fmtSize(f.size)}`)));
+  const image = infected(m) ? null : h('img', { loading: 'lazy', src: `/api/held/${m.id}/files/${n}/preview`, alt: `First page of ${name}`,
+    onerror: () => image.parentNode.replaceWith(none()) });
+  return h('figure', null, infected(m) ? none() : h('span', { class: 'dk-att' }, image), h('figcaption', null, h('bdi', null, name), h('span', null, ` · ${fmtSize(f.size)}`)));
 }
 
 // Fills box from the server, saying so while it waits and offering another go when it fails.
@@ -236,7 +238,8 @@ function drawn() {
   const f = col.contains(document.activeElement) ? document.activeElement.dataset.f : undefined;
   const top = col.scrollTop;
 
-  const bad = forged(m) || m.reason === 'no_document';
+  const virus = infected(m);
+  const bad = virus || forged(m) || m.reason === 'no_document';
   const strip = h('nav', { class: 'dk-minis', 'aria-label': 'Letters waiting' }, letters.map((x) => h('button', {
     type: 'button', class: 'dk-mini', 'data-f': `mini-${x.id}`, 'aria-label': x.subject || '(no subject)', 'aria-current': x.id === m.id ? 'true' : null,
     onclick: () => turnTo(`#/activity/${x.id}`),
@@ -250,18 +253,18 @@ function drawn() {
   clear(col).append(...[
     strip,
     h('h2', null, ask(m)),
-    h('p', { class: ['dk-why', forged(m) && 'dk-bad'] }, fullWhy(m)),
-    h('p', { class: 'dk-set' }, 'File as'),
-    whom(),
-    mayAllow(m) && [h('p', { class: 'dk-set' }, 'Next time'), group('dk-way', 'Next time', WAYS.map(([value, title, words]) =>
+    h('p', { class: ['dk-why', (virus || forged(m)) && 'dk-bad'] }, fullWhy(m)),
+    !virus && h('p', { class: 'dk-set' }, 'File as'),
+    !virus && whom(),
+    !virus && mayAllow(m) && [h('p', { class: 'dk-set' }, 'Next time'), group('dk-way', 'Next time', WAYS.map(([value, title, words]) =>
       radio('way', value, `way-${value}`, title, h('small', null, words))), (i) => WAYS[i][0] === choice().way)],
     stale && h('p', { class: 'dk-hint', role: 'status' }, 'Couldn’t refresh. This may be out of date. ',
       h('button', { type: 'button', class: 'btn ghost small', 'data-f': 'reload', onclick: load }, 'Try again')),
     h('div', { class: 'dk-mail-foot' },
       wrong,
-      will,
-      h('div', { class: 'dk-acts tall dk-mailacts' }, send, bin)),
-    h('p', { class: 'dk-hint dk-final' }, 'Filing can’t be undone. Discarding can, for a few seconds.'),
+      !virus && will,
+      h('div', { class: 'dk-acts tall dk-mailacts' }, !virus && send, bin)),
+    h('p', { class: 'dk-hint dk-final' }, virus ? 'Discarding can be undone for a few seconds.' : 'Filing can’t be undone. Discarding can, for a few seconds.'),
   ].flat().filter(Boolean));
   col.scrollTop = top;
   strip.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });

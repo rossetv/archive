@@ -30,9 +30,10 @@ func automatic(h message.Header) bool {
 	return h.Has("Return-Path") && strings.TrimSpace(h.Get("Return-Path")) == "<>"
 }
 
-// recordOutcome writes what became of a message, unless that is written already,
-// and with it the confirmation to send, so that neither is there without the other.
-func (s *Service) recordOutcome(ctx context.Context, box string, uv uint32, uid msgUID, outcome string, c *confirmation) error {
+// recordOutcome writes what became of a message in place of was, "" for none, and
+// does nothing where another is written already. With it goes the confirmation to
+// send, so that neither is there without the other.
+func (s *Service) recordOutcome(ctx context.Context, box string, uv uint32, uid msgUID, was, outcome string, c *confirmation) error {
 	if c != nil {
 		_, _, ready, err := s.Settings.ConfirmationsReady(ctx)
 		if err != nil {
@@ -43,7 +44,7 @@ func (s *Service) recordOutcome(ctx context.Context, box string, uv uint32, uid 
 		}
 	}
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
-		r, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ? AND outcome = ''`, outcome, box, uv, uid)
+		r, err := tx.ExecContext(ctx, `UPDATE mail_seen SET outcome = ? WHERE mailbox = ? AND uidvalidity = ? AND uid = ? AND outcome = ?`, outcome, box, uv, uid, was)
 		if err != nil || c == nil {
 			return err
 		}

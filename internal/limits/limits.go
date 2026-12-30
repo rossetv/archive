@@ -91,7 +91,9 @@ const (
 	HeldMailMaxCount      = 200
 	HeldMailMaxTotalBytes = 500 << 20
 	// HeldMailDomainMaxCount and HeldMailDomainMaxBytes are what the senders of
-	// one domain may take of that, so that one stranger cannot fill it.
+	// one domain may take of that, save a listed sender's that passed the sender
+	// check. A From can be made up, so a stranger using several domains can still
+	// fill the rest.
 	HeldMailDomainMaxCount = HeldMailMaxCount / 5
 	HeldMailDomainMaxBytes = HeldMailMaxTotalBytes / 5
 	// HeldMailTTL is how long a held message waits for an admin before it is

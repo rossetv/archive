@@ -41,8 +41,10 @@ func (s *Service) noteOutcome(ctx context.Context, ref string, h message.Header,
 		text = "Message could not be read"
 	case "dropped: too large to hold":
 		text = "From an unknown sender and too large to hold; dropped"
-	case "dropped: held mail is full":
+	case droppedFull:
 		text = "From an unknown sender and held mail is full; dropped"
+	case droppedShare:
+		text = "From an unknown sender whose domain has used up its share of held mail; dropped"
 	case virusRefused:
 		text = "Amazon’s virus check found a virus, so nothing of it was taken"
 	default:

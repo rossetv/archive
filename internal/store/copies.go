@@ -841,7 +841,7 @@ func (e *editor) unread(doc int64) (string, error) {
 	if err := json.Unmarshal([]byte(list), &pages); err != nil || len(pages) == 0 {
 		return "", err
 	}
-	return unreadReason(pages), nil
+	return UnreadReason(pages), nil
 }
 
 // asksPages reports whether reason is that of a paper which asks about its pages
@@ -860,15 +860,17 @@ func (e *editor) unreadState(doc int64) (*paperState, error) {
 	if err != nil || reason == "" {
 		return nil, err
 	}
-	var gaveUp, accepted bool
-	// Read again, or asking about them now, it is to be accepted anew.
+	var gaveUp, asks bool
 	if err := e.tx.QueryRowContext(e.ctx, `SELECT d.ai_blocked = 2 OR COALESCE((SELECT j.payload ->> '$.gave_up' FROM jobs j
-		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0),
-		d.reason <> ?1 AND EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.field = 'confirmed' AND h.undone_at IS NULL AND h.old ->> '$.reason' = ?1
-			AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field IN ('reread', 'reclassify') AND r.id > h.id))
-		FROM documents d WHERE d.id = ?2`, reason, doc).
-		Scan(&gaveUp, &accepted); err != nil || accepted {
+		WHERE j.document_id = d.id AND j.kind = 'classify' ORDER BY j.id DESC LIMIT 1), 0), d.reason = ?
+		FROM documents d WHERE d.id = ?`, reason, doc).Scan(&gaveUp, &asks); err != nil {
 		return nil, err
+	}
+	// Asking about them now, it is to be accepted anew.
+	if !asks {
+		if accepted, err := PagesAccepted(e.ctx, e.tx, doc, reason); err != nil || accepted {
+			return nil, err
+		}
 	}
 	out := &paperState{Status: "needs_look", Step: "retry", Reason: reason}
 	if gaveUp {
@@ -877,8 +879,17 @@ func (e *editor) unreadState(doc int64) (*paperState, error) {
 	return out, nil
 }
 
-// unreadReason names the pages that could not be read.
-func unreadReason(pages []int) string {
+// PagesAccepted reports whether a person accepted the paper when asked about its
+// unread pages in the words of reason, and has not had it read again since.
+func PagesAccepted(ctx context.Context, q db.Queryer, doc int64, reason string) (yes bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history h WHERE h.document_id = ?1 AND h.field = 'confirmed' AND h.undone_at IS NULL
+		AND h.old ->> '$.reason' = ?2 AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = ?1 AND r.field IN ('reread', 'reclassify') AND r.id > h.id))`,
+		doc, reason).Scan(&yes)
+	return yes, err
+}
+
+// UnreadReason names the pages that could not be read.
+func UnreadReason(pages []int) string {
 	const most = 8
 	names := make([]string, 0, most+1)
 	for _, n := range pages[:min(len(pages), most)] {

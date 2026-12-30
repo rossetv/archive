@@ -270,6 +270,27 @@ func TestCopyUndoOfKeepingBothWhileFilingIsQueuedHoldsItAgain(t *testing.T) {
 	}
 }
 
+func TestCopyPagesAcceptedBeforeAnUndoAreNotAskedAboutAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	c := newCopyEnv(t)
+	_, second := c.heldPair(t, "upload")
+	c.exec(t, `UPDATE documents SET missed_pages = '[2]' WHERE id = ?`, second)
+	st, p := c.answerer()
+	res := c.answer(t, "new")
+	if _, err := st.Confirm(ctx, p, second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Undo(ctx, p, res.Entry); err != nil {
+		t.Fatal(err)
+	}
+	c.answer(t, "both")
+	c.jobsIdle(t)
+	if got := c.state(t, second); got != "0 ready " || c.classifies() != 2 {
+		t.Errorf("%q after %d filing calls", got, c.classifies())
+	}
+}
+
 // gate blocks the first call that reaches it until release is called.
 func gate(t *testing.T) (block func(), entered <-chan struct{}, release func()) {
 	in, out := make(chan struct{}), make(chan struct{})

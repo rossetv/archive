@@ -8,7 +8,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -558,7 +557,16 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		if len(unread) > 0 {
-			status, step, reason = "needs_look", fixRetry, unreadReason(unread)
+			why := store.UnreadReason(unread)
+			accepted, err := store.PagesAccepted(ctx, tx, d.id, why)
+			if err != nil {
+				return err
+			}
+			if accepted {
+				unread = nil
+			} else {
+				status, step, reason = "needs_look", fixRetry, why
+			}
 		}
 		blockedAs := 0
 		if gaveUp && len(unread) > 0 {
@@ -647,23 +655,6 @@ func setMissedPages(ctx context.Context, tx *sql.Tx, id int64, pages []int) erro
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE documents SET missed_pages = ?1, unread_retried = iif(?1 = '[]', 0, unread_retried) WHERE id = ?2`, string(list), id)
 	return err
-}
-
-// unreadReason names the pages that could not be read.
-func unreadReason(pages []int) string {
-	const most = 8
-	names := make([]string, 0, most+1)
-	for _, n := range pages[:min(len(pages), most)] {
-		names = append(names, strconv.Itoa(n))
-	}
-	if more := len(pages) - most; more > 0 {
-		names = append(names, strconv.Itoa(more)+" more")
-	}
-	if len(names) == 1 {
-		return "Page " + names[0] + " could not be read"
-	}
-	last := len(names) - 1
-	return "Pages " + strings.Join(names[:last], ", ") + " and " + names[last] + " could not be read"
 }
 
 // collectionExists reports whether a collection chosen from the earlier rule

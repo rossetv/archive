@@ -91,7 +91,7 @@ func TestAScanThatLostItsLastLineIsTheSame(t *testing.T) {
 
 func TestOneMisreadDigitIsReportedWithItsPages(t *testing.T) {
 	second := edit(t, letter, "40517", "40577")
-	ok, digits := Same([]string{"", letter}, []string{second})
+	ok, digits := Same([]string{"Copy for your own files", letter}, []string{second})
 	if !ok || !slices.Equal(digits, []Digit{{A: "40517", B: "40577", PageA: 2, PageB: 1}}) {
 		t.Fatalf("same %v, digits %+v", ok, digits)
 	}

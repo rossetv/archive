@@ -38,7 +38,7 @@ type Digit struct {
 }
 
 type reading struct {
-	words   int
+	words   []string
 	runs    map[uint64]bool
 	numbers []number
 	digits  bool // some number is written in digits, not as a month's name
@@ -49,13 +49,15 @@ type number struct {
 	kinds        []kind // of each digit of key
 	page         int
 	month        bool
+	word         int    // which word of the reading it is, or is part of
+	place        string // the last landmark before it, see setPlaces
 }
 
 // PrintOf is what Near compares, to be stored. ok is false for a text too short
 // to be told from another.
 func PrintOf(pages []string) (print []byte, ok bool) {
 	r := read(pages)
-	if r.words < minWords {
+	if len(r.words) < minWords {
 		return nil, false
 	}
 	hashes := make([]uint64, 0, len(r.runs))
@@ -109,7 +111,7 @@ func usable(print []byte) bool {
 // numbers taken for misreads, and only set with same.
 func Same(a, b []string) (same bool, digits []Digit) {
 	x, y := read(a), read(b)
-	if x.words < minWords || y.words < minWords {
+	if len(x.words) < minWords || len(y.words) < minWords {
 		return false, nil
 	}
 	least := sameRuns
@@ -119,6 +121,7 @@ func Same(a, b []string) (same bool, digits []Digit) {
 	if shareOfRuns(x, y) < least {
 		return false, nil
 	}
+	setPlaces(x, y)
 	restA, restB := unmatched(x.numbers, y.numbers)
 	fewest := min(len(x.numbers), len(y.numbers))
 	misreads := max(1, fewest*2/100)
@@ -141,8 +144,8 @@ func Same(a, b []string) (same bool, digits []Digit) {
 		return false, nil
 	}
 	if len(onlyA) > 0 && len(restB) > 0 {
-		lostApart := len(onlyA) == 1 && len(restB) == 1 && fewest >= manyNumbers && unrelated(onlyA[0], restB[0])
-		if !lostApart {
+		oneEach := len(onlyA) == 1 && len(restB) == 1 && fewest >= manyNumbers
+		if !oneEach || !unrelated(onlyA[0], restB[0]) || replaced(onlyA[0], x, y) || replaced(restB[0], y, x) {
 			return false, nil
 		}
 	}
@@ -181,13 +184,10 @@ func shareOfRuns(x, y reading) float64 {
 }
 
 // unmatched is what each list has that the other has not, counting repeats. A
-// number is matched first with one that is as much of a date, and on its own page,
+// number is matched first with one that is as much of a date, and in its own place,
 // so that what is left is the number that is really missing.
 func unmatched(a, b []number) (restA, restB []number) {
-	type place struct {
-		key, kinds string
-		page       int
-	}
+	type place struct{ key, kinds, after string }
 	taken := make([]bool, len(b))
 	take := func(from []number, placeOf func(number) place) (left []number) {
 		free := map[place][]int{}
@@ -207,7 +207,7 @@ func unmatched(a, b []number) (restA, restB []number) {
 		}
 		return left
 	}
-	restA = take(a, func(n number) place { return place{n.key, string(n.kinds), n.page} })
+	restA = take(a, func(n number) place { return place{n.key, string(n.kinds), n.place} })
 	restA = take(restA, func(n number) place { return place{key: n.key, kinds: string(n.kinds)} })
 	restA = take(restA, func(n number) place { return place{key: n.key} })
 	for i, n := range b {
@@ -218,36 +218,70 @@ func unmatched(a, b []number) (restA, restB []number) {
 	return restA, restB
 }
 
-// misreadOf is the place in others of a number n may be a misreading of, or -1.
-// Another month or date is another paper, never one digit read wrong.
+// misreadOf is the index in others of the number n may be a misreading of, or
+// -1: one in the same place, a digit apart. Another month or date is another
+// paper, never one digit read wrong.
 func misreadOf(n number, others []number) int {
-	best := -1
-	for i, m := range others {
-		if n.month || m.month {
-			continue
+	return slices.IndexFunc(others, func(m number) bool {
+		if n.month || m.month || n.place != m.place {
+			return false
 		}
 		at := onlyDigitApart(n.key, m.key)
-		if at < 0 || n.kinds[at] == date || m.kinds[at] == date || n.kinds[at] == year && m.kinds[at] == year {
-			continue
-		}
-		if m.page == n.page {
-			return i
-		}
-		if best < 0 {
-			best = i
-		}
-	}
-	return best
+		return at >= 0 && n.kinds[at] != date && m.kinds[at] != date && (n.kinds[at] != year || m.kinds[at] != year)
+	})
 }
 
-// unrelated says that neither number stands in the other's place, as another
-// amount or reference would, and that neither tells one date from another.
+// unrelated says that neither number tells one date from another, and that they
+// are too unlike in length to be one field of a form filled in on another line.
 func unrelated(a, b number) bool {
 	dated := func(n number) bool {
 		return n.month || slices.Contains(n.kinds, date) || slices.Contains(n.kinds, year)
 	}
 	apart := len(a.key) - len(b.key)
 	return !dated(a) && !dated(b) && (apart >= 2 || apart <= -2)
+}
+
+// replaced says that where n stands in its own reading the other has a number
+// that this one has not there: a changed amount, and no number lost in scanning.
+func replaced(n number, own, other reading) bool {
+	there := func(numbers []number) (in []number) {
+		for _, m := range numbers {
+			if m.place == n.place {
+				in = append(in, m)
+			}
+		}
+		return in
+	}
+	_, instead := unmatched(there(own.numbers), there(other.numbers))
+	return len(instead) > 0
+}
+
+// setPlaces notes after which landmark each number stands: a word that both
+// readings have exactly once, so that a misread word is none. Numbers are no
+// landmarks, since in two alike papers one may stand elsewhere.
+func setPlaces(x, y reading) {
+	both := []reading{x, y}
+	times := map[string][2]int{}
+	for i, r := range both {
+		for _, w := range r.words {
+			n := times[w]
+			n[i]++
+			times[w] = n
+		}
+	}
+	for _, r := range both {
+		before := make([]string, len(r.words))
+		last := ""
+		for i, w := range r.words {
+			before[i] = last
+			if times[w] == [2]int{1, 1} && !strings.ContainsAny(w, "0123456789") {
+				last = w
+			}
+		}
+		for i, n := range r.numbers {
+			r.numbers[i].place = before[n.word]
+		}
+	}
 }
 
 // onlyDigitApart is where two numbers differ if that is in one digit, or -1.
@@ -270,19 +304,20 @@ func onlyDigitApart(a, b string) int {
 
 func read(pages []string) reading {
 	r := reading{runs: map[uint64]bool{}}
-	var words []string
 	for i, page := range pages {
 		text := db.Fold(page)
 		on := strings.FieldsFunc(text, func(c rune) bool { return !unicode.IsLetter(c) && !unicode.IsDigit(c) })
-		words = append(words, on...)
-		figures := figuresIn(text, i+1)
-		r.digits = r.digits || len(figures) > 0
-		r.numbers = append(append(r.numbers, figures...), monthsIn(on, i+1)...)
+		numbers := figuresIn(text, on, i+1)
+		r.digits = r.digits || len(numbers) > 0
+		for _, n := range append(numbers, monthsIn(on, i+1)...) {
+			n.word += len(r.words)
+			r.numbers = append(r.numbers, n)
+		}
+		r.words = append(r.words, on...)
 	}
-	r.words = len(words)
-	for i := 0; i+runWords <= len(words); i++ {
+	for i := 0; i+runWords <= len(r.words); i++ {
 		h := fnv.New64a()
-		_, _ = h.Write([]byte(strings.Join(words[i:i+runWords], " ")))
+		_, _ = h.Write([]byte(strings.Join(r.words[i:i+runWords], " ")))
 		r.runs[h.Sum64()] = true
 	}
 	return r
@@ -291,8 +326,8 @@ func read(pages []string) reading {
 var figure = regexp.MustCompile(`[0-9]+(?:[.,'’/-][0-9]+)*`)
 
 // figuresIn are the numbers written in digits, those grouped by spaces in
-// thousands taken whole.
-func figuresIn(text string, page int) (out []number) {
+// thousands taken whole. words are those of the text.
+func figuresIn(text string, words []string, page int) (out []number) {
 	var spans [][2]int
 	for _, at := range figure.FindAllStringIndex(text, -1) {
 		if n := len(spans); n > 0 && thousands(text[spans[n-1][0]:spans[n-1][1]], text[spans[n-1][1]:at[0]], text[at[0]:at[1]]) {
@@ -302,8 +337,13 @@ func figuresIn(text string, page int) (out []number) {
 		spans = append(spans, [2]int{at[0], at[1]})
 	}
 	kinds := kindsIn(text)
+	word, end := -1, 0 // the word the number is in, and where that ends
 	for _, s := range spans {
-		n := number{written: text[s[0]:s[1]], page: page}
+		for end <= s[0] {
+			word++
+			end += strings.Index(text[end:], words[word]) + len(words[word])
+		}
+		n := number{written: text[s[0]:s[1]], page: page, word: word}
 		var key []byte
 		for i := s[0]; i < s[1]; i++ {
 			if text[i] >= '0' && text[i] <= '9' {
@@ -340,7 +380,7 @@ func monthsIn(words []string, page int) (out []number) {
 			m, ok = shortMonths[w]
 		}
 		if ok {
-			out = append(out, number{key: "month " + m, written: w, page: page, month: true})
+			out = append(out, number{key: "month " + m, written: w, page: page, month: true, word: i})
 		}
 	}
 	return out

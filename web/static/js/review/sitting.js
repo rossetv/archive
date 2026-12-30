@@ -420,6 +420,13 @@ async function check(step, stillHere) {
   // A save on its way finds out for itself.
   // The look for a lost answer may have settled it meanwhile.
   if (!stillHere() || R.saving || step.data !== before || step.done) return;
+  // A scan that somebody else's answer dropped has no question to read, though it is in the Trash to be shown: it stays
+  // and says who settled it, as the kept one does.
+  if (data === false && before.copy) {
+    const there = await R.ctx.api.get(`/api/documents/${step.docs[0].id}`).catch(() => null);
+    if (!stillHere() || R.saving || step.data !== before || step.done) return;
+    if (there) return passOver(step);
+  }
   if (!data) {
     if (data === null && (await recognised(step, stillHere) || !stillHere())) return;
     if (data === null && (unsent() || theirs(step))) return hold(step);

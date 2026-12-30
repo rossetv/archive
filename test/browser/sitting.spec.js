@@ -48,7 +48,8 @@ test.beforeEach(async ({ page }) => {
       }
       const doc = w.docs.get(Number(id));
       if (method === 'GET') {
-        if (!doc) return json({ error: 'Not found' }, 404);
+        // A paper in the Trash is still shown, and has no question.
+        if (!doc || part === 'review' && doc.in_trash) return json({ error: 'Not found' }, 404);
         return json(part === 'review' ? { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: doc.doubts, copy: doc.copy } : plain(doc));
       }
       w.calls.push({ method, path: url.pathname, body });
@@ -75,7 +76,7 @@ test.beforeEach(async ({ page }) => {
     };
 
     const ctx = {
-      api, me: () => ({ user: { id: 1, name: 'Alex' }, trash_days: 30, attributes:['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
+      api, me: () => ({ user: { id: 1, name: 'Alex' }, trash_days: 30, attributes: ['sender', 'type', 'person', 'tag', 'note'].map((key) => ({ key, name: key, kind: 'one', builtin: key })), collections: [{ id: 1, name: 'Home' }, { id: 2, name: 'Work' }] }),
       can: (right) => right !== 'manage_settings' || w.admin,
       refreshMe: async () => {}, navigate: () => {},
       toast(text, more = {}) { w.toasts.push({ text, ...more }); w.log.push(`said ${text}`); return { close() {} }; },
@@ -489,6 +490,19 @@ test.describe('the order', () => {
       return { order: w.order(), said: w.toasts.map((t) => t.text) };
     });
     expect(got).toEqual({ order: ['1'], said: ['That one is no longer here'] });
+  });
+
+  test('a scan that somebody else dropped while it is on show stays, and goes when the person does', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      w.paper(1);
+      const doc = w.paper(2, { copy: { id: 20, title: 'Paper 2', look: { suggest: '' }, new: { id: 2 }, old: { id: 12 } } });
+      await w.open({});
+      // They kept the old one.
+      Object.assign(doc, { status: 'ready', in_trash: true });
+      await w.read();
+      return { show: w.show(), said: w.toasts.map((t) => t.text) };
+    });
+    expect(got).toEqual({ show: '2 gone', said: [] });
   });
 
   test('the last answer ends it, and its Undo puts the paper back on top', async ({ page }) => {

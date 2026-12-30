@@ -663,3 +663,46 @@ func TestTheNotesOfTwoScansAreJoinedWithoutSayingOrLosingAnything(t *testing.T) 
 		}
 	}
 }
+
+func TestAnAnswerSaysWhenWhatAPersonSetGoesWithTheDroppedScan(t *testing.T) {
+	t.Parallel()
+	title := api.PatchRequest{Title: str("Window guarantee")}
+	clubs := api.PatchRequest{Attributes: map[string]api.AttributeChange{"a100": {Refs: names("Chess")}}}
+	never := func(t *testing.T, s *Store) {
+		unfiled(t, s)
+		exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 1")
+	}
+	for name, c := range map[string]struct {
+		set      func(t *testing.T, s *Store)
+		old, neu api.PatchRequest
+		answer   string
+		want     bool
+	}{
+		"a title":                           {nil, api.PatchRequest{}, title, "old", true},
+		"a date":                            {nil, api.PatchRequest{}, api.PatchRequest{Date: str("2026-02-03")}, "old", true},
+		"people":                            {nil, api.PatchRequest{}, api.PatchRequest{People: &[]api.SetRef{{Name: "Alex"}}}, "old", true},
+		"an attribute of their own":         {nil, api.PatchRequest{}, clubs, "old", true},
+		"a folder":                          {nil, api.PatchRequest{}, api.PatchRequest{Collection: new(int64(2))}, "old", true},
+		"a title, with another on the kept": {nil, api.PatchRequest{Title: str("Window")}, title, "new", true},
+		"a title on one never filed, from another folder": {never, title, api.PatchRequest{}, "new", true},
+		"a title, taken over":                             {nil, title, api.PatchRequest{}, "new", false},
+		"the same on both":                                {nil, title, title, "old", false},
+		"a date taken off":                                {func(t *testing.T, s *Store) { exec(t, s, "UPDATE documents SET doc_date = '2026-02-03' WHERE id = 30") }, api.PatchRequest{}, api.PatchRequest{Date: str("")}, "old", false},
+		"set by Archive":                                  {func(t *testing.T, s *Store) { exec(t, s, "UPDATE documents SET doc_date = '2026-02-03' WHERE id = 30") }, api.PatchRequest{}, api.PatchRequest{}, "old", false},
+	} {
+		s := copyStore(t)
+		exec(t, s, "UPDATE documents SET held = 0, status = 'ready', step = '' WHERE id = 30")
+		oneFolder(t, s)
+		if c.set != nil {
+			c.set(t, s)
+		}
+		for id, r := range map[int64]api.PatchRequest{oldScan: c.old, newScan: c.neu} {
+			if _, err := s.Edit(context.Background(), answerer, id, r); err != nil {
+				t.Fatalf("%s: %v", name, err)
+			}
+		}
+		if got := answerCopy(t, s, 7, c.answer).Left; got != c.want {
+			t.Errorf("%s: left %v", name, got)
+		}
+	}
+}

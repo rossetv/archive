@@ -341,15 +341,24 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 
 	var err error
 	filed := false // the kept scan took over what was filed on the other
-	left := false  // a note or tag a person typed stays on the dropped one
+	left := false  // something a person set on the dropped one is not on the kept one
 	switch answer {
 	case "new":
-		filed, left, err = e.takeOver(c.old, c.neu, docs[c.neu])
+		filed, err = e.takeOver(c.old, c.neu, docs[c.neu])
 	case "old":
-		left, err = e.carryOver(c.neu, c.old, docs[c.old])
+		err = e.carryOver(c.neu, c.old, docs[c.old])
 	}
 	if err != nil {
 		return none, err
+	}
+	if dropped != 0 {
+		fields, err := e.copyFields()
+		if err != nil {
+			return none, err
+		}
+		if left, err = e.typed(dropped, kept, fields...); err != nil {
+			return none, err
+		}
 	}
 
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", answer, e.now, c.id); err != nil {
@@ -434,38 +443,37 @@ func filled(v sql.NullString) bool {
 // joined and both notes are kept.
 //
 // The new one goes to the old one's collection only if the old one was filed, or
-// a person chose it and the new one is not filed itself. Else it stays where it is, and takes what a person set on the
-// old one only if nobody would read that who could not. left says that a note or
-// tag of theirs then stayed behind.
-func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed, left bool, err error) {
+// a person chose it and the new one is not filed itself. Else it stays where it
+// is, and takes what a person set on the old one only if nobody would read that
+// who could not.
+func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed bool, err error) {
 	filed, err = paperFiled(e.ctx, e.tx, old)
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	moves := filed
 	if chosen, err := e.marked(old, "collection"); err != nil {
-		return false, false, err
+		return false, err
 	} else if chosen && !filed {
 		settled, err := paperFiled(e.ctx, e.tx, neu)
 		if err != nil {
-			return false, false, err
+			return false, err
 		}
 		moves = !settled
 	}
 	fields, err := e.copyFields()
 	if err != nil {
-		return false, false, err
+		return false, err
 	}
 	if !moves {
 		if all, err := copies.SeenWith(e.ctx, e.tx, neu, old); err != nil {
-			return false, false, err
+			return false, err
 		} else if !all {
-			left, err = e.typed(old, neu, "tags", "note")
-			return false, left, err
+			return false, nil
 		}
 		fields = slices.DeleteFunc(fields, func(f string) bool { return f == "collection" })
 	}
-	return filed, false, e.takeFields(old, neu, rec, fields, filed)
+	return filed, e.takeFields(old, neu, rec, fields, filed)
 }
 
 func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed bool) error {
@@ -663,49 +671,71 @@ func noteHolds(note, part string) bool {
 	return part == "" || regexp.MustCompile(`(?:^|\n\n)`+regexp.QuoteMeta(part)+`[.,;]?(?:\s|$)`).MatchString(note)
 }
 
-// typed reports whether a person put on the scan from something in one of the
-// fields, the note or the tags, that the scan to lacks.
-func (e *editor) typed(from, to int64, fields ...string) (more bool, err error) {
+// typed reports whether a person set one of the fields on the scan from to
+// something that the scan to does not hold.
+func (e *editor) typed(from, to int64, fields ...string) (bool, error) {
 	for _, field := range fields {
-		lacks := "f.note <> '' AND f.note <> t.note"
-		if field == "tags" {
-			lacks = "EXISTS (SELECT tag_id FROM document_tags WHERE document_id = f.id EXCEPT SELECT tag_id FROM document_tags WHERE document_id = t.id)"
+		if set, err := e.marked(from, field); err != nil {
+			return false, err
+		} else if !set {
+			continue
 		}
-		//nolint:gosec // lacks is one of two fixed texts
-		if err := e.tx.QueryRowContext(e.ctx, "SELECT f.set_by_person & ? <> 0 AND "+lacks+" FROM documents f, documents t WHERE f.id = ? AND t.id = ?",
-			int64(markOf(field)), from, to).Scan(&more); err != nil || more {
-			return more, err
+		theirs, err := e.value(from, field)
+		if err != nil {
+			return false, err
+		}
+		kept, err := e.value(to, field)
+		if err != nil {
+			return false, err
+		}
+		if filled(theirs) && !holdsValue(field, kept, theirs) {
+			return true, nil
 		}
 	}
 	return false, nil
 }
 
+// holdsValue reports whether what one paper holds in a field has in it what
+// another does: all values of a list, all of a note, else the same value.
+func holdsValue(field string, kept, theirs sql.NullString) bool {
+	if field == "note" {
+		var note, part string
+		return json.Unmarshal([]byte(kept.String), &note) == nil && json.Unmarshal([]byte(theirs.String), &part) == nil && noteHolds(note, part)
+	}
+	var have, want []nameRef
+	if json.Unmarshal([]byte(theirs.String), &want) != nil {
+		return sameValue(kept, raw(theirs))
+	}
+	_ = json.Unmarshal([]byte(kept.String), &have) // none where nothing is held
+	return !slices.ContainsFunc(want, func(w nameRef) bool {
+		return !slices.ContainsFunc(have, func(h nameRef) bool { return h.ID == w.ID })
+	})
+}
+
 // carryOver adds to the old scan, which is kept, the note and tags a person had
 // put on the new one. They are left where that would show them to someone who
 // could not see it.
-func (e *editor) carryOver(neu, old int64, rec *copyDoc) (left bool, err error) {
-	if all, err := copies.SeenWith(e.ctx, e.tx, old, neu); err != nil {
-		return false, err
-	} else if !all {
-		return e.typed(neu, old, "tags", "note")
+func (e *editor) carryOver(neu, old int64, rec *copyDoc) error {
+	if all, err := copies.SeenWith(e.ctx, e.tx, old, neu); err != nil || !all {
+		return err
 	}
 	d, err := e.load(old, authz.Live)
 	if err != nil {
-		return false, err
+		return err
 	}
 	for _, field := range []string{"tags", "note"} {
 		if more, err := e.typed(neu, old, field); err != nil {
-			return false, err
+			return err
 		} else if !more {
 			continue
 		}
 		mine, err := e.marked(old, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		was, err := e.value(old, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if field == "tags" {
 			err = e.joinTags(d, neu)
@@ -717,21 +747,21 @@ func (e *editor) carryOver(neu, old int64, rec *copyDoc) (left bool, err error) 
 			}
 		}
 		if err != nil {
-			return false, err
+			return err
 		}
 		became, err := e.value(old, field)
 		if err != nil {
-			return false, err
+			return err
 		}
 		if err := e.mark(d, field, true); err != nil {
-			return false, err
+			return err
 		}
 		rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
 	}
 	if len(rec.Fields) == 0 {
-		return false, nil
+		return nil
 	}
-	return false, e.finish(d)
+	return e.finish(d)
 }
 
 // takeStatus files the new scan as the old one was filed: ready, or waiting on

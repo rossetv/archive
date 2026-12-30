@@ -2,11 +2,13 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
 )
 
@@ -393,6 +395,13 @@ func TestUndoGivesNobodyWhatWasEditedOutOfTheOldScan(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, "2|0|1"},
+		"a detail filled in by Archive and taken off by a person": {"", func(t *testing.T, s *Store) {
+			exec(t, s, `INSERT INTO document_details (document_id, attribute_id, text) SELECT 30, id, 'INV-9' FROM attributes WHERE key = 'number'`)
+			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'number', NULL, '"INV-9"')`)
+			if _, err := s.Undo(ctx, answerer, entry(t, s, newScan, "number")); err != nil {
+				t.Fatal(err)
+			}
+		}, "1|0|0"},
 		"a detail changed by Archive": {"", func(t *testing.T, s *Store) {
 			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'title', '"beta"', '"Bill"')`)
 		}, "2|0|1"},
@@ -759,38 +768,62 @@ func TestUndoOfKeepingBothLeavesAPaperAPersonAccepted(t *testing.T) {
 	}
 }
 
-// goneEdit is an edit by someone whose account is deleted after it.
-func goneEdit(t *testing.T, s *Store, doc int64, r api.PatchRequest) {
+// byNoa has someone do something whose account is then deleted.
+func byNoa(t *testing.T, s *Store, do func(p authz.Principal) error) {
 	t.Helper()
 	exec(t, s, "INSERT INTO users (id, email, name, created_at) VALUES (6, 'noa@example.com', 'Noa', 1)")
+	run(t, s, "INSERT INTO groups (id, name, perms) VALUES (106, 'Admins', ?)", int64(authz.ManageSettings|authz.ManageUsers))
+	exec(t, s, "INSERT INTO group_members (group_id, user_id) VALUES (106, 2)")
 	p := answerer
 	p.UserID = 6
-	if _, err := s.Edit(context.Background(), p, doc, r); err != nil {
+	if err := errors.Join(do(p), (&auth.Service{DB: s.db}).DeleteUser(context.Background(), 6)); err != nil {
 		t.Fatal(err)
 	}
-	exec(t, s, "DELETE FROM users WHERE id = 6")
 }
 
-func TestAnEditByADeletedAccountIsNoFiling(t *testing.T) {
+func goneEdit(t *testing.T, s *Store, doc int64, r api.PatchRequest) {
+	t.Helper()
+	byNoa(t, s, func(p authz.Principal) error {
+		_, err := s.Edit(context.Background(), p, doc, r)
+		return err
+	})
+}
+
+func TestNothingDoneByADeletedAccountIsAFiling(t *testing.T) {
 	t.Parallel()
-	number := api.PatchRequest{Attributes: map[string]api.AttributeChange{"number": {Text: str("INV-9")}}}
-	for name, r := range map[string]api.PatchRequest{"title": {Title: str("Window guarantee")}, "tags": {AddTags: names("garden")}, "an attribute": number} {
-		for _, undone := range []bool{false, true} {
-			s := copyStore(t)
-			_, lee := oneFolder(t, s)
-			unfiled(t, s)
-			exec(t, s, "UPDATE documents SET held = 0, step = 'retry', reason = 'No text to classify', collection_id = 2 WHERE id = 1")
-			goneEdit(t, s, oldScan, r)
-			if undone {
-				field := map[string]string{"title": "title", "tags": "tags", "an attribute": "number"}[name]
-				if _, err := s.Undo(context.Background(), answerer, entry(t, s, oldScan, field)); err != nil {
-					t.Fatal(err)
-				}
+	ctx := context.Background()
+	edit := func(r api.PatchRequest) func(*testing.T, *Store) {
+		return func(t *testing.T, s *Store) { goneEdit(t, s, oldScan, r) }
+	}
+	for name, do := range map[string]func(*testing.T, *Store){
+		"an edit": edit(api.PatchRequest{AddTags: names("garden")}),
+		"an edit taken back": func(t *testing.T, s *Store) {
+			goneEdit(t, s, oldScan, api.PatchRequest{Title: str("Window guarantee")})
+			if _, err := s.Undo(ctx, answerer, entry(t, s, oldScan, "title")); err != nil {
+				t.Fatal(err)
 			}
-			answerCopy(t, s, 7, "new")
-			if !hidden(t, s, lee, newScan) {
-				t.Errorf("%s, undone %v: the filed scan went to the folder of one never filed", name, undone)
-			}
+		},
+		"an account split off": func(t *testing.T, s *Store) {
+			byNoa(t, s, func(p authz.Principal) error {
+				return s.db.Write(ctx, func(tx *sql.Tx) error { return LogSplit(ctx, tx, p, "account", "b", 60, []int64{oldScan}) })
+			})
+		},
+		"put in Trash and back": func(t *testing.T, s *Store) {
+			byNoa(t, s, func(p authz.Principal) error {
+				p.Perms |= authz.Restore
+				return errors.Join(s.MoveToTrash(ctx, p, oldScan), s.Restore(ctx, p, oldScan))
+			})
+			exec(t, s, "UPDATE copy_pairs SET state = 'open'")
+		},
+	} {
+		s := copyStore(t)
+		_, lee := oneFolder(t, s)
+		unfiled(t, s)
+		exec(t, s, "UPDATE documents SET held = 0, step = 'retry', reason = 'No text to classify', collection_id = 2 WHERE id = 1")
+		do(t, s)
+		answerCopy(t, s, 7, "new")
+		if !hidden(t, s, lee, newScan) {
+			t.Errorf("%s: the filed scan went to the folder of one never filed", name)
 		}
 	}
 }

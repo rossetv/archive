@@ -9,7 +9,10 @@ import (
 	"testing"
 )
 
-func TestTheUpgradeForCopiesKeepsWhatAICallsCostAndChecksEveryPaperOnce(t *testing.T) {
+// upgradedForCopies is a database with a document, 1, and what the statements
+// add, brought up from before copies were asked about.
+func upgradedForCopies(t *testing.T, add ...string) *DB {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "archive.db")
 	w, err := sql.Open("sqlite", dsn(path, false))
 	if err != nil {
@@ -19,11 +22,7 @@ func TestTheUpgradeForCopiesKeepsWhatAICallsCostAndChecksEveryPaperOnce(t *testi
 	if err := migrate(context.Background(), w, migrationsBelow(t, "085"), "m"); err != nil {
 		t.Fatal(err)
 	}
-	for _, q := range append(slices.Clone(aDocument),
-		`INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at, trashed_at)
-			VALUES (2, 1, 1, '`+strings.Repeat("b", 64)+`', 'upload', 2, 2, 3)`,
-		`INSERT INTO ai_use VALUES ('p', 'm', 'filing', 3, 100, 20, 5), ('p', 'm', 'redo', 1, 2, 3, 4)`,
-	) {
+	for _, q := range append(slices.Clone(aDocument), add...) {
 		if _, err := w.Exec(q); err != nil {
 			t.Fatalf("%s: %v", q, err)
 		}
@@ -31,7 +30,14 @@ func TestTheUpgradeForCopiesKeepsWhatAICallsCostAndChecksEveryPaperOnce(t *testi
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
-	d := upgrade(t, path)
+	return upgrade(t, path)
+}
+
+func TestTheUpgradeForCopiesKeepsWhatAICallsCostAndChecksEveryPaperOnce(t *testing.T) {
+	d := upgradedForCopies(t,
+		`INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at, trashed_at)
+			VALUES (2, 1, 1, '`+strings.Repeat("b", 64)+`', 'upload', 2, 2, 3)`,
+		`INSERT INTO ai_use VALUES ('p', 'm', 'filing', 3, 100, 20, 5), ('p', 'm', 'redo', 1, 2, 3, 4)`)
 
 	if got := one[string](t, d, `SELECT group_concat(concat_ws('|', way, calls, bytes, input_tokens, output_tokens), ',' ORDER BY way) FROM ai_use`); got != "filing|3|100|20|5,redo|1|2|3|4" {
 		t.Errorf("ai_use holds %s", got)
@@ -58,5 +64,24 @@ func TestTheUpgradeForCopiesKeepsWhatAICallsCostAndChecksEveryPaperOnce(t *testi
 	}
 	if got := one[int](t, d, `SELECT (SELECT COUNT(*) FROM copy_pairs) + (SELECT COUNT(*) FROM copy_prints) + (SELECT COUNT(*) FROM copy_check_due WHERE document_id = 2)`); got != 0 {
 		t.Errorf("%d rows of the deleted paper remain", got)
+	}
+}
+
+func TestTheUpgradeForCopiesTakesNoEntryThatMayBeADeletedPersonsForArchives(t *testing.T) {
+	d := upgradedForCopies(t,
+		`UPDATE documents SET set_by_person = 1 | 16 WHERE id = 1`,
+		`INSERT INTO attributes (id, key, name, kind, position, made_at, deleted_at, cleared_at) VALUES (20, 'a20', 'Policy', 'text', 20, 5, NULL, NULL),
+			(21, 'a21', 'Meter', 'text', 21, 5, NULL, NULL), (22, 'a22', 'Club', 'text', 22, 5, 6, 7)`,
+		`INSERT INTO document_by_hand VALUES (1, 20)`,
+		`INSERT INTO reprocess_runs (batch, way, attribute_id, rules, name, scope, provider, model, rate, state, started_at, estimate, tokens, priced, first_estimate, first_tokens)
+			VALUES ('run', 'redo', NULL, '[]', '', '{}', 'p', 'm', 'full', 'ended', 1, 0, 0, 0, 0, 0)`,
+		`INSERT INTO history (id, document_id, at, user_id, via_claude, field, batch, undone_at) VALUES
+			(1, 1, 1, NULL, 0, 'date', NULL, NULL), (2, 1, 1, NULL, 0, 'a21', NULL, NULL), (3, 1, 1, NULL, 0, 'sender', 'run', NULL),
+			(4, 1, 1, 1, 0, 'title', NULL, NULL), (5, 1, 1, NULL, 1, 'title', NULL, NULL),
+			(11, 1, 1, NULL, 0, 'title', NULL, NULL), (12, 1, 1, NULL, 0, 'tags', NULL, NULL), (13, 1, 1, NULL, 0, 'a20', NULL, NULL),
+			(14, 1, 1, NULL, 0, 'a22', NULL, NULL), (15, 1, 1, NULL, 0, 'type', NULL, 2), (16, 1, 1, NULL, 0, 'split', 'other', NULL),
+			(17, 1, 1, NULL, 0, 'restored', NULL, NULL)`)
+	if got := one[string](t, d, `SELECT group_concat(id, ',' ORDER BY id) FROM history WHERE user_gone = 1`); got != "11,12,13,14,15,16,17" {
+		t.Errorf("counted as a deleted person's: %s", got)
 	}
 }

@@ -196,6 +196,10 @@ func (s *Service) DeleteUser(ctx context.Context, id int64, guards ...Guard) err
 			if owned > 0 {
 				return retireUser(ctx, tx, id)
 			}
+			// Their entries lose the user with the row, and would read as Archive's own.
+			if _, err := tx.ExecContext(ctx, `UPDATE history SET user_gone = 1 WHERE user_id = ?`, id); err != nil {
+				return err
+			}
 			res, err := tx.ExecContext(ctx, `DELETE FROM users WHERE id = ?`, id)
 			if err != nil {
 				return err

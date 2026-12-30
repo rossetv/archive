@@ -298,27 +298,17 @@ func (e *editor) undoCollection(doc, entry int64, f copyField) error {
 		return err
 	}
 	fields = slices.DeleteFunc(fields, func(f string) bool { return f == "collection" })
-	byHand := []string{}
-	for _, field := range fields {
-		if yes, err := e.marked(doc, field); err != nil {
-			return err
-		} else if yes {
-			byHand = append(byHand, field)
-		}
-	}
 	unread, err := e.unread(doc)
 	if err != nil {
 		return err
 	}
 	// An edit taken back counts: its entry is still there to read. A detail that
 	// Archive filled in where there was none does not: it was read off this scan.
-	// With no user on it, an entry may also be of someone whose account is gone.
 	var tells bool
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND id > ?
-		AND (field IN (SELECT value FROM json_each(?)) AND NOT (user_id IS NULL AND via_claude = 0 AND undone_at IS NULL
-				AND field NOT IN (SELECT value FROM json_each(?)) AND COALESCE(old, '[]') IN ('[]', '""'))
-			OR field = 'confirmed' AND old ->> '$.reason' <> ?))`,
-		doc, entry, marshal(fields).String, marshal(byHand).String, unread).Scan(&tells); err != nil {
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h WHERE h.document_id = ? AND h.id > ?
+		AND (h.field IN (SELECT value FROM json_each(?)) AND NOT (`+copies.ByAI+` AND COALESCE(h.old, '[]') IN ('[]', '""'))
+			OR h.field = 'confirmed' AND h.old ->> '$.reason' <> ?))`,
+		doc, entry, marshal(fields).String, unread).Scan(&tells); err != nil {
 		return err
 	}
 	if !tells {

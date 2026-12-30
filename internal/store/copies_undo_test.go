@@ -175,6 +175,8 @@ func TestUndoOfKeepingBothLeavesAFilingMadeSince(t *testing.T) {
 	exec(t, s, "UPDATE documents SET status = 'ready', step = '' WHERE id = 30")
 	exec(t, s, "UPDATE jobs SET state = 'done' WHERE document_id = 30")
 	exec(t, s, `INSERT INTO history (document_id, at, field, new) VALUES (30, 60, 'title', '"Bill"')`)
+	// The only detail filed is then put right by a person.
+	do(t, s, newScan, api.PatchRequest{Title: str("Window guarantee")})
 	undoKept(t, s, "new")
 	if got := flags(t, s, newScan); got != "0|ready||0" || pairs(t, s) != "7 open" {
 		t.Errorf("new scan %s, %s", got, pairs(t, s))

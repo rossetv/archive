@@ -27,7 +27,8 @@ export async function lookUp(api, kind, typed, { ids, of } = {}) {
   return { found, sure: Boolean(typed) && (!found.length || found[0].exact) };
 }
 
-// The list under a box. look(typed) is a lookUp(); take(name, ref) gets what was chosen, ref being {id} or {name}.
+// The list under a box. look(typed) is a lookUp(); take(name, ref, e) gets what was chosen, ref being {id} or
+// {name}, and e the click on its row, if it was one.
 // Returns the list; enter(), which takes at once only what was typed, or the adding of it where that is all there is,
 // and else points at the nearest and waits to be told; settle(), which only says whether it would be taken;
 // lit(), the row pointed at; known(typed), the ref of what was typed where the list already tells; and
@@ -70,7 +71,7 @@ export function offers(input, listId, { look, take, retry = false }) {
   }
   const row = (name, ref, i, label = name, lead = null) => h('div', { class: 'm-item', role: 'option', id: `${listId}-${i}`, 'aria-selected': 'false',
     // A press would take the keyboard from the box, which hands over what it holds when it is left.
-    onmousedown: (e) => e.preventDefault(), onclick: () => take(name, ref) }, lead, h('span', null, label));
+    onmousedown: (e) => e.preventDefault(), onclick: (e) => take(name, ref, e) }, lead, h('span', null, label));
 
   async function fill() {
     const mine = ++latest;

@@ -422,6 +422,7 @@ test.describe('answering', () => {
     await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toBeVisible();
     await button(page, 'File it').click();
     await expect(page.getByRole('option', { name: 'Globex Water', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await pastMoment(page);
     await page.getByRole('option', { name: 'Globex Water', exact: true }).click();
     await expect(card(page).locator('input')).toHaveCount(0);
     await pastMoment(page);
@@ -596,6 +597,44 @@ test.describe('answering', () => {
     await page.evaluate(() => new Promise((dealtWith) => { window.failLookUp(); setTimeout(dealtWith); }));
     await expect(card(page).getByRole('alert')).toHaveCount(0);
   });
+
+  for (const looked of ['found', 'not looked up']) {
+    test(`a second press at once takes no name from the list that opens under it: the name ${looked}`, async ({ page, standin, samples, expectError, hasTouch }) => {
+      if (looked !== 'found') await namesUnanswered(page, standin, expectError);
+      await open(page, samples.certificate);
+      if (phone(page)) await turn(page, 'Next question').click();
+      await pastMoment(page);
+      await button(page, '11 March 2026').click();
+      await pastMoment(page);
+      await typeAnswer(page, 0, 'Globex');
+      const offered = page.getByRole('option', { name: looked === 'found' ? 'Globex Water' : 'Add “Globex”', exact: true });
+      await expect(offered).toBeVisible();
+      // As when a phone's keyboard is put away.
+      await card(page).locator('[data-q="0"] input').blur();
+      await expect(offered).toBeHidden();
+      const { x, y, width, height } = await button(page, 'File it').boundingBox();
+      const at = [x + width / 2, y + height / 2];
+      const press = () => (hasTouch ? page.touchscreen.tap(...at) : page.mouse.click(...at));
+      // What opens does not count as seen until the page is painted, which waits here for the second press.
+      await page.evaluate(() => {
+        const { requestAnimationFrame: paint } = window;
+        const held = [];
+        window.requestAnimationFrame = (fn) => held.push(fn);
+        window.paintAgain = () => {
+          window.requestAnimationFrame = paint;
+          held.forEach((fn) => paint(fn));
+        };
+      });
+      await press();
+      await expect(offered).toHaveAttribute('aria-selected', 'true');
+      expect(await page.evaluate(([left, top]) => document.elementFromPoint(left, top).closest('[role=option]')?.textContent, at)).toBe(await offered.textContent());
+      await press();
+      await page.evaluate(() => window.paintAgain());
+      await pastMoment(page);
+      await expect(offered).toHaveAttribute('aria-selected', 'true');
+      expect(await read(page, samples.certificate)).toMatchObject({ status: 'needs', sender: { name: FIRST } });
+    });
+  }
 
   test('Cancel takes back that a name could not be looked up, with another question answered', async ({ page, standin, samples, expectError }) => {
     await namesUnanswered(page, standin, expectError);

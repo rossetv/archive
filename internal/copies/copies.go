@@ -15,11 +15,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/query"
@@ -30,12 +32,24 @@ const (
 	// busy holds while a job that would read or file the document d is queued or
 	// running. An embed job does not count: it ends without filing.
 	busy = `EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = d.id AND j.state IN ('queued', 'running') AND j.kind IN ('extract', 'ocr', 'classify'))`
+)
+
+var (
+	// byHand is true of a history entry h about a detail that a person set.
+	byHand = fmt.Sprintf(`(EXISTS (SELECT 1 FROM documents m WHERE m.id = h.document_id AND m.set_by_person & CASE h.field
+			WHEN 'title' THEN %d WHEN 'date' THEN %d WHEN 'sender' THEN %d WHEN 'type' THEN %d
+			WHEN 'tags' THEN %d WHEN 'person' THEN %d WHEN 'note' THEN %d WHEN 'collection' THEN %d ELSE 0 END <> 0)
+		OR EXISTS (SELECT 1 FROM document_by_hand m JOIN attributes a ON a.id = m.attribute_id WHERE m.document_id = h.document_id AND a.key = h.field))`,
+		classify.FieldTitle, classify.FieldDate, classify.FieldSender, classify.FieldType,
+		classify.FieldTags, classify.FieldPerson, classify.FieldNote, classify.FieldCollection)
 	// filing is true of a history entry h with which its paper was filed: by the
 	// AI, by a person who confirmed it, or by an answer that gave it what was filed
-	// on another scan.
+	// on another scan. An entry with no user is the AI's, or of someone whose
+	// account is gone: theirs is known by its mark, unless it was undone.
 	filing = `(h.field = 'confirmed' AND h.undone_at IS NULL
 		OR h.field = 'copy' AND h.undone_at IS NULL AND h.new ->> '$.filed' = 1
-		OR h.user_id IS NULL AND h.via_claude = 0 AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))`
+		OR h.user_id IS NULL AND h.via_claude = 0 AND h.undone_at IS NULL AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy', 'trash', 'restored')
+			AND NOT ` + byHand + `)`
 )
 
 // Pair is an open question: two papers, which of them came in first, and the one

@@ -371,6 +371,7 @@ func TestUndoGivesNobodyWhatWasEditedOutOfTheOldScan(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	number := api.PatchRequest{Attributes: map[string]api.AttributeChange{"number": {Text: str("INV-9")}}}
 	for name, c := range map[string]struct {
 		set   string // the new scan, and with a second statement the old one
 		since func(t *testing.T, s *Store)
@@ -385,6 +386,13 @@ func TestUndoGivesNobodyWhatWasEditedOutOfTheOldScan(t *testing.T) {
 			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'number', NULL, '"INV-9"')`)
 			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'a100', '[]', '[{"id":1,"name":"Chess"}]')`)
 		}, "1|0|0"},
+		"a detail added by someone whose account is gone": {"", func(t *testing.T, s *Store) { goneEdit(t, s, newScan, number) }, "2|0|1"},
+		"a detail added and taken off by someone whose account is gone": {"", func(t *testing.T, s *Store) {
+			goneEdit(t, s, newScan, number)
+			if _, err := s.Undo(ctx, answerer, entry(t, s, newScan, "number")); err != nil {
+				t.Fatal(err)
+			}
+		}, "2|0|1"},
 		"a detail changed by Archive": {"", func(t *testing.T, s *Store) {
 			exec(t, s, `INSERT INTO history (document_id, at, field, old, new) VALUES (30, 60, 'title', '"beta"', '"Bill"')`)
 		}, "2|0|1"},
@@ -748,5 +756,41 @@ func TestUndoOfKeepingBothLeavesAPaperAPersonAccepted(t *testing.T) {
 	undoKept(t, s, "new")
 	if got := flags(t, s, newScan) + ", " + pairs(t, s); got != "0|ready||0, 7 open" {
 		t.Errorf("after undo %s", got)
+	}
+}
+
+// goneEdit is an edit by someone whose account is deleted after it.
+func goneEdit(t *testing.T, s *Store, doc int64, r api.PatchRequest) {
+	t.Helper()
+	exec(t, s, "INSERT INTO users (id, email, name, created_at) VALUES (6, 'noa@example.com', 'Noa', 1)")
+	p := answerer
+	p.UserID = 6
+	if _, err := s.Edit(context.Background(), p, doc, r); err != nil {
+		t.Fatal(err)
+	}
+	exec(t, s, "DELETE FROM users WHERE id = 6")
+}
+
+func TestAnEditByADeletedAccountIsNoFiling(t *testing.T) {
+	t.Parallel()
+	number := api.PatchRequest{Attributes: map[string]api.AttributeChange{"number": {Text: str("INV-9")}}}
+	for name, r := range map[string]api.PatchRequest{"title": {Title: str("Window guarantee")}, "tags": {AddTags: names("garden")}, "an attribute": number} {
+		for _, undone := range []bool{false, true} {
+			s := copyStore(t)
+			_, lee := oneFolder(t, s)
+			unfiled(t, s)
+			exec(t, s, "UPDATE documents SET held = 0, step = 'retry', reason = 'No text to classify', collection_id = 2 WHERE id = 1")
+			goneEdit(t, s, oldScan, r)
+			if undone {
+				field := map[string]string{"title": "title", "tags": "tags", "an attribute": "number"}[name]
+				if _, err := s.Undo(context.Background(), answerer, entry(t, s, oldScan, field)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			answerCopy(t, s, 7, "new")
+			if !hidden(t, s, lee, newScan) {
+				t.Errorf("%s, undone %v: the filed scan went to the folder of one never filed", name, undone)
+			}
+		}
 	}
 }

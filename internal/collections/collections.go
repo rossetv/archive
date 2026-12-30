@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/query"
 )
 
 // Rule kinds as stored.
@@ -118,12 +119,14 @@ func ReleaseWaiting(ctx context.Context, tx *sql.Tx, now time.Time) error {
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err
 	}
+	asking := "status = 'needs_look' AND step = 'collection' AND NOT " + query.Held("documents")
 	for id, collection := range to {
 		// Filing it answers a document that was only asking for a collection.
+		//nolint:gosec // asking is built from fixed text and query.Held
 		if _, err := tx.ExecContext(ctx, `UPDATE documents SET collection_id = ?, awaiting_rules = 0, updated_at = ?,
-			status = iif(status = 'needs_look' AND step = 'collection', 'ready', status),
-			reason = iif(status = 'needs_look' AND step = 'collection', '', reason),
-			step = iif(status = 'needs_look' AND step = 'collection', '', step) WHERE id = ?`,
+			status = iif(`+asking+`, 'ready', status),
+			reason = iif(`+asking+`, '', reason),
+			step = iif(`+asking+`, '', step) WHERE id = ?`,
 			collection, now.Unix(), id); err != nil {
 			return err
 		}

@@ -44,8 +44,9 @@ type reading struct {
 
 type number struct {
 	key, written string // key is what is compared
+	kinds        []kind // of each digit of key
 	page         int
-	month, date  bool
+	month        bool
 }
 
 // PrintOf is what Near compares, to be stored. ok is false for a text too short
@@ -117,6 +118,10 @@ func Same(a, b []string) (same bool, digits []Digit) {
 		return false, nil
 	}
 	restA, restB := unmatched(x.numbers, y.numbers)
+	// Each number the shorter rest holds would have to be a misread.
+	if min(len(restA), len(restB)) > max(1, min(len(x.numbers), len(y.numbers))*2/100) {
+		return false, nil
+	}
 	var onlyA []number
 	for _, n := range restA {
 		i := misreadOf(n, restB)
@@ -126,9 +131,6 @@ func Same(a, b []string) (same bool, digits []Digit) {
 		}
 		digits = append(digits, Digit{A: n.written, B: restB[i].written, PageA: n.page, PageB: restB[i].page})
 		restB = slices.Delete(restB, i, i+1)
-	}
-	if len(digits) > max(1, min(len(x.numbers), len(y.numbers))*2/100) {
-		return false, nil
 	}
 	// One side may have a few numbers more, as when a scan cut off the last line.
 	if len(onlyA) > 0 && len(restB) > 0 || len(onlyA)*10 > len(x.numbers) || len(restB)*10 > len(y.numbers) {
@@ -167,19 +169,37 @@ func shareOfRuns(x, y reading) float64 {
 // unmatched is what each list has that the other has not, counting repeats. A
 // number is matched on its own page first, so that what is left is placed right.
 func unmatched(a, b []number) (restA, restB []number) {
-	restB = slices.Clone(b)
-	take := func(from []number, samePage bool) (left []number) {
+	type place struct {
+		key  string
+		page int
+	}
+	taken := make([]bool, len(b))
+	take := func(from []number, placeOf func(number) place) (left []number) {
+		free := map[place][]int{}
+		for i, n := range b {
+			if !taken[i] {
+				free[placeOf(n)] = append(free[placeOf(n)], i)
+			}
+		}
 		for _, n := range from {
-			i := slices.IndexFunc(restB, func(m number) bool { return m.key == n.key && (!samePage || m.page == n.page) })
-			if i < 0 {
+			at := free[placeOf(n)]
+			if len(at) == 0 {
 				left = append(left, n)
 				continue
 			}
-			restB = slices.Delete(restB, i, i+1)
+			taken[at[0]] = true
+			free[placeOf(n)] = at[1:]
 		}
 		return left
 	}
-	return take(take(a, true), false), restB
+	restA = take(a, func(n number) place { return place{n.key, n.page} })
+	restA = take(restA, func(n number) place { return place{key: n.key} })
+	for i, n := range b {
+		if !taken[i] {
+			restB = append(restB, n)
+		}
+	}
+	return restA, restB
 }
 
 // misreadOf is the place in others of a number n may be a misreading of, or -1.
@@ -187,7 +207,11 @@ func unmatched(a, b []number) (restA, restB []number) {
 func misreadOf(n number, others []number) int {
 	best := -1
 	for i, m := range others {
-		if n.month || m.month || n.date || m.date || !oneDigitApart(n.key, m.key) {
+		if n.month || m.month {
+			continue
+		}
+		at := onlyDigitApart(n.key, m.key)
+		if at < 0 || n.kinds[at] == date || m.kinds[at] == date || n.kinds[at] == year && m.kinds[at] == year {
 			continue
 		}
 		if m.page == n.page {
@@ -200,17 +224,22 @@ func misreadOf(n number, others []number) int {
 	return best
 }
 
-func oneDigitApart(a, b string) bool {
+// onlyDigitApart is where two numbers differ if that is in one digit, or -1.
+func onlyDigitApart(a, b string) int {
 	if len(a) != len(b) {
-		return false
+		return -1
 	}
-	apart := 0
+	at := -1
 	for i := range len(a) {
-		if a[i] != b[i] {
-			apart++
+		if a[i] == b[i] {
+			continue
 		}
+		if at >= 0 {
+			return -1
+		}
+		at = i
 	}
-	return apart == 1
+	return at
 }
 
 func read(pages []string) reading {
@@ -233,10 +262,7 @@ func read(pages []string) reading {
 	return r
 }
 
-var (
-	figure     = regexp.MustCompile(`[0-9]+(?:[.,'’/-][0-9]+)*`)
-	separators = strings.NewReplacer(".", "", ",", "", "'", "", "’", "", "/", "", "-", "", " ", "", "\u00a0", "", "\u202f", "")
-)
+var figure = regexp.MustCompile(`[0-9]+(?:[.,'’/-][0-9]+)*`)
 
 // figuresIn are the numbers written in digits, those grouped by spaces in
 // thousands taken whole.
@@ -249,11 +275,17 @@ func figuresIn(text string, page int) (out []number) {
 		}
 		spans = append(spans, [2]int{at[0], at[1]})
 	}
-	dates := datesIn(text)
+	kinds := kindsIn(text)
 	for _, s := range spans {
-		written := text[s[0]:s[1]]
-		date := slices.ContainsFunc(dates, func(d [2]int) bool { return d[0] <= s[0] && s[1] <= d[1] })
-		out = append(out, number{key: separators.Replace(written), written: written, page: page, date: date})
+		n := number{written: text[s[0]:s[1]], page: page}
+		var key []byte
+		for i := s[0]; i < s[1]; i++ {
+			if text[i] >= '0' && text[i] <= '9' {
+				key, n.kinds = append(key, text[i]), append(n.kinds, kinds[i])
+			}
+		}
+		n.key = string(key)
+		out = append(out, n)
 	}
 	return out
 }

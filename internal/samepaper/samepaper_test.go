@@ -285,6 +285,18 @@ func TestADateOneDigitApartIsAnotherPaper(t *testing.T) {
 		{"12 de março de 2024", "12 de março de 2025"},
 		{"1er mars", "7er mars"},
 		{"12. März 2024", "13. März 2024"},
+		{"01/03 2024", "01/04 2024"},
+		{"01/03/2024,14:32", "01/04/2024,14:32"},
+		{"01/03/2024-1", "01/04/2024-1"},
+		{"2024-03-01-14.32", "2024-04-01-14.32"},
+		{"01/03/2024-07/03/2024", "01/03/2024-08/03/2024"},
+		{"12-13 March", "12-14 March"},
+		{"12-19 March", "13-19 March"},
+		{"March 12-14", "March 12-15"},
+		{"March 1 850", "March 2 850"},
+		{"Statement for 2023", "Statement for 2024"},
+		{"Invoice 2023-0042", "Invoice 2024-0042"},
+		{"March '24", "March '25"},
 	} {
 		if same(receipt+dates[0], receipt+dates[1]) {
 			t.Errorf("%s and %s taken for one receipt", dates[0], dates[1])
@@ -302,11 +314,37 @@ func TestAnAmountOneDigitApartMayStillBeAMisreading(t *testing.T) {
 		{"1 204 365", "1 204 366"},
 		{"ref 03/4417", "ref 03/4477"},
 		{"March 4417", "March 4477"},
+		{"March 20245", "March 20246"},
+		{"March 1,250.00", "March 2,250.00"},
+		{"850.12 March", "850.17 March"},
+		{"1950.00", "1960.00"},
+		{"ref 1950", "ref 7950"},
+		{"01/03/2024 12.20", "01/03/2024 12.28"},
+		{"01/03/2024 -12.40", "01/03/2024 -11.40"},
+		{"01/03/24 12.40", "01/03/24 12.48"},
+		{"2 4 12.40", "2 4 11.40"},
+		{"01/03/2024-4417", "01/03/2024-4477"},
 	} {
 		a := edit(t, receipt, "850.00", amounts[0]) + "01/03/2024"
 		b := edit(t, receipt, "850.00", amounts[1]) + "01/03/2024"
 		if ok, digits := Same([]string{a}, []string{b}); !ok || len(digits) != 1 {
 			t.Errorf("%s and %s: same %v, digits %v", amounts[0], amounts[1], ok, digits)
 		}
+	}
+}
+
+func TestTheNumbersOfAVeryLongStatementAreMatchedQuickly(t *testing.T) {
+	a := make([]number, 60_000)
+	for i := range a {
+		a[i] = number{key: fmt.Sprint(100_000 + i), page: 1 + i/50}
+	}
+	b := slices.Clone(a)
+	slices.Reverse(b)
+	start := time.Now()
+	if restA, restB := unmatched(a, b); len(restA) > 0 || len(restB) > 0 {
+		t.Fatalf("%d and %d numbers left over", len(restA), len(restB))
+	}
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("matching took %v", d)
 	}
 }

@@ -11,48 +11,113 @@ import (
 // A digit that differs inside a date makes another paper, such as next month's
 // receipt, so dates are found to keep their digits from passing as misreadings.
 
-const space = `[ \x{a0}\x{202f}]`
+type kind byte
+
+const (
+	_ kind = iota // part of no date
+	// A year on its own may be any number of four digits, so it takes two of
+	// them, one in each reading, to make another paper. One date is enough.
+	year
+	date
+)
+
+const (
+	space  = `[ \x{a0}\x{202f}]`
+	spaces = " \u00a0\u202f"
+)
 
 var (
 	digitRun = regexp.MustCompile(`[0-9]+`)
 	dateGap  = regexp.MustCompile(`^(?:` + space + `?[/.-]` + space + `?|` + space + `)$`)
 
 	monthName = `(?:` + strings.Join(slices.Concat(slices.Collect(maps.Keys(months)), slices.Collect(maps.Keys(shortMonths))), "|") + `)\b`
-	ordinal   = `(?:st|nd|rd|th|er|º)?`
+	day       = `([0-9]{1,2})(?:st|nd|rd|th|er|º)?`
+	until     = `\.?` + space + `?[/–-]` + space + `?`
 	between   = `[ \x{a0}\x{202f},.-]*(?:(?:de|del|di|of)` + space + `+)?`
-	// The day or year before a month's name, and those after it.
-	beforeMonth = regexp.MustCompile(`\b([0-9]{1,4})` + ordinal + between + monthName)
-	afterMonth  = regexp.MustCompile(`\b` + monthName + between + `([0-9]{1,4})` + ordinal + `(?:[ ,]+(?:de +)?([0-9]{4}))?`)
+
+	besideMonth = []*regexp.Regexp{
+		regexp.MustCompile(`\b(?:` + day + until + `)?` + day + between + monthName),
+		regexp.MustCompile(`\b` + monthName + between + day + `\b(?:` + until + day + `\b)?`),
+	}
+	shortYear = regexp.MustCompile(`(?:^|[^0-9])['’‘]([0-9]{2})\b`)
+
+	// What makes the digits before it the whole part of an amount, and those
+	// after it the cents. A colon would make it a time.
+	restOfAmount = regexp.MustCompile(`^[.,][0-9]{2,3}(?:[^0-9:]|$)`)
+	centsAfter   = regexp.MustCompile(`[0-9][.,]$`)
 )
 
-// datesIn are the stretches of a folded text that hold a date's digits.
-func datesIn(text string) (out [][2]int) {
-	runs := digitRun.FindAllStringIndex(text, -1)
-	part := func(i int) string { return text[runs[i][0]:runs[i][1]] }
-	gap := func(i int) string { return text[runs[i][1]:runs[i+1][0]] }
-	for i := 0; i+1 < len(runs); i++ {
-		if !dateGap.MatchString(gap(i)) {
-			continue
-		}
-		// A month and a year, only with a mark between them.
-		a, b := part(i), part(i+1)
-		if strings.ContainsAny(gap(i), "/.-") && (isMonth(a) && isLongYear(b) || isLongYear(a) && isMonth(b)) {
-			out = append(out, [2]int{runs[i][0], runs[i+1][1]})
-		}
-		if i+2 < len(runs) && dateGap.MatchString(gap(i+1)) && isDate(a, b, part(i+2)) {
-			out = append(out, [2]int{runs[i][0], runs[i+2][1]})
+// kindsIn gives the kind of each byte of a folded text.
+func kindsIn(text string) []kind {
+	kinds := make([]kind, len(text))
+	mark := func(from, to int, k kind) {
+		for i := from; i < to; i++ {
+			kinds[i] = k
 		}
 	}
-	for _, re := range []*regexp.Regexp{beforeMonth, afterMonth} {
+	runs := digitRun.FindAllStringIndex(text, -1)
+	for _, r := range runs {
+		if isLongYear(text[r[0]:r[1]]) && !wholePart(text, r[1]) {
+			mark(r[0], r[1], year)
+		}
+	}
+	for i := range runs {
+		if n := datedRuns(text, runs[i:]); n > 0 {
+			mark(runs[i][0], runs[i+n-1][1], date)
+		}
+	}
+	for _, re := range besideMonth {
 		for _, m := range re.FindAllStringSubmatchIndex(text, -1) {
 			for g := 2; g < len(m); g += 2 {
-				if m[g] >= 0 && (isDay(text[m[g]:m[g+1]]) || isLongYear(text[m[g]:m[g+1]])) {
-					out = append(out, [2]int{m[g], m[g+1]})
+				from, to := m[g], m[g+1]
+				if from >= 0 && isDay(text[from:to]) && !cents(text, from, to) && !wholePart(text, to) {
+					mark(from, to, date)
 				}
 			}
 		}
 	}
-	return out
+	for _, m := range shortYear.FindAllStringSubmatchIndex(text, -1) {
+		mark(m[2], m[3], date)
+	}
+	return kinds
+}
+
+// datedRuns is how many of the first runs of digits make a date: three, two for
+// a month and a year, or none.
+func datedRuns(text string, runs [][]int) int {
+	part := func(i int) string { return text[runs[i][0]:runs[i][1]] }
+	// The mark between a run and the next, and whether a space sets them apart.
+	gap := func(i int) (mark string, spaced, ok bool) {
+		if i+1 >= len(runs) {
+			return "", false, false
+		}
+		between := text[runs[i][1]:runs[i+1][0]]
+		mark = strings.Trim(between, spaces)
+		return mark, mark != between, dateGap.MatchString(between)
+	}
+	mark, spaced, ok := gap(0)
+	if !ok || spaced && cents(text, runs[0][0], runs[0][1]) {
+		return 0
+	}
+	a, b := part(0), part(1)
+	// An amount may stand a space away from a date or from other numbers.
+	if next, apart, ok := gap(1); ok && (!apart || !wholePart(text, runs[2][1])) {
+		if c := part(2); isDate(a, b, c) && (mark == next || isLongYear(c)) {
+			return 3
+		}
+	}
+	if mark != "" && (isMonth(a) && isLongYear(b) || isLongYear(a) && isMonth(b)) && (!spaced || !wholePart(text, runs[1][1])) {
+		return 2
+	}
+	return 0
+}
+
+// wholePart says whether the digits that end at to are an amount's, before its
+// cents or thousands.
+func wholePart(text string, to int) bool { return restOfAmount.MatchString(text[to:]) }
+
+func cents(text string, from, to int) bool {
+	return to-from == 2 && centsAfter.MatchString(text[max(0, from-2):from])
 }
 
 // isDate says whether three runs of digits are a day, a month and a year, the

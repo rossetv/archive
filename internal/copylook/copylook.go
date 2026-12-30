@@ -27,7 +27,8 @@ type Scan struct {
 }
 
 // Ask makes the one call to the AI: it runs call with a client and the model
-// that reads scans, unless it cannot. bytes is the length of the text sent.
+// that reads scans, unless it cannot; it may first wait for its turn, as long as
+// ctx allows. bytes is the length of the text sent.
 type Ask func(ctx context.Context, bytes int, call func(*ai.Client, string) (ai.Usage, error)) error
 
 // Looker holds what draws the scans.
@@ -86,9 +87,10 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	pictures := append(shownA.jpegs(), shownB.jpegs()...)
 
 	var raw json.RawMessage
-	call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), timeLimit)
-	defer cancel()
-	err = ask(call, len(system)+len(question)+len(schema), func(c *ai.Client, model string) (ai.Usage, error) {
+	err = ask(ctx, len(system)+len(question)+len(schema), func(c *ai.Client, model string) (ai.Usage, error) {
+		// The limit is the call's own: the wait for a turn does not count.
+		call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), timeLimit)
+		defer cancel()
 		answer, u, err := c.Look(call, model, system, question, pictures, schema)
 		raw, used = answer, u
 		return u, err

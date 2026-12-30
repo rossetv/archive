@@ -21,10 +21,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/imaging"
+	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/samepaper"
 )
@@ -330,6 +332,56 @@ func TestWithoutTheAIOnlyWhatIsMeasuredIsTold(t *testing.T) {
 	}
 	if _, _, _, err := l.Look(ctx, photo(t, paperSheet()), photo(t, paperSheet()), nil, stop); !errors.Is(err, context.Canceled) {
 		t.Errorf("stopped: %v", err)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestTheTimeLimitIsOnTheCallAndNotOnTheWaitForIt(t *testing.T) {
+	t.Parallel()
+	page := photo(t, paperSheet())
+	for name, c := range map[string]struct {
+		refusals int // with a pause of 70 seconds, longer than the limit
+		answers  bool
+		suggest  string
+	}{
+		"a pause longer than the limit": {1, true, "old"},
+		"a call that is never answered": {0, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				refusals := c.refusals
+				client := ai.New(ai.Anthropic, "test-key-not-real", ai.WithHTTPClient(&http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+					status, body := 200, strings.Replace(said(bare, bare, "", ""), `\"better\":\"first\"`, `\"better\":\"second\"`, 1)
+					switch {
+					case refusals > 0:
+						refusals--
+						status, body = 429, "{}"
+					case !c.answers:
+						<-r.Context().Done()
+						return nil, r.Context().Err()
+					}
+					return &http.Response{StatusCode: status, Header: http.Header{"Retry-After": {"70"}}, Body: io.NopCloser(strings.NewReader(body))}, nil
+				})}))
+				limiter := jobs.NewLimiter(1)
+				ask := func(ctx context.Context, _ int, call func(*ai.Client, string) (ai.Usage, error)) error {
+					return limiter.Do(ctx, "anthropic", func() error {
+						_, err := call(client, "a-model")
+						var refused *ai.Error
+						if errors.As(err, &refused) && refused.Pause {
+							return jobs.RateLimited(err, refused.RetryAfter)
+						}
+						return err
+					})
+				}
+				got, _, _, err := Looker{Heavy: imaging.NewHeavy()}.Look(context.Background(), page, page, nil, ask)
+				if err != nil || got.Suggest != c.suggest {
+					t.Errorf("look = %+v, %v; want suggestion %q", got, err, c.suggest)
+				}
+			})
+		})
 	}
 }
 

@@ -181,6 +181,8 @@ test('a key that could not be tried can be saved anyway, and is never shown agai
   const calls = sent(page);
   await page.goto('/#/settings/ai');
   await expect(chosen(page, FILES)).toHaveText('OpenAI · gpt-5-mini');
+  // The list is in. The model chosen is named without it.
+  await expect(menu(page, FILES).getByRole('option', { name: 'OpenAI · gpt-4.1' })).toBeAttached();
   await standin.control('/ai', { mode: 'error500' });
   await key(page, 'openai').getByRole('button', { name: 'Replace the OpenAI key' }).click();
   await key(page, 'openai').getByLabel('OpenAI key', { exact: true }).fill('sk-made-up-other');

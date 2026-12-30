@@ -109,6 +109,38 @@ func TestANumberDifferingByMoreThanADigitIsNotTheSame(t *testing.T) {
 	}
 }
 
+func TestScansThatEachLostAnotherNumberAreTheSame(t *testing.T) {
+	full := letter + "\n" + bill + "\n" + contract
+	first, third := edit(t, full, "9 Orchard", "Orchard"), edit(t, full, "48213907", "")
+	for _, pair := range [][2]string{{first, full}, {full, third}, {first, third}, {third, first}} {
+		if ok, digits := Same([]string{pair[0]}, []string{pair[1]}); !ok || digits != nil {
+			t.Errorf("same %v, digits %v", ok, digits)
+		}
+	}
+	misread := edit(t, third, "40517", "40577")
+	if ok, digits := Same([]string{first}, []string{misread}); !ok || len(digits) != 1 {
+		t.Errorf("with a misread digit besides: same %v, digits %v", ok, digits)
+	}
+}
+
+func TestANumberLeftOverOnEachSideMayMakeAnotherPaper(t *testing.T) {
+	full := letter + "\n" + bill + "\n" + contract
+	short := letter + "\n" + contract
+	for name, pair := range map[string][2]string{
+		"few numbers":          {edit(t, short, "9 Orchard", "Orchard"), edit(t, short, "48213907", "")},
+		"numbers of like size": {full, edit(t, full, "40517", "4099")},
+		"a day":                {edit(t, full, "12 March", "March"), edit(t, full, "48213907", "")},
+		"a year":               {edit(t, full, "March 2024", "March"), edit(t, full, "9 Orchard", "Orchard")},
+		"a month":              {edit(t, full, "March", "Harch"), edit(t, full, "9 Orchard", "Orchard")},
+		"two against one":      {edit(t, full, "9 Orchard", "Orchard", "27 Meadow", "Meadow"), edit(t, full, "48213907", "")},
+		"two against two":      {edit(t, full, "9 Orchard", "Orchard", "27 Meadow", "Meadow"), edit(t, full, "48213907", "", "204417", "")},
+	} {
+		if same(pair[0], pair[1]) || same(pair[1], pair[0]) {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestTwoMonthsOfOneBillAreNotTheSame(t *testing.T) {
 	april := edit(t, bill, "March", "April", "204417", "209852", "31.15", "44.90", "65.63", "79.38")
 	if same(bill, april) {

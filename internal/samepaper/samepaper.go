@@ -26,6 +26,8 @@ const (
 	sameRuns = 0.80
 	// With no number to tell two forms apart, the wording must say more.
 	sameRunsNoNumbers = 0.92
+	// Among fewer numbers, one of its own on each side says too much.
+	manyNumbers = 20
 )
 
 // Digit is one number the two readings give differently by a single digit: a
@@ -118,8 +120,11 @@ func Same(a, b []string) (same bool, digits []Digit) {
 		return false, nil
 	}
 	restA, restB := unmatched(x.numbers, y.numbers)
-	// Each number the shorter rest holds would have to be a misread.
-	if min(len(restA), len(restB)) > max(1, min(len(x.numbers), len(y.numbers))*2/100) {
+	fewest := min(len(x.numbers), len(y.numbers))
+	misreads := max(1, fewest*2/100)
+	// All that the shorter rest holds would have to be misreads, but for one
+	// number that each scan may have lost where the other did not.
+	if min(len(restA), len(restB)) > misreads+1 {
 		return false, nil
 	}
 	var onlyA []number
@@ -132,8 +137,17 @@ func Same(a, b []string) (same bool, digits []Digit) {
 		digits = append(digits, Digit{A: n.written, B: restB[i].written, PageA: n.page, PageB: restB[i].page})
 		restB = slices.Delete(restB, i, i+1)
 	}
+	if len(digits) > misreads {
+		return false, nil
+	}
+	if len(onlyA) > 0 && len(restB) > 0 {
+		lostApart := len(onlyA) == 1 && len(restB) == 1 && fewest >= manyNumbers && unrelated(onlyA[0], restB[0])
+		if !lostApart {
+			return false, nil
+		}
+	}
 	// One side may have a few numbers more, as when a scan cut off the last line.
-	if len(onlyA) > 0 && len(restB) > 0 || len(onlyA)*10 > len(x.numbers) || len(restB)*10 > len(y.numbers) {
+	if len(onlyA)*10 > len(x.numbers) || len(restB)*10 > len(y.numbers) {
 		return false, nil
 	}
 	return true, digits
@@ -167,11 +181,12 @@ func shareOfRuns(x, y reading) float64 {
 }
 
 // unmatched is what each list has that the other has not, counting repeats. A
-// number is matched on its own page first, so that what is left is placed right.
+// number is matched first with one that is as much of a date, and on its own page,
+// so that what is left is the number that is really missing.
 func unmatched(a, b []number) (restA, restB []number) {
 	type place struct {
-		key  string
-		page int
+		key, kinds string
+		page       int
 	}
 	taken := make([]bool, len(b))
 	take := func(from []number, placeOf func(number) place) (left []number) {
@@ -192,7 +207,8 @@ func unmatched(a, b []number) (restA, restB []number) {
 		}
 		return left
 	}
-	restA = take(a, func(n number) place { return place{n.key, n.page} })
+	restA = take(a, func(n number) place { return place{n.key, string(n.kinds), n.page} })
+	restA = take(restA, func(n number) place { return place{key: n.key, kinds: string(n.kinds)} })
 	restA = take(restA, func(n number) place { return place{key: n.key} })
 	for i, n := range b {
 		if !taken[i] {
@@ -222,6 +238,16 @@ func misreadOf(n number, others []number) int {
 		}
 	}
 	return best
+}
+
+// unrelated says that neither number stands in the other's place, as another
+// amount or reference would, and that neither tells one date from another.
+func unrelated(a, b number) bool {
+	dated := func(n number) bool {
+		return n.month || slices.Contains(n.kinds, date) || slices.Contains(n.kinds, year)
+	}
+	apart := len(a.key) - len(b.key)
+	return !dated(a) && !dated(b) && (apart >= 2 || apart <= -2)
 }
 
 // onlyDigitApart is where two numbers differ if that is in one digit, or -1.

@@ -29,6 +29,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/stamps"
 )
 
 var (
@@ -85,10 +86,11 @@ type Input struct {
 type Result struct {
 	DocumentID int64
 	// Duplicate is true when an existing document was returned and nothing new
-	// was created: an exact copy the uploader may view or owns, or a repeated ingest key.
+	// was created: a copy the uploader may view or owns, the same bytes or a PDF
+	// that differs only in its date and ID stamps, or a repeated ingest key.
 	Duplicate bool
 	// Repeat is true when an earlier call with the same ingest key made the
-	// document, as opposed to an exact copy being found.
+	// document, as opposed to a copy being found.
 	Repeat bool
 }
 
@@ -103,7 +105,7 @@ type Service struct {
 }
 
 // Ingest stores the file and creates its document, or returns the existing
-// document for a repeated ingest key or an exact copy the principal may view or owns.
+// document for a repeated ingest key or a copy the principal may view or owns.
 // Once the file is stored a cancelled ctx no longer stops it, and every error
 // is also ErrNotRecorded, except one from running out of time on a busy
 // database: sending the file again gets that one filed.
@@ -183,6 +185,11 @@ func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime,
 		return Result{}, err
 	}
 	name := cleanName(in.Filename)
+	// Read before the writer is taken, so that a large file holds nobody up.
+	var stamp string
+	if mime == "application/pdf" {
+		stamp = s.stamp(sha)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	limit := time.AfterFunc(writerWait, cancel)
@@ -199,7 +206,7 @@ func (s *Service) record(ctx context.Context, p authz.Principal, in Input, mime,
 			}
 		}
 		var err error
-		res, err = s.create(ctx, tx, p, in, name, mime, sha, size)
+		res, err = s.create(ctx, tx, p, in, name, mime, sha, stamp, size)
 		return err
 	})
 	// Only the limit cancels ctx, and database/sql does not always say that it did.
@@ -236,7 +243,7 @@ func (s *Service) collectionExists(ctx context.Context, q interface {
 	return err
 }
 
-func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in Input, name, mime, sha string, size int64) (Result, error) {
+func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in Input, name, mime, sha, stamp string, size int64) (Result, error) {
 	if in.CollectionID != 0 && p.AllCollections {
 		if err := s.collectionExists(ctx, tx, in.CollectionID); err != nil {
 			return Result{}, err
@@ -258,14 +265,21 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	if !p.Has(authz.View) {
 		vis, args = vis+" AND d.owner_id = ?", append(args, p.UserID)
 	}
-	var dup int64
-	err := tx.QueryRowContext(ctx, `SELECT d.id FROM documents d WHERE d.sha256 = ? AND `+vis+` ORDER BY d.id LIMIT 1`,
-		append([]any{sha}, args...)...).Scan(&dup)
-	if err == nil {
-		return Result{DocumentID: dup, Duplicate: true}, nil
+	// The same bytes are looked for first, then the same PDF downloaded again.
+	same := []struct{ column, value string }{{"d.sha256", sha}}
+	if stamp != "" && stamp != stamps.None {
+		same = append(same, struct{ column, value string }{"d.stamp_sha", stamp})
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return Result{}, err
+	for _, m := range same {
+		var dup int64
+		err := tx.QueryRowContext(ctx, `SELECT d.id FROM documents d WHERE `+m.column+` = ? AND `+vis+` ORDER BY d.id LIMIT 1`,
+			append([]any{m.value}, args...)...).Scan(&dup)
+		if err == nil {
+			return Result{DocumentID: dup, Duplicate: true}, nil
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return Result{}, err
+		}
 	}
 
 	coll, setByPerson, awaiting := in.CollectionID, classify.FieldCollection, false
@@ -280,10 +294,10 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 	now := s.Now().Unix()
 	r, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, size,
-			source, source_detail, received_at_address, verified_from, ingest_key, set_by_person, awaiting_rules, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?)`,
+			source, source_detail, received_at_address, verified_from, ingest_key, set_by_person, awaiting_rules, created_at, updated_at, stamp_sha)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''))`,
 		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, in.VerifiedFrom, key,
-		int64(setByPerson), awaiting, now, now)
+		int64(setByPerson), awaiting, now, now, stamp)
 	if err != nil {
 		return Result{}, err
 	}

@@ -253,6 +253,20 @@ test.describe('another answer than the one pressed', () => {
     await button(bar(page), 'Keep the old scan').click();
     await expect(toast(page)).toContainText('New scan kept. The old one is in the Trash');
   });
+
+  test('where somebody else kept the old scan first, the new one is said to be in the Trash', async ({ page, standin, expectError }) => {
+    await page.goto('/#/activity');
+    const id = await open(page, 'window');
+    const path = await answerPath(page, id);
+    expectError(409, path);
+    // A paper in the Trash has no review to read.
+    expectError(404, `/api/documents/${id}/review`);
+    await elsewhere(standin, 'sam', path, 'old');
+    await button(bar(page), 'Keep the new scan').click();
+    await expect(bar(page).getByRole('heading')).toHaveText('Sam Okafor settled this one');
+    await expect(bar(page)).toContainText(/In the Trash, .*Your answer was not needed\./);
+    await expect(bar(page)).not.toContainText('Filed in');
+  });
 });
 
 test('a button of the pair that goes off under the keyboard leaves Enter answering nothing', async ({ page, isMobile }) => {

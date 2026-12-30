@@ -691,7 +691,7 @@ async function whoSettled(step) {
   if (!last || last.who === V.ctx.me().user.name && !last.by_claude) return;
   const field = step.data.doubts[step.at]?.field;
   const value = field && field !== 'none' && field !== 'read' && field !== 'collection' ? current(doc, field) : null;
-  const how = value ? said(doc.title || doc.file, { [field]: value }) : doc.collection?.name ? `Filed in ${doc.collection.name}` : '';
+  const how = doc.in_trash ? 'In the Trash' : value ? said(doc.title || doc.file, { [field]: value }) : doc.collection?.name ? `Filed in ${doc.collection.name}` : '';
   step.by = { who: last.by_claude ? 'Claude' : last.who, how: how && `${how}, ${when(last.at).replace(/^Today/, 'today')}` };
   if (V && S?.step === step && step.done === 'gone' && !S.ended) question();
 }

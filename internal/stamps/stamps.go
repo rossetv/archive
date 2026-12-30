@@ -133,16 +133,16 @@ func (f *file) sum() ([]byte, error) {
 			return nil, err
 		}
 		at = s.off + s.len
-		part(h, s.kind, len(s.same))
+		part(h, s.kind, int64(len(s.same)))
 		_, _ = h.Write(s.same)
-		part(h, s.kind, len(s.to))
+		part(h, s.kind, int64(len(s.to)))
 		for _, off := range s.to {
 			index, from, err := f.place(off)
 			if err != nil {
 				return nil, err
 			}
-			part(h, pointer, index)
-			part(h, pointer, int(from))
+			part(h, pointer, int64(index))
+			part(h, pointer, from)
 		}
 	}
 	if err := f.asIs(h, at, f.size-at); err != nil {
@@ -152,14 +152,14 @@ func (f *file) sum() ([]byte, error) {
 }
 
 func (f *file) asIs(h hash.Hash, off, n int64) error {
-	part(h, asIs, int(n))
+	part(h, asIs, n)
 	if _, err := io.CopyN(h, f.from(off, n), n); err != nil {
 		return errDoubt
 	}
 	return nil
 }
 
-func part(h hash.Hash, kind byte, n int) {
+func part(h hash.Hash, kind byte, n int64) {
 	_, _ = h.Write(binary.BigEndian.AppendUint64([]byte{kind}, uint64(n))) //nolint:gosec // never negative
 }
 

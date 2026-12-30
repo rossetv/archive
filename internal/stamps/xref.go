@@ -312,12 +312,12 @@ func (f *file) streamSection(x *xref, off int64, add func(int64, entry) error) (
 	if !ok || len(index)%2 != 0 {
 		return nil, 0, errDoubt
 	}
-	rows := 0
+	rows := int64(0)
 	for i := 1; i < len(index); i += 2 {
-		if index[i] > int64(maxEntries-x.total-rows) {
+		if index[i] > int64(maxEntries-x.total)-rows {
 			return nil, 0, errDoubt
 		}
-		rows += int(index[i])
+		rows += index[i]
 	}
 	n, ok := d["Length"].number()
 	if !ok || n > maxTable {
@@ -331,14 +331,14 @@ func (f *file) streamSection(x *xref, off int64, add func(int64, entry) error) (
 	if err != nil {
 		return nil, 0, err
 	}
-	data, rest, err := decode(d, data, int(w[0]+w[1]+w[2]), rows)
+	data, rest, err := decode(d, data, int(w[0]+w[1]+w[2]), int(rows))
 	if err != nil {
 		return nil, 0, err
 	}
-	at := 0
+	at := int64(0)
 	field := func(n int64) (int64, []byte) {
 		b := data[at:][:n]
-		at += int(n)
+		at += n
 		var v uint64
 		for _, c := range b {
 			v = v<<8 | uint64(c)

@@ -259,3 +259,54 @@ func TestNearIsCheapEnoughForEveryPaper(t *testing.T) {
 		t.Fatalf("5,000 comparisons took %v", d)
 	}
 }
+
+const receipt = `Rent receipt
+Received from Jordan Avery the sum of 850.00 for the rent of the flat at 9 Orchard Court,
+Eastford, let by Harbour Homes Limited. The money was paid by bank transfer and reached us
+in full. This receipt is proof of payment and should be kept with your tenancy papers, since
+we do not issue a second copy. If anything here is wrong, please write to our office at
+Quay Street within 14 days so that we can put it right.
+Date: `
+
+func TestADateOneDigitApartIsAnotherPaper(t *testing.T) {
+	for _, dates := range [][2]string{
+		{"01/03/2024", "01/04/2024"},
+		{"1.3.24", "1.4.24"},
+		{"2024-03-01", "2024-04-01"},
+		{"01 03 2024", "01 04 2024"},
+		{"01 / 03 / 2024", "01 / 04 / 2024"},
+		{"03/2024", "04/2024"},
+		{"2024-03", "2024-04"},
+		{"12 March 2024", "17 March 2024"},
+		{"12th March", "13th March"},
+		{"March 12, 2024", "March 13, 2024"},
+		{"March 12, 2024", "March 12, 2025"},
+		{"March 2024", "March 2025"},
+		{"12 de março de 2024", "12 de março de 2025"},
+		{"1er mars", "7er mars"},
+		{"12. März 2024", "13. März 2024"},
+	} {
+		if same(receipt+dates[0], receipt+dates[1]) {
+			t.Errorf("%s and %s taken for one receipt", dates[0], dates[1])
+		}
+		if !same(receipt+dates[0], receipt+dates[0]) {
+			t.Errorf("%s: a receipt is not the same as itself", dates[0])
+		}
+	}
+}
+
+func TestAnAmountOneDigitApartMayStillBeAMisreading(t *testing.T) {
+	for _, amounts := range [][2]string{
+		{"850.00", "858.00"},
+		{"March 12.40", "March 12.48"},
+		{"1 204 365", "1 204 366"},
+		{"ref 03/4417", "ref 03/4477"},
+		{"March 4417", "March 4477"},
+	} {
+		a := edit(t, receipt, "850.00", amounts[0]) + "01/03/2024"
+		b := edit(t, receipt, "850.00", amounts[1]) + "01/03/2024"
+		if ok, digits := Same([]string{a}, []string{b}); !ok || len(digits) != 1 {
+			t.Errorf("%s and %s: same %v, digits %v", amounts[0], amounts[1], ok, digits)
+		}
+	}
+}

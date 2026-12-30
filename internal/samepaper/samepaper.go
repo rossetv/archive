@@ -45,7 +45,7 @@ type reading struct {
 type number struct {
 	key, written string // key is what is compared
 	page         int
-	month        bool
+	month, date  bool
 }
 
 // PrintOf is what Near compares, to be stored. ok is false for a text too short
@@ -183,11 +183,11 @@ func unmatched(a, b []number) (restA, restB []number) {
 }
 
 // misreadOf is the place in others of a number n may be a misreading of, or -1.
-// A month's name is a word: another month is never one digit read wrong.
+// Another month or date is another paper, never one digit read wrong.
 func misreadOf(n number, others []number) int {
 	best := -1
 	for i, m := range others {
-		if n.month || m.month || !oneDigitApart(n.key, m.key) {
+		if n.month || m.month || n.date || m.date || !oneDigitApart(n.key, m.key) {
 			continue
 		}
 		if m.page == n.page {
@@ -249,9 +249,11 @@ func figuresIn(text string, page int) (out []number) {
 		}
 		spans = append(spans, [2]int{at[0], at[1]})
 	}
+	dates := datesIn(text)
 	for _, s := range spans {
 		written := text[s[0]:s[1]]
-		out = append(out, number{key: separators.Replace(written), written: written, page: page})
+		date := slices.ContainsFunc(dates, func(d [2]int) bool { return d[0] <= s[0] && s[1] <= d[1] })
+		out = append(out, number{key: separators.Replace(written), written: written, page: page, date: date})
 	}
 	return out
 }

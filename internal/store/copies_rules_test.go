@@ -259,25 +259,36 @@ func unfiled(t *testing.T, s *Store) {
 	exec(t, s, "UPDATE copy_pairs SET asks_id = 1")
 }
 
-func TestAFiledScanMovesOnlyWhereAPersonPutTheUnfiledOne(t *testing.T) {
+func TestAnUnfiledScansFolderIsTakenOnlyWhereAPersonChoseItAndTheOtherIsNotFiled(t *testing.T) {
 	t.Parallel()
+	const failed = "needs_look', step = 'retry', reason = 'No text to classify"
 	for name, c := range map[string]struct {
 		old  string
+		neu  string
 		want string
 	}{
-		"parked":                {"collection_id = 2", "1|0|0"},
-		"waiting for the rules": {"collection_id = 2, awaiting_rules = 1", "1|0|0"},
-		"put there by a person": {"collection_id = 2, set_by_person = 128", "2|0|1"},
+		"parked":                               {"collection_id = 2", "ready", "1|0|0"},
+		"waiting for the rules":                {"collection_id = 2, awaiting_rules = 1", "ready", "1|0|0"},
+		"put there by a person":                {"collection_id = 2, set_by_person = 128", "ready", "1|0|0"},
+		"parked, neither filed":                {"collection_id = 2", failed, "1|0|0"},
+		"put there by a person, neither filed": {"collection_id = 2, set_by_person = 128", failed, "2|0|1"},
 	} {
 		s := copyStore(t)
+		_, lee := oneFolder(t, s)
 		unfiled(t, s)
+		exec(t, s, "UPDATE documents SET status = '"+c.neu+"' WHERE id = 30")
+		do(t, s, newScan, api.PatchRequest{Note: str("private")})
 		exec(t, s, "UPDATE documents SET "+c.old+" WHERE id = 1")
+		before := flags(t, s, newScan)
 		answerCopy(t, s, 7, "new")
-		if got := folder(t, s, newScan) + " " + flags(t, s, newScan); got != c.want+" 0|ready||0" {
+		if got := folder(t, s, newScan); got != c.want {
 			t.Errorf("%s: %s, want %s", name, got, c.want)
 		}
+		if moved := c.want == "2|0|1"; hidden(t, s, lee, newScan) == moved {
+			t.Errorf("%s: read in the old one's folder: %v", name, !moved)
+		}
 		undoKept(t, s, "new")
-		if got := folder(t, s, newScan) + " " + flags(t, s, newScan); got != "1|0|0 0|ready||0" {
+		if got := folder(t, s, newScan) + " " + flags(t, s, newScan); got != "1|0|0 "+before {
 			t.Errorf("%s: after undo %s", name, got)
 		}
 	}

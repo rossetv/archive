@@ -433,7 +433,7 @@ func filled(v sql.NullString) bool {
 // joined and both notes are kept.
 //
 // The new one goes to the old one's collection only if the old one was filed, or
-// a person chose it. Else it stays where it is, and takes what a person set on the
+// a person chose it and the new one is not filed itself. Else it stays where it is, and takes what a person set on the
 // old one only if nobody would read that who could not. left says that a note or
 // tag of theirs then stayed behind.
 func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed, left bool, err error) {
@@ -441,15 +441,21 @@ func (e *editor) takeOver(old, neu int64, rec *copyDoc) (filed, left bool, err e
 	if err != nil {
 		return false, false, err
 	}
-	chosen, err := e.marked(old, "collection")
-	if err != nil {
+	moves := filed
+	if chosen, err := e.marked(old, "collection"); err != nil {
 		return false, false, err
+	} else if chosen && !filed {
+		settled, err := paperFiled(e.ctx, e.tx, neu)
+		if err != nil {
+			return false, false, err
+		}
+		moves = !settled
 	}
 	fields, err := e.copyFields()
 	if err != nil {
 		return false, false, err
 	}
-	if !filed && !chosen {
+	if !moves {
 		if all, err := copies.SeenWith(e.ctx, e.tx, neu, old); err != nil {
 			return false, false, err
 		} else if !all {

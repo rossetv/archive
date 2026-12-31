@@ -169,20 +169,19 @@ const OTHERS = 3;
 // More collections than this are looked through by name.
 const SHELF = 12;
 
-// The answers that stand on the card, and those that wait in the box: none (but of a date, which a paper often has
-// not), both, and one more name beside those there. Where nothing else opens the box, adding one does.
+// The answers that stand on the card, and those that wait in the box: no title, both, and one more name beside those
+// there. Where nothing else opens the box, adding one does.
 function parts(data, q, me, on, step) {
   const all = answerButtons(data, q, { collections: me.collections || [], pick: on.pick, other: on.edit, was: step.was[q.field] }).filter(Boolean);
-  const dated = q.field === 'date' || isAdded(q.field) && attributeOf(q.field).kind === 'date';
   const none = (b) => 'none' in b.dataset;
   const both = (b) => b.textContent.startsWith('Both, it is one');
   const opens = (b) => !b.hasAttribute('data-value') && !none(b) && b.textContent !== ADD_ANOTHER;
-  const inBox = (b) => none(b) && !dated || both(b) || b.textContent === ADD_ANOTHER && all.some(opens);
+  const inBox = (b) => none(b) && q.field === 'title' || both(b) || b.textContent === ADD_ANOTHER && all.some(opens);
   let others = 0;
   const answers = all.filter((b) => !inBox(b) && (q.field === 'collection' || !b.hasAttribute('data-value') || 'main' in b.dataset || ++others <= OTHERS));
-  // Before what opens the box, which stays last.
-  const opener = dated && answers.findIndex((b) => opens(b) && !('main' in b.dataset));
-  if (opener >= 0 && opener !== false) answers.push(...answers.splice(opener, 1));
+  // What opens the box stays last.
+  const opener = answers.findIndex((b) => opens(b) && !('main' in b.dataset));
+  if (opener >= 0) answers.push(...answers.splice(opener, 1));
   for (const b of answers) if (step.was[q.field] !== undefined && (none(b) ? null : b.dataset.value) === was(step, q)) b.prepend(icon('check', 's'));
   return { answers, extras: all.filter((b) => inBox(b) || none(b)) };
 }

@@ -25,7 +25,7 @@ const (
 	whyTwo     = "Two numbers are printed on it."
 	whySeveral = "Several numbers are printed on it."
 	whyNear    = "It is one character off one you have."
-	whyFits    = "Its number fits more than one account."
+	whyFits    = store.ReasonFits
 	whyMisread = store.ReasonMisread // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
 	whySender  = store.ReasonOtherSender
@@ -196,6 +196,11 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		}
 	}
 
+	// The known account whyNear tells of. It is no answer, as the paper does not
+	// print it: the question keeps it so that who may not see it is not told of
+	// it later either.
+	var beside choice
+
 	// One that the paper prints in another writing counts beside those it prints.
 	if _, exact := c.book.owner[idmatch.Norm(main)]; !exact && len(c.known) > 0 && idmatch.Printed(text.all, main) {
 		if m := of(main); m.value != 0 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == m.value }) {
@@ -234,10 +239,8 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		case near.value != 0 || near.id != "":
 			why = whyMisread
 			if near.value != 0 {
-				why = whyNear
-				add(near)
+				why, beside = whyNear, near
 			}
-			add(pick)
 		case idmatch.BadIBAN(main):
 			why = whyDigits
 		case len(ids) > 1 && !otherKnown:
@@ -298,6 +301,10 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		for _, o := range doubted.Others {
 			add(of(o.Value))
 		}
+	}
+	// Past add, which would leave out another of its IDs that the paper prints.
+	if beside.value != 0 {
+		offers = append(offers, beside)
 	}
 	return choice{}, why, offers, nil
 }

@@ -147,7 +147,7 @@ func TestAReaderOfOneCollectionSeesNoSenderOrIDOfAHiddenDocument(t *testing.T) {
 	}
 }
 
-func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(t *testing.T) {
+func TestAnAccountIsOfferedOnlyWhereTheDocumentPrintsItsID(t *testing.T) {
 	ctx := context.Background()
 	s := attrStore(t)
 	run(t, s, "INSERT INTO senders (id, name) VALUES (12, 'Umbrella Bank')")
@@ -187,19 +187,26 @@ func TestAKnownAccountOfAHiddenDocumentIsOfferedOnlyWhereTheDocumentPrintsItsID(
 	}
 
 	for _, c := range []struct {
-		accounts     string
-		alex, sighed []string
+		accounts string
+		want     []string
 	}{
-		{known + `,{"ids":["AE-20418"]}`, []string{"AE-20418"}, []string{"Umbrella Bank · AE-20417", "AE-20418"}},
-		{known, nil, []string{"Umbrella Bank · AE-20417"}},
+		{`{"ids":["AE-20418"]},` + known, []string{"AE-20418"}},
+		{known + `,{"ids":["AE-20418"]}`, []string{"AE-20418"}}, // as asked by earlier versions
+		{known, nil},
+		{`{"ids":["GX-30002"]},{"ids":["AE-20418"]}`, []string{"AE-20418"}},
+		{`{"ids":["AE-2041"]},{"ids":["AE-20418"]}`, []string{"AE-20418"}}, // only a part of what is printed
 	} {
 		ask(c.accounts)
 		got, shown := offered(alex)
-		if !slices.Equal(got, c.alex) || strings.Contains(shown, "AE-20417") || strings.Contains(shown, "Umbrella") || strings.Contains(shown, near) {
-			t.Errorf("alex is offered %q, want %q, in %s", got, c.alex, shown)
+		if !slices.Equal(got, c.want) || strings.Contains(shown, "AE-20417") || strings.Contains(shown, "Umbrella") {
+			t.Errorf("alex is offered %q, want %q, in %s", got, c.want, shown)
 		}
-		if got, shown := offered(filer); !slices.Equal(got, c.sighed) || !strings.Contains(shown, near) {
-			t.Errorf("who sees both is offered %q, want %q, in %s", got, c.sighed, shown)
+		// Only who may see the account it is near is told that there is one.
+		if strings.Contains(c.accounts, known) && strings.Contains(shown, near) {
+			t.Errorf("alex is told of an account out of sight, in %s", shown)
+		}
+		if got, shown := offered(filer); !slices.Equal(got, c.want) || strings.Contains(shown, "AE-20417") || !strings.Contains(shown, near) {
+			t.Errorf("who sees both is offered %q, want %q, in %s", got, c.want, shown)
 		}
 	}
 
@@ -218,6 +225,7 @@ func TestAnAccountsChoicesCarryTheirID(t *testing.T) {
 		accountValue(t, s, "1234 5678"))
 	// Document 3 has the account already and document 9 none.
 	for _, doc := range []int64{3, 9} {
+		run(t, s, "INSERT OR REPLACE INTO pages (document_id, page, text, source) VALUES (?, 1, '1234 5678 or AE-20417', 'ai')", doc)
 		inReview(t, s, doc, doubt)
 		review, err := s.Review(context.Background(), filer, doc)
 		if err != nil {

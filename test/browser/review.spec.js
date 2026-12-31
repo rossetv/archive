@@ -294,6 +294,32 @@ test('the card names the paper, and which of its questions this is', async ({ pa
   await expect(name).toHaveText('Water bill · question 2 of 2');
 });
 
+test('a paper that Archive gave a sender can be filed without one', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { sender: { name: 'Hill Water' } } });
+  await doubts(page, id, [doubt('sender', 'Two offices issued it', 'Hill Water', 'Oakridge School')]);
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  // It stands with the other answers, before the one that opens the box.
+  await expect(bar(page).getByRole('button', { name: /^(No sender|Someone else…)$/ })).toHaveText(['No sender', 'Someone else…']);
+  await button(bar(page), 'No sender').click();
+  await expect(toast(page)).toContainText('Filed without a sender');
+  const filed = await read(page, id);
+  expect([filed.status, filed.sender]).toEqual(['ready', undefined]);
+  await button(toast(page), 'Undo').click();
+  await expect.poll(async () => { const doc = await read(page, id); return [doc.status, doc.sender?.name]; }).toEqual(['needs', 'Hill Water']);
+});
+
+test('a paper that Archive gave a kind can be filed without one', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { type: { name: 'Invoice' } } });
+  await doubts(page, id, [doubt('type', 'It could be either', 'Invoice', 'Letter')]);
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  await button(bar(page), 'No type').click();
+  await expect.poll(async () => { const doc = await read(page, id); return [doc.status, doc.type]; }).toEqual(['ready', undefined]);
+});
+
 test('a reason stored with advice to open the document is shown without it', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   const reason = 'OpenAI refused this document; open it to press Retry or fill in its details. OpenAI said: nope';
@@ -1599,7 +1625,7 @@ const named = async (page, id) => (await read(page, id)).people.map((p) => p.nam
 
 test('everyone a document names is offered together first, and keeps them all', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  await expect(bar(page).locator('.rv-chips button:not(.rv-see)')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'Someone else…']);
+  await expect(bar(page).locator('.rv-chips button:not(.rv-see)')).toHaveText(['Alex Example and Sam Example', 'Alex Example', 'Sam Example', 'Tamsin Verrin', 'No person', 'Someone else…']);
   await expect(keep(page)).toHaveText('Alex Example and Sam Example');
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.cur')).toHaveCount(2);
   await keep(page).click();
@@ -1616,8 +1642,6 @@ test('one of several people chosen is left alone on the document', async ({ page
 
 test('“No person” empties a named document and can be undone', async ({ page, standin }) => {
   const id = await askWho(page, standin);
-  // Nobody at all is said in the box.
-  await button(bar(page), 'Someone else…').click();
   await button(bar(page), 'No person').click();
   await expect.poll(async () => (await read(page, id)).status).toBe('ready');
   expect(await named(page, id)).toEqual([]);

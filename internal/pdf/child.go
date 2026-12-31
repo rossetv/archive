@@ -39,7 +39,16 @@ const (
 	opFind                // where a text stands on a page
 	opSizes               // every page's size
 	opImageSize           // the size of the largest picture on a page
+	opFits                // the number of pages, asked to try a password
+	opUnlock              // a copy without the password
+	opLook                // what a page shows
+	opLookText            // the same without its picture
 )
+
+// ofDocument reports whether o is asked of a file and no page of it.
+func (o op) ofDocument() bool {
+	return o == opCount || o == opSizes || o == opFits || o == opUnlock
+}
 
 type request struct {
 	Op   op
@@ -49,7 +58,9 @@ type request struct {
 	// Plain leaves what was added to the page out of it.
 	Plain bool
 	// Width, on a page for the screen, is how wide it is to be drawn.
-	Width int
+	Width    int
+	Password string
+	out      *os.File // where opUnlock's copy goes, handed over beside the PDF
 }
 
 type answer struct {
@@ -60,13 +71,15 @@ type answer struct {
 	Width, Height int        // of an image that comes alone
 	Box           [4]float64 // x, y, width and height in fractions of the page
 	Found         bool
+	Look          Look
 	Kind          int // the place in kinds of the error's kind, from 1
 	Err           string
 	images        [][]byte // JPEGs, which go beside the rest
 }
 
 // kinds are the errors that keep their identity on the way out of the child.
-var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrUnread, ErrFailed, errNotes}
+// The last that matches names an error, so each stands after what it wraps.
+var kinds = []error{ErrEncrypted, ErrTooManyPages, ErrInvalid, ErrUnread, ErrFailed, errNotes, ErrLockStays, errShort}
 
 func (a answer) image() []byte {
 	if len(a.images) == 0 {
@@ -100,7 +113,7 @@ func (a answer) err() error {
 func (a answer) check(q request) error {
 	ok, most := true, imaging.MaxPictureBytes
 	switch q.Op {
-	case opCount:
+	case opCount, opFits, opUnlock:
 		ok = a.Pages >= 1 && a.Pages <= limits.MaxPages
 	case opText:
 		ok = len(a.Text.Kept) <= limits.MaxPageTextBytes
@@ -236,9 +249,12 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 		}
 		err = giveFile(c.files, f)
 		_ = f.Close()
+		if err == nil && q.out != nil {
+			err = giveFile(c.files, q.out)
+		}
 		if err != nil {
 			c.lost, c.broken = true, true
-			return answer{}, fmt.Errorf("%w: its process ended: %v", ErrFailed, err)
+			return answer{}, fmt.Errorf("%w: %v", errLost, err)
 		}
 	}
 	type reply struct {
@@ -253,7 +269,11 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 		}
 		got <- r
 	}()
-	late := time.NewTimer(limits.PdfiumCallTime)
+	limit := limits.PdfiumCallTime
+	if q.Op == opUnlock {
+		limit = limits.PdfiumUnlockTime
+	}
+	late := time.NewTimer(limit)
 	defer late.Stop()
 	gone := ctx.Done()
 	for {
@@ -269,7 +289,7 @@ func (c *child) ask(ctx context.Context, q request) (answer, error) {
 				r.err = fmt.Errorf("%w: %v", ErrFailed, r.err)
 			default:
 				c.lost = true
-				r.err = fmt.Errorf("%w: its process ended: %v", ErrFailed, r.err)
+				r.err = fmt.Errorf("%w: %v", errLost, r.err)
 			}
 			c.broken = errors.Is(r.err, ErrFailed)
 			return r.answer, r.err

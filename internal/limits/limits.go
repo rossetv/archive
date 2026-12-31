@@ -20,6 +20,9 @@ const (
 	// MaxUploadBytes caps one uploaded file; it bounds disk use and the memory
 	// a request can pin.
 	MaxUploadBytes = 100 << 20
+	// MaxUnlockedBytes caps the copy of a PDF without its password, which can
+	// come out larger than the file it was made from.
+	MaxUnlockedBytes = 2 * MaxUploadBytes
 	// MinFreeDiskBytes is kept free beside an upload, so that storing files cannot
 	// leave the database without room to write.
 	MinFreeDiskBytes = 1 << 30
@@ -164,6 +167,9 @@ const (
 	// one page at a time. The slowest scan measured, a colour A4 at 600 dpi in
 	// JPEG 2000, takes 1.3 s on a fast machine; a small server gets ten times that.
 	PdfiumCallTime = 15 * time.Second
+	// PdfiumUnlockTime is how long the copy of a PDF without its password may
+	// take, which is work on every page at once: 100 MB took 3 s on a fast machine.
+	PdfiumUnlockTime = 60 * time.Second
 	// PdfiumGoneTime is how much longer a page is worked on once nobody waits for
 	// it: enough to finish an ordinary one, which is then kept.
 	PdfiumGoneTime = 2 * time.Second

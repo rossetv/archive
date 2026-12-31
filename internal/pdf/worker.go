@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/gob"
 	"errors"
@@ -65,6 +66,7 @@ type worker struct {
 	inst pdfium.Pdfium
 	mem  memory
 	open func(path string) (*os.File, error) // takeFile, or a test's os.Open
+	sink func() (*os.File, error)            // takes where an unlocked copy goes
 }
 
 // memory is pdfium's. An image pdfium has no memory for is left out of the
@@ -107,7 +109,7 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 			requests <- q
 		}
 	}()
-	w := worker{open: takeFile}
+	w := worker{open: takeFile, sink: func() (*os.File, error) { return takeFile("copy") }}
 	var ready answer
 	err := w.start(cacheDir)
 	if err != nil {
@@ -124,7 +126,7 @@ func work(cacheDir string, in io.Reader, out io.Writer) {
 			a = answer{}
 			a.setErr(err)
 		}
-		if imaging.SendAnswer(out, a, a.images) != nil || errors.Is(err, ErrFailed) {
+		if imaging.SendAnswer(out, a, a.images) != nil || errors.Is(err, ErrFailed) || w.mem.short {
 			return
 		}
 		// A collection that began by itself would stop the watch on in too, until
@@ -257,17 +259,30 @@ func broke(err error) bool {
 // in pdfium's memory until it is unloaded.
 func (w *worker) do(q request) (a answer, err error) {
 	f, err := w.open(q.Path)
+	if err == nil {
+		defer func() { _ = f.Close() }()
+	}
+	// Taken whatever became of the PDF, so that none waits for the next request,
+	// and closed before the answer goes: the parent reads it to its end.
+	var copyTo *os.File
+	if q.Op == opUnlock {
+		out, serr := w.sink()
+		if serr == nil {
+			copyTo = out
+			defer func() { _ = out.Close() }()
+		}
+		err = cmp.Or(err, serr)
+	}
 	if err != nil {
 		return a, fmt.Errorf("%w: %v", ErrUnread, err)
 	}
-	defer func() { _ = f.Close() }()
 	src := &source{File: f}
 	defer func() {
-		if src.err != nil && !errors.Is(err, ErrFailed) {
+		if src.err != nil && (!errors.Is(err, ErrFailed) || errors.Is(err, errShort)) {
 			err = fmt.Errorf("%w: %v", ErrUnread, src.err)
 		}
 	}()
-	doc, err := w.load(src)
+	doc, err := w.load(src, q.Password)
 	if err != nil {
 		return a, err
 	}
@@ -283,15 +298,21 @@ func (w *worker) do(q request) (a answer, err error) {
 	pg := requests.Page{ByIndex: &requests.PageByIndex{Document: doc, Index: q.Page - 1}}
 	// A page that cannot be flattened is taken as it stands.
 	added := false
-	if !q.Plain && q.Op != opCount && q.Op != opSizes {
+	if !q.Plain && !q.Op.ofDocument() {
 		added, err = addNotes(w.inst, pg)
 		if err = check(err); errors.Is(err, ErrFailed) {
 			return a, err
 		}
 	}
 	switch q.Op {
-	case opCount:
+	case opCount, opFits:
 		a.Pages, err = w.pageCount(doc)
+	case opUnlock:
+		if a.Pages, err = w.pageCount(doc); err == nil {
+			err = w.save(doc, copyTo)
+		}
+	case opLook, opLookText:
+		a.Look, err = w.look(q, pg)
 	case opText:
 		var r *responses.GetPageText
 		if r, err = w.inst.GetPageText(&requests.GetPageText{Page: pg}); err != nil {
@@ -315,7 +336,11 @@ func (w *worker) do(q request) (a answer, err error) {
 			err = fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
 	}
-	if err = check(err); w.mem.short && !errors.Is(err, ErrFailed) {
+	switch err = check(err); {
+	// pdfium leaves out of the copy what it had no memory for, and says nothing.
+	case w.mem.short && q.Op == opUnlock:
+		err = fmt.Errorf("%w: it needs more memory than there is", errShort)
+	case w.mem.short && !errors.Is(err, ErrFailed):
 		err = fmt.Errorf("%w: the page needs more memory than there is", ErrFailed)
 	}
 	return a, err
@@ -336,7 +361,7 @@ func (s *source) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (w *worker) load(src *source) (references.FPDF_DOCUMENT, error) {
+func (w *worker) load(src *source, password string) (references.FPDF_DOCUMENT, error) {
 	info, err := src.Stat()
 	if err != nil {
 		return "", fmt.Errorf("%w: %v", ErrUnread, err)
@@ -344,9 +369,10 @@ func (w *worker) load(src *source) (references.FPDF_DOCUMENT, error) {
 	if info.Size() == 0 {
 		return "", ErrInvalid
 	}
-	d, err := w.inst.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: info.Size()})
+	d, err := w.inst.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: info.Size(), Password: &password})
 	if err != nil {
-		if errors.Is(err, pdferrors.ErrPassword) || errors.Is(err, pdferrors.ErrSecurity) {
+		// Not ErrSecurity, a lock of a kind no password opens.
+		if errors.Is(err, pdferrors.ErrPassword) {
 			return "", ErrEncrypted
 		}
 		if err = check(err); errors.Is(err, ErrFailed) {

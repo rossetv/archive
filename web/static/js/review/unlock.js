@@ -28,8 +28,9 @@ export async function tryPassword(api, id, password) {
       lost = 0;
     } catch (e) {
       // Forgotten by the server, which says nothing of the paper.
-      if (e.status === 404) throw new ApiError(0, 'Archive can’t say how it went');
-      if (!(e.status === 0 || late(e)) || lost++ === TRIES) throw e;
+      if (e.status === 404) throw Object.assign(new ApiError(0, 'Archive can’t say how it went'), { unanswered: true });
+      // The server works on, whether or not it can be asked.
+      if (!(e.status === 0 || late(e)) || lost++ === TRIES) throw Object.assign(e, { unanswered: true });
       await new Promise((done) => setTimeout(done, APART));
     }
   }

@@ -73,7 +73,7 @@ test.describe('sending a password', () => {
       const { api } = await window.appModule('api.js');
       const { tryPassword } = await window.appModule('review/unlock.js');
       window.over = null;
-      tryPassword(api, 7, ' heron ').then((result) => { window.over = { result }; }, (e) => { window.over = { said: e.message }; });
+      tryPassword(api, 7, ' heron ').then((result) => { window.over = { result }; }, (e) => { window.over = { status: e.status, said: e.message, unanswered: e.unanswered }; });
     });
     await expect.poll(async () => { await page.clock.runFor(2000); return page.evaluate(() => window.over); }, { intervals: [50] }).not.toBeNull();
     return page.evaluate(() => window.over);
@@ -102,17 +102,17 @@ test.describe('sending a password', () => {
     expect(seen).toEqual({ posted: [{ password: ' heron ' }], polled: 5 });
   });
 
-  test('gives up at the fourth lost connection, with the reason', async ({ page, expectError }) => {
+  test('gives up at the fourth lost connection, not knowing how it went', async ({ page, expectError }) => {
     for (let i = 0; i < 4; i++) expectError(0, '/api/unlocks/abc');
     const seen = await serve(page, 'lost', 'lost', 'lost', 'lost');
-    expect((await send(page)).said).toContain('Can’t reach the archive');
+    expect(await send(page)).toMatchObject({ unanswered: true });
     expect(seen.polled).toBe(4);
   });
 
   test('that the server has forgotten is not taken for a paper that is gone', async ({ page, expectError }) => {
     expectError(404, '/api/unlocks/abc');
     await serve(page, 'forgotten');
-    expect((await send(page)).said).toBe('Archive can’t say how it went');
+    expect(await send(page)).toMatchObject({ status: 0, unanswered: true });
   });
 });
 
@@ -139,6 +139,9 @@ test.describe('the field', () => {
     // Not a field that draws nothing at all.
     expect((await picture('tide')).equals(first)).toBe(false);
     await expect(field).toHaveAttribute('autocomplete', 'off');
+    // A browser or password manager that took it for a sign-in would save it over the person's Archive password.
+    await expect(field).toHaveAttribute('type', 'text');
+    for (const name of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) await expect(field).toHaveAttribute(name);
   });
 });
 
@@ -196,12 +199,10 @@ test.describe('in a sitting', () => {
 
   test('the papers it opens leave, the one on show last, and the next is asked about', async ({ page }) => {
     const server = await sitting(page, [1, 2, 3, 4], { heron: answer({ unlocked: true, opened: [4, 2], left: 2 }) });
-    const got = await page.evaluate(async () => {
-      const taken = [w.unlock('heron'), w.unlock('heron')];
-      for (let i = 0; i < 100 && w.s.step.docs[0]?.id !== 3; i++) await new Promise((done) => requestAnimationFrame(done));
-      return { taken, log: w.log, said: w.said, order: w.s.steps.map((s) => s.docs[0].id), left: w.s.left };
-    });
-    expect(got).toEqual({
+    const taken = await page.evaluate(() => [w.unlock('heron'), w.unlock('heron')]);
+    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('drew 3');
+    const got = await page.evaluate(() => ({ log: w.log, said: w.said, order: w.s.steps.map((s) => s.docs[0].id), left: w.s.left }));
+    expect({ taken, ...got }).toEqual({
       taken: [true, false], order: [3, 1], left: 2, said: [['ok', 'Unlocked 2 papers. The other 2 have another password.']],
       log: ['drew 4', 'refreshed', 'unlocked 4 of 2', 'drew 3'],
     });
@@ -240,8 +241,20 @@ test.describe('in a sitting', () => {
     await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('refused 2');
     expect(await page.evaluate(async () => (await window.appModule('review/unlock.js')).isAnother(1))).toBe(false);
     await page.evaluate(() => { w.unlock('heron'); });
-    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('wrong Not unlocked: Can’t reach the archive. Check your connection and try again.');
+    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('wrong No answer came back, so it may or may not be unlocked.');
     expect(await page.evaluate(() => [w.s.step.docs[0].id, w.s.again(w.s.on, { timeStamp: Infinity })])).toEqual([2, false]);
     expect(await kept(page)).not.toContain('heron');
+  });
+
+  test('a password that surely never went out, or that the server refused, is not unlocked, with the reason', async ({ page, expectError }) => {
+    expectError(409, '/api/documents/2/unlock');
+    expectError(0, '/api/documents/2/unlock');
+    await sitting(page, [1, 2], {});
+    await page.route('**/api/documents/2/unlock', (route) => route.fulfill({ status: 409, json: { error: 'this file is being read' } }), { times: 1 });
+    await page.evaluate(() => { w.unlock('tide'); });
+    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('wrong Not unlocked: This file is being read');
+    await page.context().setOffline(true);
+    await page.evaluate(() => { w.unlock('tide'); });
+    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('wrong Not unlocked: Can’t reach the archive. Check your connection and try again.');
   });
 });

@@ -1199,8 +1199,8 @@ function unlock(password) {
     try {
       result = await tryPassword(mine.ctx.api, id, password);
     } catch (e) {
-      // Told with its reason. Whether it opened anything is for the next list to say.
-      e.unanswered = false;
+      // Whether it opened anything is for the next list to say.
+      e.said = 'No answer came back, so it may or may not be unlocked.';
       throw e;
     }
     takeUnlock(step, mine, result, stillHere());

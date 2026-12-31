@@ -207,7 +207,7 @@ test('a password that does not reach the server is told of with no offer to send
   await open(page);
   await field(page).fill('heron');
   await button(bar(page), 'Unlock').click();
-  await expect(bar(page).getByRole('alert')).toContainText('Not unlocked: Can’t reach the archive.');
+  await expect(bar(page).getByRole('alert')).toContainText('No answer came back, so it may or may not be unlocked.');
   await expect(button(bar(page), 'Try again')).toHaveCount(0);
   await expect(field(page)).toHaveValue('heron');
 });

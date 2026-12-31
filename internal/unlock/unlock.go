@@ -231,7 +231,7 @@ func (s *Service) run(user, id int64, password string) (api.UnlockResponse, erro
 func told(err error) error {
 	switch {
 	case errors.Is(err, errMoved):
-		return refusal("This paper is no longer locked")
+		return refusal("This paper changed while Archive tried the password. Open it again.")
 	case errors.Is(err, pdf.ErrInvalid):
 		return refusal("No password opens this file. Its lock is of another kind")
 	case errors.Is(err, errRunning) || mayPass(err):

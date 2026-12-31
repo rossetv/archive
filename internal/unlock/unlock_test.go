@@ -505,8 +505,13 @@ func TestWhatCannotBeTriedIsRefused(t *testing.T) {
 		return 0, pdf.ErrInvalid
 	}}
 	refused(id, "heron", "No password opens this file. Its lock is of another kind")
+	e.s.engine = fake{Engine: engineOfAll, looks: func(ctx context.Context, path, password string) ([]pdf.Look, error) {
+		e.exec(`UPDATE documents SET trashed_at = 5 WHERE id = ?`, id)
+		return engineOfAll.Looks(ctx, path, password)
+	}}
+	refused(id, "heron", "This paper changed while Archive tried the password. Open it again.")
 	e.s.engine = nil
-	e.exec(`UPDATE documents SET trashed_at = NULL WHERE id = ?`, binned)
+	e.exec(`UPDATE documents SET trashed_at = NULL`)
 	if r := e.try(alex, binned, "heron"); len(r.Opened) != 2 {
 		t.Errorf("put back: %+v", r)
 	}

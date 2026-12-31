@@ -167,7 +167,14 @@ test('who may only delete has no Put it back', async ({ page }) => {
   await expect(car.getByRole('button', { name: 'Delete for good…' })).toBeVisible();
 });
 
-test('a paper somebody else took meanwhile closes', async ({ page, expectError }) => {
+test('who may only put back has no Delete for good', async ({ page }) => {
+  await open(page, 'only-restore');
+  const car = await grow(page, CAR);
+  await expect(car.getByRole('button', { name: 'Put it back' })).toBeVisible();
+  await expect(car.getByRole('button', { name: 'Delete for good…' })).toHaveCount(0);
+});
+
+test('a paper somebody else took meanwhile closes',async ({ page, expectError }) => {
   expectError(404, `/api/documents/${CAR.id}/restore`);
   await open(page, 'gone');
   const car = await grow(page, CAR);

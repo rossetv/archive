@@ -6,7 +6,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"log/slog"
+	"maps"
+	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rossetv/archive/internal/db"
@@ -31,11 +35,15 @@ type Queue struct {
 
 	mu   sync.Mutex
 	wake chan struct{} // closed and replaced on every wake-up
+	// hands counts the workers that have a job in hand, by its id.
+	hands map[int64]int
+	// lost is set when a job may be running with no worker at it.
+	lost atomic.Bool
 }
 
 // NewQueue returns a queue over d.
 func NewQueue(d *db.DB) *Queue {
-	return &Queue{db: d, now: time.Now, wake: make(chan struct{})}
+	return &Queue{db: d, now: time.Now, wake: make(chan struct{}), hands: map[int64]int{}}
 }
 
 // Wake rouses idle workers. Call it after committing a transaction that
@@ -112,21 +120,87 @@ func Unpark(ctx context.Context, tx *sql.Tx, documentID int64) error {
 	return err
 }
 
+// take and letGo say that a worker has a job in hand, and that it no longer has.
+func (q *Queue) take(id int64) {
+	q.mu.Lock()
+	q.hands[id]++
+	q.mu.Unlock()
+}
+
+func (q *Queue) letGo(id int64) {
+	q.mu.Lock()
+	if q.hands[id]--; q.hands[id] <= 0 {
+		delete(q.hands, id)
+	}
+	q.mu.Unlock()
+}
+
+// next claims a job, after queueing again those lost to a failed write.
+func (q *Queue) next(ctx context.Context) (Job, bool, error) {
+	if q.lost.Swap(false) {
+		if err := q.findLost(ctx); err != nil {
+			q.lost.Store(true)
+			return Job{}, false, err
+		}
+	}
+	return q.claim(ctx)
+}
+
+// findLost queues again the jobs that are running with no worker at them. A
+// write can fail and still stand, as when the disk fails while the database
+// notes that it was made: a job claimed so would run, for all others know, until
+// the next start.
+func (q *Queue) findLost(ctx context.Context) error {
+	var n int64
+	err := q.db.Write(ctx, func(tx *sql.Tx) error {
+		// A claim takes its job in hand within its write, so none is under way.
+		q.mu.Lock()
+		held, err := json.Marshal(slices.AppendSeq([]int64{}, maps.Keys(q.hands)))
+		q.mu.Unlock()
+		if err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', updated_at = ?
+			WHERE state = 'running' AND id NOT IN (SELECT value FROM json_each(?))`, q.now().Unix(), string(held))
+		if err != nil {
+			return err
+		}
+		n, err = res.RowsAffected()
+		return err
+	})
+	if err == nil && n > 0 {
+		slog.Warn("queued again jobs that no worker had", "jobs", n)
+	}
+	return err
+}
+
 // claim atomically moves the next due job to running and counts the attempt,
-// so a job that crashes the process still uses one up.
+// so a job that crashes the process still uses one up. The job is in the
+// caller's hands until letGo.
 func (q *Queue) claim(ctx context.Context) (Job, bool, error) {
 	var j Job
 	var payload string
 	now := q.now().Unix()
 	err := q.db.Write(ctx, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, claimSQL, now, now, now).
+		err := tx.QueryRowContext(ctx, claimSQL, now, now, now).
 			Scan(&j.ID, &j.DocumentID, &j.Kind, &payload, &j.Attempts)
+		if err == nil {
+			q.take(j.ID)
+		}
+		return err
 	})
 	if err == sql.ErrNoRows {
 		return Job{}, false, nil
 	}
+	if err != nil {
+		if j.ID != 0 {
+			q.letGo(j.ID)
+			q.lost.Store(true)
+		}
+		return Job{}, false, err
+	}
 	j.Payload = json.RawMessage(payload)
-	return j, err == nil, err
+	return j, true, nil
 }
 
 // claimSQL takes the time three times. The newest document goes first, so that

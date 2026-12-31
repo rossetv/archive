@@ -135,9 +135,13 @@ func (r *Runner) work(ctx context.Context) {
 	q := r.Queue
 	for ctx.Err() == nil {
 		woken := q.waitCh() // taken before claiming so an enqueue in between is not missed
-		job, ok, err := q.claim(ctx)
+		job, ok, err := q.next(ctx)
 		if err == nil && ok {
-			r.handle(ctx, job)
+			saved := r.handle(ctx, job)
+			q.letGo(job.ID)
+			if !saved {
+				q.lost.Store(true)
+			}
 			continue
 		}
 		delay := time.Duration(-1) // block until woken
@@ -168,7 +172,8 @@ func (r *Runner) work(ctx context.Context) {
 	}
 }
 
-func (r *Runner) handle(ctx context.Context, job Job) {
+// handle runs a job, and reports whether its outcome was saved.
+func (r *Runner) handle(ctx context.Context, job Job) (saved bool) {
 	h, known := r.Handlers[job.Kind]
 	var err error
 	switch {
@@ -191,25 +196,26 @@ func (r *Runner) handle(ctx context.Context, job Job) {
 	switch {
 	case errors.Is(err, errPark):
 		job.Attempts--
-		r.finish(save, job, "parked", "", nil)
+		saved = r.finish(save, job, "parked", "", nil)
 	case err == nil:
-		r.finish(save, job, "done", "", nil)
+		saved = r.finish(save, job, "done", "", nil)
 	case ctx.Err() != nil && !isPermanent(err):
 		job.Attempts-- // a stop is not a failed attempt
-		r.finish(save, job, "queued", "", nil)
+		saved = r.finish(save, job, "queued", "", nil)
 	case isPermanent(err) || job.Attempts >= r.maxAttempts() || (tries > 0 && tries >= giveUpAt(err)):
-		r.finish(save, job, "failed", err.Error(), nil)
+		saved = r.finish(save, job, "failed", err.Error(), nil)
 		if r.OnFailed != nil {
 			r.OnFailed(job, err)
 		}
 	default:
 		next := r.Queue.now().Add(backoff(wait))
 		job.limited = tries
-		r.finish(save, job, "queued", err.Error(), &next)
+		saved = r.finish(save, job, "queued", err.Error(), &next)
 		if r.OnRetry != nil {
 			r.OnRetry(job, err, next)
 		}
 	}
+	return saved
 }
 
 // call runs the handler, turning a panic into a temporary failure.
@@ -238,7 +244,7 @@ const (
 
 // finish records the outcome; a non-nil retryAt schedules the next attempt.
 // The attempt itself was counted when the job was claimed.
-func (r *Runner) finish(ctx context.Context, job Job, state, lastErr string, retryAt *time.Time) {
+func (r *Runner) finish(ctx context.Context, job Job, state, lastErr string, retryAt *time.Time) (saved bool) {
 	var err error
 	for i := range saveRetries {
 		if i > 0 {
@@ -248,10 +254,11 @@ func (r *Runner) finish(ctx context.Context, job Job, state, lastErr string, ret
 			}
 		}
 		if err = r.save(ctx, job, state, lastErr, retryAt); err == nil {
-			return
+			return true
 		}
 	}
 	slog.Error("job state not saved", "job", job.ID, "err", err)
+	return false
 }
 
 func (r *Runner) save(ctx context.Context, job Job, state, lastErr string, retryAt *time.Time) error {

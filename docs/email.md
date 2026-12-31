@@ -15,6 +15,8 @@ Whichever you choose, list the senders you trust under **Who can send things in?
 
 Archive files 50 files from one message, and reads 200 attachments at most. What it leaves out has to be sent in another message. The same panel lists such emails from the past week (to those who see every collection), and the confirmation email says so too, and where the original is: Archive does not delete it.
 
+A locked PDF waits for its password to be typed [in Archive](documents.md#locked-pdfs), unless the person it is filed as has a remembered password that opens it. With **Turn away forged senders** off, one from a sender nobody vouched for always waits, because anybody could have sent it in that person's name.
+
 ## Mailbox (IMAP)
 
 In **Settings, Email**, set up the mailbox and choose **An ordinary mailbox**. Under **Who runs it?** pick iCloud, Gmail or Fastmail, or **Another** and enter **Its incoming (IMAP) server**. Enter the **Email address or login** and the **App password**, made in your mail account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses it accepts**, put the address people send documents to.

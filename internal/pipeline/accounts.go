@@ -25,7 +25,7 @@ const (
 	whyTwo     = "Two numbers are printed on it."
 	whySeveral = "Several numbers are printed on it."
 	whyNear    = "It is one character off one you have."
-	whyFits    = "Its number fits more than one account."
+	whyFits    = store.ReasonFits
 	whyMisread = store.ReasonMisread // whyNear without telling of the known account
 	whyDigits  = "Its check digits do not add up."
 	whySender  = store.ReasonOtherSender
@@ -221,7 +221,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		if pick.value != 0 {
 			break
 		}
-		near, err := a.near(c, text, main, owner)
+		near, told, err := a.near(c, text, main, owner)
 		if err != nil {
 			return choice{}, "", nil, err
 		}
@@ -231,11 +231,10 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		case len(fit) > 1:
 			why = whyFits
 			add(fit...)
-		case near.value != 0 || near.id != "":
+		case near:
 			why = whyMisread
-			if near.value != 0 {
+			if told {
 				why = whyNear
-				add(near)
 			}
 			add(pick)
 		case idmatch.BadIBAN(main):
@@ -303,12 +302,12 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 }
 
 // near reports whether a new ID is one character off a known one, on a page
-// read from a picture. The known account is returned only where whoever can see
-// this document can see that ID too; else the choice has no value.
-func (a *applier) near(c accountCase, text docText, id string, owner authz.Principal) (choice, error) {
+// read from a picture. told is whether whoever can see this document can see that
+// known ID too, and so may be told that there is one.
+func (a *applier) near(c accountCase, text docText, id string, owner authz.Principal) (near, told bool, err error) {
 	i := slices.IndexFunc(c.book.ids, func(known string) bool { return idmatch.Near(id, known) })
 	if i < 0 || !text.scanned(id) {
-		return choice{}, nil
+		return false, false, nil
 	}
 	vis, args := authz.Visible(owner, "d", authz.Live)
 	for _, known := range c.book.ids[i:] {
@@ -322,25 +321,25 @@ func (a *applier) near(c accountCase, text docText, id string, owner authz.Princ
 			AND d.collection_id = (SELECT collection_id FROM documents WHERE id = ?) AND `+vis,
 			append([]any{c.x.ID, value, a.id, a.id}, args...)...)
 		if err != nil {
-			return choice{}, err
+			return false, false, err
 		}
 		shown := false
 		for rows.Next() {
 			var printed string
 			if err := rows.Scan(&printed); err != nil {
 				_ = rows.Close()
-				return choice{}, err
+				return false, false, err
 			}
 			shown = shown || idmatch.Norm(printed) == idmatch.Norm(known)
 		}
 		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return choice{}, err
+			return false, false, err
 		}
 		if shown {
-			return choice{value, known}, nil
+			return true, true, nil
 		}
 	}
-	return choice{id: id}, nil
+	return true, false, nil
 }
 
 // accountDoubt is the question a person is asked about the offers.

@@ -279,13 +279,9 @@ func TestADoubtfulAccountIDIsAskedAboutAndASoundOneIsNot(t *testing.T) {
 					t.Errorf("reason = %q", got)
 				}
 			}
-			// The known account is the likelier reading of a near one.
-			want := tc.printed
-			if tc.why == whyNear {
-				want = tc.known
-			}
-			if r.Doubts[0].Guess == nil || r.Doubts[0].Guess.ID != want {
-				t.Errorf("guess = %+v, want %q", r.Doubts[0].Guess, want)
+			// Never the known one it is near: the paper does not print that.
+			if offered := r.Doubts[0].Candidates(); len(offered) != 1 || offered[0].ID != tc.printed {
+				t.Errorf("offered %+v, want only %q", offered, tc.printed)
 			}
 		})
 	}

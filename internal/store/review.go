@@ -30,6 +30,10 @@ import (
 // document's reason.
 const ReasonOtherSender = "This account usually comes from someone else."
 
+// ReasonFits asks which of several known accounts the printed number is another
+// writing of, such as two IBANs that end in it.
+const ReasonFits = "Its number fits more than one account."
+
 // The lines a document keeps in place of an account question's own, which may
 // tell of an account.
 const (
@@ -335,7 +339,7 @@ func (s *Store) reviewed(ctx context.Context, p authz.Principal, set attributes.
 			now.value = cmp.Or(v.Date, v.Text)
 		}
 		if a.Kind == attributes.ID {
-			if now.offered, now.withheld, err = s.offeredAccounts(ctx, p, set, a, d.Accounts, printed); err != nil {
+			if now.offered, now.withheld, err = s.offeredAccounts(ctx, p, set, a, d, printed); err != nil {
 				return nil, err
 			}
 			if d.Why == ReasonOtherSender {
@@ -381,14 +385,15 @@ func (s *Store) seenElsewhere(ctx context.Context, p authz.Principal, a attribut
 }
 
 // offeredAccounts are the answers to a doubt about an account: a known one by its
-// provider and ID, and each new ID alone. A known ID that p's documents do not
-// show is offered alone where the document prints it, else not at all, and
-// withheld reports that a known account was left out so.
-func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, choices []classify.Account, printed func(string) bool) (out []api.Candidate, withheld bool, err error) {
+// provider and ID, and each new ID alone. An ID that the document does not print
+// is no answer, but for the accounts that ReasonFits chooses between. A known ID
+// that p's documents do not show is offered alone, and withheld reports that one
+// was left out.
+func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attributes.Set, a attributes.Attribute, d classify.Doubt, printed func(string) bool) (out []api.Candidate, withheld bool, err error) {
 	// An ID may have got its account, or another one, since the filing.
 	var known []int64
 	owners := map[string]int64{}
-	for _, c := range choices {
+	for _, c := range d.Accounts {
 		if c.Value != 0 {
 			known = append(known, c.Value)
 		}
@@ -413,16 +418,19 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 			return nil, false, err
 		}
 	}
-	for _, c := range choices {
-		had := len(out)
+	for _, c := range d.Accounts {
+		told := false
 		for _, id := range c.IDs {
 			o := api.Candidate{Value: id, ID: id, Printed: id}
 			x := accounts[cmp.Or(owners[idmatch.Norm(id)], c.Value)]
-			switch {
-			case slices.ContainsFunc(x.IDs, func(seen string) bool { return idmatch.Norm(seen) == idmatch.Norm(id) }):
-				o.Value = x.Written(id)
-			case c.Value != 0 && !printed(id):
+			seen := slices.ContainsFunc(x.IDs, func(shown string) bool { return idmatch.Norm(shown) == idmatch.Norm(id) })
+			on := printed(id)
+			told = told || seen || on
+			if !on && (!seen || d.Why != ReasonFits) {
 				continue
+			}
+			if seen {
+				o.Value = x.Written(id)
 			}
 			out = append(out, o)
 			// A known account is one answer, however many of its IDs are printed.
@@ -430,7 +438,7 @@ func (s *Store) offeredAccounts(ctx context.Context, p authz.Principal, set attr
 				break
 			}
 		}
-		withheld = withheld || c.Value != 0 && len(out) == had
+		withheld = withheld || c.Value != 0 && !told
 	}
 	return out, withheld, nil
 }

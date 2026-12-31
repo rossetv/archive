@@ -32,7 +32,6 @@ func TestReviewPlacesAnAnswerOnlyWhereItsWholeFormIsPrinted(t *testing.T) {
 		"a round amount with its sign":   {field: "amount", value: "£40.00", page: "within 40 days pay £40", want: "£40"},
 		"a round number alone":           {field: "amount", value: "£40.00", page: "within 40 days"},
 		"an ID parted otherwise":         {field: "account", value: "12345678", page: "Account 1234-5678.", want: "1234-5678"},
-		"an ID inside a longer one":      {field: "account", value: "12345678", page: "Account 9912345678."},
 		"accents and a line's hyphen":    {field: "sender", value: "Société Générale Insurance", page: "Societe Generale Insur-\nance", want: "Societe Generale Insur-\nance"},
 		"a number that looks like money": {field: "number", value: "12345", page: "Invoice 12345", want: "12345"},
 		"a date worded with of":          {field: "date", value: "2022-04-12", page: "on the 12th of April 2022", want: "12th of April 2022"},

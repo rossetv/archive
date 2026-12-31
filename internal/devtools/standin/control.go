@@ -155,13 +155,17 @@ func (c *control) attach(ctx context.Context, kind string) (attachment, int, err
 		a.data, a.kind, a.name = toJPEG(c.r.scanImage(ctx, p, 1, true)), "image/jpeg", fmt.Sprintf("photo-%d.jpg", n)
 	case "big":
 		a.data = append([]byte("%PDF-1.4\n"), make([]byte, 101<<20)...)
-	case "locked":
-		a.data, a.name = lockedPDF(p), fmt.Sprintf("locked-%d.pdf", n)
+	case "locked", "locked-tide":
+		password := heron
+		if kind == "locked-tide" {
+			password = tide
+		}
+		a.data, a.name = lockedPDF(p, password), fmt.Sprintf("locked-%d.pdf", n)
 	case "word":
 		a.data, a.name = wordFile(stamp), fmt.Sprintf("agreement-%d.docx", n)
 		a.kind = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 	default:
-		return a, 0, errors.New("attachment must be text-pdf, scan, photo, big, locked or word")
+		return a, 0, errors.New("attachment must be text-pdf, scan, photo, big, locked, locked-tide or word")
 	}
 	return a, n, nil
 }

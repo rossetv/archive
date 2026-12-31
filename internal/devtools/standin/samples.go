@@ -28,7 +28,9 @@ func drawSamples(ctx context.Context, r renderer, dir string) {
 	put("born-digital-1page.pdf", pagesPDF(makePaper(9030, 1).Pages, nil, ""))
 	put("born-digital-12pages.pdf", pagesPDF(makePaper(9024, 12).Pages, nil, ""))
 	put("scan-image-only.pdf", r.scanPDF(ctx, makePaper(9003, 2)))
-	put("password-protected.pdf", lockedPDF(makePaper(9004, 1)))
+	for _, s := range lockedSamples {
+		put(s.file, lockedPDF(makePaper(s.n, 1), s.password))
+	}
 	put("photo.jpg", toJPEG(r.scanImage(ctx, makePaper(9005, 1), 1, true)))
 	var b bytes.Buffer
 	must(png.Encode(&b, r.scanImage(ctx, makePaper(9006, 1), 1, false)))
@@ -71,8 +73,15 @@ func (l *library) addAmerican(ctx context.Context, alex int64) {
 	l.wait(ctx, 2*time.Minute)
 }
 
-// lockedPDF needs a password nobody is told (standard handler, revision 2).
-func lockedPDF(p paper) []byte {
+// lockedPDF is p as a PDF that opens with password.
+func lockedPDF(p paper, password string) []byte {
+	enc, trailer, dict := lock(password, 4+2*len(p.Pages))
+	return pagesPDF(p.Pages, enc, trailer, dict)
+}
+
+// lock is the standard security handler, revision 2: what encrypts a stream, and
+// what a PDF says of it, the dictionary being object number encObj.
+func lock(password string, encObj int) (enc func(obj int, b []byte) []byte, trailer, dict string) {
 	pad := []byte("\x28\xbf\x4e\x5e\x4e\x75\x8a\x41\x64\x00\x4e\x56\xff\xfa\x01\x08\x2e\x2e\x00\xb6\xd0\x68\x3e\x80\x2f\x0c\xa9\xfe\x64\x53\x69\x7a")
 	pw := func(s string) []byte { return append([]byte(s), pad...)[:32] }
 	rc := func(key, in []byte) []byte {
@@ -85,15 +94,14 @@ func lockedPDF(p paper) []byte {
 	h := func(parts ...[]byte) []byte { s := md5.Sum(bytes.Join(parts, nil)); return s[:] }
 	perm := binary.LittleEndian.AppendUint32(nil, 0xfffffffc)
 	id := h([]byte("standin"))
-	user := rand.Text()
-	o := rc(h(pw(rand.Text()))[:5], pw(user))
-	key := h(pw(user), o, perm, id)[:5]
-	enc := func(obj int, b []byte) []byte {
+	// The owner's password opens the file too, so nobody is told it.
+	o := rc(h(pw(rand.Text()))[:5], pw(password))
+	key := h(pw(password), o, perm, id)[:5]
+	enc = func(obj int, b []byte) []byte {
 		return rc(h(key, []byte{byte(obj), byte(obj >> 8), byte(obj >> 16), 0, 0})[:10], b)
 	}
-	encObj := 4 + 2*len(p.Pages)
-	return pagesPDF(p.Pages, enc, fmt.Sprintf("/Encrypt %d 0 R /ID [<%x><%x>]", encObj, id, id),
-		fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /P -4 /O <%x> /U <%x> >>", o, rc(key, pad)))
+	return enc, fmt.Sprintf("/Encrypt %d 0 R /ID [<%x><%x>]", encObj, id, id),
+		fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /P -4 /O <%x> /U <%x> >>", o, rc(key, pad))
 }
 
 // bigPDF is a sparse file just over the upload limit.

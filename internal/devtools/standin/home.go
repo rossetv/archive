@@ -79,6 +79,8 @@ func (o options) homeFlags() error {
 		return fmt.Errorf("-household, -few and -many do not go together")
 	case o.noPiles && !o.few:
 		return fmt.Errorf("-no-piles goes with -few")
+	case o.locked && !o.household:
+		return fmt.Errorf("-locked goes with -household")
 	case n == 1 && (o.empty || o.attributes != "" || o.rules != ""):
 		return fmt.Errorf("-household, -few and -many do not go with -empty, -attributes or -rules")
 	}
@@ -418,6 +420,9 @@ func (l *library) homeFiles(ctx context.Context, o options, papers []homePaper, 
 		}
 		return nil
 	}))
+	if o.locked {
+		l.addLocked(ctx, alex)
+	}
 }
 
 // manyPapers writes n papers into the database, on a few stored files: forty

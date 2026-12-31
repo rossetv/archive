@@ -81,7 +81,7 @@ type options struct {
 	rules           string
 	board, desk     bool
 	household, few  bool
-	noPiles         bool
+	locked, noPiles bool
 	copies          bool
 	many            int
 	trash           int
@@ -104,6 +104,7 @@ func main() {
 	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with eight papers that wait for an answer (two of several pages), three held emails and changes of the last few days")
 	flag.BoolVar(&o.copies, "copies", false, "like -desk, with papers that are each here twice and wait to be asked about, one of them already filed twice")
 	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
+	flag.BoolVar(&o.locked, "locked", false, "with -household, add 24 payslips that open with "+heron+" and 2 bank statements that open with "+tide+", all waiting for their password")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
 	flag.IntVar(&o.many, "many", 0, "like -household with this many papers, written straight into the database")
@@ -189,6 +190,9 @@ func run(o options) {
 	if o.household || o.few {
 		papers = homePapers(o, time.Now())
 		addHomePapers(papers)
+	}
+	if o.locked {
+		addLockedAnswers()
 	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)

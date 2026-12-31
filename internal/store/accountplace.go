@@ -11,7 +11,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -28,71 +27,100 @@ import (
 const (
 	// placeWords is how many words of a line tell a place on it.
 	placeWords = 6
-	// taughtBy is how many of a sender's answered papers are read, the latest.
-	taughtBy = 20
+	// taughtBy is how many of a sender's answered papers are read, the latest,
+	// and taughtPages how many pages of each: every new paper reads them again.
+	taughtBy, taughtPages = 10, 4
 )
 
-// place is where on a line an ID is printed: right after these words. kinds
-// says which of its characters are digits, by which its end is found.
-type place struct{ words, kinds string }
+// place is where on a line an ID is printed, right after these words, and the
+// form it is printed in there.
+type place struct{ words, form string }
 
-// places are those a person pointed out, by kinds and then by words.
+// places are those a person pointed out, by form and then by words.
 type places map[string]map[string]bool
 
 func (p places) add(at place) {
-	if p[at.kinds] == nil {
-		p[at.kinds] = map[string]bool{}
+	if p[at.form] == nil {
+		p[at.form] = map[string]bool{}
 	}
-	p[at.kinds][at.words] = true
+	p[at.form][at.words] = true
 }
 
-func kindsOf(id string) string {
-	return strings.Map(func(r rune) rune {
-		switch {
-		case unicode.IsDigit(r):
-			return '9'
-		case unicode.IsLetter(r):
-			return 'A'
-		}
-		return r
-	}, idmatch.Norm(id))
+// kindOf is '9' for a digit, 'A' for a letter, a space or a dash for each kind
+// of those, and any other character as it is.
+func kindOf(r rune) rune {
+	switch {
+	case unicode.IsDigit(r):
+		return '9'
+	case unicode.IsLetter(r):
+		return 'A'
+	case unicode.Is(unicode.Zs, r):
+		return ' '
+	case unicode.Is(unicode.Pd, r) || r == '−':
+		return '-'
+	}
+	return r
+}
+
+// formsOf are the forms in which an ID printed as id is looked for: its groups
+// parted as they are there, or by nothing. Another grouping may be another
+// number, or a date beside one.
+func formsOf(id string) []string {
+	form := strings.Map(kindOf, id)
+	if strings.Contains(form, "\t") {
+		return nil
+	}
+	if whole := idmatch.Norm(form); whole != form {
+		return []string{form, whole}
+	}
+	return []string{form}
 }
 
 var (
 	aGroup = regexp.MustCompile(`[\p{L}\p{M}\p{N}]+`)
 	// goesOn matches what follows a number that is only the start of a longer
 	// one, or of a date or an amount. A tab begins another column.
-	goesOn = regexp.MustCompile(`^[\p{Zs}\p{Pd}−./,:]\d`)
+	goesOn = regexp.MustCompile(`^(?:[\p{Zs}.,:]\d|\p{Zs}\p{L}(?:[^\p{L}\p{M}\p{N}]|$)|[/\p{Pd}−]\p{L}|\p{Zs}?[/\p{Pd}−]\p{Zs}?\d)`)
 )
 
-// idAt is what line prints from byte at on, where that is an ID of these kinds
-// and no part of something longer, else "".
-func idAt(line string, at int, kinds string) string {
-	want := []rune(kinds)
-	n := 0
+// idAt is what line prints from byte at on, where is accepts it whole and it is
+// no part of something longer, else "". is is given what was read so far.
+func idAt(line string, at int, is func(read string) (soFar, whole bool)) string {
 	for i, r := range line[at:] {
-		kind := kindsOf(string(r))
-		if kind == "" {
-			continue // what may part an ID
-		}
-		if kind != string(want[n]) {
+		end := at + i + utf8.RuneLen(r)
+		if r == utf8.RuneError {
 			return ""
 		}
-		if n++; n < len(want) {
-			continue
+		soFar, whole := is(line[at:end])
+		if whole && !goesOn.MatchString(line[end:]) && idmatch.Printed(line, line[at:end]) {
+			return line[at:end]
 		}
-		end := at + i + utf8.RuneLen(r)
-		if id := line[at:end]; !goesOn.MatchString(line[end:]) && idmatch.Printed(line, id) {
-			return id
+		if whole || !soFar {
+			return ""
 		}
-		return ""
 	}
 	return ""
 }
 
-// placed calls found with each ID of one of the kinds that text prints right
-// after words, and with that place.
-func placed(text string, kinds []string, found func(id string, at place)) {
+// inForm accepts an ID printed in this form.
+func inForm(form string) func(string) (bool, bool) {
+	return func(read string) (bool, bool) {
+		is := strings.Map(kindOf, read)
+		return strings.HasPrefix(form, is), is == form
+	}
+}
+
+// spelling accepts the ID that norm is, however its groups are parted.
+func spelling(norm string) func(string) (bool, bool) {
+	return func(read string) (bool, bool) {
+		is := idmatch.Norm(read)
+		return strings.HasPrefix(norm, is), is == norm
+	}
+}
+
+// spots calls found with every place in text right after a word on its line
+// where an ID may begin. words are those before it.
+func spots(text string, found func(line string, at int, words func() string)) {
 	for line := range strings.Lines(text) {
 		if !strings.ContainsFunc(line, unicode.IsDigit) {
 			continue
@@ -101,19 +129,7 @@ func placed(text string, kinds []string, found func(id string, at place)) {
 		after := false // the group before is a word
 		for _, g := range aGroup.FindAllStringIndex(line, -1) {
 			if after {
-				said := ""
-				for _, k := range kinds {
-					id := idAt(line, g[0], k)
-					if id == "" {
-						continue
-					}
-					if said == "" {
-						said = db.Fold(strings.Join(words, " "))
-					}
-					if aWord.MatchString(said) {
-						found(id, place{said, k})
-					}
-				}
+				found(line, g[0], func() string { return db.Fold(strings.Join(words, " ")) })
 			}
 			group := line[g[0]:g[1]]
 			if after = !strings.ContainsFunc(group, unicode.IsDigit); after && utf8.RuneCountInString(group) > 1 {
@@ -124,14 +140,55 @@ func placed(text string, kinds []string, found func(id string, at place)) {
 	}
 }
 
+// each calls found with every ID that text prints at the places.
+func (p places) each(text string, found func(id, words string)) {
+	spots(text, func(line string, at int, words func() string) {
+		for form, of := range p {
+			if id := idAt(line, at, inForm(form)); id != "" {
+				if said := words(); of[said] {
+					found(id, said)
+				}
+			}
+		}
+	})
+}
+
 // at lists the IDs that text prints at the places, each once.
 func (p places) at(text string) (ids []string) {
-	placed(text, slices.Collect(maps.Keys(p)), func(id string, at place) {
-		if p[at.kinds][at.words] && !slices.ContainsFunc(ids, func(other string) bool { return idmatch.Norm(other) == idmatch.Norm(id) }) {
+	p.each(text, func(id, _ string) {
+		if !slices.ContainsFunc(ids, func(other string) bool { return idmatch.Norm(other) == idmatch.Norm(id) }) {
 			ids = append(ids, id)
 		}
 	})
 	return ids
+}
+
+// learn adds the places at which text prints id.
+func (p places) learn(text, id string) {
+	if !idmatch.Searchable(id) {
+		return
+	}
+	is := spelling(idmatch.Norm(id))
+	spots(text, func(line string, at int, words func() string) {
+		as := idAt(line, at, is)
+		if as == "" {
+			return
+		}
+		if said := words(); aWord.MatchString(said) {
+			for _, form := range formsOf(as) {
+				p.add(place{said, form})
+			}
+		}
+	})
+}
+
+// drop takes away what is learnt of a place.
+func (p places) drop(words string) {
+	for form, of := range p {
+		if delete(of, words); len(of) == 0 {
+			delete(p, form)
+		}
+	}
 }
 
 // taught reads, from the latest papers of the sender on which a person said what
@@ -167,29 +224,24 @@ func taught(ctx context.Context, tx *sql.Tx, a attributes.Attribute, sender, exc
 	out := places{}
 	for i := range answers {
 		x := &answers[i]
-		pages, err := column[string](ctx, tx, "SELECT text FROM pages WHERE document_id = ? ORDER BY page", x.doc)
+		pages, err := column[string](ctx, tx, "SELECT text FROM pages WHERE document_id = ? ORDER BY page LIMIT ?", x.doc, taughtPages)
 		if err != nil {
 			return nil, err
 		}
 		x.text = strings.Join(pages, "\n")
-		if idmatch.Searchable(x.printed) {
-			placed(x.text, []string{kindsOf(x.printed)}, func(id string, at place) {
-				if idmatch.Norm(id) == idmatch.Norm(x.printed) {
-					out.add(at)
-				}
-			})
-		}
+		out.learn(x.text, x.printed)
 	}
 	for _, x := range answers {
-		placed(x.text, slices.Collect(maps.Keys(out)), func(id string, at place) {
-			if !sameEnd(id, x.printed) {
-				delete(out[at.kinds], at.words)
+		var wrong []string
+		out.each(x.text, func(id, words string) {
+			// A person may have typed right what the scan misread there.
+			misread := idmatch.Near(id, x.printed) && !idmatch.Printed(x.text, x.printed)
+			if !sameEnd(id, x.printed) && !misread {
+				wrong = append(wrong, words)
 			}
 		})
-	}
-	for kinds, words := range out {
-		if len(words) == 0 {
-			delete(out, kinds)
+		for _, words := range wrong {
+			out.drop(words)
 		}
 	}
 	return out, nil
@@ -206,7 +258,8 @@ func sameEnd(a, b string) bool {
 // on the sender's other papers, and the account that has it, 0 for a new one. It
 // is "" where nobody did, where the place holds none or several, and where a
 // person should look: at a number that may be misread or have a known account
-// under another writing, and at an account that only others' papers are on.
+// under another writing, at an account that only others' papers are on, and at a
+// document that a person took back.
 func PlacedAccount(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64) (id string, value int64, err error) {
 	var sender sql.NullInt64
 	if err := tx.QueryRowContext(ctx, "SELECT sender_id FROM documents WHERE id = ?", doc).Scan(&sender); err != nil || !sender.Valid {
@@ -220,6 +273,9 @@ func PlacedAccount(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc 
 }
 
 func (p places) account(ctx context.Context, tx *sql.Tx, a attributes.Attribute, sender, doc int64) (id string, value int64, err error) {
+	if undone, err := accountTakenBack(ctx, tx, a, doc); err != nil || undone {
+		return "", 0, err
+	}
 	rows, err := tx.QueryContext(ctx, "SELECT text, source FROM pages WHERE document_id = ? ORDER BY page", doc)
 	if err != nil {
 		return "", 0, err
@@ -295,7 +351,7 @@ func OnlyOthers(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc, va
 	return yes, err
 }
 
-const accountRead = "Read where it was shown on another paper from this sender"
+const accountRead = "Read where this sender prints it, as answered"
 
 // learnAccounts files, once the edit r of a document is saved, the sender's
 // other documents that wait only for the account that r gave this one, and that
@@ -342,11 +398,6 @@ func (e *editor) learnAccount(id int64, a attributes.Attribute) error {
 		if !alone || doubts[0].Field != a.Key || !reasonOf(d.reason, doubts[0]) {
 			continue
 		}
-		if undone, err := e.tookAccountBack(other, a); err != nil {
-			return err
-		} else if undone {
-			continue
-		}
 		sender := d.ids["sender"].Int64
 		if where == nil {
 			if where, err = taught(e.ctx, e.tx, a, sender, 0); err != nil {
@@ -367,11 +418,11 @@ func (e *editor) learnAccount(id int64, a attributes.Attribute) error {
 	return nil
 }
 
-// tookAccountBack reports whether a person undid the account that an answer had
+// accountTakenBack reports whether a person undid the account that an answer had
 // filed the document with, which is then theirs to say. Undone together with
 // that answer, or after it, it is not.
-func (e *editor) tookAccountBack(id int64, a attributes.Attribute) (yes bool, err error) {
-	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
+func accountTakenBack(ctx context.Context, tx *sql.Tx, a attributes.Attribute, id int64) (yes bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history h
 		WHERE h.document_id = ? AND h.field = ? AND h.note IS NOT NULL AND h.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history a
 			WHERE a.batch = h.batch AND a.document_id <> h.document_id AND a.note IS NULL AND a.field IN (h.field, 'confirmed') AND a.undone_at <= h.undone_at))`,
 		id, a.Key).Scan(&yes)

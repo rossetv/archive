@@ -354,7 +354,7 @@ func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, e
 // answer stands while a correction given with it still settles its document.
 func (e *editor) tookBack(id int64) (yes bool, err error) {
 	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h
-		WHERE h.document_id = ? AND h.note IS NOT NULL AND h.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history a
+		WHERE h.document_id = ? AND h.field IN ('date', 'confirmed') AND h.note IS NOT NULL AND h.undone_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM history a
 			WHERE a.batch = h.batch AND a.document_id <> h.document_id AND a.note IS NULL AND a.undone_at <= h.undone_at
 				AND NOT EXISTS (SELECT 1 FROM history o WHERE o.batch = a.batch AND o.document_id = a.document_id
 					AND (o.undone_at IS NULL OR o.undone_at > h.undone_at) AND (o.field IN ('date', 'confirmed')
@@ -561,38 +561,48 @@ func (s *Store) filedAlong(ctx context.Context, p authz.Principal, id int64) (*a
 	}
 	vis, args := authz.Visible(p, "d", authz.Live)
 	var out api.FiledAlong
-	var field string
+	var fields string
 	//nolint:gosec // vis is a condition with placeholders
 	err := s.db.R.QueryRowContext(ctx, `SELECT h.batch, IIF(MIN(h.note LIKE 'Date read %'), MAX(h.note LIKE ? || '%'), NULL),
-			COUNT(DISTINCT d.id), MAX(IIF(h.field = 'confirmed', 'date', h.field)) FROM history a
+			COUNT(DISTINCT d.id), group_concat(DISTINCT IIF(h.field = 'confirmed', 'date', h.field)) FROM history a
 		JOIN history h ON h.batch = a.batch AND h.document_id <> a.document_id AND h.note IS NOT NULL AND h.undone_at IS NULL
 		JOIN documents d ON d.id = h.document_id
 		WHERE a.document_id = ? AND a.note IS NULL
 			AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = IIF(h.field = 'confirmed', 'date', h.field)
 				AND o.id > h.id AND o.undone_at IS NULL)
 			AND `+vis+` GROUP BY h.batch ORDER BY MAX(a.id) DESC LIMIT 1`, append([]any{readDayFirst, id}, args...)...).
-		Scan(&out.Batch, &out.DayFirst, &out.Others, &field)
+		Scan(&out.Batch, &out.DayFirst, &out.Others, &fields)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
+	for field := range strings.SplitSeq(fields, ",") {
+		if out.Against, err = s.against(ctx, out.Batch, id, field); err != nil || out.Against {
+			break
+		}
+	}
+	return &out, err
+}
+
+// against reports whether a document reads otherwise by now than the answer of
+// the batch had its date, or its account under that key.
+func (s *Store) against(ctx context.Context, batch string, id int64, field string) (yes bool, err error) {
 	// What it was given, or, where that was only accepted, what a later change found there.
 	const givenIn = `COALESCE((SELECT json_extract(new, ?4) FROM history WHERE batch = ?1 AND document_id = ?2 AND field = ?3),
 		(SELECT json_extract(old, ?4) FROM history WHERE document_id = ?2 AND field = ?3
 			AND id > (SELECT MIN(id) FROM history WHERE batch = ?1 AND document_id = ?2) ORDER BY id LIMIT 1), '')`
-	if out.DayFirst == nil {
+	if field != "date" {
 		err = s.db.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM document_values v JOIN attributes x ON x.id = v.attribute_id
-			WHERE v.document_id = ?2 AND x.key = ?3 AND `+givenIn+` NOT IN ('', v.value_id))`, out.Batch, id, field, "$.id").Scan(&out.Against)
-		return &out, err
+			WHERE v.document_id = ?2 AND x.key = ?3 AND `+givenIn+` NOT IN ('', v.value_id))`, batch, id, field, "$.id").Scan(&yes)
+		return yes, err
 	}
 	var given, now string
-	if err := s.db.R.QueryRowContext(ctx, `SELECT `+givenIn+`, COALESCE(doc_date, '') FROM documents WHERE id = ?2`, out.Batch, id, "date", "$").
+	if err := s.db.R.QueryRowContext(ctx, `SELECT `+givenIn+`, COALESCE(doc_date, '') FROM documents WHERE id = ?2`, batch, id, field, "$").
 		Scan(&given, &now); err != nil {
-		return nil, err
+		return false, err
 	}
 	other, ok := swapped(given)
-	out.Against = ok && other == now
-	return &out, nil
+	return ok && other == now, nil
 }

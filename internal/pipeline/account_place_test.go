@@ -24,7 +24,8 @@ func TestTheAccountShownOnOneBillIsReadThereOnTheSendersOthers(t *testing.T) {
 	}
 
 	number := "512340981"
-	got, err := store.New(e.db).Edit(context.Background(), e.alex, first,
+	st := store.New(e.db)
+	got, err := st.Edit(context.Background(), e.alex, first,
 		api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {ID: &number}}, Confirm: true})
 	if err != nil {
 		t.Fatal(err)
@@ -32,15 +33,43 @@ func TestTheAccountShownOnOneBillIsReadThereOnTheSendersOthers(t *testing.T) {
 	if got.FiledAlong == nil || got.FiledAlong.Others != 1 {
 		t.Errorf("filed_along = %+v", got.FiledAlong)
 	}
-	for _, c := range []struct {
-		id   int64
-		want string
-	}{{second, "836227104"}, {bill("512340981"), "512340981"}, {bill("499000127"), "499000127"}} {
-		e.status(t, c.id, "ready")
-		if held := e.held(t, c.id, "account"); held != c.want {
-			t.Errorf("document %d is on %q, want %q", c.id, held, c.want)
+	filed := func(id int64, want string) {
+		t.Helper()
+		e.status(t, id, "ready")
+		if held := e.held(t, id, "account"); held != want {
+			t.Errorf("document %d is on %q, want %q", id, held, want)
 		}
 	}
+	filed(second, "836227104")
+	filed(bill("512340981"), "512340981")
+	filed(bill("499000127"), "499000127")
+
+	// Nor does a doubt of the model's own about it ask.
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers could be it", "printed": "", "others": []any{anID{"value": "640118253", "printed": "640118253"}}}})
+	filed(bill("640118253"), "640118253")
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers could be it", "printed": "", "others": []any{anID{"value": "730226418", "printed": "730226418"}}},
+		anID{"field": "type", "why": "It may be a notice", "printed": "", "others": []any{anID{"value": "Notice", "printed": ""}}}})
+	both := bill("730226418")
+	e.status(t, both, "needs_look")
+	if d := e.review(t, both).Doubts; len(d) != 1 || d[0].Field != "type" {
+		t.Errorf("asked %+v, want only the type", d)
+	}
+	e.fake.set("doubts", []any{})
+
+	// One that a person takes back stays theirs when it is read again.
+	doc, err := st.Get(context.Background(), e.alex, second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Undo(context.Background(), e.alex, doc.History[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.set("account", idAnswer(point, "836227104"))
+	if _, _, err := e.p.Rerun(context.Background(), e.alex, []int64{second}, "classify", 1); err != nil {
+		t.Fatal(err)
+	}
+	e.jobsIdle(t)
+	e.status(t, second, "needs_look")
 
 	// Another sender may print anything there.
 	e.fake.set("sender", "Northern Gas")

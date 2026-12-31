@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -100,7 +101,7 @@ func TestAnAccountShownOnOnePaperFilesTheSendersOthersAndOneUndoTakesAllOfItBack
 	s := billed(t)
 	numbered(t, s, 101, waterBill("512 340 981"))
 	numbered(t, s, 102, waterBill("512 340 981"))
-	numbered(t, s, 103, "Harbour Water, final notice\n| YOUR CUSTOMER NUMBER | 836-227-104 |\nSupply point 7001 2233 4455")
+	numbered(t, s, 103, "Harbour Water, final notice\n| YOUR CUSTOMER NUMBER | 836227104 |\nSupply point 7001 2233 4455")
 	left := map[int64]string{
 		110: "Harbour Water\nSupply point 7001 2233 4455\n512 340 981",
 		111: waterBill("512 340 981"),
@@ -123,7 +124,7 @@ func TestAnAccountShownOnOnePaperFilesTheSendersOthersAndOneUndoTakesAllOfItBack
 	if o := got.FiledAlong; o == nil || o.Others != 2 || o.DayFirst != nil || o.Against {
 		t.Fatalf("filed_along = %+v", o)
 	}
-	for id, want := range map[int64]string{101: "ready 512 340 981", 102: "ready 512 340 981", 103: "ready 836-227-104"} {
+	for id, want := range map[int64]string{101: "ready 512 340 981", 102: "ready 512 340 981", 103: "ready 836227104"} {
 		if now := onAccount(t, s, id); now != want {
 			t.Errorf("document %d is %q, want %q", id, now, want)
 		}
@@ -210,7 +211,16 @@ func TestTheAccountOfALaterPaperIsReadWhereItWasShown(t *testing.T) {
 		want  string
 		known bool
 	}{
-		"the same number":              {text: waterBill("512-340-981"), want: "512-340-981", known: true},
+		"the same number": {text: waterBill("512340981"), want: "512340981", known: true},
+		"an IBAN misread": {text: waterBill("836 227 104") + "\nIBAN: GB29 NWBK 6016 1375 0268 19", first: func(t *testing.T, s *Store) {
+			exec(t, s, "UPDATE documents SET sender_id = 11 WHERE id = 101")
+			numbered(t, s, 105, "IBAN: "+iban)
+			shows(t, s, boss, 105, iban)
+		}},
+		"after a misread one was typed right": {text: waterBill("836 227 104"), want: "836 227 104", known: true, first: func(t *testing.T, s *Store) {
+			numbered(t, s, 105, waterBill("512 340 987"))
+			shows(t, s, boss, 105, known)
+		}},
 		"a new one":                    {text: waterBill("836 227 104"), want: "836 227 104"},
 		"other words":                  {text: "Reference: 836 227 104"},
 		"not of that length":           {text: waterBill("836 227 1045")},
@@ -265,24 +275,139 @@ func TestWhereANumberStandsOnItsLine(t *testing.T) {
 		{"Page 2 of 3, a very long line of words before Account No. 512-340-981.", "512-340-981", "line of words before account no"},
 		{"Policy W1234567", "W1234567", "policy"},
 		{"Account 512340981\t40.00", "512340981", "account"},
+		{"Account 512340981 for your records", "512340981", "account"},
+		{"Account 512340981 – Mr Example", "512340981", "account"},
 		{"No 512340981", "512340981", ""},
 		{"Account 12 512340981", "512340981", ""},
 		{"512340981 is your account", "512340981", ""},
 		{"Account 512340981/01", "512340981", ""},
+		{"Account 512340981 / 01", "512340981", ""},
+		{"Account 512340981-A", "512340981", ""},
+		{"Account 512340981/A", "512340981", ""},
+		{"Account 512340981 A", "512340981", ""},
 		{"Account 512340981 22", "512340981", ""},
 		{"Account 512340981,50", "512340981", ""},
 		{"Account 5123409812", "512340981", ""},
+		{"Account 512\t340981", "512340981", ""},
 		{"Account:\n512340981", "512340981", ""},
 	} {
+		p := places{}
+		p.learn(c.line, c.id)
 		var words []string
-		placed(c.line, []string{kindsOf(c.id)}, func(id string, at place) {
+		p.each(c.line, func(id, said string) {
 			if id != c.id {
 				t.Errorf("%q: found %q", c.line, id)
 			}
-			words = append(words, at.words)
+			words = append(words, said)
 		})
 		if want := slices.DeleteFunc([]string{c.words}, func(w string) bool { return w == "" }); !slices.Equal(words, want) {
 			t.Errorf("%q: %q stands after %q, want %q", c.line, c.id, words, want)
 		}
+	}
+}
+
+// Only a number parted as the one that was shown is another of its kind.
+func TestADateOrAnotherNumberInThePlaceOfAnAccountIsNone(t *testing.T) {
+	for _, c := range []struct{ shown, printed, want string }{
+		{"512 340 981", "836 227 104", "836 227 104"},
+		{"512 340 981", "836227104", "836227104"},
+		{"512-340-981", "836–227–104", "836–227–104"},
+		{"512340981", "836227104", "836227104"},
+		{"512340981", "836 227 104", ""},
+		{"512 340 981", "836-227-104", ""},
+		{"512 340 981", "8362271 04 November 2022", ""},
+		{"512 340 981", "8362271 22 Example Street", ""},
+		{"512 340 981", "8362271\t12\tunits", ""},
+		{"512 340 981", "836 227 104 22", ""},
+		{"512 340 981", "836 227 104-A", ""},
+		{"51234098", "02.04.2022", ""},
+		{"51234098", "2022-04-02", ""},
+		{"51234098", "02 04 2022", ""},
+		{"512340", "5123.40", ""},
+		{"512340", "5,123.40", ""},
+	} {
+		p := places{}
+		p.learn(waterBill(c.shown), c.shown)
+		if got := strings.Join(p.at(waterBill(c.printed)), ", "); got != c.want {
+			t.Errorf("after %q, %q is read as %q, want %q", c.shown, c.printed, got, c.want)
+		}
+	}
+}
+
+func TestAnAccountAndADateAnsweredTogetherAreEachToldWhenPutRight(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct{ field, to string }{{"account", "7001 2233 4455"}, {"date", february}} {
+		s := billed(t)
+		stamped(t, s, 101, april, stampLine+"\n"+waterBill("512 340 981"),
+			`UPDATE documents SET doubts = json_insert(doubts, '$[#]', json('{"field":"account","why":"Two numbers are printed on it."}')) WHERE id = ?1`)
+		stamped(t, s, 102, april, stampLine)
+		numbered(t, s, 103, waterBill("836 227 104"))
+		date, number := april, "512 340 981"
+		put := func() *api.FiledAlong {
+			t.Helper()
+			out, err := s.Edit(ctx, boss, 101, api.PatchRequest{Date: &date, Attributes: map[string]api.AttributeChange{"account": {ID: &number}}, Confirm: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return out.FiledAlong
+		}
+		if o := put(); o == nil || o.Others != 2 || o.DayFirst != nil || o.Against {
+			t.Fatalf("filed_along = %+v", o)
+		}
+		if c.field == "date" {
+			date = c.to
+		} else {
+			number = c.to
+		}
+		if o := put(); o == nil || !o.Against {
+			t.Errorf("with the %s put right, filed_along = %+v", c.field, o)
+		}
+	}
+}
+
+func TestADateIsStillSettledOnceAnAccountWasTakenBack(t *testing.T) {
+	s := billed(t)
+	numbered(t, s, 101, waterBill("512 340 981"))
+	numbered(t, s, 102, waterBill("512 340 981")+"\nRECEIVED 04/02/2022 by post\nRECEIVED 25/02/2022 by post")
+	shows(t, s, boss, 101, "512 340 981")
+	takeBack(t, s, 102, "account")
+	other, _ := swapped(april)
+	exec(t, s, `UPDATE documents SET reason = 'The date reads two ways', doubts = '[{"field":"date","why":"The date reads two ways","others":[{"value":"`+other+`"}]}]' WHERE id = 102`)
+	exec(t, s, `UPDATE documents SET doubt = 1 WHERE id = 102`)
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("it is %q, want %q", now, isFebruary)
+	}
+}
+
+func TestAnAnswerThroughClaudeFilesNoOtherPaper(t *testing.T) {
+	s := billed(t)
+	numbered(t, s, 101, waterBill("512 340 981"))
+	shows(t, s, boss, 101, "512 340 981")
+	numbered(t, s, 102, waterBill("512 340 981"))
+	numbered(t, s, 103, waterBill("512 340 981"))
+	claude := boss
+	claude.ViaClaude = true
+	if o := shows(t, s, claude, 103, "512 340 981").FiledAlong; o != nil || onAccount(t, s, 102) != waitsForIt {
+		t.Errorf("filed_along = %+v, the other is %q", o, onAccount(t, s, 102))
+	}
+}
+
+func TestOnlyTheLatestAnswersTeach(t *testing.T) {
+	s := billed(t)
+	number := func(id int64) string { return fmt.Sprintf("%d 340 981", id) }
+	numbered(t, s, 101, waterBill(number(101)))
+	shows(t, s, boss, 101, "7001 2233 4455")
+	for id := int64(102); id < 102+taughtBy; id++ {
+		if id == 101+taughtBy {
+			numbered(t, s, 200, waterBill("836 227 104"))
+			if got, _ := placedOn(t, s, 200); got != "" {
+				t.Errorf("given %q while an answer speaks against it", got)
+			}
+		}
+		numbered(t, s, id, waterBill(number(id)))
+		shows(t, s, boss, id, number(id))
+	}
+	if got, _ := placedOn(t, s, 200); got != "836 227 104" {
+		t.Errorf("given %q once that answer is an old one", got)
 	}
 }

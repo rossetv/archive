@@ -496,6 +496,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			switch {
 			case why == "" && pick.id != "":
+				if i >= 0 {
+					res.Answer(key)
+				}
 				err = a.setAccount(c.x, pick)
 			case why != "" && c.x.Ask && len(offers) > 0:
 				// Empty while it waits, and no account is made.

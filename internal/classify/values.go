@@ -385,6 +385,21 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	return r.NeedsLook
 }
 
+// Answer drops, once Settle has judged, the question about a field that a
+// person's answer on another document settles, and judges again.
+func (r *Result) Answer(field string) {
+	for _, d := range r.Doubts {
+		if d.Field == field && d.Why == r.Reason {
+			r.Reason = ""
+		}
+	}
+	r.Doubts = slices.DeleteFunc(r.Doubts, func(d Doubt) bool { return d.Field == field })
+	r.named = slices.DeleteFunc(r.named, func(key string) bool { return key == field })
+	// Low over nothing else that it named or said.
+	r.Low = r.Low && (len(r.named) > 0 || r.Reason != "")
+	r.NeedsLook = len(r.Doubts) > 0 || r.Low
+}
+
 // DateMissing is why a document without a date waits where nothing else was said.
 const DateMissing = "The date is missing"
 

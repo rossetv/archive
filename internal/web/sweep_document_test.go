@@ -151,6 +151,16 @@ var sweepDocument = []sweepCase{
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", missingDocPath("/confirm"), nil)
 	}},
+	{Route: "POST /api/documents/{id}/unlock", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", alexDocPath(f, "/unlock"), alexBody(`{"password":"heron"}`))
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "POST", missingDocPath("/unlock"), alexBody(`{"password":"heron"}`))
+	}},
+	{Route: "GET /api/unlocks/{try}", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/unlocks/"+alexTry, nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/unlocks/no-such-try", nil)
+	}},
 	{Route: "POST /api/copies/{id}/answer", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "POST", fmt.Sprintf("/api/copies/%d/answer", alexPair(f)), alexBody(`{"answer":"new"}`))
 	}, Missing: func(f *sweepFixture) *http.Request {

@@ -55,8 +55,8 @@ type DocsHeldMail interface {
 	HeldText(ctx context.Context, id int64) (text string, cut bool, err error)
 }
 
-// Docs serves the library, document, bulk, upload, values, activity and Trash
-// routes.
+// Docs serves the library, document, unlock, bulk, upload, values, activity and
+// Trash routes.
 type Docs struct {
 	Store    *store.Store
 	DB       *db.DB
@@ -75,6 +75,8 @@ type Docs struct {
 	SecLog *seclog.Log
 	// Mail may be nil; the Activity screen then shows no held mail.
 	Mail DocsHeldMail
+	// Unlock may be nil; no locked PDF can then be given its password.
+	Unlock Unlocker
 	// Meaning may be nil; search by meaning is then off.
 	Meaning DocsMeaning
 	// Warnings lists the health warnings to show the caller; may be nil.

@@ -83,6 +83,9 @@ const fileAttempts = 3
 // errFile marks a failure of reading the stored file itself.
 var errFile = errors.New("the file could not be read")
 
+// errUnlock marks a failure of trying the remembered passwords on a locked PDF.
+var errUnlock = errors.New("the remembered passwords could not be tried")
+
 // fileProblem marks err, from opening, decoding or rendering the stored file,
 // as one that is retried only a few times. A stop, or the PDF engine having
 // been shut down, is passed through: neither names the file.
@@ -129,6 +132,9 @@ type Deps struct {
 	Copies *copycheck.Service
 	// Health, when set, shows a provider as failing while its calls fail.
 	Health *health.Registry
+	// Unlock, when set, tries the owner's remembered passwords on a paper that
+	// has just come in; true once its file is replaced.
+	Unlock func(ctx context.Context, id int64) (bool, error)
 	Now    func() time.Time
 }
 
@@ -246,6 +252,13 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	}
 	slog.Error("job failed", "kind", j.Kind, "document", j.DocumentID, "err", err)
 	ctx := context.Background()
+	// The paper still waits for its password, and must show where to type it.
+	if errors.Is(err, errUnlock) {
+		if werr := p.needsLook(ctx, j.DocumentID, store.ReasonLocked, ""); werr != nil {
+			slog.Error("could not mark failed document", "document", j.DocumentID, "err", werr)
+		}
+		return
+	}
 	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
 		return
 	}
@@ -643,6 +656,12 @@ func stoppedFiling(ctx context.Context, tx *sql.Tx, id int64, kind, step string,
 		return last, stepFiling, nil, nil
 	}
 	return kind, step, payload, nil
+}
+
+// ReadAfresh queues a document to be read from the start, inside the caller's
+// transaction; the caller wakes the queue after commit.
+func (p *Pipeline) ReadAfresh(ctx context.Context, tx *sql.Tx, id int64) error {
+	return p.requeue(ctx, tx, id, KindExtract, stepReading, nil)
 }
 
 // requeue replaces the document's queued jobs with a new chain starting at kind.

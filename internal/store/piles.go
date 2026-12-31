@@ -23,7 +23,7 @@ const (
 
 // hasPicture is true of a document (alias d) whose first page can be shown.
 const hasPicture = `(d.status <> 'processing' AND d.held = 0 AND NOT (d.status = 'needs_look' AND d.reason IN
-	('Password protected', 'Could not be read as a PDF', 'This kind of image is not supported')))`
+	('` + ReasonLocked + `', 'Could not be read as a PDF', 'This kind of image is not supported')))`
 
 // heap is the papers of one pile.
 type heap struct {

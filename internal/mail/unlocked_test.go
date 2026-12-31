@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
@@ -100,5 +101,27 @@ func TestAFailedMessageCountsItsUnlockedPapersAsFiledBefore(t *testing.T) {
 	}
 	if n, err := filedBefore(context.Background(), e.d.R, string(hashes), "box", 1, 1, "d"); err != nil || n != 1 {
 		t.Errorf("filed before = %d, %v", n, err)
+	}
+}
+
+func TestHeldMailIsCountedInTheArchiveByTheIndexOnTheHash(t *testing.T) {
+	e := newEnv(t)
+	rows, err := e.d.R.Query("EXPLAIN QUERY PLAN "+inArchiveSQL, "[]")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var a, b, c int
+		var line string
+		if err := rows.Scan(&a, &b, &c, &line); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, line)
+	}
+	got := strings.Join(plan, " | ")
+	if !strings.Contains(got, "documents_sha256") || strings.Contains(got, "trashed_at") {
+		t.Errorf("plan: %s", got)
 	}
 }

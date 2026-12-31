@@ -437,6 +437,29 @@ func TestAnUnlockedPaperIsADuplicateOfItsLockedFileOnlyToWhoMaySeeIt(t *testing.
 	}
 }
 
+func TestALockedFilesPaperIsFoundWithoutReadingEveryPaper(t *testing.T) {
+	_, d := setup(t)
+	vis, args := authz.Visible(principal(1, 1), "d", authz.Live)
+	rows, err := d.R.Query("EXPLAIN QUERY PLAN "+byLockedSHA+" AND "+vis+" ORDER BY d.id LIMIT 1", append([]any{""}, args...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var a, b, c int
+		var line string
+		if err := rows.Scan(&a, &b, &c, &line); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, line)
+	}
+	got := strings.Join(plan, " | ")
+	if !strings.Contains(got, "SEARCH d USING INTEGER PRIMARY KEY") {
+		t.Errorf("plan: %s", got)
+	}
+}
+
 func TestIngestKeyOfAnUnlockedPaperStillNamesItsLockedFile(t *testing.T) {
 	s, d := setup(t)
 	send := func() Result {

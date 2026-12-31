@@ -269,16 +269,16 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 		vis, args = vis+" AND d.owner_id = ?", append(args, p.UserID)
 	}
 	// The same bytes are looked for first, kept or since unlocked, then the same PDF downloaded again.
-	same := []struct{ condition, value string }{
-		{"d.sha256 = ?", sha},
-		{"d.id IN (SELECT document_id FROM unlocked_papers WHERE locked_sha = ?)", sha},
+	same := []struct{ query, value string }{
+		{"SELECT d.id FROM documents d WHERE d.sha256 = ?", sha},
+		{byLockedSHA, sha},
 	}
 	if stamp != "" && stamp != stamps.None {
-		same = append(same, struct{ condition, value string }{"d.stamp_sha = ?", stamp})
+		same = append(same, struct{ query, value string }{"SELECT d.id FROM documents d WHERE d.stamp_sha = ?", stamp})
 	}
 	for _, m := range same {
 		var dup int64
-		err := tx.QueryRowContext(ctx, `SELECT d.id FROM documents d WHERE `+m.condition+` AND `+vis+` ORDER BY d.id LIMIT 1`,
+		err := tx.QueryRowContext(ctx, m.query+` AND `+vis+` ORDER BY d.id LIMIT 1`,
 			append([]any{m.value}, args...)...).Scan(&dup)
 		if err == nil {
 			return Result{DocumentID: dup, Duplicate: true}, nil
@@ -323,6 +323,9 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 	return Result{DocumentID: id}, nil
 }
+
+// CROSS JOIN keeps SQLite, which has no statistics here, from walking every live document to find the few.
+const byLockedSHA = `SELECT d.id FROM unlocked_papers u CROSS JOIN documents d ON d.id = u.document_id WHERE u.locked_sha = ?`
 
 // byKey returns the owner's document stored under key, or 0 when there is none,
 // and whether its file is or was the one with sha.

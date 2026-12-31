@@ -117,6 +117,11 @@ func (s *Service) noteFiled(ctx context.Context, id int64, n int) {
 	}
 }
 
+// The + keeps SQLite, which has no statistics here, from walking every live document for each hash.
+const inArchiveSQL = `SELECT count(DISTINCT j.value) FROM json_each(?) j
+	WHERE EXISTS (SELECT 1 FROM documents WHERE +trashed_at IS NULL
+	AND (sha256 = j.value OR id IN (SELECT document_id FROM unlocked_papers WHERE locked_sha = j.value)))`
+
 // inArchive is how many of the documents a held message gave are in the archive
 // still, out of the filed count kept for it. A message that cannot be read now
 // keeps that count.
@@ -129,9 +134,7 @@ func (s *Service) inArchive(ctx context.Context, sha string, filed int) int {
 		return filed
 	}
 	var n int
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(DISTINCT j.value) FROM json_each(?) j
-		WHERE EXISTS (SELECT 1 FROM documents WHERE trashed_at IS NULL
-		AND (sha256 = j.value OR id IN (SELECT document_id FROM unlocked_papers WHERE locked_sha = j.value)))`, list).Scan(&n); err != nil {
+	if err := s.DB.R.QueryRowContext(ctx, inArchiveSQL, list).Scan(&n); err != nil {
 		slog.Warn("held mail count not read", "err", err)
 		return filed
 	}

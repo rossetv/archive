@@ -554,30 +554,16 @@ test('a long name with no spaces wraps inside the question about deleting it for
   }
 });
 
-test('a yes whose answer was lost can still be undone', async ({ page, expectError }) => {
-  const made = await trashAs(page);
-  // The yes counts, and its answer never arrives.
-  await page.route('**/api/trash/agree', (route) => {
-    const at = new Date(Date.now() + 30 * 86_400_000).toISOString();
-    for (const d of made.papers().filter((x) => route.request().postDataJSON().ids.includes(x.id))) Object.assign(d, { agreed_at: new Date().toISOString(), goes_at: at, days_left: 30 });
-    return route.abort();
-  });
-  expectError(0, '/api/trash/agree');
-  await page.goto('/#/trash');
-  await page.getByRole('button', { name: /^Yes, let/ }).click();
-  await page.locator('.toast', { hasText: 'go on' }).getByRole('button', { name: 'Undo' }).click();
-  await expect(said(page, 'Claude’s question is back')).toBeVisible();
-});
-
 test('a list that cannot be read after a put back leaves a very full Trash on the page', async ({ page, expectError }) => {
   await trashAs(page, 'over');
   await page.goto('/#/trash');
+  // The day’s papers of a Trash this full are piles: the one put back stands alone.
   await expect(paper(page, 90001)).toBeVisible();
   await page.route('**/api/trash', (route) => route.fulfill({ status: 500, json: { error: 'Archive couldn’t be reached.' } }));
   expectError(500, '/api/trash');
-  await pressPutBack(putBack(page, 'Car service receipt Jan 2023'));
+  await pressPutBack(putBack(page, 'Appointment letter Nov 2022'));
   await expect(page.locator('.toast.bad')).toBeVisible();
-  await expect(paper(page, 90000)).toHaveCount(0);
+  await expect(paper(page, 90005)).toHaveCount(0);
   await expect(paper(page, 90001)).toBeVisible();
 });
 
@@ -622,42 +608,4 @@ test('putting back the last paper of a swept tray keeps the focus in the tray an
   await expect(paper(page, 90010)).toHaveCount(0);
   await expect(paper(page, 90009).locator('[data-role="name"]')).toBeFocused();
   expect(await page.evaluate(() => scrollY)).toBe(0);
-});
-
-test('on a phone the message of a put back keeps clear of Claude’s answers', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await trashAs(page);
-  await page.goto('/#/trash');
-  await pressPutBack(putBack(page, 'Car service receipt Jan 2023'));
-  const message = page.locator('.toast');
-  await expect(message).toContainText('is back');
-  const answers = page.getByRole('button', { name: /^(No, put back|Yes, let go)$/ });
-  const under = async () => {
-    const [toast, ...buttons] = await Promise.all([message, ...await answers.all()].map((l) => l.boundingBox()));
-    return buttons.some((b) => toast.y < b.y + b.height && toast.y + toast.height > b.y);
-  };
-  await expect.poll(under).toBe(false);
-  // It follows the page as it scrolls under it.
-  await page.evaluate(() => scrollBy(0, 120));
-  await expect.poll(under).toBe(false);
-});
-
-test('files being added go back to their place on a phone once the message of a put back has gone', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await trashAs(page);
-  await page.goto('/#/trash');
-  await expect(putBack(page, 'Car service receipt Jan 2023')).toBeVisible();
-  const files = page.locator('.toasts > .tray');
-  await page.evaluate(() => {
-    const el = Object.assign(document.createElement('section'), { className: 'toast glass solid tray', textContent: 'Adding 1 file' });
-    document.querySelector('.toasts').append(el);
-  });
-  await files.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
-  const place = (await files.boundingBox()).y;
-  await pressPutBack(putBack(page, 'Car service receipt Jan 2023'));
-  const message = page.locator('.toast:not(.tray)');
-  await expect(message).toContainText('is back');
-  // One with a button closes by itself after 7 seconds.
-  await expect(message).toHaveCount(0, { timeout: 20_000 });
-  await expect.poll(async () => Math.abs((await files.boundingBox()).y - place)).toBeLessThan(1);
 });

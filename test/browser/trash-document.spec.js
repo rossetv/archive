@@ -2,7 +2,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { openDetails, closeDetails } = require('./support/helpers');
-const { addTrashed, addAsked, headers, throwAway, grow, paper, sheet } = require('./support/trash');
+const { addTrashed, addByClaude, headers, throwAway, grow, paper, sheet } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -346,107 +346,37 @@ test('someone who may not put back is told it is in the Trash and offered no Put
 
 // What stands at the head of the page for a paper in the Trash: beside it, above it, or behind a phone's sheet.
 const head = async (page) => (page.viewportSize().width < 700 ? openDetails(page) : page.locator('.td-kept'));
-const answers = (where) => where.getByRole('button', { name: /^(No, put back|Yes, let go)$/ });
 
 for (const [width, height] of [[390, 844], [800, 900], [1440, 900]]) {
-  test(`a paper in the Trash says when it goes and is put back from its page, ${width} wide`, async ({ page, standin, expectError }) => {
-    const [{ id }] = await addTrashed(page, standin, 1);
-    expectError(404, `/api/documents/${id}/pages/1`);
-    await page.setViewportSize({ width, height });
-    await page.goto(`/#/doc/${id}`);
-    const kept = await head(page);
-    await expect(kept.getByText(/Goes in 30 days/)).toBeVisible();
-    await expect(kept.getByRole('img', { name: /, (\d+ papers?|Empty)$/ })).toBeVisible();
-    await expect(answers(kept)).toHaveCount(0);
-    await kept.getByRole('button', { name: 'Put it back' }).click();
-    await expect(said(page, 'is back in')).toBeVisible();
-    await expect(page.locator('.td-kept')).toHaveCount(0);
-    // A second Enter lands where it does nothing.
-    if (width >= 700) await expect(page.locator('#page')).toBeFocused();
-    expect(await inTrash(page, id)).toBe(false);
-  });
-
-  test(`Claude's paper is answered from its page, and the yes taken back, ${width} wide`, async ({ page, standin, expectError }) => {
-    const [{ id }] = await addAsked(page, standin, 1);
-    expectError(404, `/api/documents/${id}/pages/1`);
-    await page.setViewportSize({ width, height });
-    await page.goto(`/#/doc/${id}`);
-    if (width < 700) {
-      await page.locator('.nav-line').getByRole('button', { name: /Can this one go\?/ }).click();
-      const asks = page.getByRole('dialog', { name: 'Claude asks' });
-      await expect(answers(asks)).toHaveCount(2);
-      await asks.getByRole('button', { name: 'Yes, let go' }).click();
-      await expect(asks).toHaveCount(0);
-      await expect(page.locator('.nav-line')).toContainText('In Trash, goes in 30 days');
-    } else {
-      if (width < 1060) await expect(page.getByRole('toolbar', { name: 'Document' })).toContainText('Can this one go?');
-      await expect(page.locator('.td-kept').getByRole('button', { name: 'Put it back' })).toHaveCount(0);
-      await page.locator('.td-kept').getByRole('button', { name: 'Yes, let go' }).click();
-      await expect(page.locator('.td-kept .td-goes')).toBeFocused();
-    }
-    await expect(said(page, 'goes on')).toBeVisible();
-    const kept = await head(page);
-    await kept.getByRole('button', { name: 'Ask again whether this paper can go' }).click();
-    await expect(said(page, 'Claude’s question is back')).toBeVisible();
-    // Neither answer: a second Enter must not give one.
-    if (width >= 700) await expect(page.locator('.td-kept .td-note')).toBeFocused();
-    const doc = await (await page.request.get(`/api/documents/${id}`)).json();
-    expect(doc.trash.agreed_at).toBeUndefined();
-  });
+  for (const [whose, add, threw] of [
+    ['a paper in the Trash', addTrashed, /^(?!Claude).+ threw it away/],
+    ['Claude’s paper', addByClaude, /^Claude threw it away for \S+/],
+  ]) {
+    test(`${whose} says when it goes and is put back from its page, ${width} wide`, async ({ page, standin, expectError }) => {
+      const [{ id }] = await add(page, standin, 1);
+      expectError(404, `/api/documents/${id}/pages/1`);
+      await page.setViewportSize({ width, height });
+      await page.goto(`/#/doc/${id}`);
+      // A phone says it at the foot of the page, with the way back.
+      if (width < 700) {
+        await expect(page.locator('.nav-line')).toContainText('In Trash, goes in 30 days');
+        await expect(page.locator('.nav-line').getByRole('button', { name: 'Put it back' })).toBeVisible();
+      }
+      const kept = await head(page);
+      await expect(kept.getByText(/Goes in 30 days/)).toBeVisible();
+      await expect(kept.locator('.td-goes p span').first()).toHaveText(threw);
+      await expect(kept.getByRole('img', { name: /, (\d+ papers?|Empty)$/ })).toBeVisible();
+      // Nothing to answer: the way back is the only button.
+      await expect(page.locator('.td-kept:visible').getByRole('button')).toHaveText(['Put it back']);
+      await kept.getByRole('button', { name: 'Put it back' }).click();
+      await expect(said(page, 'is back in')).toBeVisible();
+      await expect(page.locator('.td-kept')).toHaveCount(0);
+      // A second Enter lands where it does nothing.
+      if (width >= 700) await expect(page.locator('#page')).toBeFocused();
+      expect(await inTrash(page, id)).toBe(false);
+    });
+  }
 }
-
-test('“No, put back” on the page brings Claude’s paper back', async ({ page, standin, expectError }) => {
-  const [{ id }] = await addAsked(page, standin, 1);
-  expectError(404, `/api/documents/${id}/pages/1`);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/#/doc/${id}`);
-  await page.locator('.td-kept').getByRole('button', { name: 'No, put back' }).click();
-  await expect(said(page, 'is back in')).toBeVisible();
-  await expect(page.locator('.td-kept')).toHaveCount(0);
-  expect(await inTrash(page, id)).toBe(false);
-});
-
-test('someone who may only throw away answers Claude on the page, and is not sent to the Trash', async ({ page, standin, expectError }) => {
-  const [{ id }] = await addAsked(page, standin, 1);
-  expectError(404, `/api/documents/${id}/pages/1`);
-  await page.route('**/api/me', async (route) => {
-    const response = await route.fetch();
-    const me = await response.json();
-    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => !['restore', 'empty_trash'].includes(p)) } });
-  });
-  await page.route(`**/api/documents/${id}`, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({ response, json: { ...json, actions: json.actions.filter((a) => !['restore', 'delete_forever'].includes(a)) } });
-  });
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/#/doc/${id}`);
-  const kept = page.locator('.td-kept');
-  await expect(answers(kept)).toHaveCount(1);
-  await expect(page.getByRole('link', { name: 'Trash' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
-  await kept.getByRole('button', { name: 'Yes, let go' }).click();
-  await expect(kept.getByRole('button', { name: 'Ask again whether this paper can go' })).toBeVisible();
-});
-
-test('an “Ask again” that comes after the paper is gone says so', async ({ page, standin, expectError }) => {
-  const [{ id }] = await addAsked(page, standin, 1);
-  expectError(404, `/api/documents/${id}/pages/1`);
-  expect((await page.request.post('/api/trash/agree', { data: { ids: [id] }, headers: headers(standin) })).ok()).toBe(true);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/#/doc/${id}`);
-  const again = page.locator('.td-kept').getByRole('button', { name: 'Ask again whether this paper can go' });
-  await expect(again).toBeVisible();
-  // Deleted for good meanwhile.
-  await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
-  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
-  // Asked once for the message, once for the page.
-  expectError(404, `/api/documents/${id}`);
-  expectError(404, `/api/documents/${id}`);
-  await again.click();
-  await expect(said(page, 'was no longer in the Trash')).toBeVisible();
-  await expect(said(page, 'Claude’s question is back')).toHaveCount(0);
-});
 
 test('the way back leads to the paper in the Trash only from the document opened there', async ({ page, standin, expectError }) => {
   const [first, second] = await addTrashed(page, standin, 2);
@@ -490,39 +420,6 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     await expect(said(page, 'is back in')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
     release();
-  });
-}
-
-for (const [who, lacking, answered] of [
-  ['neither put back nor throw away is offered no Answer', ['restore', 'trash'], false],
-  ['only throw away is led by Answer to the note', ['restore', 'empty_trash'], true],
-]) {
-  test(`someone who may ${who} in the bar`, async ({ page, standin, expectError }) => {
-    const [{ id }] = await addAsked(page, standin, 1);
-    expectError(404, `/api/documents/${id}/pages/1`);
-    await page.route('**/api/me', async (route) => {
-      const response = await route.fetch();
-      const me = await response.json();
-      await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => !lacking.includes(p)) } });
-    });
-    await page.setViewportSize({ width: 900, height: 900 });
-    await page.goto(`/#/doc/${id}`);
-    const bar = page.getByRole('toolbar', { name: 'Document' });
-    await expect(bar).toContainText('Can this one go?');
-    const answer = bar.getByRole('button', { name: 'Answer' });
-    if (!answered) {
-      await expect(answer).toHaveCount(0);
-      // A phone's line still opens the sheet, which says who decides.
-      await page.setViewportSize({ width: 390, height: 844 });
-      const line = page.locator('.nav-line').getByRole('button', { name: /Can this one go\?/ });
-      await expect(line).toBeVisible();
-      await expect(line).not.toContainText('Answer');
-      await line.click();
-      await expect(page.getByRole('dialog', { name: 'Claude asks' })).toContainText('has to answer');
-      return;
-    }
-    await answer.click();
-    await expect(answers(page.locator('.td-kept'))).toBeFocused();
   });
 }
 
@@ -640,152 +537,6 @@ test('the bar lights Trash while the open document lies there, and Library once 
   // A phone's bar has no Trash to light.
   await page.setViewportSize({ width: 390, height: 844 });
   await current(page, 'Library');
-});
-
-// Someone who may throw papers away and nothing else in the Trash: they may not read its list.
-async function onlyThrows(page, id) {
-  await page.route('**/api/me', async (route) => {
-    const response = await route.fetch();
-    const me = await response.json();
-    await route.fulfill({ response, json: { ...me, perms: me.perms.filter((p) => !['restore', 'empty_trash'].includes(p)) } });
-  });
-  await page.route(`**/api/documents/${id}`, async (route) => {
-    const response = await route.fetch();
-    const json = await response.json();
-    await route.fulfill({ response, json: { ...json, actions: json.actions.filter((a) => !['restore', 'delete_forever'].includes(a)) } });
-  });
-  await page.route('**/api/trash', (route) => route.fulfill({ status: 403, json: { error: 'your groups do not let you' } }));
-}
-
-// Claude's paper, open on its page before such a person.
-async function askedPage(page, standin, expectError, { agreed = false } = {}) {
-  const [doc] = await addAsked(page, standin, 1);
-  expectError(404, `/api/documents/${doc.id}/pages/1`);
-  if (agreed) expect((await page.request.post('/api/trash/agree', { data: { ids: [doc.id] }, headers: headers(standin) })).ok()).toBe(true);
-  await onlyThrows(page, doc.id);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/#/doc/${doc.id}`);
-  const kept = page.locator('.td-kept');
-  const name = agreed ? 'Ask again whether this paper can go' : 'Yes, let go';
-  const button = kept.getByRole('button', { name });
-  await expect(button).toBeVisible();
-  return { ...doc, button, origin: new URL(page.url()).origin };
-}
-
-// The server never gets it, or does and its answer is lost.
-const lose = (page, path, { done = false } = {}) => page.route(`**${path}`, async (route) => {
-  if (done) await route.fetch();
-  await route.abort();
-});
-// From here on the paper cannot be read: once for the message, once for the page.
-async function paperAway(page, expectError, { id, origin }) {
-  await page.route(`**/api/documents/${id}`, (route) => route.abort());
-  expectError(0, `${origin}/api/documents/${id}`);
-  expectError(0, `${origin}/api/documents/${id}`);
-}
-// Deleted for good by someone else.
-async function paperGone(page, expectError, { id }) {
-  await page.route(`**/api/documents/${id}`, (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
-  expectError(404, `/api/documents/${id}`);
-  expectError(404, `/api/documents/${id}`);
-}
-const only = (page) => page.locator('.toast .msg');
-const monthOn = () => new Date(Date.now() + 30 * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long' });
-
-test('a lost yes that counted says when the paper goes', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError);
-  await lose(page, '/api/trash/agree', { done: true });
-  expectError(0, '/api/trash/agree');
-  await doc.button.click();
-  await expect(only(page)).toHaveText(`“${doc.title}” goes on ${monthOn()}`);
-});
-
-test('a lost yes that did not count says the question still stands', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError);
-  await lose(page, '/api/trash/agree');
-  expectError(0, '/api/trash/agree');
-  await doc.button.click();
-  await expect(only(page)).toHaveText('No answer came back. Claude’s question still stands.');
-});
-
-test('a lost yes with the paper out of reach claims nothing', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError);
-  await lose(page, '/api/trash/agree', { done: true });
-  expectError(0, '/api/trash/agree');
-  await paperAway(page, expectError, doc);
-  await doc.button.click();
-  await expect(only(page)).toHaveText('No answer came back, so your yes may or may not have counted.');
-});
-
-test('a lost yes to a paper somebody else has put back says it is out of the Trash', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError);
-  expect((await page.request.post(`/api/documents/${doc.id}/restore`, { headers: headers(standin) })).ok()).toBe(true);
-  await lose(page, '/api/trash/agree');
-  expectError(0, '/api/trash/agree');
-  await doc.button.click();
-  await expect(only(page)).toHaveText(/^“.+” was no longer in the Trash$/);
-});
-
-for (const [when, done, words] of [
-  ['that counted says the question is back', true, /^Claude’s question is back$/],
-  ['that did not count says the paper still goes', false, /^No answer came back\. It still goes on \d+ \w+\.$/],
-]) {
-  test(`a lost “Ask again” ${when}`, async ({ page, standin, expectError }) => {
-    const doc = await askedPage(page, standin, expectError, { agreed: true });
-    await lose(page, '/api/trash/ask-again', { done });
-    expectError(0, '/api/trash/ask-again');
-    await doc.button.click();
-    await expect(only(page)).toHaveText(words);
-  });
-}
-
-test('a lost Undo of a yes, with the paper out of reach, warns that it may still go', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError);
-  await doc.button.click();
-  await expect(said(page, 'goes on')).toBeVisible();
-  await lose(page, '/api/trash/ask-again');
-  expectError(0, '/api/trash/ask-again');
-  await paperAway(page, expectError, doc);
-  await page.locator('.toast').getByRole('button', { name: 'Undo' }).click();
-  await expect(said(page, 'No answer came back, so the paper may still go.')).toBeVisible();
-});
-
-test('an “Ask again” of a paper deleted meanwhile says it is gone', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError, { agreed: true });
-  await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
-  await paperGone(page, expectError, doc);
-  await doc.button.click();
-  await expect(only(page)).toHaveText(/^“.+” was no longer in the Trash$/);
-});
-
-test('an “Ask again” somebody else made first says the question is back', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError, { agreed: true });
-  expect((await page.request.post('/api/trash/ask-again', { data: { ids: [doc.id] }, headers: headers(standin) })).ok()).toBe(true);
-  await doc.button.click();
-  await expect(only(page)).toHaveText('Claude’s question is back');
-});
-
-test('an “Ask again” answered with nothing, the paper out of reach, does not say no answer came', async ({ page, standin, expectError }) => {
-  const doc = await askedPage(page, standin, expectError, { agreed: true });
-  await page.route('**/api/trash/ask-again', (route) => route.fulfill({ json: { ids: [] } }));
-  await paperAway(page, expectError, doc);
-  await doc.button.click();
-  await expect(only(page)).toHaveText('1 was already decided on.');
-});
-
-test('a second Enter after a yes by keyboard does not take it back', async ({ page, standin, expectError }) => {
-  const [{ id }] = await addAsked(page, standin, 1);
-  expectError(404, `/api/documents/${id}/pages/1`);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`/#/doc/${id}`);
-  const kept = page.locator('.td-kept');
-  await kept.getByRole('button', { name: 'Yes, let go' }).press('Enter');
-  await expect(kept.locator('.td-goes')).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(kept.getByRole('button', { name: 'Ask again whether this paper can go' })).toBeVisible();
-  const doc = await (await page.request.get(`/api/documents/${id}`)).json();
-  expect(doc.in_trash).toBe(true);
-  expect(doc.trash.agreed_at).toBeTruthy();
 });
 
 test('a paper of a hidden collection put back from its page is back in its collection', async ({ page, standin, expectError }) => {

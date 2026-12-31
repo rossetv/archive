@@ -41,8 +41,8 @@ async function addTrashed(page, standin, count = 1) {
   return docs;
 }
 
-// The same, moved by Claude, which waits for an answer.
-async function addAsked(page, standin, count = 1) {
+// The same, moved by Claude for the signed-in person.
+async function addByClaude(page, standin, count = 1) {
   await clearTrash(page, standin);
   const claude = await connectClaude(page);
   const docs = [];
@@ -70,8 +70,8 @@ const DRAWN = [
   ['Car service receipt Jan 2023', 'Stark Motors', 'Receipt', 'Car', 'Alex', 30],
   ['Boiler service record Mar 2023', 'O’Example Plumbing', 'Certificate', 'Household', 'Alex', 30],
   ['Notice of tax code Feb 2023', 'Wayne Tax Office', 'Notice', 'Household', 'Alex', 30],
-  ['Car insurance quote Nov 2026', 'Initech Insurance', 'Insurance', 'Car', 'Sam', null],
-  ['Mobile invoice Nov 2026', 'Hooli Mobile', 'Invoice', 'Household', 'Alex', null],
+  ['Car insurance quote Nov 2026', 'Initech Insurance', 'Insurance', 'Car', 'Sam', 29, true],
+  ['Mobile invoice Nov 2026', 'Hooli Mobile', 'Invoice', 'Household', 'Alex', 29, true],
   ['Appointment letter Nov 2022', 'Example Clinic', 'Letter', 'Medical', 'Sam', 24],
   ['Under-12s fixtures 17 Nov 2026', 'Example School', 'Letter', 'Sam’s school', 'Sam', 22],
   ['scan0133.pdf', null, null, 'Household', 'Robin', 16],
@@ -88,17 +88,14 @@ function rows(state, count) {
   const is = (name) => state.includes(name);
   let folders = [...FOLDERS];
   const list = Array.from({ length: count }, (_, i) => {
-    let [title, sender, type, folder, who, left] = DRAWN[i % DRAWN.length];
-    if (count > DRAWN.length && left !== null) left = 30 - Math.floor((i * 31) / count);
+    let [title, sender, type, folder, who, left, claude = false] = DRAWN[i % DRAWN.length];
+    if (count > DRAWN.length) left = 30 - Math.floor((i * 31) / count);
     if (i >= DRAWN.length) title = `${title} (${i})`;
-    const claude = left === null;
     const d = {
       id: FIRST + i, title, date: '2023-01-03', photo: type === 'Photo',
       ...(sender && { sender: { id: 1, name: sender } }), ...(type && { type: { id: 1, name: type } }),
-      folder, moved_by: who, moved_by_id: PEOPLE.indexOf(who) + 1, by_claude: claude, moved_at: at((left ?? 29) - 30), days_left: left,
-      ...(left !== null && { goes_at: at(left) }),
+      folder, moved_by: who, moved_by_id: PEOPLE.indexOf(who) + 1, by_claude: claude, moved_at: at(left - 30), days_left: left, goes_at: at(left),
     };
-    if (is('agreed') && (i === 3 || i === 4)) Object.assign(d, { agreed_at: at(-2), agreed_by: 'Alex', goes_at: at(28), days_left: 28 });
     if (is('last-day') && i >= 9) Object.assign(d, { goes_at: at(i === 10 ? 0 : 1), moved_at: at(i === 10 ? -30 : -29) });
     if (is('removed') && i === 8) { d.moved_by = 'a removed user'; delete d.moved_by_id; }
     if (is('long') && i === 0) d.title = 'Service receipt and list of parts for the blue estate car, with the notes the garage left about the brakes and the tyres, January 2023';
@@ -137,7 +134,7 @@ async function borrowed(page) {
   throw new Error('no document with a picture to borrow');
 }
 
-// state: names of states.js, joined by a comma, such as 'agreed,last-day'. count: how many papers, 11 as drawn.
+// state: names of states.js, joined by a comma, such as 'long,last-day'. count: how many papers, 11 as drawn.
 // Answers the Trash's own requests from a list held here, so that pressing works as on a server.
 async function trashAs(page, state = '', { count = 11 } = {}) {
   const is = (name) => state.split(',').includes(name);
@@ -164,8 +161,7 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
   await page.route('**/api/trash', (route) => {
     if (is('loading')) return new Promise(() => {});
     if (is('failed')) return json(route, { error: 'Archive couldn’t be reached.' }, 500);
-    const waiting = list.filter((d) => d.by_claude && !d.agreed_at).length;
-    return json(route, { documents: list, total: list.length + unlisted || undefined, waiting, seen: `seen-${list.length}` });
+    return json(route, { documents: list, total: list.length + unlisted || undefined, seen: `seen-${list.length}` });
   });
   // A made-up paper's pictures and page are a real document's, read before the page asks for any, so that none is
   // still on its way from the server as a test ends.
@@ -193,35 +189,15 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
     if (rest.startsWith('/pages')) return route.fulfill(real.page);
     if (!d) return json(route, { error: 'not found' }, 404);
     const response = await route.fetch({ url: url.href.replace(`/documents/${id}`, `/documents/${real.id}`) });
-    const { moved_by, moved_by_id, by_claude, moved_at, agreed_at, agreed_by, goes_at } = d;
+    const { moved_by, moved_by_id, by_claude, moved_at, goes_at } = d;
     return route.fulfill({
       response,
       json: {
         ...await response.json(), id: d.id, title: d.title, in_trash: true,
-        trash: { moved_by, moved_by_id, by_claude, moved_at, agreed_at, agreed_by, goes_at },
+        trash: { moved_by, moved_by_id, by_claude, moved_at, goes_at },
       },
     });
   });
-  const answer = (change) => (route) => {
-    const hit = route.request().postDataJSON().ids.map(find).filter((d) => d?.by_claude);
-    return json(route, change(hit));
-  };
-  await page.route('**/api/trash/agree', answer((hit) => {
-    const goes = new Date(Date.now() + 30 * DAY).toISOString();
-    const done = hit.filter((d) => !d.agreed_at);
-    for (const d of done) Object.assign(d, { agreed_at: new Date().toISOString(), agreed_by: 'Alex', goes_at: goes, days_left: 30 });
-    return { ids: done.map((d) => d.id), goes_at: goes };
-  }));
-  await page.route('**/api/trash/ask-again', answer((hit) => {
-    const done = hit.filter((d) => d.agreed_at);
-    for (const d of done) {
-      delete d.agreed_at;
-      delete d.agreed_by;
-      delete d.goes_at;
-      d.days_left = null;
-    }
-    return { ids: done.map((d) => d.id) };
-  }));
   await page.route('**/api/trash/empty', (route) => {
     if (is('changed')) return json(route, { error: 'The Trash changed', stale: true }, 409);
     const n = list.length;
@@ -255,4 +231,4 @@ async function pressPutBack(button) {
 // Held as by a mouse over it: by itself a message with Undo goes after 7 seconds, however slow the machine.
 const holdMessage = (page) => page.locator('.toast').dispatchEvent('pointerenter', { pointerType: 'mouse' });
 
-module.exports = { holdMessage, pressPutBack, startPicking, headers, throwAway, clearTrash, addTrashed, addAsked, paper, tray, sheet, grow, trashAs };
+module.exports = { holdMessage, pressPutBack, startPicking, headers, throwAway, clearTrash, addTrashed, addByClaude, paper, tray, sheet, grow, trashAs };

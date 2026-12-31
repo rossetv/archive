@@ -101,13 +101,3 @@ export const drift = (els) => Promise.all(els.filter(Boolean).map((el) => run(el
   { opacity: 1, offset: 0.375 },
   { translate: '120px 0', opacity: 0 },
 ], { duration: 800, easing: token('--easing-in') || 'ease-in', fill: 'forwards' })));
-
-// From place to place: els are measured, change() redraws, and those with the same data-id move from where they were.
-export async function step(els, change) {
-  const before = new Map(still() ? [] : els.filter(Boolean).map((el) => [el.dataset.id, el.getBoundingClientRect()]));
-  await change();
-  await Promise.all([...before].map(([id, rect]) => {
-    const el = document.querySelector(`.td-p[data-id="${id}"]`);
-    return el ? run(el, [over(el, rect), IN_PLACE], { duration: 620, easing: spring() }) : null;
-  }));
-}

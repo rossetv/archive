@@ -122,30 +122,6 @@ func TestSnapshotKeepsNewestThreeAndOpensWithData(t *testing.T) {
 	}
 }
 
-func TestTrashPurgeOnlyPastRetentionAndNotClaudes(t *testing.T) {
-	e := newEnv(t)
-	old := noon.Add(-31 * 24 * time.Hour).Unix()
-	recent := noon.Add(-29 * 24 * time.Hour).Unix()
-	addDoc(t, e, 1, sha('a'), old, 0)    // purged
-	addDoc(t, e, 2, sha('b'), recent, 0) // too recent
-	addDoc(t, e, 3, sha('c'), old, 1)    // Claude's: waits for a person
-	addDoc(t, e, 4, sha('d'), nil, 0)    // live
-	if _, err := e.RunOnce(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	var ids []int
-	rows, _ := e.DB.R.Query(`SELECT id FROM documents ORDER BY id`)
-	for rows.Next() {
-		var id int
-		_ = rows.Scan(&id)
-		ids = append(ids, id)
-	}
-	_ = rows.Close()
-	if len(ids) != 3 || ids[0] != 2 || ids[1] != 3 || ids[2] != 4 {
-		t.Fatalf("documents left = %v, want [2 3 4]", ids)
-	}
-}
-
 func TestTrashPurgeRunsInSeveralBatches(t *testing.T) {
 	e := newEnv(t)
 	old := noon.Add(-40 * 24 * time.Hour).Unix()
@@ -533,20 +509,17 @@ func TestNightlyRunRemovesTheCopyMadeBeforeTheUpgradeAfterThirtyDays(t *testing.
 // days is that many days before noon.
 func daysBefore(n int) int64 { return noon.Add(-time.Duration(n) * 24 * time.Hour).Unix() }
 
-func TestTrashPurgeTakesClaudesOnlyAfterAPersonsAgreement(t *testing.T) {
+func TestTrashPurgeTakesWhatIsPastThirtyDaysWhoeverMovedIt(t *testing.T) {
 	e := newEnv(t)
-	agreed := func(id int64, at int64) {
-		t.Helper()
-		exec(t, e.DB, `UPDATE documents SET agreed_at = ?, agreed_by = 1 WHERE id = ?`, at, id)
-	}
-	addDoc(t, e, 1, sha('a'), daysBefore(31), 0)  // a person's: purged
-	addDoc(t, e, 2, sha('b'), daysBefore(900), 1) // nobody agreed
-	addDoc(t, e, 3, sha('c'), daysBefore(900), 1)
-	agreed(3, daysBefore(5))
-	addDoc(t, e, 4, sha('d'), daysBefore(40), 1)
-	agreed(4, daysBefore(0))
-	addDoc(t, e, 5, sha('e'), daysBefore(40), 1)
-	agreed(5, daysBefore(31)) // agreed long enough ago: purged
+	// A person's, then Claude's, past the thirty days and short of them; 5 is live, and
+	// the days of 6 count from later than its move.
+	addDoc(t, e, 1, sha('a'), daysBefore(31), 0)
+	addDoc(t, e, 2, sha('b'), daysBefore(31), 1)
+	addDoc(t, e, 3, sha('c'), daysBefore(29), 0)
+	addDoc(t, e, 4, sha('d'), daysBefore(29), 1)
+	addDoc(t, e, 5, sha('e'), nil, 0)
+	addDoc(t, e, 6, sha('f'), daysBefore(900), 1)
+	exec(t, e.DB, `UPDATE documents SET trash_from = ? WHERE id = 6`, daysBefore(29))
 	left := func(when time.Time) []int {
 		t.Helper()
 		e.Now = func() time.Time { return when }
@@ -572,10 +545,8 @@ func TestTrashPurgeTakesClaudesOnlyAfterAPersonsAgreement(t *testing.T) {
 		after time.Duration
 		want  []int
 	}{
-		{0, []int{2, 3, 4}},
-		{29 * 24 * time.Hour, []int{2, 4}},
-		{31 * 24 * time.Hour, []int{2}},
-		{400 * 24 * time.Hour, []int{2}},
+		{0, []int{3, 4, 5, 6}},
+		{2 * 24 * time.Hour, []int{5}},
 	} {
 		if got := left(noon.Add(c.after)); !slices.Equal(got, c.want) {
 			t.Fatalf("after %v: documents left = %v, want %v", c.after, got, c.want)

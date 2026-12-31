@@ -1,5 +1,5 @@
-// The Trash's addresses: #/trash, ?paper=12 (grown) and ?day=2027-01-27 or ?day=claude (laid out). Each opening is
-// one step in history, so that Back closes it.
+// The Trash's addresses: #/trash, ?paper=12 (grown) and ?day=2027-01-27 (laid out). Each opening is one step in
+// history, so that Back closes it.
 import { navigate, replace } from '../router.js';
 import { uncovered } from '../steps.js';
 

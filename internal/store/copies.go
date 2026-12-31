@@ -52,7 +52,7 @@ var (
 		"documents.stamp_sha", "documents.size", "documents.pages", "documents.source", "documents.source_detail",
 		"documents.received_at_address", "documents.ingest_key", "documents.verified_from", "documents.created_at",
 		"documents.updated_at", "documents.trashed_at", "documents.trashed_by", "documents.trashed_via_claude",
-		"documents.agreed_at", "documents.agreed_by", "documents.missed_pages", "documents.text_cut",
+		"documents.trash_from", "documents.missed_pages", "documents.text_cut",
 		"documents.unread_retried", "documents.ai_pictures", "documents.ai_pictures_since", "documents.engine_ms",
 		"pages", "embeddings", "history", "jobs", "reread", "reread_pages", "date_answers", "fts", "fts_extra",
 		"copy_prints", "copy_pairs", "passages",

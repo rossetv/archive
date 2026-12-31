@@ -1,4 +1,4 @@
-// A day of the Trash laid out, and Claude's papers: what is on it, where the focus goes, and the keys.
+// A day of the Trash laid out: what is on it, where the focus goes, and the keys.
 const { test, expect } = require('./support/fixtures');
 const { trashAs, tray } = require('./support/trash');
 
@@ -72,20 +72,6 @@ for (const [how, leave] of [
   });
 }
 
-test('Claude’s papers are laid out from “and more”, with the answers, and give the focus back', async ({ page }) => {
-  await open(page, '', { count: 22 });
-  const more = page.getByRole('region', { name: 'Claude asks' }).getByRole('button', { name: /^and \d+ more$/ });
-  await more.click();
-  await expect(page).toHaveURL(/#\/trash\?day=claude$/);
-  await expect(page.getByRole('heading', { name: 'Can these go?' })).toBeVisible();
-  await expect(laidPapers(page)).toHaveCount(4);
-  await expect(laid(page).getByRole('button', { name: 'No, put back' })).toBeVisible();
-  await expect(laid(page).getByRole('button', { name: 'Yes, let go' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(laid(page)).toHaveCount(0);
-  await expect(more).toBeFocused();
-});
-
 test('the papers are one Tab stop, the arrows go round, and a held modifier keeps the keys out of it', async ({ page }) => {
   await open(page);
   const { count } = await layOutPile(page);
@@ -148,14 +134,6 @@ test('Escape in the account menu leaves the day laid out', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menu')).toHaveCount(0);
   await expect(laid(page)).toBeVisible();
-});
-
-test('saying no to all of them by keyboard from their own day leaves the focus on the heading', async ({ page }) => {
-  await open(page, '', { count: 11 });
-  await page.goto('/#/trash?day=claude');
-  await laid(page).getByRole('button', { name: 'No, put back' }).press('Enter');
-  await expect(laid(page)).toHaveCount(0);
-  await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeFocused();
 });
 
 test('a day laid out by a pointer has no keyboard ring, and the keys bring it', async ({ page, isMobile }) => {

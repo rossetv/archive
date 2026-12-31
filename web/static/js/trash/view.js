@@ -4,10 +4,10 @@ import { icon } from '../icons.js';
 import { fmtDate, pageSrc, pageWidth, showFirstPage, thumb } from '../common.js';
 import { navigate } from '../router.js';
 import { menuOpen } from '../menu.js';
-import { st, days, asked, may } from './state.js';
+import { st, days, may } from './state.js';
 import { stepBack, turnTo, where } from './place.js';
-import { putBack, remove, onItsWay } from './actions.js';
-import { question, goes } from './ask.js';
+import { putBack, remove, restoring } from './actions.js';
+import { goes } from './goes.js';
 import { folderCard } from './folders.js';
 import { folders, folderOf } from './filed.js';
 import { placeOf, inSight } from './tray.js';
@@ -19,15 +19,12 @@ const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // The dialog on show: its parts, the paper in it and the papers it turns through.
 let view = null;
-// A paper answered for from here, whose closing is on its way.
-let leaving = null;
 
-// The order of the tray, Claude's last, or of the day the paper was opened from. Fixed on opening, so that a paper
-// whose answer changes keeps its number.
+// The order of the tray, or of the day the paper was opened from. Fixed on opening, so that a paper keeps its number.
 function through(id) {
   const day = where().day;
-  const inOrder = () => [...days().flatMap((d) => d.papers), ...asked()];
-  const list = day === 'claude' ? asked() : day ? days().find((d) => d.day === day)?.papers || [] : inOrder();
+  const inOrder = () => days().flatMap((d) => d.papers);
+  const list = day ? days().find((d) => d.day === day)?.papers || [] : inOrder();
   const ids = (list.some((d) => d.id === id) ? list : inOrder()).map((d) => d.id);
   return ids.includes(id) ? ids : [id];
 }
@@ -110,9 +107,8 @@ function fillFolder(d) {
 }
 
 function words(d, ids) {
-  const busy = onItsWay(d.id) ? 'true' : null;
-  const asks = d.by_claude && !d.agreed_at;
-  const back = may('restore') && !asks;
+  const busy = restoring(d.id) ? 'true' : null;
+  const back = may('restore');
   const known = [d.sender?.name, d.type?.name, d.date && fmtDate(d.date)].filter(Boolean).join(' · ');
   return [
     h('div', { class: 'td-top' },
@@ -120,8 +116,7 @@ function words(d, ids) {
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', 'data-key': 'view-close', onclick: stepBack }, icon('close'))),
     h('h2', { title: d.title }, d.title),
     h('p', { class: 'td-known' }, known || 'No sender, type or date'),
-    asks ? h('div', { class: 'td-answer' }, question([d], { size: 'large', by: true }))
-      : d.goes_at && h('div', { class: 'td-view-goes' }, goes(d)),
+    h('div', { class: 'td-view-goes' }, goes(d)),
     view.home,
     h('div', { class: 'td-do' },
       back && h('button', {
@@ -129,7 +124,7 @@ function words(d, ids) {
         onclick: () => putBack([d.id]),
       }, busy && h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Put it back'),
       may('view') && h('button', {
-        type: 'button', class: ['btn large', !back && !asks && 'primary'], 'data-key': 'view-open', onclick: () => navigate(`#/doc/${d.id}`),
+        type: 'button', class: ['btn large', !back && 'primary'], 'data-key': 'view-open', onclick: () => navigate(`#/doc/${d.id}`),
       }, 'Open')),
     may('empty') && h('div', { class: 'td-rare' },
       h('button', { type: 'button', class: 'btn ghost td-quiet', 'data-key': 'view-delete', onclick: () => remove(d.id) }, 'Delete for good…')),
@@ -155,12 +150,12 @@ function build() {
     const y = e.changedTouches[0].clientY - from.clientY;
     if (Math.abs(x) > SWEEP && Math.abs(x) > Math.abs(y)) turn(x < 0 ? 1 : -1);
   }, { passive: true });
-  return { layer, prev, next, full, side, said, home: h('div', { class: 'td-home' }), id: null, ids: [], way: 0, answering: false };
+  return { layer, prev, next, full, side, said, home: h('div', { class: 'td-home' }), id: null, ids: [], way: 0 };
 }
 
 export function showPaper(id, { from, still: atOnce = false } = {}) {
   const d = st?.rows.find((r) => r.id === id);
-  if (!d || id === leaving) return;
+  if (!d) return;
   const opening = !view;
   if (opening) {
     view = build();
@@ -169,11 +164,7 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
     document.getElementById('app').inert = true;
     addEventListener('keydown', keys, true);
   }
-  const asks = d.by_claude && !d.agreed_at;
   const turned = view.id !== id;
-  // "Yes, let go" closes the view, and the paper steps into the tray.
-  if (!turned && view.answering && !asks) return letGo(id);
-  view.answering = asks && onItsWay(id) ? true : !turned && view.answering && asks;
   if (!view.ids.includes(id)) view.ids = through(id);
   const ids = present();
   const { layer, side } = view;
@@ -181,7 +172,6 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
   const key = layer.contains(at) && at.dataset.key;
   view.id = id;
   layer.setAttribute('aria-label', d.title);
-  layer.classList.toggle('td-view-asks', Boolean(asks));
   if (turned) {
     const full = fullPaper(d, opening ? 0 : view.way);
     view.full.replaceWith(full);
@@ -194,12 +184,10 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
   side.replaceChildren(...words(d, ids).filter(Boolean));
   view.prev.setAttribute('aria-disabled', String(ids.indexOf(id) <= 0));
   view.next.setAttribute('aria-disabled', String(ids.indexOf(id) >= ids.length - 1));
-  const first = () => layer.querySelector('[data-role="first"], .td-answer [data-answer="No, put back"], [data-key="view-open"]') || layer;
-  // Turning leaves the focus on what had it, so that a second press never answers for the next paper unawares.
+  const first = () => layer.querySelector('[data-role="first"], [data-key="view-open"]') || layer;
+  // Turning leaves the focus on what had it, so that a second press never puts back the next paper unawares.
   if (opening) first().focus({ preventScroll: true });
-  else if (key) (layer.querySelector(`[data-key="${CSS.escape(key)}"]`)
-    // Where "Ask again" was, the question: a second Enter there does nothing.
-    || (key === 'large-again' && layer.querySelector('.td-note')) || first()).focus({ preventScroll: true });
+  else if (key) (layer.querySelector(`[data-key="${CSS.escape(key)}"]`) || first()).focus({ preventScroll: true });
   else if (turned) first().focus({ preventScroll: true });
   if (opening && !atOnce) {
     layer.classList.add('td-opening');
@@ -217,39 +205,31 @@ function placeShown(id) {
   return el?.checkVisibility({ visibilityProperty: true }) && pictureOf(el).getBoundingClientRect().width ? pictureOf(el) : null;
 }
 
-const fade = (el, duration) => (still() ? Promise.resolve()
-  : el.animate([{ opacity: 1 }, { opacity: 0 }], { duration, fill: 'forwards' }).finished.then(() => {}, () => {}));
+const fade = (el) => (still() ? Promise.resolve()
+  : el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' }).finished.then(() => {}, () => {}));
 
-// how: 'at once', 'fade' or else back to its place.
-function close(how) {
+// Back to its place, unless atOnce.
+function close(atOnce) {
   if (!view) return;
   const { layer, full, id } = view;
   view = null;
   removeEventListener('keydown', keys, true);
   document.getElementById('app').inert = false;
-  if (how === 'at once') layer.remove();
+  if (atOnce) layer.remove();
   else {
     layer.inert = true;
     layer.removeAttribute('role');
-    const to = how !== 'fade' && placeShown(id);
+    const to = placeShown(id);
     if (to) {
       layer.classList.add('td-closing');
       // Still sliding in from a turn, it would be measured aside of where it stands.
       full.classList.remove('td-turned');
       shrinkTo(full, to).then(() => layer.remove());
-    } else fade(layer, how === 'fade' ? 220 : 260).then(() => layer.remove());
+    } else fade(layer).then(() => layer.remove());
   }
   placeOf(id)?.querySelector('[data-role="name"]')?.focus({ preventScroll: true });
 }
 
-async function letGo(id) {
-  leaving = id;
-  close('fade');
-  await stepBack();
-  placeOf(id)?.querySelector('[data-role="name"]')?.focus({ preventScroll: true });
-}
-
 export function hidePaper({ still: atOnce = false } = {}) {
-  leaving = null;
-  close(atOnce ? 'at once' : null);
+  close(atOnce);
 }

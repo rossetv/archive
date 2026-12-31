@@ -222,7 +222,7 @@ export async function deleteForever() {
   const done = await confirmStepUp(ctx, {
     action: 'delete_forever:' + d.id,
     title: words.deleteTitle(title),
-    body: going([{ ...d, ...d.trash, title }], { total: 1, waiting: 0, all: false }),
+    body: going([{ ...d, ...d.trash, title }], { total: 1, all: false }),
     run: async (token) => {
       if (restoring(d.id)) throw new Error(RESTORING);
       try {

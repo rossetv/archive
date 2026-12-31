@@ -204,8 +204,8 @@ Archive files what people you list send or forward to an address of its own, thr
 
 ## Delete
 
-![A deleted document stays in the Trash for 30 days, where anyone allowed to can put it back. Then its file is set aside in orphans/ for 30 more. After 60 days it is gone, except in your own backups. Delete for good and Empty Trash skip the first 30 days. What Claude moved to the Trash waits for your answer: Yes, let go starts its 30 days.](images/deleted.svg)
+![A deleted document stays in the Trash for 30 days, where anyone allowed to can put it back. Then its file is set aside in orphans/ for 30 more. After 60 days it is gone, except in your own backups. Delete for good and Empty Trash skip the first 30 days.](images/deleted.svg)
 
-What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. The [scan you did not keep](#two-scans-of-one-paper) goes there too; if you **Put back** that one by hand, you have kept both. What Claude moved there waits for your answer. **Yes, let go** starts its 30 days and needs no passkey; until they end you can undo it, with **Undo** in the message or **Ask again** on the document in the Trash or on its own page. Claude can't say yes to it, only put the document back.
+What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. What Claude throws away for you goes the same way, and the Trash says it was Claude. The [scan you did not keep](#two-scans-of-one-paper) goes there too; if you **Put back** that one by hand, you have kept both.
 
 Deleting a document now, or emptying the Trash, needs a passkey.

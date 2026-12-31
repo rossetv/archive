@@ -4,7 +4,7 @@ import { icon } from '../icons.js';
 import { showFirstPage, thumb, pageSrc, pageWidth } from '../common.js';
 import { st, kept, may, redraw } from './state.js';
 import { grow, layOut } from './place.js';
-import { putBack, onItsWay } from './actions.js';
+import { putBack, restoring } from './actions.js';
 import { zoomOf } from './motion.js';
 import * as words from './words.js';
 
@@ -60,16 +60,15 @@ function holdButtons(press) {
 export const releaseButtons = () => release();
 
 // el: a paper drawn before, to be brought up to date. width: how wide it stands, where that is known.
-// pile: { ids, left, day, top } for a paper of a day closed up into a pile. flat: without its Put back, and with its
-// tick only while papers are being picked, as under Claude’s question.
-export function paper(d, { flat = false, el = h('div'), width = 0, pile = null } = {}) {
+// pile: { ids, left, day, top } for a paper of a day closed up into a pile.
+export function paper(d, { el = h('div'), width = 0, pile = null } = {}) {
   const ids = pile ? pile.ids : [d.id];
   const picked = ids.every((id) => kept.picked.has(id));
-  const busy = ids.some(onItsWay);
+  const busy = ids.some(restoring);
   const restore = may('restore');
   const picking = restore && kept.picking;
   const pic = picture(d, width);
-  const signature = JSON.stringify([d, pile, picked, busy, restore, picking, flat]);
+  const signature = JSON.stringify([d, pile, picked, busy, restore, picking]);
 
   if (el.dataset.signature !== signature) {
     el.dataset.signature = signature;
@@ -92,11 +91,11 @@ export function paper(d, { flat = false, el = h('div'), width = 0, pile = null }
     const tab = el.querySelector('button')?.tabIndex ?? 0;
     const turn = h('div', { class: 'td-turn' },
       h('button', { type: 'button', class: 'td-face', 'aria-label': name, title: pile ? null : d.title, 'data-role': 'name', 'data-key': `name-${d.id}`, onclick: press }),
-      restore && (!flat || picking) && h('button', {
+      restore && h('button', {
         type: 'button', class: 'check td-ck', role: 'checkbox', 'aria-checked': String(picked),
         'aria-label': `Select ${pile ? name : d.title}`, 'data-key': `tick-${d.id}`, onclick: () => toggleAll(ids),
       }, icon('check', 's')),
-      !flat && restore && h('button', {
+      restore && h('button', {
         type: 'button', class: 'td-back', 'aria-label': `Put back ${d.title}`, 'aria-busy': busy ? 'true' : null,
         'aria-disabled': busy ? 'true' : null, 'data-key': `put-${d.id}`, onclick: (e) => {
           if (e.pointerType === 'mouse') holdButtons(e);

@@ -1,12 +1,11 @@
-// A day laid out, or Claude's papers: the papers of the address, in the tray's place.
+// A day laid out: the papers of the address, in the tray's place.
 import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { fmtDate } from '../common.js';
-import { st, kept, may, asked, days, toggle } from './state.js';
+import { st, kept, may, days, toggle } from './state.js';
 import { where, stepBack, grow } from './place.js';
-import { onItsWay } from './actions.js';
+import { restoring } from './actions.js';
 import { paper, toggleAll } from './paper.js';
-import { question } from './ask.js';
 import * as words from './words.js';
 
 // The day on show, kept from one drawing to the next so that a paper keeps its place, focus and picture.
@@ -23,9 +22,8 @@ addEventListener('keydown', () => { pointed = false; }, true);
 const away = () => { going ||= stepBack().finally(() => { going = null; }); };
 
 function heading(day, papers) {
-  if (day === 'claude') return 'Can these go?';
-  if (papers.some((d) => d.agreed_at)) return `Goes on ${words.longDay(day)}`;
   const moved = words.dayOf(papers[0].moved_at);
+  if (papers.some((d) => words.dayOf(d.moved_at) !== moved)) return `Goes on ${words.longDay(day)}`;
   return `Thrown away ${moved === words.dayOf(new Date().toISOString()) ? 'today' : words.longDay(moved)}`;
 }
 
@@ -37,16 +35,14 @@ function build(day) {
   const all = may('restore') && button({ class: 'btn ghost td-all', 'data-key': 'day-all' }, 'check', 'Select all');
   if (all) all.onclick = () => toggleAll(view.ids);
   const grid = h('div', { class: 'td-grid' });
-  const note = h('div', { class: 'td-daynote' });
   const root = h('div', { class: ['td-laid', trayOf === st && 'td-fresh'], 'data-day': day },
-    h('div', { class: 'td-dayhead' }, title, count, all, button({ class: 'btn td-away', 'data-key': 'day-away', onclick: away }, 'close', 'Put away')),
-    note, grid);
+    h('div', { class: 'td-dayhead' }, title, count, all, button({ class: 'btn td-away', 'data-key': 'day-away', onclick: away }, 'close', 'Put away')), grid);
   grid.addEventListener('focusin', (e) => {
     const p = e.target.closest('.td-p');
     if (p) rove(p);
   });
   grid.addEventListener('keydown', keys);
-  return { st, day, root, title, count, grid, note, cells: new Map(), ids: [], fresh: trayOf === st };
+  return { st, day, root, title, count, grid, cells: new Map(), ids: [], fresh: trayOf === st };
 }
 
 // One Tab stop for all the papers: the current paper, its tick and its Put back.
@@ -85,7 +81,7 @@ function cell(d) {
   paper(d, { el: c.sheet, width: 160 });
   c.sheet.classList.toggle('td-hot', hot);
   // Its flight home must not be cut off at the edge of a cell that is only drawn when near.
-  if (onItsWay(d.id)) c.el.classList.add('td-flies');
+  if (restoring(d.id)) c.el.classList.add('td-flies');
   return c.el;
 }
 
@@ -102,11 +98,9 @@ function back({ day, ids, st: mine }) {
   queueMicrotask(() => {
     const at = document.activeElement;
     // A step back leaves the focus on the page itself.
-    if (st !== mine || where().day || (at !== document.body && at.id !== 'page' && !at.closest('.td-tray, .td-ask, .td-laid'))) return;
+    if (st !== mine || where().day || (at !== document.body && at.id !== 'page' && !at.closest('.td-tray, .td-laid'))) return;
     const of = (id) => document.querySelector(`.td-page .td-p[data-id="${id}"] .td-face`);
-    const target = day === 'claude'
-      ? document.querySelector('.td-ask .td-whiches li > button.td-which') || document.querySelector('.td-ask .td-face')
-      : document.querySelector(`.td-tray .td-p[data-pile="${day}"]:not([aria-hidden]) .td-face`) || ids.map(of).find(Boolean);
+    const target = document.querySelector(`.td-tray .td-p[data-pile="${day}"]:not([aria-hidden]) .td-face`) || ids.map(of).find(Boolean);
     target?.focus({ preventScroll: true });
   });
 }
@@ -121,7 +115,7 @@ export function drawDay() {
     trayOf = st;
     return null;
   }
-  const found = day === 'claude' ? { papers: asked(), left: null } : days().find((d) => d.day === day);
+  const found = days().find((d) => d.day === day);
   // A search may leave nothing of it, and the tray stands in its place.
   if (!found?.papers.length) return null;
   const { papers, left } = found;
@@ -129,9 +123,8 @@ export function drawDay() {
   if (opened) view = build(day);
   view.ids = papers.map((d) => d.id);
   view.title.textContent = heading(day, papers);
-  view.count.textContent = left === null ? words.papers(papers.length) : words.pileName(papers.length, left);
+  view.count.textContent = words.pileName(papers.length, left);
   view.root.classList.toggle('td-many', papers.length > 60);
-  view.note.replaceChildren(...(day === 'claude' ? [question(papers, { by: true })] : []));
   fill(papers);
   rove(view.grid.contains(document.activeElement) && document.activeElement.closest('.td-p'));
   if (opened) {

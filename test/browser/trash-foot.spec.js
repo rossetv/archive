@@ -1,6 +1,6 @@
 // The bar at the foot of the Trash: its search, and what is picked.
 const { test, expect } = require('./support/fixtures');
-const { addTrashed, trashAs, paper, startPicking } = require('./support/trash');
+const { addTrashed, trashAs, paper, tray, startPicking } = require('./support/trash');
 
 test.describe.configure({ mode: 'parallel' });
 
@@ -266,15 +266,6 @@ test('Escape in the search goes to the pile that hides the paper found', async (
   await expect(paper(page, 90013)).toHaveCount(0);
 });
 
-test('Escape on the tick of one of Claude’s papers ends the picking and stays on the paper', async ({ page }) => {
-  await open(page);
-  await select(page).click();
-  await tick(page, QUOTE).focus();
-  await page.keyboard.press('Escape');
-  await expect(bar(page)).toHaveCount(0);
-  await expect(face(page, QUOTE)).toBeFocused();
-});
-
 test('the picked bar stays, busy, while the papers fly to their folders', async ({ page }) => {
   await open(page);
   await startPicking(page);
@@ -331,4 +322,19 @@ test('closing the picked bar over a laid-out day on a phone goes to its Select a
   await page.keyboard.press('Enter');
   await expect(bar(page)).toHaveCount(0);
   await expect(all).toBeFocused();
+});
+
+test('putting a picked paper back that was swept out of sight leaves the tray where it stands', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await trashAs(page, '', { count: 20 });
+  await page.goto('/#/trash');
+  await page.getByRole('button', { name: 'Select', exact: true }).click();
+  await tray(page).getByRole('checkbox').first().click();
+  const run = page.locator('.td-run');
+  await run.evaluate((el) => { el.scrollLeft = 700; });
+  const papers = await tray(page).locator('.td-p').count();
+  await bar(page).getByRole('button', { name: 'Put 1 back' }).click();
+  await expect(tray(page).locator('.td-p')).toHaveCount(papers - 1);
+  await expect(page.locator('.td-p [data-role="name"]:focus')).toHaveCount(1);
+  expect(await run.evaluate((el) => el.scrollLeft)).toBe(700);
 });

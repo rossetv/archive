@@ -76,10 +76,17 @@ test('an address opened by itself shows the paper or the day, and closes to the 
   await page.reload();
   await view(page, BOILER).getByRole('button', { name: 'Close' }).click();
   await expect(page).toHaveURL(plain);
-  await page.goto('/#/trash?day=claude');
-  await expect(page.getByRole('heading', { name: 'Can these go?' })).toBeVisible();
+  await page.goto(`/#/trash?day=${await dayIn(page, 24)}`);
+  await expect(page.getByRole('button', { name: 'Put away' })).toBeVisible();
   await page.getByRole('button', { name: 'Put away' }).click();
   await expect(page).toHaveURL(plain);
+});
+
+test('an old address of Claude’s day falls back to the Trash', async ({ page }) => {
+  await open(page, '#/trash?day=claude');
+  await expect(page).toHaveURL(plain);
+  await expect(tray(page).locator('.td-p').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Put away' })).toHaveCount(0);
 });
 
 test('a paper or a day that is not there leaves the Trash itself', async ({ page }) => {
@@ -155,13 +162,11 @@ test('a day that empties takes its step with it', async ({ page }) => {
 test('a grown paper that has gone takes its step with it', async ({ page }) => {
   const made = await openAfterLibrary(page);
   const car = { id: 90003, title: 'Car insurance quote Nov 2026' };
-  await page.route('**/api/trash/agree', (route) => {
-    const list = made.papers();
-    list.splice(list.findIndex((d) => d.id === car.id), 1);
-    return route.fulfill({ json: { ids: [], goes_at: '2027-01-27T12:00:00Z' } });
-  });
   await grow(page, car);
-  await view(page, car).getByRole('button', { name: 'Yes, let go' }).click();
+  const list = made.papers();
+  list.splice(list.findIndex((d) => d.id === car.id), 1);
+  // Something changed elsewhere in the app, and the list is read again.
+  await page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded', { detail: {} })));
   await expect(said(page, 'That paper is no longer in the Trash')).toBeVisible();
   await expect(page).toHaveURL(plain);
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -186,5 +191,5 @@ test('a search that leaves nothing of a laid-out day steps back to the Trash', a
   await expect(page.getByRole('button', { name: 'Put away' })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search the Trash' }).fill('Car insurance');
   await expect(page).toHaveURL(plain);
-  await expect(page.getByRole('region', { name: 'Claude asks' })).toBeVisible();
+  await expect(paper(page, 90003)).toBeVisible();
 });

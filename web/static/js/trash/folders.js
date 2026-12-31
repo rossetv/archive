@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { showFirstPage, thumb } from '../common.js';
 import { openMenu } from '../menu.js';
-import { st, kept, key, redraw, asked } from './state.js';
+import { st, kept, key, redraw } from './state.js';
 import { colour, bigFolder } from './things.js';
 import { folders } from './filed.js';
 import * as words from './words.js';
@@ -115,7 +115,7 @@ function paint() {
     // The hidden folder stays last.
     els.splice(shown.length, 0, el);
   }
-  row.className = ['td-folds', `td-n${Math.min(els.length, ROW + 1)}`, !asked().length && 'td-alone', st.phase === 'failed' && 'td-broke'].filter(Boolean).join(' ');
+  row.className = ['td-folds', `td-n${Math.min(els.length, ROW + 1)}`, st.phase === 'failed' && 'td-broke'].filter(Boolean).join(' ');
   if (els.length === row.children.length && els.every((el, i) => row.children[i] === el)) return;
   const at = document.activeElement;
   const held = row.contains(at) && at.dataset.key;

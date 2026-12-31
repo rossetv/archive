@@ -187,7 +187,7 @@ func (r *rig) maintenanceAt(now time.Time) *maintenance.Service {
 		Jobs: a.Queue, SecLog: seclog.New(a.DB), DataDir: r.data, Now: func() time.Time { return now }}
 }
 
-func TestWhatClaudeTrashedWaitsForAPersonWhoEmptiesItWithAPasskey(t *testing.T) {
+func TestWhatClaudeTrashedGoesAfterThirtyDaysOrWhenEmptiedWithAPasskey(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
 	alex := r.person("Alex", "alex@example.com", admin, true)
@@ -201,16 +201,10 @@ func TestWhatClaudeTrashedWaitsForAPersonWhoEmptiesItWithAPasskey(t *testing.T) 
 	cl.ok("move_to_trash", map[string]any{"id": byClaude}, nil)
 	web.send("POST", "/api/documents/"+itoa(byAlex)+"/trash", nil).want(t, 204)
 
-	// Thirty-one days on, the nightly clean-up has run: Alex's own is purged, Claude's still waits.
-	res, err := r.maintenanceAt(time.Now().Add(31 * 24 * time.Hour)).RunOnce(t.Context())
-	must(t, err)
-	if !res.OK {
-		t.Fatalf("maintenance = %+v", res)
-	}
 	var trash api.TrashResponse
 	web.get("/api/trash").want(t, 200).into(t, &trash)
-	if len(trash.Documents) != 1 || trash.Documents[0].ID != byClaude || !trash.Documents[0].ByClaude {
-		t.Fatalf("trash after 31 days = %+v", trash.Documents)
+	if len(trash.Documents) != 2 {
+		t.Fatalf("trash = %+v", trash.Documents)
 	}
 
 	// Without the passkey check nothing is deleted.
@@ -220,7 +214,7 @@ func TestWhatClaudeTrashedWaitsForAPersonWhoEmptiesItWithAPasskey(t *testing.T) 
 	grant := confirmWithPasskey(t, web, au, passkey.ActionEmptyTrash)
 	var emptied api.EmptyTrashResponse
 	web.do("POST", "/api/trash/empty", api.EmptyTrashRequest{Seen: trash.Seen}, map[string]string{stepupHeader: grant}).want(t, 200).into(t, &emptied)
-	if emptied.Count != 1 {
+	if emptied.Count != 2 {
 		t.Errorf("emptied %d documents", emptied.Count)
 	}
 	web.get("/api/documents/"+itoa(byClaude)).want(t, 404)
@@ -230,8 +224,16 @@ func TestWhatClaudeTrashedWaitsForAPersonWhoEmptiesItWithAPasskey(t *testing.T) 
 	}
 	// The grant is spent: it cannot empty the Trash a second time.
 	another := r.seed(alex, hh, "Another", "2020-01-03", strings.Repeat("5", 64))
-	web.send("POST", "/api/documents/"+itoa(another)+"/trash", nil).want(t, 204)
+	cl.ok("move_to_trash", map[string]any{"id": another}, nil)
 	web.do("POST", "/api/trash/empty", nil, map[string]string{stepupHeader: grant}).want(t, 403)
+
+	// Thirty-one days on, the nightly clean-up takes what Claude moved, with nobody asked.
+	res, err := r.maintenanceAt(time.Now().Add(31 * 24 * time.Hour)).RunOnce(t.Context())
+	must(t, err)
+	if !res.OK {
+		t.Fatalf("maintenance = %+v", res)
+	}
+	web.get("/api/documents/"+itoa(another)).want(t, 404)
 }
 
 const stepupHeader = web.StepupHeader

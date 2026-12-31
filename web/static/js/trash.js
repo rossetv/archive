@@ -3,14 +3,13 @@ import { h, clear } from './dom.js';
 import { icon } from './icons.js';
 import { addStylesheet } from './common.js';
 import { replace } from './router.js';
-import { st, kept, open, close, load, redraw, shown, searching, may, days, asked } from './trash/state.js';
+import { st, kept, open, close, load, redraw, shown, searching, may, days } from './trash/state.js';
 import { where, takeFrom, onChange, arrived, abandon } from './trash/place.js';
 import { empty, anyRestoring } from './trash/actions.js';
 import { drawTray } from './trash/tray.js';
 import { drawDay } from './trash/day.js';
 import { drawFolders } from './trash/folders.js';
 import { showPaper, hidePaper } from './trash/view.js';
-import { drawAsk } from './trash/ask.js';
 import { drawFoot } from './trash/foot.js';
 import { forget } from './trash/filed.js';
 import * as words from './trash/words.js';
@@ -44,12 +43,11 @@ export async function render(root, params, ctx) {
   const slot = () => h('div', { class: 'td-slot' });
   ui = {
     n: h('span', { class: 'td-n', role: 'status' }),
-    state: h('span', { class: 'td-state' }),
     empty: may('empty') && h('button', { type: 'button', class: 'btn td-empty', 'data-key': 'empty', onclick: () => empty() }, 'Empty Trash…'),
-    desk: slot(), ask: slot(), folders: slot(), foot: slot(),
+    desk: slot(), folders: slot(), foot: slot(),
   };
-  ui.head = h('div', { class: 'td-head' }, h('h1', { class: 'title-1', tabindex: '-1' }, 'Trash'), ui.n, ui.state);
-  ui.page = h('div', { class: 'column wide td-page' }, ui.head, ui.foot, ui.desk, ui.ask, ui.folders);
+  ui.head = h('div', { class: 'td-head' }, h('h1', { class: 'title-1', tabindex: '-1' }, 'Trash'), ui.n);
+  ui.page = h('div', { class: 'column wide td-page' }, ui.head, ui.foot, ui.desk, ui.folders);
   root.append(ui.page);
   placeEmpty();
   narrow.addEventListener('change', placeEmpty);
@@ -99,7 +97,7 @@ function check() {
   const { paper, day } = where();
   if (paper && !st.rows.some((d) => d.id === paper)) {
     if (abandon() && !told) st.ctx.toast(words.NOT_THERE);
-  } else if (day && !paper && !(day === 'claude' ? asked().length : days().some((d) => d.day === day))) {
+  } else if (day && !paper && !days().some((d) => d.day === day)) {
     abandon();
   }
 }
@@ -114,14 +112,12 @@ function draw() {
   const key = ui.page.contains(at) && at.dataset.key;
   const loaded = st.phase !== 'loading' && st.phase !== 'failed';
   ui.n.textContent = loaded && st.total ? words.count(st.total, searching() ? shown().length : st.total) : '';
-  ui.state.textContent = loaded && st.waiting ? words.waitingFor(st.waiting, may('restore') || may('trash')) : '';
   if (ui.empty) {
     ui.empty.hidden = !loaded || !st.total;
     ui.empty.disabled = anyRestoring();
   }
   // With a day laid out it takes the tray's place.
   put(ui.desk, (loaded && drawDay()) || drawTray());
-  put(ui.ask, loaded ? drawAsk() : null);
   put(ui.folders, drawFolders());
   put(ui.foot, drawFoot());
   if (key && !at.isConnected) ui.page.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });

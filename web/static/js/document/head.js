@@ -122,7 +122,7 @@ export function mountHead({ st, wide, els, onDraw }) {
     setLine(st.ctx.navLine, asks ? askLine(card) : null);
     const heir = onNotice && asks ? st.ctx.navLine.querySelector('button') : onLine && els.head.querySelector('.callout button, .td-kept button');
     if (heir) heir.focus({ preventScroll: true });
-    if (!['questions', 'look', 'claude'].includes(asks)) shutQuestion(st);
+    if (!['questions', 'look'].includes(asks)) shutQuestion(st);
     // Built only for an open sheet: its piece of the page is a picture to fetch.
     else if (st.asking) {
       const content = askSheet(card);

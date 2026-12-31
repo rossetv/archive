@@ -1,10 +1,9 @@
-/* A document's own page while in the Trash: when it goes or Claude's question, its folder and the way back. */
+/* A document's own page while in the Trash: when it goes, its folder and the way back. */
 .td-kept { display: grid; gap: var(--space-20); padding: var(--space-4) 0 var(--space-8); }
 .td-kept .td-home { display: flex; align-items: flex-end; gap: 18px; padding-top: var(--space-14); }
 .td-kept .td-home-fold { display: flex; flex: none; }
 .td-kept .td-home .td-say { line-height: 1.5; color: var(--colour-text-secondary); }
 :is(.td-kept, .doc-top > div) > .td-say { line-height: 1.5; color: var(--colour-text-secondary); }
-.td-asks .td-note { margin: var(--space-4) 0 var(--space-12); }
 .bar.doc .in-trash { gap: var(--space-6); }
 .bar.doc .in-trash.td-soon, .nav .ask-line .t.td-soon { color: var(--colour-accent); }
 /* Folders out of sight rise at the foot for the paper that goes back into them. */

@@ -413,7 +413,8 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		// A date stored by an earlier reading that cannot be true goes.
 		impossible := noDate && cur.date.Valid
 		res.BadDate = res.BadDate || impossible
-		res.Settle(applies, func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 })
+		byPerson := func(key string) bool { return byHand[key] || mask&fieldOf[key] != 0 }
+		res.Settle(applies, byPerson)
 		allowed := res.Fields &^ mask
 
 		if allowed&classify.FieldTitle != 0 && res.Title != cur.title {
@@ -480,9 +481,30 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				}
 			}
 		}
+		cases = slices.DeleteFunc(cases, func(c accountCase) bool {
+			return !sent.On(c.x.Key) || !applies(c.x.Key) || byHand[c.x.Key]
+		})
+		// Now that the sender is known. No other number competes with one that stands
+		// where a person showed it, and no doubt about it is left.
+		placed := map[string]choice{}
+		for _, c := range cases {
+			pick, err := a.placed(c.x, have.On("sender"))
+			if err != nil {
+				return err
+			}
+			if pick.id != "" {
+				placed[c.x.Key] = pick
+			}
+		}
+		if len(placed) > 0 {
+			res.Without(func(key string) bool { return placed[key].id != "" }, applies, byPerson)
+		}
 		for _, c := range cases {
 			key := c.x.Key
-			if !sent.On(key) || !applies(key) || byHand[key] {
+			if pick, ok := placed[key]; ok {
+				if err := a.setAccount(c.x, pick); err != nil {
+					return err
+				}
 				continue
 			}
 			i := slices.IndexFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == key })

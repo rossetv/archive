@@ -1,6 +1,7 @@
 package classify
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,62 @@ func TestAnUndatedPaperIsFiledUnlessSomethingBesideItsDateIsUnclear(t *testing.T
 		}
 		if waits != c.waits || r.Reason != c.want || asks != c.asks {
 			t.Errorf("%s: waits %v with %q, asking %q", name, waits, r.Reason, asks)
+		}
+	}
+}
+
+// What a person showed on another document settles one doubt, and the reading is
+// judged as if the model had not had it.
+func TestAReadingWithoutADoubtIsJudgedAsOneThatNeverHadIt(t *testing.T) {
+	const which, illegible = "It is unclear which one it is", "Most of the page is illegible"
+	expires := doubt("expires", which, "03/2027")
+	date := doubt("date", "No date is printed", "2026-02-03")
+	person := doubt("person", "Two people are named")
+	set := change(change(household(), "expires", func(a *attributes.Attribute) { a.Ask = true }),
+		"person", func(a *attributes.Attribute) { a.Ask = true })
+	for name, c := range map[string]struct {
+		confidence, reason string
+		rest               []any
+		undated            bool
+		waits              bool
+		want               string
+	}{
+		"over it alone":                       {"low", which, nil, false, false, ""},
+		"with nothing said":                   {"low", "", nil, false, false, ""},
+		"not low":                             {"high", "", nil, false, false, ""},
+		"illegible":                           {"low", illegible, nil, false, true, illegible},
+		"illegible and undated":               {"low", illegible, nil, true, true, illegible},
+		"undated":                             {"low", "No date is printed", []any{date}, true, false, ""},
+		"undated, over it alone":              {"low", which, []any{date}, true, false, ""},
+		"another question":                    {"low", which, []any{person}, false, true, ""},
+		"another question, undated":           {"low", illegible, []any{person}, true, true, ""},
+		"another question, not low":           {"medium", "", []any{person}, false, true, ""},
+		"another question that is the reason": {"low", "Two people are named", []any{person}, false, true, "Two people are named"},
+	} {
+		judged := func(reason string, doubts []any) Result {
+			r := filed(t, Input{Attributes: set}, "Card 03/2027, 3 February 2026", map[string]any{"confidence": c.confidence, "reason": reason, "doubts": doubts})
+			r.Undated = c.undated
+			r.Settle(everywhere, nobody)
+			return r
+		}
+		got := judged(c.reason, append([]any{expires}, c.rest...))
+		if len(got.Doubts) == 0 || got.Doubts[0].Field != "expires" {
+			t.Fatalf("%s: it asks %+v at first", name, got.Doubts)
+		}
+		waits := got.Without(func(key string) bool { return key == "expires" }, everywhere, nobody)
+		if waits != c.waits || got.NeedsLook != waits || got.Reason != c.want || len(got.Doubts) != 0 && got.Doubts[0].Field != "person" {
+			t.Errorf("%s: waits %v with %q, asking %+v", name, waits, got.Reason, got.Doubts)
+		}
+		// So where nothing on the document could be asked about.
+		silent := judged(c.reason, append([]any{doubt("expires", which)}, c.rest...))
+		if waits := silent.Without(func(key string) bool { return key == "expires" }, everywhere, nobody); waits != c.waits || silent.Reason != c.want {
+			t.Errorf("%s: with nothing to ask of it, waits %v with %q", name, waits, silent.Reason)
+		}
+		if c.reason == which || c.reason == "" {
+			continue // said of the doubt itself
+		}
+		if never := judged(c.reason, append([]any{}, c.rest...)); never.NeedsLook != waits || never.Reason != got.Reason || !reflect.DeepEqual(never.Doubts, got.Doubts) || !reflect.DeepEqual(never.NoDate, got.NoDate) {
+			t.Errorf("%s: %+v, and %+v without the doubt", name, got, never)
 		}
 	}
 }

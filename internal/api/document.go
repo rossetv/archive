@@ -51,9 +51,9 @@ type DocumentResponse struct {
 	// key, the documents that share a value of one name or an account.
 	Attributes []AttributeValue `json:"attributes,omitempty"`
 	SeeAll     map[string]int   `json:"see_all,omitempty"`
-	// DateOrder is set for an editor while documents filed along with the last
-	// answer about this one's date still are.
-	DateOrder *DateOrder `json:"date_order,omitempty"`
+	// FiledAlong is set for an editor while documents filed along with the last
+	// answer about this one's date or account still are.
+	FiledAlong *FiledAlong `json:"filed_along,omitempty"`
 	// SecondCopy is set while a question of which of two scans to keep is open
 	// about it, for who may answer.
 	SecondCopy *SecondCopy `json:"second_copy,omitempty"`
@@ -66,18 +66,21 @@ type DocumentResponse struct {
 	Stayed bool `json:"stayed,omitempty"`
 }
 
-// DateOrder is what a person's answer about a date printed in figures alone,
-// such as 04/02/2022, settled beside its own document. DayFirst is how it was
-// read, and Others counts the sender's other documents, of those the caller sees,
-// that waited only for the same question about a date in the same printed form
-// and were filed with it. POST /api/bulk/{batch}/undo takes back all of it: the
-// answer, those documents and what later ones would be read by. With ?except= and
-// the document's id it leaves the answer's own document as it is.
-type DateOrder struct {
-	DayFirst bool   `json:"day_first"`
+// FiledAlong is what a person's answer settled beside its own document: how a
+// date printed in figures alone, such as 04/02/2022, is read, or where the
+// sender prints the account. Others counts the sender's other documents, of those
+// the caller sees, that waited only for the same question, print its answer in the
+// same form or place, and were filed with it. POST /api/bulk/{batch}/undo takes
+// back all of it: the answer, those documents and what later ones would be read
+// by. With ?except= and the document's id it leaves the answer's own document as
+// it is.
+type FiledAlong struct {
+	// DayFirst is how the dates were read, absent where accounts were too.
+	DayFirst *bool  `json:"day_first,omitempty"`
 	Others   int    `json:"others"`
 	Batch    string `json:"batch"`
-	// Against is set while the document's own date reads the other way.
+	// Against is set while the document's own date reads the other way, or while
+	// it is on another account than the answer gave.
 	Against bool `json:"against,omitempty"`
 }
 

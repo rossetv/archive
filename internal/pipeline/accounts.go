@@ -165,6 +165,16 @@ func (c accountCase) elsewhere(ids []string) bool {
 	return len(fit) == 1 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
 }
 
+// placed is the account the document prints where a person showed it on another
+// of its sender's, or none.
+func (a *applier) placed(x attributes.Attribute, senderOn bool) (choice, error) {
+	if !senderOn {
+		return choice{}, nil
+	}
+	id, value, err := store.PlacedAccount(a.ctx, a.tx, x, a.id)
+	return choice{value, id}, err
+}
+
 // account decides which account the document is on, from what it prints and
 // what the model gave. With why set nothing is picked: offers is then what a
 // person has to choose between, the likeliest first. doubted is the model's own
@@ -260,11 +270,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	}
 	// The model giving this very account without a doubt is enough, whoever sent it.
 	if why == "" && pick.value != 0 && senderOn && (unsure || of(main).value != pick.value && !sameAccount(main, pick.id)) {
-		var strange bool
-		err = a.tx.QueryRowContext(a.ctx, `SELECT COALESCE(SUM(o.sender_id = d.sender_id) = 0, 0)
-			FROM documents d, document_values v JOIN documents o ON o.id = v.document_id
-			WHERE d.id = ?1 AND d.sender_id IS NOT NULL AND v.attribute_id = ?2 AND v.value_id = ?3 AND o.id <> ?1 AND o.sender_id IS NOT NULL`,
-			a.id, c.x.ID, pick.value).Scan(&strange)
+		strange, err := store.OnlyOthers(a.ctx, a.tx, c.x, a.id, pick.value)
 		if err != nil {
 			return choice{}, "", nil, err
 		}

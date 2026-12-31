@@ -845,7 +845,7 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 	if resp.History, err = s.history(ctx, p, id); err != nil {
 		return api.DocumentResponse{}, err
 	}
-	if resp.DateOrder, err = s.dateOrder(ctx, p, id); err != nil {
+	if resp.FiledAlong, err = s.filedAlong(ctx, p, id); err != nil {
 		return api.DocumentResponse{}, err
 	}
 	if inTrash {

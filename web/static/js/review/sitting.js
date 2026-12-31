@@ -27,7 +27,7 @@ import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack }
 import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
 import { dayOf, longDay } from '../trash/words.js';
-import { arrived, asAsked, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, undoable } from './step.js';
+import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -442,11 +442,13 @@ async function check(step, stillHere) {
   const typedNow = Object.fromEntries(fields().filter(unsentIn).map((input) => [fieldOf(input), input.value]));
   // After a lost answer the change may be the person's own.
   const own = step.lost || step.rerun;
+  // An answer about another paper may change what is asked about this one, and nothing on it.
+  const same = JSON.stringify(asPaper(data)) === JSON.stringify(asPaper(before));
   fresh(step, { ...typedOn(step), ...typedNow });
   take(step, data);
   R.editing = false;
   draw();
-  if (!own) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
+  if (!own && (touched || !same)) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
 }
 
 // A step found settled on coming back to it may be the person's own doing, by a request whose answer was lost.
@@ -1271,7 +1273,7 @@ function toastFiled(step, ctx, words, kind = 'ok') {
   };
   ctx.toast(words.text, { kind, mark: words.mark, undo: step.undo.length ? back : undefined });
   // The opposite of an earlier answer leaves what that one filed. Told beside the message above, which ctx.toast would close.
-  if (step.done === 'filed' && !step.order && 'date' in { ...step.answered, ...step.picks }) offerOthers({ ...ctx, toast }, step.data.doc, () => dispatchEvent(new CustomEvent('archive:uploaded')));
+  if (step.done === 'filed' && !step.order && Object.keys({ ...step.answered, ...step.picks }).some(teaches)) offerOthers({ ...ctx, toast }, step.data.doc, () => dispatchEvent(new CustomEvent('archive:uploaded')));
 }
 
 // The paper the last answer is written on, as it is now, and which entries have been taken back. The first answer about

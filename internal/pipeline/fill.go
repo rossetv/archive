@@ -417,6 +417,11 @@ func (a *applier) fillAccount(x attributes.Attribute, senderOn bool, res classif
 	if err != nil || len(cases) == 0 {
 		return err
 	}
+	if pick, err := a.placed(x, senderOn); err != nil {
+		return err
+	} else if pick.id != "" {
+		return a.setAccount(x, pick)
+	}
 	// Who may see a near account matters only to a question, which is not put.
 	pick, why, _, err := a.account(cases[0], text, res.Values[x.Key], nil, false, senderOn, authz.Principal{})
 	if err != nil || why != "" || pick.id == "" {

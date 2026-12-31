@@ -315,6 +315,7 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	if r.asked == nil {
 		return r.NeedsLook
 	}
+	r.heard = heard{r.Low, r.Reason, slices.Clone(r.Doubts)}
 	for _, a := range r.asked {
 		if !applies(a.Key) {
 			r.drop(a)
@@ -383,6 +384,26 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	answered := len(r.named) > 0 && !slices.ContainsFunc(r.named, func(key string) bool { return !byPerson(key) })
 	r.NeedsLook = len(kept) > 0 || r.Low && !answered
 	return r.NeedsLook
+}
+
+// Without judges the reading again, once Settle has, as if the model had not
+// doubted the fields that settled names: what it said of the rest still counts.
+func (r *Result) Without(settled, applies, byPerson func(key string) bool) bool {
+	if r.asked == nil {
+		return r.NeedsLook
+	}
+	r.Low, r.Reason = r.heard.low, r.heard.reason
+	for _, d := range r.whys {
+		if settled(d.Field) && d.Why == r.Reason {
+			r.Reason = ""
+		}
+	}
+	r.Doubts = slices.DeleteFunc(slices.Clone(r.heard.doubts), func(d Doubt) bool { return settled(d.Field) })
+	r.named = slices.DeleteFunc(r.named, settled)
+	if len(r.named) == 0 && r.Reason == "" {
+		r.Low = false
+	}
+	return r.Settle(applies, byPerson)
 }
 
 // DateMissing is why a document without a date waits where nothing else was said.

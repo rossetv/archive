@@ -257,9 +257,13 @@ func (s *Store) apart(ctx context.Context, p authz.Principal, set attributes.Set
 // about something other than field.
 func ReasonOfAnother(reason, field string, doubts []classify.Doubt) bool {
 	return slices.ContainsFunc(doubts, func(d classify.Doubt) bool {
-		return d.Field != field && (reason == d.Why ||
-			len(d.Accounts) > 0 && (reason == ReasonCheckAccount || reason == ReasonMisread))
+		return d.Field != field && reasonOf(reason, d)
 	})
+}
+
+// reasonOf reports whether a document's reason is that of the question d.
+func reasonOf(reason string, d classify.Doubt) bool {
+	return reason == d.Why || len(d.Accounts) > 0 && (reason == ReasonCheckAccount || reason == ReasonMisread)
 }
 
 // answered is what the document holds for one doubted field, to offer beside

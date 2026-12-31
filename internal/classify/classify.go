@@ -163,7 +163,16 @@ type Result struct {
 
 	asked  attributes.Set
 	named  []string // the fields the model doubted, also those not asked about
+	whys   []Doubt  // and why, of all of those
 	silent []Doubt  // those of named with nothing on the document to ask about
+	heard  heard    // set by Settle
+}
+
+// heard is what the model said of its reading, before Settle judged it.
+type heard struct {
+	low    bool
+	reason string
+	doubts []Doubt
 }
 
 // DateQuestion is a question about a document's date that is not put.
@@ -593,6 +602,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	r.asked = list
 	for _, d := range a.Doubts {
 		r.named = append(r.named, strings.ToLower(d.Field))
+		r.whys = append(r.whys, Doubt{Field: strings.ToLower(d.Field), Why: sentence(d.Why)})
 	}
 	r.Doubts, r.silent = read.cleanDoubts(a, in, list)
 	return r

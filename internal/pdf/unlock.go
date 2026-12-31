@@ -95,8 +95,10 @@ func copyUnlocked(w io.Writer, r io.Reader) error {
 }
 
 // Look is what one page shows: its size, and hashes of its text and of a small
-// picture of it. Drawn is false where its text or picture cannot be got: the
-// engine has not the memory or the time, or cannot.
+// picture of it. Text covers what may not be drawn too: what its notes and form
+// fields hold, and the sizes of its images. Drawn is false where any of it
+// cannot be got, or the page was drawn without its notes: the engine has not the
+// memory or the time, or cannot.
 type Look struct {
 	W, H    float64
 	Text    [32]byte
@@ -176,36 +178,130 @@ func (w *worker) save(doc references.FPDF_DOCUMENT, out io.Writer) error {
 	return err
 }
 
-// look is what a page shows, without its size. A page pdfium will not draw, or
-// whose text it will not give, is not Drawn.
-func (w *worker) look(pg requests.Page) (l Look, err error) {
+// errPart is why a page is not Drawn where pdfium itself reports nothing.
+var errPart = errors.New("pdf: a part of the page was not drawn")
+
+// look is what a page shows, without its size. A page of which pdfium will not
+// give or draw a part is not Drawn. plain leaves its notes out, as for any
+// request.
+func (w *worker) look(pg requests.Page, plain bool) (Look, error) {
+	l, err := w.lookWhole(pg, plain)
+	if err != nil && (errors.Is(err, ErrFailed) || broke(err)) {
+		return Look{}, err
+	}
+	l.Drawn = err == nil
+	return l, nil
+}
+
+// lookWhole fails where the look would lack a part of the page.
+func (w *worker) lookWhole(pg requests.Page, plain bool) (l Look, err error) {
+	said := sha256.New()
+	// Read first, as adding them to the page takes them off its list.
+	shown, err := w.readNotes(pg, said)
+	if err != nil {
+		return l, err
+	}
+	if !plain {
+		if _, err = addNotes(w.inst, pg); err != nil {
+			return l, err
+		}
+	}
+	if shown {
+		left, err := w.inst.FPDFPage_GetAnnotCount(&requests.FPDFPage_GetAnnotCount{Page: pg})
+		if err != nil {
+			return l, err
+		}
+		if left.Count > 0 {
+			return l, errPart
+		}
+	}
 	text, err := w.inst.GetPageText(&requests.GetPageText{Page: pg})
 	if err != nil {
-		if broke(err) {
-			return l, err
-		}
-		return l, nil
+		return l, err
 	}
-	l.Text = sha256.Sum256([]byte(text.Text))
+	fmt.Fprintf(said, "%q\n", text.Text)
+	// An image pdfium cannot decode is left out of the picture without an error.
+	if err = eachImage(w.inst, pg, func(w, h int) { fmt.Fprintf(said, "%dx%d\n", w, h) }); err != nil {
+		return l, err
+	}
+	said.Sum(l.Text[:0])
 	size, err := w.inst.GetPageSize(&requests.GetPageSize{Page: pg})
 	if err != nil {
-		if broke(err) {
-			return l, err
-		}
-		return l, nil
+		return l, err
 	}
 	width, height := fitLongSide(size.Width, size.Height, lookLongSide)
 	r, err := w.inst.RenderPageInPixels(&requests.RenderPageInPixels{Page: pg, Width: width, Height: height,
 		RenderFlags: enums.FPDF_RENDER_FLAG_RENDER_LIMITEDIMAGECACHE})
 	if err != nil {
-		if broke(err) {
-			return l, err
-		}
-		return l, nil
+		return l, err
 	}
 	defer r.Cleanup()
-	l.Picture, l.Drawn = hashPixels(r.Result.RenderedImage), true
+	l.Picture = hashPixels(r.Result.RenderedImage)
 	return l, nil
+}
+
+// readNotes writes what the page's notes and form fields hold to said, as one
+// without an appearance is not drawn. shown reports that a reader shows any.
+func (w *worker) readNotes(pg requests.Page, said io.Writer) (shown bool, err error) {
+	count, err := w.inst.FPDFPage_GetAnnotCount(&requests.FPDFPage_GetAnnotCount{Page: pg})
+	if err != nil || count.Count == 0 {
+		return false, err
+	}
+	form, err := w.inst.FPDF_GetFormType(&requests.FPDF_GetFormType{Document: pg.ByIndex.Document})
+	if err != nil {
+		return false, err
+	}
+	for i := range count.Count {
+		s, err := w.readNote(pg, i, form.FormType == enums.FPDF_FORMTYPE_ACRO_FORM, said)
+		if err != nil {
+			return false, err
+		}
+		shown = shown || s
+	}
+	return shown, nil
+}
+
+// readNote is readNotes for one of them. filled says that fillFields makes the
+// appearances the file's fields lack.
+func (w *worker) readNote(pg requests.Page, index int, filled bool, said io.Writer) (shown bool, err error) {
+	got, err := w.inst.FPDFPage_GetAnnot(&requests.FPDFPage_GetAnnot{Page: pg, Index: index})
+	if err != nil {
+		return false, err
+	}
+	a := got.Annotation
+	defer func() { _, _ = w.inst.FPDFPage_CloseAnnot(&requests.FPDFPage_CloseAnnot{Annotation: a}) }()
+	kind, err := w.inst.FPDFAnnot_GetSubtype(&requests.FPDFAnnot_GetSubtype{Annotation: a})
+	if err != nil {
+		return false, err
+	}
+	flags, err := w.inst.FPDFAnnot_GetFlags(&requests.FPDFAnnot_GetFlags{Annotation: a})
+	if err != nil {
+		return false, err
+	}
+	var held [3]string
+	for i, key := range []string{"Contents", "V", "AS"} {
+		v, err := w.inst.FPDFAnnot_GetStringValue(&requests.FPDFAnnot_GetStringValue{Annotation: a, Key: key})
+		if err != nil {
+			return false, err
+		}
+		held[i] = v.Value
+	}
+	fmt.Fprintf(said, "%d %q\n", kind.Subtype, held)
+	if kind.Subtype == enums.FPDF_ANNOT_SUBTYPE_LINK || kind.Subtype == enums.FPDF_ANNOT_SUBTYPE_POPUP ||
+		flags.Flags&(enums.FPDF_ANNOT_FLAG_HIDDEN|enums.FPDF_ANNOT_FLAG_NOVIEW) != 0 {
+		return false, nil
+	}
+	if kind.Subtype == enums.FPDF_ANNOT_SUBTYPE_WIDGET && !filled && held[1] == "" && held[2] == "" {
+		ap, err := w.inst.FPDFAnnot_HasKey(&requests.FPDFAnnot_HasKey{Annotation: a, Key: "AP"})
+		if err != nil {
+			return false, err
+		}
+		// Its value may stand in the field it is a part of, which is not at hand.
+		if !ap.HasKey {
+			return false, errPart
+		}
+	}
+	return true, nil
 }
 
 // hashPixels is the hash of an image's size and pixels, without what may lie

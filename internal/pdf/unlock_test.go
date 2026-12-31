@@ -422,6 +422,83 @@ func TestAPageWhoseTextCannotBeGotIsNotTheSameAsItself(t *testing.T) {
 	}
 }
 
+// The page is drawn without the notes that break the engine, and what they say
+// may differ.
+func TestAPageDrawnWithoutItsNotesIsNotTheSameAsItself(t *testing.T) {
+	t.Parallel()
+	note := notedPDF(noted{content: line}, freeText("sum 100", 300, 400))
+	link := notedPDF(noted{content: line}, annot{dict: "/Subtype /Link", x: 300, y: 400, w: 200, h: 24})
+	failed := newEngine(t, time.Minute)
+	trapped := trappingEngine(t, &trapping{flatten: errTrap})
+	inst := &trapping{}
+	refused := trappingEngine(t, inst)
+	inst.Pdfium = unflattened{inst.Pdfium}
+	for name, c := range map[string]struct {
+		e    *Engine
+		slow bool // adding the file's notes took too long lately
+		data []byte
+		want bool
+	}{
+		"the notes trap the engine":       {trapped, false, note, false},
+		"pdfium does not add the notes":   {refused, false, note, false},
+		"the notes take too long":         {failed, true, note, false},
+		"slow lately, but it has no note": {failed, true, textPDF("Water bill"), true},
+		"slow lately, but it has a link":  {failed, true, link, true},
+	} {
+		path := write(t, c.data)
+		if c.slow {
+			c.e.bare[path] = c.e.bare[path].After(1)
+		}
+		got, err := c.e.Looks(t.Context(), path, "")
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+		} else if same := SameLooks(got, got); same != c.want {
+			t.Errorf("%s: the same = %v", name, same)
+		}
+	}
+}
+
+// unflattened reports, as pdfium does, that it could not add a page's notes.
+type unflattened struct{ pdfium.Pdfium }
+
+//nolint:revive // the interface it stands in for fixes the name
+func (unflattened) FPDFPage_Flatten(*requests.FPDFPage_Flatten) (*responses.FPDFPage_Flatten, error) {
+	return &responses.FPDFPage_Flatten{Result: responses.FPDFPage_FlattenResultFail}, nil
+}
+
+// pdfium draws nothing for these and says nothing of it.
+func TestLooksDifferInWhatIsNotDrawn(t *testing.T) {
+	t.Parallel()
+	e := newEngine(t, time.Minute)
+	const acro, xfa = "/AcroForm << /Fields [%s] >>", "/AcroForm << /Fields [%s] /XFA [] >>"
+	of := func(catalog, dict string) []Look {
+		return looks(t, e, notedPDF(noted{content: line, catalog: catalog}, annot{dict: dict, x: 300, y: 400, w: 200, h: 24}), "")
+	}
+	for name, c := range map[string]struct{ catalog, dict string }{
+		"note":        {"", "/Subtype /Text /Contents (%s)"},
+		"XFA field":   {xfa, "/Subtype /Widget /FT /Tx /T (a) /V (%s)"},
+		"box":         {acro, "/Subtype /Widget /FT /Btn /T (a) /AS /%s"},
+		"hidden note": {"", "/Subtype /FreeText /F 2 /Contents (%s)"},
+	} {
+		one, same, other := of(c.catalog, fmt.Sprintf(c.dict, "one")), of(c.catalog, fmt.Sprintf(c.dict, "one")), of(c.catalog, fmt.Sprintf(c.dict, "other"))
+		if !SameLooks(one, same) {
+			t.Errorf("%s: not the same as itself: %+v", name, one)
+		}
+		if SameLooks(one, other) {
+			t.Errorf("%s: the same as another", name)
+		}
+	}
+	// Its value may stand in a part of the form that is not looked at.
+	if l := of(xfa, "/Subtype /Widget /T (a) /Parent << /FT /Tx /V (one) >>"); SameLooks(l, l) {
+		t.Errorf("XFA field of unknown value: %+v", l)
+	}
+	unreadable := paper("Water bill", pixels)
+	unreadable[9] = pdftest.Stream("/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode", "damaged")
+	if SameLooks(looks(t, e, build(unreadable, ""), ""), looks(t, e, build(paper("Water bill", ""), ""), "")) {
+		t.Error("a picture that cannot be drawn: the same as none")
+	}
+}
+
 type textless struct{ pdfium.Pdfium }
 
 func (textless) GetPageText(*requests.GetPageText) (*responses.GetPageText, error) {

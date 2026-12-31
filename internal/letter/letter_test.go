@@ -230,7 +230,7 @@ func TestTheSecondLineSaysWhatIsKnown(t *testing.T) {
 		{Entry{What: Filed, NeedsLook: true}, "Needs a look"},
 		{Entry{What: Large}, "Not read: it is too large. Send it in smaller parts."},
 		{Entry{What: Size}, "Not read: it is too large. Send it in smaller parts."},
-		{Entry{What: Damaged}, "Not read: the file may be damaged. Send it again."},
+		{Entry{What: Damaged}, "Not read: the file may be damaged, or locked in a way Archive cannot open."},
 		{Entry{What: Over}, "Not filed: the message held too many files. Send it in another message."},
 	} {
 		c.entry.Name = "A"

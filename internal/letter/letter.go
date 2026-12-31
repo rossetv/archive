@@ -208,7 +208,7 @@ func itemOf(e Entry, base string) item {
 	case Over:
 		it.Line = "Not filed: the message held too many files. Send it in another message."
 	default:
-		it.Line = "Not read: the file may be damaged. Send it again."
+		it.Line = "Not read: the file may be damaged, or locked in a way Archive cannot open."
 	}
 	if (e.What == Filed || e.What == Already) && e.Document > 0 {
 		it.Link = strings.TrimRight(base, "/") + "/#/doc/" + strconv.FormatInt(e.Document, 10)

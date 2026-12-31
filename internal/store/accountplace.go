@@ -76,9 +76,10 @@ var (
 	aGroup = regexp.MustCompile(`[\p{L}\p{M}\p{N}]+`)
 	// goesOn matches what follows a number that is only the start of a longer
 	// one, or of a date or an amount. A tab begins another column.
-	goesOn = regexp.MustCompile(`^(?:[\p{Zs}.,:]\d|\p{Zs}\p{L}(?:[^\p{L}\p{M}\p{N}]|$)|[/_+\p{Pd}−]\p{L}|\p{Zs}?[/_+\p{Pd}−]\p{Zs}?\d)`)
-	// joins matches what makes one ID of a lone letter and the number after it.
-	joins = regexp.MustCompile(`^[/_+\p{Pd}−\p{Zs}]+$`)
+	goesOn = regexp.MustCompile(`^(?:[\p{Zs}.,:]\d|\p{Zs}\p{Lu}(?:[^\p{L}\p{M}\p{N}]|$)|[/_+\p{Pd}−]\p{L}|\p{Zs}?[/_+\p{Pd}−]\p{Zs}?\d)`)
+	// lettered matches a lone letter that makes one ID with the number after it. A
+	// small one before a space is a word, and the º of “n.º” no letter.
+	lettered = regexp.MustCompile(`^(?:\p{Lu}\p{Zs}+|[^ºª]\p{Zs}?[/_+\p{Pd}−]\p{Zs}?)$`)
 )
 
 // idAt is what line prints from byte at on, however its groups are parted, where
@@ -113,15 +114,15 @@ func spots(text string, found func(line string, at int, words func() string)) {
 			continue
 		}
 		var words []string
-		after, lone := false, -1 // whether the group before is a word, and where a lone letter ends
+		after, lone := false, -1 // whether the group before is a word, and where a lone letter is
 		for _, g := range aGroup.FindAllStringIndex(line, -1) {
-			if after && (lone < 0 || !joins.MatchString(line[lone:g[0]])) {
+			if after && (lone < 0 || !lettered.MatchString(line[lone:g[0]])) {
 				found(line, g[0], func() string { return db.Fold(strings.Join(words, " ")) })
 			}
 			group := line[g[0]:g[1]]
 			after, lone = !strings.ContainsFunc(group, unicode.IsDigit), -1
 			if utf8.RuneCountInString(group) == 1 {
-				lone = g[1]
+				lone = g[0]
 			} else if after {
 				words = append(words, group)
 				words = words[max(0, len(words)-placeWords):]

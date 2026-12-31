@@ -163,6 +163,7 @@ type Result struct {
 
 	asked  attributes.Set
 	named  []string // the fields the model doubted, also those not asked about
+	whys   []Doubt  // and why, of all of those
 	silent []Doubt  // those of named with nothing on the document to ask about
 	heard  heard    // set by Settle
 }
@@ -601,6 +602,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 	r.asked = list
 	for _, d := range a.Doubts {
 		r.named = append(r.named, strings.ToLower(d.Field))
+		r.whys = append(r.whys, Doubt{Field: strings.ToLower(d.Field), Why: sentence(d.Why)})
 	}
 	r.Doubts, r.silent = read.cleanDoubts(a, in, list)
 	return r

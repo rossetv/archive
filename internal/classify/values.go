@@ -393,7 +393,7 @@ func (r *Result) Without(settled, applies, byPerson func(key string) bool) bool 
 		return r.NeedsLook
 	}
 	r.Low, r.Reason = r.heard.low, r.heard.reason
-	for _, d := range slices.Concat(r.heard.doubts, r.silent) {
+	for _, d := range r.whys {
 		if settled(d.Field) && d.Why == r.Reason {
 			r.Reason = ""
 		}

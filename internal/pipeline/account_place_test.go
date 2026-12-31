@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/rossetv/archive/internal/api"
@@ -14,9 +15,11 @@ func TestTheAccountShownOnOneBillIsReadThereOnTheSendersOthers(t *testing.T) {
 	e.on(t, "account")
 	const point = "70012233"
 	// The model doubts between the two numbers, and names the supply point first.
+	bills := 0
 	bill := func(customer string) int64 {
+		bills++ // each is another paper
 		e.fake.set("account", idAnswer(point, customer))
-		return e.file(t, "Supply point "+point+" Your customer number "+customer)
+		return e.file(t, fmt.Sprintf("Bill %d. Supply point %s Your customer number %s", bills, point, customer))
 	}
 	first, second := bill("512340981"), bill("836227104")
 	for _, id := range []int64{first, second} {
@@ -54,6 +57,14 @@ func TestTheAccountShownOnOneBillIsReadThereOnTheSendersOthers(t *testing.T) {
 	if d := e.review(t, both).Doubts; len(d) != 1 || d[0].Field != "type" {
 		t.Errorf("asked %+v, want only the type", d)
 	}
+	// Nor where that is all that made the reading low, on a new account or one there already.
+	e.fake.set("confidence", "low")
+	e.fake.set("reason", "Two numbers could be it")
+	for _, number := range []string{"294417360", "512340981"} {
+		e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers could be it", "printed": "", "others": []any{anID{"value": number, "printed": number}}}})
+		filed(bill(number), number)
+	}
+
 	// What else is wrong with the reading still does.
 	e.fake.set("confidence", "low")
 	e.fake.set("reason", "Most of the page is unreadable")

@@ -287,6 +287,23 @@ func TestADoubtfulAccountIDIsAskedAboutAndASoundOneIsNot(t *testing.T) {
 	}
 }
 
+// The known one may only be there to be paid from.
+func TestALowReadingOfAnotherNumberThanTheKnownAccountWaits(t *testing.T) {
+	t.Parallel()
+	const which = "Two numbers could be it"
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "512340981")
+	e.fake.set("account", idAnswer("836227104", "512340981"))
+	e.fake.set("confidence", "low")
+	e.fake.set("reason", which)
+	e.fake.set("doubts", []any{anID{"field": "account", "why": which, "printed": "836227104", "others": []any{anID{"value": "512340981", "printed": "512340981"}}}})
+	id := e.file(t, "Your customer number 836227104. Paid from 512340981")
+	if got := e.str(t, "SELECT status || '|' || reason FROM documents WHERE id = ?", id); got != "needs_look|"+which {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestANearAccountIsNotOfferedFromACollectionTheReaderMayNotSee(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

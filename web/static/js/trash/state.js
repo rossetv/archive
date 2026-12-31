@@ -89,8 +89,8 @@ export function days() {
   return [...by.values()].sort((a, b) => b.day.localeCompare(a.day));
 }
 
-const PERMS = { restore: 'restore', trash: 'trash', empty: 'empty_trash', view: 'view' };
-export const may = (action, ctx = st?.ctx) => Boolean(ctx?.can(PERMS[action]));
+const PERMS = { restore: 'restore', empty: 'empty_trash', view: 'view' };
+export const may = (action) => Boolean(st?.ctx.can(PERMS[action]));
 
 export const unlisted = () => Math.max(0, st.total - st.rows.length);
 

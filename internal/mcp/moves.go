@@ -135,7 +135,7 @@ func (t *tools) wants(ctx context.Context, m moves, was tally) (string, error) {
 		where = shown(m.into) + ", which other people read"
 	}
 	err := errors.Join(
-		say(m.trash, [2]string{"move ", " to the Trash"}, "moved %d there", was.trashed, "You can undo this in Activity."),
+		say(m.trash, [2]string{"move ", " to the Trash"}, "moved %d there", was.trashed, "Nothing there is deleted for good for 30 days: until then you can undo this in Activity."),
 		say(m.shared, [2]string{m.how + " ", m.after + " into " + where}, "put %d where others read", was.shared, "What they read cannot be taken back."),
 		say(m.changed, m.lose, "cleared or replaced details of %d", len(was.lost), "You can undo this in Activity."))
 	return strings.Join(words, " "), err

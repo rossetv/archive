@@ -14,7 +14,7 @@ import { restoring, RESTORING, deletePending, DELETING, sendDelete, isGone, dele
 import { st, url, save, doubt, patch, setPill } from './state.js';
 import { answers, find, known, land, landed } from './callout.js';
 import { DOUBT, late, ran } from '../review/pile.js';
-import { arrived, entriesSince, file, filedAlong, offerOthers, onScreen, orderGone, othersBack, said as filed, saidWithOthers, takeBack, takeOrder, undoable } from '../review/step.js';
+import { arrived, entriesSince, file, filedAlong, offerOthers, onScreen, orderGone, othersBack, said as filed, saidWithOthers, takeBack, takeOrder, teaches, undoable } from '../review/step.js';
 
 const said = (e) => (e.unanswered ? DOUBT : e.message || 'Something went wrong');
 
@@ -266,8 +266,8 @@ addEventListener('input', () => typings++, true);
 // The entry of a field that a save wrote. wrote is what its answer named: nothing where no answer came back.
 const writtenBy = (doc, wrote, field) => doc.history?.find((e) => wrote?.includes(e.id) && e.field === field && e.can_undo);
 
-// What tells, once a save is made, whether it answered a date that filed other papers along, and what takes that back.
-export const asBefore = (doc) => ({ entries: new Set(doc.history.map((e) => e.id)), batch: doc.date_order?.batch });
+// What tells, once a save is made, whether it was an answer that filed other papers along, and what takes that back.
+export const asBefore = (doc) => ({ entries: new Set(doc.history.map((e) => e.id)), batch: doc.filed_along?.batch });
 function alongSince(mine, doc, before) {
   const undo = entriesSince(doc, before.entries, mine.ctx);
   return { undo, order: filedAlong(doc, before.batch, undo) };
@@ -305,7 +305,7 @@ export function saidSaved(mine, doc, wrote, field, words, before) {
     box.fit?.();
   };
   const note = ctx.toast(text, { kind: 'ok', undo: entry && undo, undoFrom: (el) => (boxed && untouched(el)) || inSheet(mine, el) });
-  if (field === 'date') offerOthers(ctx, doc, () => st?.id === mine.id && load());
+  if (teaches(field)) offerOthers(ctx, doc, () => st?.id === mine.id && load());
 }
 
 // Takes one saved change back, after the saves before it. The server refuses one that is already undone or that a
@@ -499,7 +499,7 @@ function sayAnswered(mine, text, picks, back) {
   mine.ctx.toast(back.order ? saidWithOthers(text, picks, back.order) : text, {
     kind: 'ok', undo: back.undo.length > 0 && (() => takeAnswerBack(mine, back)), undoFrom: (el) => inSheet(mine, el),
   });
-  if (!back.order && 'date' in picks) offerOthers(mine.ctx, mine.doc, () => st?.id === mine.id && load());
+  if (!back.order && Object.keys(picks).some(teaches)) offerOthers(mine.ctx, mine.doc, () => st?.id === mine.id && load());
 }
 
 // Only the collection is changed, so that nothing else the document waits on is settled with it.

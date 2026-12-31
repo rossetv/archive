@@ -876,12 +876,17 @@ func (s *Store) Edit(ctx context.Context, p authz.Principal, id int64, r api.Pat
 			e.batch = NewBatch()
 		}
 		err = s.save(e, id, r)
-		// Before learnOrder, whose entries are of other documents.
+		// Before what is learnt of it, whose entries are of other documents.
 		wrote = e.wrote
-		if err != nil || order == nil {
+		if err != nil {
 			return err
 		}
-		return e.learnOrder(id, order)
+		if order != nil {
+			if err := e.learnOrder(id, order); err != nil {
+				return err
+			}
+		}
+		return e.learnAccounts(id, r)
 	})
 	if err != nil {
 		return api.DocumentResponse{}, err

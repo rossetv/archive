@@ -101,8 +101,8 @@ func TestAnAnswerFilesTheSendersPapersPrintedAlikeAndOneUndoTakesAllOfItBack(t *
 			was := everything(t, s)
 
 			got := answer(t, s, boss, 101, c.says)
-			if o := got.DateOrder; o == nil || o.Others != 2 || o.DayFirst != (c.says == february) {
-				t.Fatalf("date_order = %+v", o)
+			if o := got.FiledAlong; o == nil || o.Others != 2 || *o.DayFirst != (c.says == february) {
+				t.Fatalf("filed_along = %+v", o)
 			}
 			for id, want := range map[int64]string{101: c.is, 102: c.is, 103: c.is,
 				110: waitsApril, 111: waitsApril, 112: waitsApril, 113: waitsApril, 114: isApril, 115: waitsApril} {
@@ -120,15 +120,15 @@ func TestAnAnswerFilesTheSendersPapersPrintedAlikeAndOneUndoTakesAllOfItBack(t *
 				}
 			}
 
-			out, err := s.UndoBatch(ctx, boss, got.DateOrder.Batch)
+			out, err := s.UndoBatch(ctx, boss, got.FiledAlong.Batch)
 			if err != nil || out.Count != 3 {
 				t.Fatalf("undone %d, %v", out.Count, err)
 			}
 			if now := everything(t, s); now != was {
 				t.Errorf("undone it is\n%s\nwant\n%s", now, was)
 			}
-			if doc, err := s.Get(ctx, boss, 101); err != nil || doc.DateOrder != nil {
-				t.Errorf("still offered: %+v, %v", doc.DateOrder, err)
+			if doc, err := s.Get(ctx, boss, 101); err != nil || doc.FiledAlong != nil {
+				t.Errorf("still offered: %+v, %v", doc.FiledAlong, err)
 			}
 		})
 	}
@@ -139,19 +139,19 @@ func TestAnAnswerNeitherChangesNorCountsWhatThePersonMayNotSee(t *testing.T) {
 	stamped(t, s, 101, april, stampLine)
 	stamped(t, s, 102, april, stampLine)
 	stamped(t, s, 103, april, stampLine, `UPDATE documents SET collection_id = 2, owner_id = 2 WHERE id = ?1`)
-	if o := answer(t, s, boss, 101, april).DateOrder; o == nil || o.Others != 1 {
-		t.Errorf("date_order = %+v", o)
+	if o := answer(t, s, boss, 101, april).FiledAlong; o == nil || o.Others != 1 {
+		t.Errorf("filed_along = %+v", o)
 	}
 	if now := filedNow(t, s, 103); now != waitsApril {
 		t.Errorf("the hidden document is %q", now)
 	}
 	seen, err := s.Get(context.Background(), authz.Principal{UserID: 3, Collections: []int64{1}, Perms: authz.View}, 101)
-	if err != nil || seen.DateOrder != nil {
-		t.Errorf("a reader who cannot undo is offered %+v, %v", seen.DateOrder, err)
+	if err != nil || seen.FiledAlong != nil {
+		t.Errorf("a reader who cannot undo is offered %+v, %v", seen.FiledAlong, err)
 	}
 	exec(t, s, `UPDATE documents SET collection_id = 2, owner_id = 2 WHERE id = 102`)
-	if doc, err := s.Get(context.Background(), boss, 101); err != nil || doc.DateOrder != nil {
-		t.Errorf("one moved out of sight since is counted: %+v, %v", doc.DateOrder, err)
+	if doc, err := s.Get(context.Background(), boss, 101); err != nil || doc.FiledAlong != nil {
+		t.Errorf("one moved out of sight since is counted: %+v, %v", doc.FiledAlong, err)
 	}
 }
 
@@ -281,8 +281,8 @@ func TestAFormWithOneWordAgainstItIsAlwaysAskedAbout(t *testing.T) {
 				t.Errorf("a later paper is %q", now)
 			}
 			// Nor does another answer settle it for more than its own paper.
-			if o := answer(t, s, boss, stamped(t, s, 103, april, stampLine), february).DateOrder; o != nil {
-				t.Errorf("date_order = %+v", o)
+			if o := answer(t, s, boss, stamped(t, s, 103, april, stampLine), february).FiledAlong; o != nil {
+				t.Errorf("filed_along = %+v", o)
 			}
 			if now := filedNow(t, s, 102); now != waitsApril {
 				t.Errorf("after another answer it is %q", now)
@@ -451,7 +451,7 @@ func TestAPaperTakenBackAloneStaysWithThePersonAndItsAnswerSpeaksAgainstAnOpposi
 	first := answer(t, s, boss, stamped(t, s, 101, april, stampLine), february)
 	takeBack(t, s, 102, "date")
 	stamped(t, s, 104, april, stampLine)
-	if o := answer(t, s, boss, stamped(t, s, 103, april, stampLine), april).DateOrder; o != nil {
+	if o := answer(t, s, boss, stamped(t, s, 103, april, stampLine), april).FiledAlong; o != nil {
 		t.Errorf("the opposite answer filed %+v", o)
 	}
 	if now := filedNow(t, s, 104); now != waitsApril {
@@ -467,7 +467,7 @@ func TestAPaperTakenBackAloneStaysWithThePersonAndItsAnswerSpeaksAgainstAnOpposi
 		}
 		s.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
 		if id == 105 {
-			if _, err := s.UndoBatch(context.Background(), boss, first.DateOrder.Batch); err != nil {
+			if _, err := s.UndoBatch(context.Background(), boss, first.FiledAlong.Batch); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -527,11 +527,11 @@ func TestAnAnswerTakenBackWholeCanBeGivenAgain(t *testing.T) {
 	s := dated(t)
 	stamped(t, s, 102, april, stampLine)
 	got := answer(t, s, boss, stamped(t, s, 101, april, stampLine), april)
-	if _, err := s.UndoBatch(context.Background(), boss, got.DateOrder.Batch); err != nil {
+	if _, err := s.UndoBatch(context.Background(), boss, got.FiledAlong.Batch); err != nil {
 		t.Fatal(err)
 	}
-	if o := answer(t, s, boss, 101, february).DateOrder; o == nil || o.Others != 1 || filedNow(t, s, 102) != isFebruary {
-		t.Errorf("date_order = %+v, the other is %q", o, filedNow(t, s, 102))
+	if o := answer(t, s, boss, 101, february).FiledAlong; o == nil || o.Others != 1 || filedNow(t, s, 102) != isFebruary {
+		t.Errorf("filed_along = %+v, the other is %q", o, filedNow(t, s, 102))
 	}
 }
 
@@ -567,21 +567,21 @@ func TestTheOthersCanBeTakenBackAfterTheAnsweredPaperChanged(t *testing.T) {
 				want = 1
 			}
 			doc, err := s.Get(ctx, boss, 101)
-			if err != nil || doc.DateOrder == nil || doc.DateOrder.Others != want || !doc.DateOrder.DayFirst {
-				t.Fatalf("date_order = %+v, %v, want %d others", doc.DateOrder, err, want)
+			if err != nil || doc.FiledAlong == nil || doc.FiledAlong.Others != want || !*doc.FiledAlong.DayFirst {
+				t.Fatalf("filed_along = %+v, %v, want %d others", doc.FiledAlong, err, want)
 			}
-			if against := doc.Date == april; doc.DateOrder.Against != against {
-				t.Errorf("dated %s, against = %v", doc.Date, doc.DateOrder.Against)
+			if against := doc.Date == april; doc.FiledAlong.Against != against {
+				t.Errorf("dated %s, against = %v", doc.Date, doc.FiledAlong.Against)
 			}
 			s.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
-			if _, err := s.UndoBatch(ctx, boss, doc.DateOrder.Batch); err != nil {
+			if _, err := s.UndoBatch(ctx, boss, doc.FiledAlong.Batch); err != nil {
 				t.Fatal(err)
 			}
 			if now := filedNow(t, s, 102); now != waitsApril {
 				t.Errorf("taken back, the other is %q", now)
 			}
-			if doc, err := s.Get(ctx, boss, 101); err != nil || doc.DateOrder != nil {
-				t.Errorf("still offered: %+v, %v", doc.DateOrder, err)
+			if doc, err := s.Get(ctx, boss, 101); err != nil || doc.FiledAlong != nil {
+				t.Errorf("still offered: %+v, %v", doc.FiledAlong, err)
 			}
 			if name == "undone" {
 				answer(t, s, boss, 101, february)
@@ -603,10 +603,10 @@ func TestTheOthersAloneAreTakenBackFromACorrectedPaper(t *testing.T) {
 		t.Fatal(err)
 	}
 	doc, err := s.Edit(ctx, boss, 101, api.PatchRequest{Date: &apr})
-	if err != nil || doc.DateOrder == nil {
-		t.Fatalf("corrected: %+v, %v", doc.DateOrder, err)
+	if err != nil || doc.FiledAlong == nil {
+		t.Fatalf("corrected: %+v, %v", doc.FiledAlong, err)
 	}
-	out, left, err := s.UndoBatchSkips(ctx, boss, doc.DateOrder.Batch, 101)
+	out, left, err := s.UndoBatchSkips(ctx, boss, doc.FiledAlong.Batch, 101)
 	if err != nil || out.Count != 2 || len(left) != 0 {
 		t.Fatalf("took back %d, left %v, %v", out.Count, left, err)
 	}
@@ -635,8 +635,8 @@ func TestAnAcceptedDateReadTheOtherWaySinceIsAgainstWhatItFiledUntilPutBack(t *t
 				t.Fatal(err)
 			}
 		}
-		if o := doc.DateOrder; o == nil || o.Others != 1 || o.Against != (date == february) {
-			t.Errorf("dated %s, date_order = %+v", date, o)
+		if o := doc.FiledAlong; o == nil || o.Others != 1 || o.Against != (date == february) {
+			t.Errorf("dated %s, filed_along = %+v", date, o)
 		}
 	}
 }
@@ -682,10 +682,10 @@ func TestADateAcceptedAlongWithAnotherCorrectionIsUndoneWithIt(t *testing.T) {
 		if n := one[int](t, s, "SELECT COUNT(*) FROM history WHERE document_id = 101 AND field IN ('date', 'confirmed')"); n != 0 {
 			t.Fatalf("%d entries about the date itself", n)
 		}
-		if out.DateOrder == nil || out.DateOrder.Others != 1 || filedNow(t, s, 102) != isApril {
-			t.Fatalf("date_order = %+v, the other is %q", out.DateOrder, filedNow(t, s, 102))
+		if out.FiledAlong == nil || out.FiledAlong.Others != 1 || filedNow(t, s, 102) != isApril {
+			t.Fatalf("filed_along = %+v, the other is %q", out.FiledAlong, filedNow(t, s, 102))
 		}
-		return out.DateOrder.Batch
+		return out.FiledAlong.Batch
 	}
 	s := dated(t)
 	stamped(t, s, 101, april, stampLine)
@@ -697,13 +697,13 @@ func TestADateAcceptedAlongWithAnotherCorrectionIsUndoneWithIt(t *testing.T) {
 	}
 	exec(t, s, "DELETE FROM documents WHERE id = 103")
 	doc, err := s.Get(ctx, boss, 101)
-	if err != nil || doc.DateOrder == nil {
-		t.Fatalf("date_order = %+v, %v", doc.DateOrder, err)
+	if err != nil || doc.FiledAlong == nil {
+		t.Fatalf("filed_along = %+v, %v", doc.FiledAlong, err)
 	}
 
 	// The others taken back after it, the answer can be given again.
 	s.Now = func() time.Time { return time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC) }
-	if _, err := s.UndoBatch(ctx, boss, doc.DateOrder.Batch); err != nil {
+	if _, err := s.UndoBatch(ctx, boss, doc.FiledAlong.Batch); err != nil {
 		t.Fatal(err)
 	}
 	batch := accept(t, s)

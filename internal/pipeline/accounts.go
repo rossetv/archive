@@ -171,6 +171,13 @@ func (c accountCase) elsewhere(ids []string) bool {
 // doubt, nil where it had none or the document names one known account, and
 // unsure says that it had one. owner is who the document belongs to.
 func (a *applier) account(c accountCase, text docText, v classify.Value, doubted *classify.Doubt, unsure, senderOn bool, owner authz.Principal) (pick choice, why string, offers []choice, err error) {
+	if senderOn {
+		// A person showed where this sender prints it: no other number competes.
+		id, value, err := store.PlacedAccount(a.ctx, a.tx, c.x, a.id)
+		if err != nil || id != "" {
+			return choice{value, id}, "", nil, err
+		}
+	}
 	var main string
 	if len(v.IDs) > 0 {
 		main = v.IDs[0]
@@ -260,11 +267,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	}
 	// The model giving this very account without a doubt is enough, whoever sent it.
 	if why == "" && pick.value != 0 && senderOn && (unsure || of(main).value != pick.value && !sameAccount(main, pick.id)) {
-		var strange bool
-		err = a.tx.QueryRowContext(a.ctx, `SELECT COALESCE(SUM(o.sender_id = d.sender_id) = 0, 0)
-			FROM documents d, document_values v JOIN documents o ON o.id = v.document_id
-			WHERE d.id = ?1 AND d.sender_id IS NOT NULL AND v.attribute_id = ?2 AND v.value_id = ?3 AND o.id <> ?1 AND o.sender_id IS NOT NULL`,
-			a.id, c.x.ID, pick.value).Scan(&strange)
+		strange, err := store.OnlyOthers(a.ctx, a.tx, c.x, a.id, pick.value)
 		if err != nil {
 			return choice{}, "", nil, err
 		}

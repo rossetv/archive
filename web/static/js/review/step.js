@@ -131,7 +131,8 @@ export function onScreen(doc) {
 
 // What a step asks and shows: the same for two readings that look no different.
 // Clearer words for a rule are no part of what is asked: they come when they are ready.
-export const asAsked = ({ doc, review, doubts }) => JSON.stringify([onScreen(doc), doc.waiting, doc.fix, doc.pages, review, doubts], (key, value) => (key === 'clearer' ? undefined : value));
+export const asPaper = ({ doc }) => [onScreen(doc), doc.waiting, doc.fix, doc.pages];
+export const asAsked = ({ doc, review, doubts }) => JSON.stringify([...asPaper({ doc }), review, doubts], (key, value) => (key === 'clearer' ? undefined : value));
 
 export function shown(field, value) {
   if (field === 'date' || kindOf(field) === 'date') return value ? longDate(value) : field === 'date' ? 'No date' : `No ${wordFor(field)}`;
@@ -158,10 +159,10 @@ export function said(title, picks) {
   return named;
 }
 
-// How a paper was filed, with what its answer about a date filed along.
+// How a paper was filed, with what its answer about a date or an account filed along.
 export function saidWithOthers(text, picks, { others, sender, day_first: dayFirst }) {
   const filed = Object.keys(picks).join() === 'date' ? `Filed as ${longDate(picks.date)}` : text;
-  return `${filed ? `${filed}. ` : ''}${plural(others, 'other paper')} from ${sender} filed${filed ? ' too' : ''}, ${dayFirst ? 'day' : 'month'} first.`;
+  return `${filed ? `${filed}. ` : ''}${plural(others, 'other paper')} from ${sender} filed${filed ? ' too' : ''}${dayFirst === undefined ? '' : `, ${dayFirst ? 'day' : 'month'} first`}.`;
 }
 
 // What became of those papers as the answer was taken back. too: the paper it was given on waits again as well. Empty
@@ -277,10 +278,13 @@ export const undoable = (had, earlier, doc) => [...new Set([...(earlier || []), 
 // Which try, among those whose answers were lost, has reached the document.
 export const arrived = (doc, lost) => lost?.tries.findLast((picks) => made(doc, picks, lost.had, lost.strict));
 
-// What an answer about a date filed along with its document, to be taken back with it, or null. batch is the one the
+// Whether an answer about the field may have filed other papers along.
+export const teaches = (field) => field === 'date' || kindOf(field) === 'id';
+
+// What such an answer filed along with its document, to be taken back with it, or null. batch is the one the
 // document told of before: that was another answer's. last is the newest of the answer's own entries.
 export function filedAlong(doc, batch, undo) {
-  const order = doc.date_order;
+  const order = doc.filed_along;
   return order && order.batch !== batch ? { ...order, sender: doc.sender?.name, last: Math.max(0, ...undo) } : null;
 }
 
@@ -303,7 +307,7 @@ export async function file(id, picks, seen, lost, filed) {
   const since = lost?.had || ids(before);
   const sent = arrived(before, lost);
   const earlier = sent ? undoable(since, lost.undo, before) : lost?.undo;
-  const batch = lost ? lost.batch : before.date_order?.batch;
+  const batch = lost ? lost.batch : before.filed_along?.batch;
   const result = (doc) => {
     const undo = undoable(since, earlier, doc);
     return { done: doc.status !== 'needs', doc, undo, order: filedAlong(doc, batch, undo) };
@@ -354,7 +358,7 @@ export async function takeBack(entries, after = 0) {
 
 const undoneIn = (doc) => new Set(doc.history.filter((entry) => entry.undone).map((entry) => entry.id));
 
-// An answer about a date is taken back in one with the papers it filed along and what was learnt of it: neither may be
+// Such an answer is taken back in one with the papers it filed along and what was learnt of it: neither may be
 // left behind. answer holds its order, as filedAlong() has it, and its entries on the document id in undo; along then
 // says what became of the others, for othersBack(). Where that document was changed since, its entries stay in undo.
 export async function takeOrder(answer, id) {
@@ -376,39 +380,39 @@ export async function takeOrder(answer, id) {
   entries.splice(0, entries.length, ...after);
 }
 
-// Whether an answer about a date whose taking back got no reply has been taken back after all: all of it is or nothing.
+// Whether such an answer whose taking back got no reply has been taken back after all: all of it is or nothing.
 export function orderGone(answer, doc) {
   const { order } = answer;
   if (!order?.open) return false;
   const undone = undoneIn(doc);
-  if (doc.date_order?.batch === order.batch && !order.open.some((id) => undone.has(id))) return false;
+  if (doc.filed_along?.batch === order.batch && !order.open.some((id) => undone.has(id))) return false;
   Object.assign(answer, { order: null, along: { unsure: true } });
   return true;
 }
 
-// A date put right the other way than its answer had it leaves those the answer filed along as they are: says so, and
+// A date or an account put right after its answer leaves those the answer filed along as they are: says so, and
 // offers to take those back, and nothing of the document itself. then is called once they are.
 export function offerOthers({ toast, refreshMe }, doc, then) {
-  const order = doc.date_order;
+  const order = doc.filed_along;
   if (!order?.against) return;
   const now = () => api.get(url(doc.id));
   const fn = async () => {
     let along;
     try {
       // The date may have been put back since, and then they stand.
-      const is = (await now()).date_order;
+      const is = (await now()).filed_along;
       if (!is?.against || is.batch !== order.batch) return toast('Nothing left to undo');
       const { count, skipped = [] } = await api.post(`/api/bulk/${order.batch}/undo?except=${doc.id}`);
       along = { others: count, stay: new Set(skipped.map((s) => s.id)).size };
     } catch (e) {
       // With its answer lost, the document tells whether they were taken back.
       const after = e.unanswered && await now().catch(() => null);
-      if (!after || after.date_order?.batch === order.batch) return toast(`Not undone: ${e.unanswered ? DOUBT : e.message || 'something went wrong'}`, { kind: 'bad' });
+      if (!after || after.filed_along?.batch === order.batch) return toast(`Not undone: ${e.unanswered ? DOUBT : e.message || 'something went wrong'}`, { kind: 'bad' });
       along = { unsure: true };
     }
     refreshMe();
     toast(othersBack(along, false) || 'Nothing left to undo');
     return then();
   };
-  toast(`${plural(order.others, 'other paper')} ${order.others === 1 ? 'was' : 'were'} filed the other way, ${order.day_first ? 'day' : 'month'} first.`, { action: { label: 'Take them back', fn } });
+  toast(`${plural(order.others, 'other paper')} ${order.others === 1 ? 'was' : 'were'} filed ${order.day_first === undefined ? 'by the earlier answer' : `the other way, ${order.day_first ? 'day' : 'month'} first`}.`, { action: { label: 'Take them back', fn } });
 }

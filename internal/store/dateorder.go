@@ -261,14 +261,8 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 	if !ok || d.status != "needs_look" || d.held || d.awaiting || !d.doubt && d.step != "sender" {
 		return nil, nil
 	}
-	var stored, missed string
-	var blocked int
-	if err := e.tx.QueryRowContext(e.ctx, "SELECT doubts, missed_pages, ai_blocked FROM documents WHERE id = ?", d.id).
-		Scan(&stored, &missed, &blocked); err != nil || stored == "" {
-		return nil, err
-	}
-	var doubts []classify.Doubt
-	if err := json.Unmarshal([]byte(stored), &doubts); err != nil {
+	doubts, alone, err := e.waitsFor(d)
+	if err != nil {
 		return nil, err
 	}
 	i := slices.IndexFunc(doubts, func(q classify.Doubt) bool { return q.Field == "date" })
@@ -277,7 +271,7 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 		return nil, nil
 	}
 	if only {
-		if len(doubts) > 1 || missed != "[]" || blocked != 0 || !d.doubt {
+		if !alone {
 			return nil, nil
 		}
 		// Its reason may be about something that no question names.
@@ -295,6 +289,21 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 		q.asked = true
 	}
 	return q, err
+}
+
+// waitsFor lists the questions that a document waits for, and says whether it
+// waits for one alone and for nothing else but what its reason may be about.
+func (e *editor) waitsFor(d *docState) (doubts []classify.Doubt, alone bool, err error) {
+	var stored, missed string
+	var blocked int
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT doubts, missed_pages, ai_blocked FROM documents WHERE id = ?", d.id).
+		Scan(&stored, &missed, &blocked); err != nil || stored == "" {
+		return nil, false, err
+	}
+	if err := json.Unmarshal([]byte(stored), &doubts); err != nil {
+		return nil, false, err
+	}
+	return doubts, len(doubts) == 1 && missed == "[]" && blocked == 0 && d.doubt && !d.held && !d.awaiting, nil
 }
 
 // answers are the orders people gave for the dates of a sender printed in a
@@ -543,36 +552,44 @@ func (e *editor) learnOrder(id int64, q *dateQuestion) error {
 	return nil
 }
 
-// dateOrder is what the last answer about the document's date filed along with
-// it and still holds, counting only what p may see, or nil for nothing. The
-// answer itself may be undone or put right by now.
-func (s *Store) dateOrder(ctx context.Context, p authz.Principal, id int64) (*api.DateOrder, error) {
+// filedAlong is what the last answer about the document's date or account filed
+// along with it and still holds, counting only what p may see, or nil for
+// nothing. The answer itself may be undone or put right by now.
+func (s *Store) filedAlong(ctx context.Context, p authz.Principal, id int64) (*api.FiledAlong, error) {
 	if !p.Has(authz.Edit) {
 		return nil, nil
 	}
 	vis, args := authz.Visible(p, "d", authz.Live)
-	var out api.DateOrder
+	var out api.FiledAlong
+	var field string
 	//nolint:gosec // vis is a condition with placeholders
-	err := s.db.R.QueryRowContext(ctx, `SELECT h.batch, h.note LIKE ? || '%', COUNT(DISTINCT d.id) FROM history a
+	err := s.db.R.QueryRowContext(ctx, `SELECT h.batch, IIF(MIN(h.note LIKE 'Date read %'), MAX(h.note LIKE ? || '%'), NULL),
+			COUNT(DISTINCT d.id), MAX(IIF(h.field = 'confirmed', 'date', h.field)) FROM history a
 		JOIN history h ON h.batch = a.batch AND h.document_id <> a.document_id AND h.note IS NOT NULL AND h.undone_at IS NULL
 		JOIN documents d ON d.id = h.document_id
 		WHERE a.document_id = ? AND a.note IS NULL
-			AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = 'date' AND o.id > h.id AND o.undone_at IS NULL)
+			AND NOT EXISTS (SELECT 1 FROM history o WHERE o.document_id = h.document_id AND o.field = IIF(h.field = 'confirmed', 'date', h.field)
+				AND o.id > h.id AND o.undone_at IS NULL)
 			AND `+vis+` GROUP BY h.batch ORDER BY MAX(a.id) DESC LIMIT 1`, append([]any{readDayFirst, id}, args...)...).
-		Scan(&out.Batch, &out.DayFirst, &out.Others)
+		Scan(&out.Batch, &out.DayFirst, &out.Others, &field)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	// The date it was given, or, where that was only accepted, what a later change found there.
+	// What it was given, or, where that was only accepted, what a later change found there.
+	const givenIn = `COALESCE((SELECT json_extract(new, ?4) FROM history WHERE batch = ?1 AND document_id = ?2 AND field = ?3),
+		(SELECT json_extract(old, ?4) FROM history WHERE document_id = ?2 AND field = ?3
+			AND id > (SELECT MIN(id) FROM history WHERE batch = ?1 AND document_id = ?2) ORDER BY id LIMIT 1), '')`
+	if out.DayFirst == nil {
+		err = s.db.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM document_values v JOIN attributes x ON x.id = v.attribute_id
+			WHERE v.document_id = ?2 AND x.key = ?3 AND `+givenIn+` NOT IN ('', v.value_id))`, out.Batch, id, field, "$.id").Scan(&out.Against)
+		return &out, err
+	}
 	var given, now string
-	if err := s.db.R.QueryRowContext(ctx, `SELECT COALESCE(
-			(SELECT json_extract(new, '$') FROM history WHERE batch = ?1 AND document_id = ?2 AND field = 'date'),
-			(SELECT json_extract(old, '$') FROM history WHERE document_id = ?2 AND field = 'date'
-				AND id > (SELECT MIN(id) FROM history WHERE batch = ?1 AND document_id = ?2) ORDER BY id LIMIT 1), ''), COALESCE(doc_date, '')
-		FROM documents WHERE id = ?2`, out.Batch, id).Scan(&given, &now); err != nil {
+	if err := s.db.R.QueryRowContext(ctx, `SELECT `+givenIn+`, COALESCE(doc_date, '') FROM documents WHERE id = ?2`, out.Batch, id, "date", "$").
+		Scan(&given, &now); err != nil {
 		return nil, err
 	}
 	other, ok := swapped(given)

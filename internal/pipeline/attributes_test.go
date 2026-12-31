@@ -313,6 +313,33 @@ func TestANearAccountIsNotOfferedFromACollectionTheReaderMayNotSee(t *testing.T)
 	}
 }
 
+func TestAnotherPrintedIDOfTheNearAccountIsStillOffered(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "1234 5678", "GB82 WEST 1234 5698 7654 32")
+	e.fake.set("account", idAnswer(""))
+	e.file(t, "Account 1234 5678")
+	e.fake.set("account", idAnswer("1234 5679", "98765432"))
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers", "printed": "", "others": []any{anID{"value": "98765432", "printed": "98765432"}}}})
+	e.fake.mu.Lock()
+	e.fake.ocrText = "Account 1234 5679, paid from 98765432"
+	e.fake.mu.Unlock()
+	id := e.upload(t, "scan.jpg", jpegPhoto())
+	e.jobsIdle(t)
+	got := e.review(t, id).Doubts
+	if len(got) != 1 {
+		t.Fatalf("asked %+v", got)
+	}
+	var ids []string
+	for _, c := range got[0].Candidates() {
+		ids = append(ids, c.ID)
+	}
+	if !slices.Equal(ids, []string{"1234 5679", "98765432"}) {
+		t.Errorf("offered %q for %q", ids, got[0].Why)
+	}
+}
+
 func TestANearAccountHiddenSinceFilingIsNoLongerToldOf(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

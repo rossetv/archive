@@ -11,6 +11,10 @@
 .p-account .add-passkey { display: flex; }
 .p-account .claude { display: grid; gap: var(--space-10); }
 .p-account .claude:empty { display: none; }
+/* Spaced as .claude is. */
+.p-account .opens { display: grid; gap: var(--space-10); }
+.p-account .opens:empty { display: none; }
+.p-account .opens .item .btn { flex: none; }
 .p-account .needs { display: block; }
 .p-account .trouble .copy-line { margin-top: var(--space-10); }
 

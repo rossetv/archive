@@ -1317,7 +1317,9 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 			}
 			sum := sha256.Sum256(data)
 			var found bool // for anyone: the mail is one, whoever it is filed for
-			if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents WHERE sha256 = ? AND source = 'email' AND source_detail = ?)`,
+			if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM documents
+				WHERE (sha256 = ?1 OR id IN (SELECT document_id FROM unlocked_papers WHERE locked_sha = ?1))
+				AND source = 'email' AND source_detail = ?2)`,
 				hex.EncodeToString(sum[:]), detail).Scan(&found); err != nil {
 				return err
 			}

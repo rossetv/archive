@@ -129,8 +129,9 @@ func (s *Service) inArchive(ctx context.Context, sha string, filed int) int {
 		return filed
 	}
 	var n int
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(DISTINCT sha256) FROM documents
-		WHERE trashed_at IS NULL AND sha256 IN (SELECT value FROM json_each(?))`, list).Scan(&n); err != nil {
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(DISTINCT j.value) FROM json_each(?) j
+		WHERE EXISTS (SELECT 1 FROM documents WHERE trashed_at IS NULL
+		AND (sha256 = j.value OR id IN (SELECT document_id FROM unlocked_papers WHERE locked_sha = j.value)))`, list).Scan(&n); err != nil {
 		slog.Warn("held mail count not read", "err", err)
 		return filed
 	}
@@ -441,7 +442,8 @@ type querier interface {
 func filedBefore(ctx context.Context, q querier, hashes, box string, uv uint32, uid msgUID, detail string) (n int, err error) {
 	err = q.QueryRowContext(ctx, `SELECT count(*) FROM json_each(?) j
 		WHERE EXISTS (SELECT 1 FROM mail_seen WHERE mailbox = ? AND uidvalidity = ? AND uid = ? AND attempts > 0)
-		AND EXISTS (SELECT 1 FROM documents WHERE sha256 = j.value AND source = 'email' AND source_detail = ?)`,
+		AND EXISTS (SELECT 1 FROM documents WHERE (sha256 = j.value OR id IN (SELECT document_id FROM unlocked_papers WHERE locked_sha = j.value))
+		AND source = 'email' AND source_detail = ?)`,
 		hashes, box, uv, uid, detail).Scan(&n)
 	return n, err
 }

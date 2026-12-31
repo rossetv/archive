@@ -5,6 +5,7 @@ import { icon } from '../icons.js';
 import { showFirstPage } from '../common.js';
 import { announce, toast } from '../toast.js';
 import { openLately } from '../activity.js';
+import { wasOpened } from '../review/unlock.js';
 import { fly, rect, slide } from './motion.js';
 import { card, folder, letterbox, stepLetterbox, stepSays } from './things.js';
 import * as trouble from './trouble.js';
@@ -84,17 +85,20 @@ function arrivals(shown) {
   const said = [];
   for (const id of gone) {
     const filed = data.came.find((d) => d.id === id);
+    // Nothing more is said of what a password opened: a message here would take the place of the one that counted them.
+    const told = wasOpened(id);
     if (filed && shown.includes(id)) {
       slid.push(id);
-      said.push(`${nameOf(filed)} has arrived`);
+      if (!told) said.push(`${nameOf(filed)} has arrived`);
     } else if (filed) {
+      if (told) continue;
       const mark = folder(filed.collection);
       toast(`Filed: ${nameOf(filed)}`, { mark });
       fly(page, mark);
     } else if (ctx.can('edit')) {
       const needs = data.needs_look.find((d) => d.id === id);
       if (!needs) continue;
-      toast(`${needs.file} needs you`);
+      if (!told) toast(`${needs.file} needs you`);
       fly(page, desk.querySelector('.dk-main'));
     }
   }

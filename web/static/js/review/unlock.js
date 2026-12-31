@@ -33,8 +33,14 @@ export async function tryPassword(api, id, password) {
       await new Promise((done) => setTimeout(done, APART));
     }
   }
+  result.opened.forEach((n) => opened.add(n));
   return result;
 }
+
+// The papers a password has opened in this visit. One message told of them together.
+const opened = new Set();
+addEventListener('archive:signout', () => opened.clear());
+export const wasOpened = (id) => opened.has(id);
 
 const other = (n) => plural(n, 'other');
 

@@ -1,4 +1,4 @@
-// A grown paper: turning, closing, and the answers each person may give from it.
+// A grown paper: turning, closing, what it says of itself, and what each person may do from it.
 const { test, expect } = require('./support/fixtures');
 const { settled } = require('./support/helpers');
 const { trashAs, paper, tray, grow, sheet } = require('./support/trash');
@@ -10,7 +10,7 @@ test.afterEach(({ page }) => page.goto('about:blank'));
 const CAR = { id: 90000, title: 'Car service receipt Jan 2023' };
 const BOILER = { id: 90001, title: 'Boiler service record Mar 2023' };
 const TAX = { id: 90002, title: 'Notice of tax code Feb 2023' };
-// Claude's in the drawing, and agreed to in the state of that name.
+// Claude’s in the drawing.
 const QUOTE = { id: 90003, title: 'Car insurance quote Nov 2026' };
 
 const view = (page, { title }) => page.getByRole('dialog', { name: title });
@@ -159,63 +159,12 @@ test('a held Enter that opened a paper does not put it back', async ({ page }) =
   expect(made.papers().map((d) => d.id)).toContain(CAR.id);
 });
 
-test('asking again about an agreed paper puts the question where the date was', async ({ page }) => {
-  await open(page, 'agreed');
-  const quote = await grow(page, QUOTE);
-  await expect(quote.getByText('Claude moved it, for Sam. Alex said yes on')).toBeVisible();
-  const number = await quote.getByText(/^\d+ of 11$/).textContent();
-  await quote.getByRole('button', { name: 'Ask again whether this paper can go' }).press('Enter');
-  const question = quote.getByRole('group', { name: 'Can this one go?' });
-  await expect(question).toBeFocused();
-  await expect(question).toHaveCSS('outline-style', 'solid');
-  await expect(quote.getByText('Claude moved it')).toHaveCount(0);
-  await page.keyboard.press('Enter');
-  await expect(quote.getByText(number, { exact: true })).toBeVisible();
-  await expect(page.locator('.toast .msg')).toHaveText('Claude’s question is back');
-});
-
-test('who may not throw away is not offered to ask again', async ({ page }) => {
-  await open(page, 'agreed,only-restore');
-  const quote = await grow(page, QUOTE);
-  await expect(quote.getByText('said yes on')).toBeVisible();
-  await expect(quote.getByRole('button', { name: /Ask again/ })).toHaveCount(0);
-  await expect(quote.getByRole('button', { name: 'Delete for good…' })).toHaveCount(0);
-  await expect(quote.getByRole('button', { name: 'Put it back' })).toBeVisible();
-});
-
-test('a yes from somebody since removed says Somebody', async ({ page }) => {
-  const made = await trashAs(page, 'agreed');
-  delete made.papers().find((d) => d.id === QUOTE.id).agreed_by;
-  await page.goto(`/#/trash?paper=${QUOTE.id}`);
-  await expect(view(page, QUOTE).getByText('Somebody said yes on')).toBeVisible();
-});
-
 test('who may only delete has no Put it back', async ({ page }) => {
   await open(page, 'only-delete');
   const car = await grow(page, CAR);
   await expect(car.getByRole('button', { name: 'Put it back' })).toHaveCount(0);
   await expect(car.getByRole('button', { name: 'Open' })).toBeFocused();
   await expect(car.getByRole('button', { name: 'Delete for good…' })).toBeVisible();
-});
-
-test('who may agree but not put back is not put on Yes, so that Enter twice agrees to nothing', async ({ page }) => {
-  await trashAs(page);
-  await page.route('**/api/me', async (route) => {
-    const me = await (await route.fetch()).json();
-    await route.fulfill({ json: { ...me, perms: me.perms.filter((p) => p !== 'restore') } });
-  });
-  await page.goto('/#/trash');
-  await page.locator('.td-ask .td-face').first().press('Enter');
-  await expect(view(page, QUOTE).getByRole('button', { name: 'Open' })).toBeFocused();
-});
-
-test('a yes closes the paper, which the tray then holds', async ({ page }) => {
-  await open(page);
-  await nameOf(page, QUOTE).press('Enter');
-  await view(page, QUOTE).getByRole('button', { name: 'Yes, let go' }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/trash$/);
-  await expect(tray(page).locator(`.td-p[data-id="${QUOTE.id}"] [data-role="name"]`)).toBeFocused();
 });
 
 test('a paper somebody else took meanwhile closes', async ({ page, expectError }) => {
@@ -299,19 +248,50 @@ test('Tab goes round inside a grown paper', async ({ page, browserName }) => {
 
 const ringed = (page) => page.evaluate(() => document.activeElement.matches(':focus-visible'));
 
-test('a name pressed on Claude’s note opens its paper with no keyboard ring', async ({ page }) => {
+test('a paper pressed with a pointer and put back leaves no keyboard ring', async ({ page }) => {
   await open(page);
-  await page.locator('.td-ask').getByText(QUOTE.title).click();
-  await expect(view(page, QUOTE).getByRole('button', { name: 'No, put back' })).toBeFocused();
+  const quote = await grow(page, QUOTE);
+  await expect(quote.getByRole('button', { name: 'Put it back' })).toBeFocused();
   expect(await ringed(page)).toBe(false);
-});
-
-test('a No pressed on a paper grown from its name on the note leaves no keyboard ring', async ({ page }) => {
-  await open(page);
-  await page.locator('.td-ask').getByText(QUOTE.title).click();
-  await view(page, QUOTE).getByRole('button', { name: 'No, put back' }).click();
+  await quote.getByRole('button', { name: 'Put it back' }).click();
   await expect(page.locator('.toast .msg')).toContainText('is back');
   await expect(paper(page, QUOTE.id)).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator(':focus-visible')).toHaveCount(0);
 });
+
+test('a paper Claude moved says who it did it for and when it goes, and asks nothing', async ({ page }) => {
+  await open(page);
+  const quote = await grow(page, QUOTE);
+  await expect(quote.locator('.td-goes')).toContainText('Claude threw it away for Sam');
+  await expect(quote.locator('.td-goes')).toContainText('Goes in 29 days');
+  await expect(quote.locator('.td-goes')).toContainText(/(yesterday|today|\d+ \w+) at \d\d:\d\d/);
+  await expect(quote.getByRole('button', { name: 'Put it back' })).toBeVisible();
+  await expect(quote.getByRole('group')).toHaveCount(0);
+});
+
+for (const [who, d, line] of [
+  ['a person', { moved_by: 'Alex', moved_by_id: 1 }, 'Alex threw it away'],
+  ['a removed user', { moved_by: 'a removed user' }, 'A removed user threw it away'],
+  ['Claude for a person', { moved_by: 'Sam', moved_by_id: 2, by_claude: true }, 'Claude threw it away for Sam'],
+  ['Claude for a removed user', { moved_by: 'a removed user', by_claude: true }, 'Claude threw it away'],
+]) {
+  test(`the leaf row of a paper thrown away by ${who}`, async ({ page }) => {
+    await page.goto('/#/library');
+    await expect(page.locator('h1').first()).toBeVisible();
+    await page.evaluate(async (row) => {
+      const { goes } = await import('/js/trash/goes.js');
+      const box = document.createElement('div');
+      box.id = 'held';
+      // Above the page's own layers.
+      Object.assign(box.style, { position: 'relative', zIndex: 999 });
+      const at = (days) => new Date(Date.now() + days * 86_400_000).toISOString();
+      box.append(goes({ moved_at: at(-6), goes_at: at(24), ...row }));
+      document.body.append(box);
+    }, d);
+    const held = page.locator('#held');
+    await expect(held).toContainText('Goes in 24 days');
+    // The whole line, so that nobody is named who should not be.
+    await expect(held.locator('p span').first()).toHaveText(line);
+  });
+}

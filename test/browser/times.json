@@ -98,8 +98,6 @@
   "stale-page.spec.js": {"chromium-laptop": 14, "chromium-phone": 12, "webkit-laptop": 51, "webkit-phone": 42},
   "things.spec.js": {"chromium-laptop": 3, "chromium-phone": 3, "webkit-laptop": 4, "webkit-phone": 4},
   "trash-address.spec.js": {"chromium-laptop": 32, "chromium-phone": 22, "webkit-laptop": 78, "webkit-phone": 55},
-  "trash-agree.spec.js": {"chromium-laptop": 34, "chromium-phone": 38, "webkit-laptop": 99, "webkit-phone": 60},
-  "trash-ask.spec.js": {"chromium-laptop": 35, "chromium-phone": 39, "webkit-laptop": 82, "webkit-phone": 63},
   "trash-day.spec.js": {"chromium-laptop": 46, "chromium-phone": 37, "webkit-laptop": 110, "webkit-phone": 54},
   "trash-delete.spec.js": {"chromium-laptop": 28, "chromium-phone": 22, "webkit-laptop": 106, "webkit-phone": 64},
   "trash-desk.spec.js": {"chromium-laptop": 10, "chromium-phone": 6, "webkit-laptop": 15, "webkit-phone": 6},

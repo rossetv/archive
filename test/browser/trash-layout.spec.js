@@ -7,7 +7,6 @@ test.use({ standinFlags: ['-household', '-trash', '11'] });
 const box = (loc) => loc.boundingBox();
 const page_ = (page) => page.locator('.td-page');
 const folds = (page) => page.locator('.td-folds');
-const ask = (page) => page.getByRole('region', { name: 'Claude asks' });
 
 // The width a page has in its window, which is less where a scrollbar takes room. Not clientWidth: it leaves out the
 // room kept for a scrollbar that is not shown.
@@ -24,45 +23,36 @@ async function at(page, width, state = '') {
 test.describe('the frame', () => {
   test.beforeEach(({ page }) => test.skip(page.viewportSize().width < 700, 'sets its own widths'));
 
-  test('at 1440 the column is 1240 and the folders stand beside the question, level at their feet', async ({ page }) => {
+  test('at 1440 the column is 1240, Empty Trash ends the heading and the folders take the whole width', async ({ page }) => {
     await at(page, 1440);
-    await expect(ask(page)).toBeVisible();
+    await expect(tray(page).locator('.td-p').first()).toBeVisible();
     const col = await box(page_(page));
     expect(col.width).toBe(1240);
-    expect((await box(page.getByRole('heading', { level: 1 }))).y).toBeLessThan(100);
-    const f = await box(folds(page));
-    const a = await box(ask(page));
-    expect(f.x).toBeCloseTo(col.x, 0);
-    expect(a.x + a.width).toBeCloseTo(col.x + col.width, 0);
-    expect(a.x).toBeGreaterThanOrEqual(f.x + f.width);
-    expect(Math.abs(f.y + f.height - (a.y + a.height))).toBeLessThan(2);
-  });
-
-  for (const width of [1100, 800]) {
-    test(`at ${width} the question stands centred over the folders`, async ({ page }) => {
-      await at(page, width);
-      const col = await box(page_(page));
-      const a = await box(ask(page));
-      const f = await box(folds(page));
-      const wide = await room(page);
-      expect(col.width).toBe(wide - 48);
-      expect(a.y + a.height).toBeLessThanOrEqual(f.y);
-      expect(a.x + a.width / 2).toBeCloseTo(wide / 2, 0);
-      expect(f.width).toBeCloseTo(col.width, 0);
-    });
-  }
-
-  test('with nothing to ask, the folders take the whole width at their larger size', async ({ page }) => {
-    await at(page, 1440, 'agreed');
-    await expect(page.locator('.td-tray .td-p').first()).toBeVisible();
-    await expect(ask(page)).toHaveCount(0);
-    const col = await box(page_(page));
+    const heading = await box(page.getByRole('heading', { level: 1 }));
+    expect(heading.y).toBeLessThan(100);
+    const empty = await box(page.getByRole('button', { name: 'Empty Trash…' }));
+    expect(empty.x + empty.width).toBeCloseTo(col.x + col.width, 0);
+    expect(empty.y).toBeLessThan(heading.y + heading.height);
     const first = await box(folds(page).locator('.td-fold').first());
     const last = await box(folds(page).locator('.td-fold').last());
     expect(first.width).toBe(200);
     expect(first.x).toBeCloseTo(col.x, 0);
     expect(last.x + last.width).toBeCloseTo(col.x + col.width, 0);
   });
+
+  for (const width of [1100, 800]) {
+    test(`at ${width} the folders stand in one row under the tray, across the column`, async ({ page }) => {
+      await at(page, width);
+      const col = await box(page_(page));
+      const t = await box(tray(page));
+      const f = await box(folds(page));
+      expect(col.width).toBe((await room(page)) - 48);
+      expect(t.y + t.height).toBeLessThanOrEqual(f.y);
+      expect(f.width).toBeCloseTo(col.width, 0);
+      const feet = await folds(page).locator('.td-fold').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().bottom)));
+      expect(new Set(feet).size).toBe(1);
+    });
+  }
 
   test('no width from 390 to 1920 scrolls sideways, also with a day laid out, empty and failed', async ({ page, expectError }) => {
     await at(page, 1440);
@@ -72,8 +62,9 @@ test.describe('the frame', () => {
     }
     // The made-up papers have no pictures to lay out.
     await page.route(/\/api\/documents\/9\d{4}\/(thumb|pages)/, (route) => route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="21" height="30"/>' }));
-    await page.goto('/#/trash?day=claude');
-    await expect(page.getByRole('heading', { name: 'Can these go?' })).toBeVisible();
+    const day = await page.evaluate(async () => (await window.appModule('trash/words.js')).dayOf(new Date(Date.now() + 29 * 86_400_000).toISOString()));
+    await page.goto(`/#/trash?day=${day}`);
+    await expect(page.locator('.td-laid .td-p')).toHaveCount(2);
     for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 890 });
       await noSidewaysScroll(page);
@@ -96,13 +87,13 @@ test.describe('the frame', () => {
   });
 });
 
-test('on a phone the question stands over the folders, two across, and emptying comes last', async ({ page }) => {
+test('on a phone the folders stand under the tray, two across, and emptying comes last', async ({ page }) => {
   await at(page, 390);
   // Measured together and again until they stand: a folder is drawn anew as its count and first pages arrive.
   await expect(async () => {
-    const [a, f, one, two, empty] = await Promise.all([ask(page), folds(page), folds(page).locator('.td-fold').first(),
+    const [t, f, one, two, empty] = await Promise.all([tray(page), folds(page), folds(page).locator('.td-fold').first(),
       folds(page).locator('.td-fold').nth(1), page.getByRole('button', { name: 'Empty Trash…' })].map(box));
-    expect(a.y + a.height).toBeLessThanOrEqual(f.y);
+    expect(t.y + t.height).toBeLessThanOrEqual(f.y);
     expect(one.y).toBe(two.y);
     expect(two.x).toBeGreaterThan(one.x + one.width);
     expect(empty.y).toBeGreaterThanOrEqual(f.y + f.height);
@@ -258,7 +249,9 @@ test('a paper of a laid-out day flies home too, though the day hides the folders
 
 test('a folder that rose for a paper stays until it is in, however slowly the machine flies it', async ({ page }) => {
   await trashAs(page);
-  await page.goto('/#/trash?day=claude');
+  await page.goto('/#/trash');
+  await expect(folds(page).locator('.td-fold').first()).toBeVisible();
+  await page.evaluate(async () => { location.hash = `#/trash?day=${(await window.appModule('trash/words.js')).dayOf(new Date(Date.now() + 29 * 86_400_000).toISOString())}`; });
   await expect(page.locator('.td-laid')).toBeVisible();
   await flights(page);
   await page.evaluate(() => new MutationObserver((_, watch) => {

@@ -21,11 +21,11 @@ async function open(page, state = '', options = {}) {
   return sent;
 }
 
-test('emptying shows the papers and says Claude’s go too, and Cancel sends nothing', async ({ page }) => {
+test('emptying shows every paper, Claude’s among them, and Cancel sends nothing', async ({ page }) => {
   const sent = await open(page);
   await empty(page);
   await expect(sheet(page).getByRole('heading')).toHaveText('Delete 11 papers for good?');
-  await expect(sheet(page)).toContainText('This empties the Trash, the 2 Claude asks about too. It can’t be undone.');
+  await expect(sheet(page)).toContainText('This empties the Trash. It can’t be undone.');
   await expect(minis(page)).toHaveCount(11);
   await sheet(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(sheet(page)).toHaveCount(0);
@@ -45,11 +45,11 @@ test('deleting one paper shows that one, and Cancel sends nothing', async ({ pag
   expect(sent).toEqual([]);
 });
 
-test('past what is listed, the sheet counts the unlisted and Claude’s', async ({ page }) => {
+test('past what is listed, the sheet counts the unlisted', async ({ page }) => {
   await open(page, 'over');
   await empty(page);
   await expect(sheet(page).getByRole('heading')).toHaveText('Delete 251 papers for good?');
-  await expect(sheet(page)).toContainText('This empties the Trash, also the 240 papers not listed here and the 2 Claude asks about. It can’t be undone.');
+  await expect(sheet(page)).toContainText('This empties the Trash, also the 240 papers not listed here. It can’t be undone.');
   await expect(minis(page)).toHaveCount(11);
 });
 
@@ -58,7 +58,7 @@ test('a Trash that changed is said once, before the question, and nothing more i
   expectError(409, '/api/trash/empty');
   await empty(page);
   await page.getByRole('button', { name: 'Confirm with passkey' }).click();
-  await expect(sheet(page).locator('.td-going p')).toHaveText('The Trash changed since you were asked, so nothing was deleted. This empties the Trash, the 2 Claude asks about too. It can’t be undone.');
+  await expect(sheet(page).locator('.td-going p')).toHaveText('The Trash changed since you were asked, so nothing was deleted. This empties the Trash. It can’t be undone.');
   await sheet(page).getByRole('button', { name: 'Cancel' }).click();
   expect(sent.filter((s) => s.endsWith('/api/trash/empty'))).toHaveLength(1);
 });

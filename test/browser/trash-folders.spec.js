@@ -65,7 +65,7 @@ test.describe('as somebody who sees one collection', () => {
       const me = await response.json();
       await route.fulfill({ response, json: { ...me, perms: [...me.perms, 'restore'] } });
     });
-    await page.route('**/api/trash', (route) => route.fulfill({ json: { documents: [], total: 0, waiting: 0, seen: '' } }));
+    await page.route('**/api/trash', (route) => route.fulfill({ json: { documents: [], total: 0, seen: '' } }));
     await page.goto('/#/trash');
     const expected = await mine(page);
     expect(expected).toHaveLength(1);

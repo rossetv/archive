@@ -1,7 +1,7 @@
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
 const { noSidewaysScroll } = require('./support/helpers');
-const { throwAway, addTrashed, paper, grow, sheet, startPicking, pressPutBack } = require('./support/trash');
+const { throwAway, addTrashed, addByClaude, paper, tray, grow, sheet, startPicking, pressPutBack } = require('./support/trash');
 
 test('a document thrown away is put back from the Trash', async ({ page, standin }) => {
   const [{ id, title }] = await addTrashed(page, standin);
@@ -13,19 +13,37 @@ test('a document thrown away is put back from the Trash', async ({ page, standin
   expect((await (await page.request.get(`/api/documents/${id}`)).json()).in_trash).toBeFalsy();
 });
 
-test('the Empty button keeps its place whatever the words beside it say', async ({ page, standin }) => {
+test('a paper Claude moved stands in the tray at its day, named after it, with a Put back and no question', async ({ page, standin }) => {
+  const [{ id, title }] = await addByClaude(page, standin);
+  await page.goto('/#/trash');
+  const day = await page.evaluate(async () => (await window.appModule('trash/words.js')).dayOf(new Date(Date.now() + 30 * 86_400_000).toISOString()));
+  await expect(tray(page).locator(`.td-day[data-day="${day}"]`)).toBeVisible();
+  const own = tray(page).locator(`.td-p[data-id="${id}"]`);
+  await expect(own.locator('[data-role="name"]')).toHaveAccessibleName(new RegExp(`^${title}, Claude for \\S+, 30 days left$`));
+  await expect(tray(page).locator('.td-cap')).toContainText(/Claude, for \S+/);
+  await expect(own.getByRole('button', { name: `Put back ${title}` })).toHaveCount(1);
+  await expect(page.getByRole('button', { name: /let go|No, put back|Answer/ })).toHaveCount(0);
+  const view = await grow(page, { id, title });
+  await expect(view.locator('.td-goes')).toContainText(/Claude threw it away for \S+/);
+  await expect(view.locator('.td-goes')).toContainText('Goes in 30 days');
+});
+
+test('the Empty button stands at the end of the heading whatever the count beside it says', async ({ page, standin }) => {
   await addTrashed(page, standin);
   await page.goto('/#/trash');
-  const state = page.locator('.td-state');
   const button = page.getByRole('button', { name: 'Empty Trash…' });
   await expect(button).toBeVisible();
-  const wide = page.viewportSize().width >= 700;
-  await state.evaluate((el, text) => { el.textContent = text; }, wide ? '12 papers wait for you here. '.repeat(6) : '1 waits for you');
-  const box = await button.boundingBox();
-  const heading = await page.getByRole('heading', { level: 1, name: 'Trash' }).boundingBox();
-  if (wide) {
-    expect(box.y).toBeLessThan(heading.y + heading.height);
-    expect(box.x).toBeGreaterThan(heading.x + heading.width);
+  // A phone has it at the page's foot.
+  if (page.viewportSize().width >= 700) {
+    for (const text of ['1 paper', '1,240 of 12,400 papers']) {
+      await page.locator('.td-n').evaluate((el, words) => { el.textContent = words; }, text);
+      const box = await button.boundingBox();
+      const head = await page.locator('.td-head').boundingBox();
+      const heading = await page.getByRole('heading', { level: 1, name: 'Trash' }).boundingBox();
+      expect(box.x + box.width).toBeCloseTo(head.x + head.width, 0);
+      expect(box.y).toBeLessThan(heading.y + heading.height);
+      expect(box.x).toBeGreaterThan(heading.x + heading.width);
+    }
   }
   await noSidewaysScroll(page);
 });

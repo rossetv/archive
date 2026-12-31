@@ -36,7 +36,7 @@ async function open(page, days, { total, first } = {}) {
   await pictures(page);
   const documents = rows(days);
   if (first) documents[0].title = first;
-  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents, total: total ?? days.length, waiting: 0, seen: 's' } }));
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents, total: total ?? days.length, seen: 's' } }));
   await page.goto('/#/trash');
   await expect(tray(page)).toBeVisible();
 }
@@ -120,7 +120,7 @@ test('a Trash that could not be read is read again on asking', async ({ page, ex
   await pictures(page);
   await page.route('**/api/trash', (route) => (fails
     ? route.fulfill({ status: 500, json: { error: 'Archive couldn’t be reached.' } })
-    : route.fulfill({ json: { documents: rows([9]), total: 1, waiting: 0, seen: 's' } })));
+    : route.fulfill({ json: { documents: rows([9]), total: 1, seen: 's' } })));
   await page.goto('/#/trash');
   await expect(tray(page).getByRole('alert')).toContainText('The Trash can’t be shown');
   fails = false;
@@ -255,7 +255,7 @@ test('titles never lie over each other while the papers close up', async ({ page
     look();
   });
   await pressPutBack(tray(page).getByRole('button', { name: 'Put back Under-12s fixtures 17 Nov 2026' }));
-  await expect(tray(page).locator('.td-cap')).toHaveCount(8);
+  await expect(tray(page).locator('.td-cap')).toHaveCount(10);
   await page.locator('.td-tray').evaluate((el) => Promise.allSettled(el.getAnimations({ subtree: true }).map((a) => a.finished)));
   expect(await page.evaluate(() => [...window.over])).toEqual([]);
 });
@@ -340,7 +340,9 @@ test.describe('a tablet turned from upright to lying', () => {
   test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true, isMobile: true });
 
   test('keeps the focus on its paper', async ({ page }) => {
-    await trashAs(page);
+    const made = await trashAs(page);
+    // Nine papers: enough for a pile while upright, too few for the tray to sweep.
+    made.papers().splice(3, 2);
     await page.goto('/#/trash');
     // Three papers of a day are a pile while upright.
     await expect(paper(page, FIRST + 2)).toHaveClass(/td-pile/);
@@ -367,4 +369,19 @@ test.describe('a screen that cannot hover', () => {
     await paper(page, FIRST).locator('.td-face').dispatchEvent('pointerover', { pointerType: 'mouse' });
     await expect(tray(page).locator(`.td-cap button[data-for="${FIRST}"]`)).not.toHaveClass(/td-hot/);
   });
+});
+
+test('papers of one day thrown away on different days say so, and are laid out under the day they go', async ({ page }) => {
+  await pictures(page);
+  const documents = rows(Array(40).fill(10));
+  documents.forEach((d, i) => { d.moved_at = goes(i % 2 ? -20 : -25); });
+  await page.route('**/api/trash', (route) => route.fulfill({ json: { documents, total: documents.length, seen: 's' } }));
+  await page.goto('/#/trash');
+  await expect(tray(page).locator('.td-cap')).toContainText('on different days');
+  await tray(page).locator('.td-p[data-pile]:not([aria-hidden]) .td-face').press('Enter');
+  const day = await page.evaluate(async (iso) => {
+    const { dayOf, longDay } = await window.appModule('trash/words.js');
+    return longDay(dayOf(iso));
+  }, documents[0].goes_at);
+  await expect(page.locator('.td-laid').getByRole('heading')).toHaveText(`Goes on ${day}`);
 });

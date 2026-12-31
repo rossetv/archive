@@ -440,6 +440,39 @@ func TestTheSamePairAskedForTwiceAtOnceIsPaidOnce(t *testing.T) {
 	w.paid(1)
 }
 
+func TestFewPairsAreLookedAtAtOnce(t *testing.T) {
+	t.Parallel()
+	w := open(t)
+	const papers = 2 * looksAtOnce
+	for id := 1; id <= papers; id++ {
+		w.paper(id, "processing", guarantee)
+	}
+	// The first calls stay out until all that can be have joined them.
+	together := make(chan struct{})
+	first := sync.OnceFunc(func() { time.AfterFunc(time.Second, func() { close(together) }) })
+	var out, most atomic.Int32
+	w.during = func() {
+		first()
+		n := out.Add(1)
+		defer out.Add(-1)
+		for was := most.Load(); n > was && !most.CompareAndSwap(was, n); was = most.Load() {
+		}
+		<-together
+	}
+	var wg sync.WaitGroup
+	for id := range papers {
+		wg.Go(func() {
+			if _, err := w.s.Arrived(context.Background(), int64(id+1)); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	if n := most.Load(); n != looksAtOnce {
+		t.Errorf("%d pairs were looked at at once, want %d", n, looksAtOnce)
+	}
+}
+
 func TestPapersFromBeforeAreAskedAboutOnce(t *testing.T) {
 	t.Parallel()
 	w := open(t)

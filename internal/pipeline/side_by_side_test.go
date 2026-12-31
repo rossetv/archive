@@ -18,8 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/jobs"
+	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
 )
 
@@ -137,21 +140,25 @@ func parked(t *testing.T, in, and string) {
 // on their stack and one of in.
 func parkedAll(t *testing.T, n int, on string, in ...string) {
 	t.Helper()
-	buf := make([]byte, 1<<22)
 	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		found := 0
-		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
-			state, _, _ := strings.Cut(g, "\n")
-			blocked := strings.Contains(state, "[select") || strings.Contains(state, "[chan ")
-			if blocked && strings.Contains(g, on) && slices.ContainsFunc(in, func(f string) bool { return strings.Contains(g, f) }) {
-				found++
-			}
-		}
-		if found >= n {
+		if blockedIn(on, in...) >= n {
 			return
 		}
 	}
 	t.Fatalf("fewer than %d blocked in %v", n, in)
+}
+
+// blockedIn counts the goroutines that parkedAll waits for.
+func blockedIn(on string, in ...string) (found int) {
+	buf := make([]byte, 1<<22)
+	for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		state, _, _ := strings.Cut(g, "\n")
+		blocked := strings.Contains(state, "[select") || strings.Contains(state, "[chan ")
+		if blocked && strings.Contains(g, on) && slices.ContainsFunc(in, func(f string) bool { return strings.Contains(g, f) }) {
+			found++
+		}
+	}
+	return found
 }
 
 // takeFirst answers the call that goes out alone.
@@ -303,12 +310,15 @@ func (e *env) workers(t *testing.T, n int) {
 }
 
 // Not parallel, as above.
-func TestNoMoreThanTwelveBatchesAreHeldWhateverIsRefused(t *testing.T) {
-	const papers, most = 8, 12 * 4 // batches, of four pages each
+func TestNoMorePicturesAreHeldThanThereIsRoomForWhateverIsRefused(t *testing.T) {
+	// A page's picture is "page 7" or "page 12", and a call is four of them. A
+	// batch is drawn while no more than room is held.
+	const papers, room, most = 8, 12 * 4 * len("page 12"), (12 + 1) * 4 * len("page 12") / len("page 7")
 	e := newEnv(t, 0)
+	e.p.pictures = semaphore.NewWeighted(limits.OCRBytesPerCall + int64(room))
 	h := holdReading(t, e)
 	h.takesFirst = true
-	// Slots enough for every call, so that only the batches held hold them back.
+	// Slots enough for every call, so that only the pictures held hold them back.
 	e.p.Limiter.SetLimit(64)
 	e.p.Limiter.FirstPause, e.p.Limiter.MaxPause = 5*time.Millisecond, 10*time.Millisecond
 	var held atomic.Int32 // the most pages drawn and not yet read
@@ -328,8 +338,8 @@ func TestNoMoreThanTwelveBatchesAreHeldWhateverIsRefused(t *testing.T) {
 	}
 	calls := h.next(t, 12)
 	// Every paper has stopped drawing.
-	parkedAll(t, papers, "(*Pipeline).ocr", "(*sideBySide).collect", "(*Pipeline).holdBatch")
-	if n := held.Load(); n > most {
+	parkedAll(t, papers, "(*Pipeline).ocr", "(*sideBySide).collect", "(*Pipeline).waitPlace")
+	if n := int(held.Load()); n > most {
 		t.Fatalf("%d pages held, want at most %d", n, most)
 	}
 	h.refusing.Store(true)
@@ -349,7 +359,7 @@ func TestNoMoreThanTwelveBatchesAreHeldWhateverIsRefused(t *testing.T) {
 			t.Errorf("paper %d: pages %q", i, got)
 		}
 	}
-	if n := held.Load(); n > most {
+	if n := int(held.Load()); n > most {
 		t.Errorf("%d pages held, want at most %d", n, most)
 	}
 }
@@ -358,11 +368,11 @@ func TestNoMoreThanTwelveBatchesAreHeldWhateverIsRefused(t *testing.T) {
 func TestAStopEndsTheWaitForAPlaceToDraw(t *testing.T) {
 	e := newEnv(t, 0)
 	h := holdReading(t, e)
-	for range aiCalls {
-		e.p.batches <- struct{}{}
+	if !e.p.pictures.TryAcquire(pictureRoom) {
+		t.Fatal("there is less room")
 	}
 	e.upload(t, "scans.pdf", scans(8))
-	parked(t, "(*Pipeline).holdBatch", "(*Pipeline).ocr")
+	parked(t, "(*Pipeline).waitPlace", "(*Pipeline).ocr")
 	e.stop()
 	if n := h.drawn.Load(); n != 0 {
 		t.Errorf("%d pages drawn without a place", n)

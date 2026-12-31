@@ -12,6 +12,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/copies"
 	"github.com/rossetv/archive/internal/copylook"
@@ -26,6 +28,11 @@ import (
 
 const every = time.Minute
 
+// looksAtOnce is how many pairs are looked at at once. Each has pages of both
+// papers drawn, which people who open a page wait behind, and keeps the pictures
+// until the AI has answered.
+const looksAtOnce = 8
+
 // Service checks papers for second scans. All its fields must be set.
 type Service struct {
 	DB    *db.DB
@@ -39,6 +46,7 @@ type Service struct {
 
 	mu     sync.Mutex
 	asking map[int64]chan struct{} // the pairs being looked at, closed when done
+	looks  *semaphore.Weighted     // nil until the first look
 	wake   chan struct{}
 }
 
@@ -262,6 +270,16 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 		return err
 	}
 	defer done()
+	s.mu.Lock()
+	if s.looks == nil {
+		s.looks = semaphore.NewWeighted(looksAtOnce)
+	}
+	looks := s.looks
+	s.mu.Unlock()
+	if err := looks.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer looks.Release(1)
 
 	var older, newer, asks int64
 	err = s.DB.R.QueryRowContext(ctx, `SELECT old_id, new_id, asks_id FROM copy_pairs WHERE id = ? AND state = 'finding'`, pair).

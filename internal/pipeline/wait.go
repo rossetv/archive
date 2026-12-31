@@ -14,8 +14,14 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 )
 
-// aiCalls is how many calls to the providers are in flight at once.
-const aiCalls = 12
+// How many calls to the providers are in flight at once: leastCalls to begin
+// with and after refusals, and up to mostCalls while they are taken. What a
+// provider allows differs a lot from one account to the next, and a sudden rush
+// is refused even below that.
+const (
+	leastCalls = 12
+	mostCalls  = 96
+)
 
 // A job the provider would not take goes back for after its pause, but for no
 // less than putBackMin, so that it does not ask over and over, and no more than

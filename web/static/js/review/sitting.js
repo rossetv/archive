@@ -19,6 +19,9 @@
 //                     do without it. With no text, what it said no longer holds. again: whether again() can give it anew.
 // view.needs(input)   the open box is empty, or holds what is no answer. It may do without it.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
+// view.unlocked(step, result)  a password opened the paper, before the next one is asked about; it may do without it
+// view.refused(step, result)   a password left the paper locked; it may do without it. unlock.js says what result holds
+//                     and where a password must never be.
 import { toast } from '../toast.js';
 import { onceSeen } from '../dom.js';
 import { composed, joinable, pressed, settles } from './answers.js';
@@ -26,6 +29,7 @@ import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
+import { markAnother, refused, tryPassword, unlocked } from './unlock.js';
 import { dayOf, longDay } from '../trash/words.js';
 import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 
@@ -1183,6 +1187,55 @@ function tryAgain() {
   else submit(cur());
 }
 
+// Sends the password of the locked paper on show. It is held by nothing that outlasts the request, so there is no
+// trying it again but by typing it.
+function unlock(password) {
+  const step = cur();
+  const mine = R;
+  const { id } = step.docs[0];
+  mine.tried = null;
+  sending(async (stillHere) => {
+    let result;
+    try {
+      result = await tryPassword(mine.ctx.api, id, password);
+    } catch (e) {
+      // Told with its reason. Whether it opened anything is for the next list to say.
+      e.unanswered = false;
+      throw e;
+    }
+    takeUnlock(step, mine, result, stillHere());
+  }, 'Not unlocked');
+}
+
+// Takes in what a password did: the papers it opened go, this one last, and those still locked have been tried.
+function takeUnlock(step, mine, result, here) {
+  const { ctx } = mine;
+  const { id } = step.docs[0];
+  const opened = new Set(result.opened);
+  if (R === mine) {
+    const asked = performance.now();
+    for (const locked of waiting().filter((s) => s.docs[0].cause === 'locked')) {
+      if (locked.data?.review) locked.data.review.locked_others = Math.max(0, result.left - 1);
+      const [doc] = locked.docs;
+      if (result.opened.length && !opened.has(doc.id) && !(doc.id === id && result.this_stuck)) markAnother([doc.id]);
+    }
+    for (const n of opened) {
+      // A list asked for before now still has it.
+      mine.away.set(n, asked);
+      if (n !== id) remove(n);
+    }
+  } else if (opened.size) dispatchEvent(new CustomEvent('archive:uploaded'));
+  if (opened.size) ctx.refreshMe();
+  if (!result.unlocked) {
+    if (here && mine.view.refused) mine.view.refused(step, result);
+    else ctx.toast(refused(result), { kind: 'bad' });
+    return;
+  }
+  if (here) mine.view.unlocked?.(step, result);
+  ctx.toast(unlocked(result), { kind: 'ok' });
+  if (R === mine) remove(id);
+}
+
 // Whether something the save named is no longer an attribute that is on.
 async function gone(step) {
   await R?.ctx.refreshMe();
@@ -1732,6 +1785,8 @@ const ACTIONS = {
   // Which of two scans to keep: "new", "old" or "both".
   keep: (on, scan, e) => once(on, e, () => keep(scan)),
   retry: (on, e) => once(on, e, retry),
+  // A locked PDF's password. The view sends none that is empty.
+  unlock: (on, password, e) => once(on, e, () => unlock(password)),
   // For a group: all of it again, or one by one from here on.
   retryAll: (on, e) => !!on?.step.group && once(on, e, retryAll),
   apart: (on, e) => !!on?.step.group && once(on, e, apart),

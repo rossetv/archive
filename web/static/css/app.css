@@ -179,6 +179,8 @@ button.chip::after { content: ''; position: absolute; inset: min(0%, calc((100% 
 .field:hover:not(:disabled, :focus) { box-shadow: var(--edge-field-hover); }
 .field:focus { box-shadow: var(--edge-field-focus); }
 .field.compact { height: var(--size-control); }
+/* A password shown as dots in a text field, which no browser offers to fill in or to save. */
+.masked { -webkit-text-security: disc; }
 /* The browser's own cross is in its blue. */
 .field[type='search']::-webkit-search-cancel-button { appearance: none; width: 16px; height: 16px; background: var(--colour-text-secondary); mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round'><path d='M6.5 6.5l11 11M17.5 6.5l-11 11'/></svg>") center / contain no-repeat; cursor: pointer; }
 .field[aria-invalid='true'] { box-shadow: var(--edge-field-invalid); }

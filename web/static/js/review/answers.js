@@ -156,6 +156,6 @@ export function answerButtons(data, q, { collections, pick, other, small, was })
     both.length > 0 && chip(`Both, it is one ${wordFor(field)}`, both.join('\n')),
     adds && chip('Add another…', null, true, (e) => other(e, false)),
     (!adds || lone) && (likely === null ? main(all.length ? another : first, (e) => other(e, true)) : chip(another, null, true, (e) => other(e, true))),
-    (field === 'date' || isMany(field) || !now || isAdded(field)) && none,
+    (field === 'date' || field === 'sender' || isMany(field) || !now || isAdded(field)) && none,
   ];
 }

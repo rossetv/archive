@@ -36,7 +36,7 @@ test('two printed numbers are framed, and "Both" puts them on one account', asyn
   await expect(bar(page)).toContainText('Which account is it for?');
   await expect(bar(page)).toContainText('Two numbers are printed on it.');
   await expect(bar(page).locator('[data-main]')).toHaveText('5530 1188');
-  for (const name of ['SM-44019', 'Another ID…', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
+  for (const name of ['SM-44019', 'No account', 'Another ID…', 'Skip']) await expect(button(bar(page), name)).toBeVisible();
   await expect(page.locator('.rv-sheet:not(.leaving) .rv-mark.shown')).toHaveCount(2);
   await expect(filled(page)).toHaveCount(1);
   await readIt(page, bar(page));

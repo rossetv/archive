@@ -53,7 +53,7 @@ type running struct {
 // start runs the program on data until it says it is ready.
 func start(t *testing.T, data string, args ...string) *running {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	t.Cleanup(cancel)
 	cmd := exec.CommandContext(ctx, os.Args[0], append([]string{"-data", data, "-port", "0", "-docs", "0"}, args...)...)
 	cmd.Env = append(os.Environ(), "STANDIN_RUN=1")

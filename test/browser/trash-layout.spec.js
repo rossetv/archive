@@ -70,17 +70,18 @@ test.describe('the frame', () => {
       await noSidewaysScroll(page);
     }
     expectError(500, '/api/trash');
+    // Left before its answers go: pictures it still waits for would be asked of the server, which has no such papers.
     for (const state of ['failed', 'loading']) {
+      await page.goto('about:blank');
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await trashAs(page, state);
-      await page.goto('about:blank');
       await page.goto('/#/trash');
       await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
       await noSidewaysScroll(page);
     }
+    await page.goto('about:blank');
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await trashAs(page, '', { count: 0 });
-    await page.goto('about:blank');
     await page.goto('/#/trash');
     await expect(page.getByText('Nothing in the Trash')).toBeVisible();
     await noSidewaysScroll(page);

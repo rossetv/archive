@@ -315,6 +315,38 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 	return choice{}, why, offers, nil
 }
 
+// either is pick, the one known account the document prints, and the other
+// numbers there that the model wavered over in q, its own choice, given, first.
+func (c accountCase) either(pick choice, given []string, q classify.Doubt, text docText) []choice {
+	var ids []string
+	for _, id := range append(slices.Clone(given), offeredIDs(q)...) {
+		if id != "" && idmatch.Printed(text.all, id) {
+			ids = append(ids, id)
+		}
+	}
+	var out []choice
+	for _, id := range oneEach(append(ids, pick.id)) {
+		o := choice{c.book.owner[idmatch.Norm(id)], id}
+		if o.value == pick.value || sameAccount(id, pick.id) {
+			o = pick
+		}
+		if !slices.Contains(out, o) {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// whyWaits is why a paper that waits for reason is asked what the model doubted
+// for why. A reason that is another is said too, as nothing else shows it, and
+// keeps the paper from being filed along with the answer given for another.
+func whyWaits(reason, why string) string {
+	if reason == "" || reason == why {
+		return why
+	}
+	return strings.TrimSuffix(reason, ".") + ". " + why
+}
+
 // near reports whether a new ID is one character off a known one, on a page
 // read from a picture. The known account is returned only where whoever can see
 // this document can see that ID too; else the choice has no value.

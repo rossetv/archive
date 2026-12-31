@@ -405,7 +405,8 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if err != nil {
 			return err
 		}
-		unsure := map[string]bool{} // the accounts the model doubted
+		unsure := map[string]bool{}           // the accounts the model doubted
+		passed := map[string]classify.Doubt{} // and what it said of those let go here
 		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
 			// A doubt whose other answers are the same account written another way is none.
 			if q.Value != "" && len(q.Others) > 0 && slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field }) &&
@@ -414,9 +415,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			unsure[q.Field] = true
 			// The one known account a document prints is its account, whatever the model doubted.
-			return slices.ContainsFunc(cases, func(c accountCase) bool {
+			known := slices.ContainsFunc(cases, func(c accountCase) bool {
 				return c.x.Key == q.Field && len(c.known) == 1 && !c.elsewhere(res.Values[q.Field].IDs)
 			})
+			if known {
+				passed[q.Field] = q
+			}
+			return known
 		})
 		// An odd answer only matters when no date that can be true is stored.
 		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
@@ -511,6 +516,28 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if len(placed) > 0 {
 			res.Without(func(key string) bool { return placed[key].id != "" }, applies, byPerson)
 		}
+		unread, err := missedPages(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		if len(unread) > 0 {
+			accepted, err := store.PagesAccepted(ctx, tx, d.id, store.UnreadReason(unread))
+			if err != nil {
+				return err
+			}
+			if accepted {
+				unread = nil
+			}
+		}
+		// A missing sender holds a document only where it would be asked about.
+		sender, ok := have.ByKey("sender")
+		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Ask
+		// askable reports whether the document waits with nothing to answer. Beside
+		// another question an account left empty could be passed over.
+		askable := func() bool {
+			step, _ := waitsOn(res, noSender)
+			return res.NeedsLook && len(res.Doubts) == 0 && step == fixRetry && !badDate && len(unread) == 0
+		}
 		for _, c := range cases {
 			key := c.x.Key
 			if pick, ok := placed[key]; ok {
@@ -527,6 +554,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], have.On("sender"), owner)
 			if err != nil {
 				return err
+			}
+			if q, ok := passed[key]; ok && why == "" && c.x.Ask && askable() {
+				if either := c.either(pick, res.Values[key].IDs, q, text); len(either) > 1 {
+					why, offers = whyWaits(res.Reason, cmp.Or(q.Why, reasonUnsure)), either
+				}
 			}
 			switch {
 			case why == "" && pick.id != "":
@@ -576,9 +608,6 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		status, step, reason := "processing", stepFiling, ""
 		if res.NeedsLook {
-			x, ok := have.ByKey("sender")
-			// A missing sender holds a document only where it would be asked about.
-			noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && x.Ask
 			status = "needs_look"
 			step, reason = waitsOn(res, noSender)
 		}
@@ -586,21 +615,8 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			status, step, reason = "needs_look", fixDate, reasonBadDate
 		}
 		// Unread pages outrank the rest: reading them again redoes the details too.
-		unread, err := missedPages(ctx, tx, d.id)
-		if err != nil {
-			return err
-		}
 		if len(unread) > 0 {
-			why := store.UnreadReason(unread)
-			accepted, err := store.PagesAccepted(ctx, tx, d.id, why)
-			if err != nil {
-				return err
-			}
-			if accepted {
-				unread = nil
-			} else {
-				status, step, reason = "needs_look", fixRetry, why
-			}
+			status, step, reason = "needs_look", fixRetry, store.UnreadReason(unread)
 		}
 		blockedAs := 0
 		if gaveUp && len(unread) > 0 {

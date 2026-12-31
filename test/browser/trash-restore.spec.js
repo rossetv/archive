@@ -103,7 +103,7 @@ test('a paper whose putting back fails after coming back is left ready to press'
 });
 
 test('no delete is sent for a paper put back while the passkey was asked', async ({ page, standin }) => {
-  const [{ title }] = await addTrashed(page, standin, 1);
+  const [{ id, title }] = await addTrashed(page, standin, 1);
   const deletes = await fakePasskey(page);
   const release = await holdRestores(page);
   await page.goto('/#/trash');
@@ -114,6 +114,8 @@ test('no delete is sent for a paper put back while the passkey was asked', async
   await expect(sheet(page).getByRole('alert')).toHaveText('Putting back, one moment');
   expect(deletes).toEqual([]);
   release();
+  // Still on its way as the test ends, it would take the paper out of the Trash under the next one.
+  await expect(paper(page, id)).toHaveCount(0);
 });
 
 // Holds the requests that match until release(), then answers them.

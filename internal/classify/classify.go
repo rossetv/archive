@@ -164,6 +164,14 @@ type Result struct {
 	asked  attributes.Set
 	named  []string // the fields the model doubted, also those not asked about
 	silent []Doubt  // those of named with nothing on the document to ask about
+	heard  heard    // set by Settle
+}
+
+// heard is what the model said of its reading, before Settle judged it.
+type heard struct {
+	low    bool
+	reason string
+	doubts []Doubt
 }
 
 // DateQuestion is a question about a document's date that is not put.

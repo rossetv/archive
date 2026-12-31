@@ -7,7 +7,6 @@ package store
 // leaves nothing behind.
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -67,9 +66,6 @@ func kindOf(r rune) rune {
 // number, or a date beside one.
 func formsOf(id string) []string {
 	form := strings.Map(kindOf, id)
-	if strings.Contains(form, "\t") {
-		return nil
-	}
 	if whole := idmatch.Norm(form); whole != form {
 		return []string{form, whole}
 	}
@@ -80,42 +76,33 @@ var (
 	aGroup = regexp.MustCompile(`[\p{L}\p{M}\p{N}]+`)
 	// goesOn matches what follows a number that is only the start of a longer
 	// one, or of a date or an amount. A tab begins another column.
-	goesOn = regexp.MustCompile(`^(?:[\p{Zs}.,:]\d|\p{Zs}\p{L}(?:[^\p{L}\p{M}\p{N}]|$)|[/\p{Pd}−]\p{L}|\p{Zs}?[/\p{Pd}−]\p{Zs}?\d)`)
+	goesOn = regexp.MustCompile(`^(?:[\p{Zs}.,:]\d|\p{Zs}\p{L}(?:[^\p{L}\p{M}\p{N}]|$)|[/_+\p{Pd}−]\p{L}|\p{Zs}?[/_+\p{Pd}−]\p{Zs}?\d)`)
+	// joins matches what makes one ID of a lone letter and the number after it.
+	joins = regexp.MustCompile(`^[/_+\p{Pd}−\p{Zs}]+$`)
 )
 
-// idAt is what line prints from byte at on, where is accepts it whole and it is
-// no part of something longer, else "". is is given what was read so far.
-func idAt(line string, at int, is func(read string) (soFar, whole bool)) string {
+// idAt is what line prints from byte at on, however its groups are parted, where
+// as makes want of its letters and digits and it is no part of something longer,
+// else "".
+func idAt(line string, at int, want string, as func(norm string) string) string {
 	for i, r := range line[at:] {
+		if r == utf8.RuneError || r == '\t' {
+			return ""
+		}
 		end := at + i + utf8.RuneLen(r)
-		if r == utf8.RuneError {
+		is := as(idmatch.Norm(line[at:end]))
+		if !strings.HasPrefix(want, is) {
 			return ""
 		}
-		soFar, whole := is(line[at:end])
-		if whole && !goesOn.MatchString(line[end:]) && idmatch.Printed(line, line[at:end]) {
-			return line[at:end]
+		if is != want {
+			continue
 		}
-		if whole || !soFar {
+		if goesOn.MatchString(line[end:]) || !idmatch.Printed(line, line[at:end]) {
 			return ""
 		}
+		return line[at:end]
 	}
 	return ""
-}
-
-// inForm accepts an ID printed in this form.
-func inForm(form string) func(string) (bool, bool) {
-	return func(read string) (bool, bool) {
-		is := strings.Map(kindOf, read)
-		return strings.HasPrefix(form, is), is == form
-	}
-}
-
-// spelling accepts the ID that norm is, however its groups are parted.
-func spelling(norm string) func(string) (bool, bool) {
-	return func(read string) (bool, bool) {
-		is := idmatch.Norm(read)
-		return strings.HasPrefix(norm, is), is == norm
-	}
 }
 
 // spots calls found with every place in text right after a word on its line
@@ -126,13 +113,16 @@ func spots(text string, found func(line string, at int, words func() string)) {
 			continue
 		}
 		var words []string
-		after := false // the group before is a word
+		after, lone := false, -1 // whether the group before is a word, and where a lone letter ends
 		for _, g := range aGroup.FindAllStringIndex(line, -1) {
-			if after {
+			if after && (lone < 0 || !joins.MatchString(line[lone:g[0]])) {
 				found(line, g[0], func() string { return db.Fold(strings.Join(words, " ")) })
 			}
 			group := line[g[0]:g[1]]
-			if after = !strings.ContainsFunc(group, unicode.IsDigit); after && utf8.RuneCountInString(group) > 1 {
+			after, lone = !strings.ContainsFunc(group, unicode.IsDigit), -1
+			if utf8.RuneCountInString(group) == 1 {
+				lone = g[1]
+			} else if after {
 				words = append(words, group)
 				words = words[max(0, len(words)-placeWords):]
 			}
@@ -140,27 +130,42 @@ func spots(text string, found func(line string, at int, words func() string)) {
 	}
 }
 
-// each calls found with every ID that text prints at the places.
-func (p places) each(text string, found func(id, words string)) {
+// each calls found with every ID that text prints at the places, however its
+// groups are parted, and whether that is in a form learnt there.
+func (p places) each(text string, found func(id, words string, inForm bool)) {
 	spots(text, func(line string, at int, words func() string) {
 		for form, of := range p {
-			if id := idAt(line, at, inForm(form)); id != "" {
-				if said := words(); of[said] {
-					found(id, said)
-				}
+			if idmatch.Norm(form) != form {
+				continue // its ungrouped one is there too
+			}
+			id := idAt(line, at, form, func(norm string) string { return strings.Map(kindOf, norm) })
+			if id == "" {
+				continue
+			}
+			if said := words(); of[said] {
+				found(id, said, p[strings.Map(kindOf, id)][said])
 			}
 		}
 	})
 }
 
-// at lists the IDs that text prints at the places, each once.
-func (p places) at(text string) (ids []string) {
-	p.each(text, func(id, _ string) {
-		if !slices.ContainsFunc(ids, func(other string) bool { return idmatch.Norm(other) == idmatch.Norm(id) }) {
-			ids = append(ids, id)
+// spotted is what a document prints at the places: the ID there in a form
+// learnt, and whether another stands at one of them too, in whatever form.
+type spotted struct {
+	id, norm string
+	several  bool
+}
+
+// look adds what one page prints at the places, and reports whether it does.
+func (s *spotted) look(p places, page string) (any bool) {
+	p.each(page, func(id, _ string, inForm bool) {
+		norm := idmatch.Norm(id)
+		s.several = s.several || s.norm != "" && norm != s.norm
+		if s.norm, any = norm, true; inForm && s.id == "" {
+			s.id = id
 		}
 	})
-	return ids
+	return any
 }
 
 // learn adds the places at which text prints id.
@@ -168,9 +173,9 @@ func (p places) learn(text, id string) {
 	if !idmatch.Searchable(id) {
 		return
 	}
-	is := spelling(idmatch.Norm(id))
+	norm := idmatch.Norm(id)
 	spots(text, func(line string, at int, words func() string) {
-		as := idAt(line, at, is)
+		as := idAt(line, at, norm, func(norm string) string { return norm })
 		if as == "" {
 			return
 		}
@@ -233,7 +238,7 @@ func taught(ctx context.Context, tx *sql.Tx, a attributes.Attribute, sender, exc
 	}
 	for _, x := range answers {
 		var wrong []string
-		out.each(x.text, func(id, words string) {
+		out.each(x.text, func(id, words string, _ bool) {
 			// A person may have typed right what the scan misread there.
 			misread := idmatch.Near(id, x.printed) && !idmatch.Printed(x.text, x.printed)
 			if !sameEnd(id, x.printed) && !misread {
@@ -280,6 +285,7 @@ func (p places) account(ctx context.Context, tx *sql.Tx, a attributes.Attribute,
 	if err != nil {
 		return "", 0, err
 	}
+	var there spotted
 	scanned := false
 	for rows.Next() {
 		var text, source string
@@ -287,14 +293,12 @@ func (p places) account(ctx context.Context, tx *sql.Tx, a attributes.Attribute,
 			_ = rows.Close()
 			return "", 0, err
 		}
-		for _, found := range p.at(text) {
-			if id != "" && idmatch.Norm(found) != idmatch.Norm(id) {
-				return "", 0, rows.Close()
-			}
-			id, scanned = cmp.Or(id, found), scanned || source == "ai"
+		if there.look(p, text) && source == "ai" {
+			scanned = true
 		}
 	}
-	if err := errors.Join(rows.Err(), rows.Close()); err != nil || id == "" || idmatch.BadIBAN(id) {
+	id = there.id
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil || id == "" || there.several || idmatch.BadIBAN(id) {
 		return "", 0, err
 	}
 
@@ -334,7 +338,9 @@ func (p places) again(ctx context.Context, tx *sql.Tx, sender, doc int64, id str
 		if err := rows.Scan(&text); err != nil {
 			return false, err
 		}
-		if slices.ContainsFunc(p.at(text), func(x string) bool { return idmatch.Norm(x) == idmatch.Norm(id) }) {
+		yes := false
+		p.each(text, func(x, _ string, _ bool) { yes = yes || idmatch.Norm(x) == idmatch.Norm(id) })
+		if yes {
 			return true, nil
 		}
 	}

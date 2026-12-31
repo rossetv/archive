@@ -54,6 +54,19 @@ func TestTheAccountShownOnOneBillIsReadThereOnTheSendersOthers(t *testing.T) {
 	if d := e.review(t, both).Doubts; len(d) != 1 || d[0].Field != "type" {
 		t.Errorf("asked %+v, want only the type", d)
 	}
+	// What else is wrong with the reading still does.
+	e.fake.set("confidence", "low")
+	e.fake.set("reason", "Most of the page is unreadable")
+	e.fake.set("date", "")
+	e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers could be it", "printed": "", "others": []any{anID{"value": "381940275", "printed": "381940275"}}}})
+	dim := bill("381940275")
+	e.status(t, dim, "needs_look")
+	if r := e.review(t, dim); r.Reason != "Most of the page is unreadable" || len(r.Doubts) != 0 || e.held(t, dim, "account") != "381940275" {
+		t.Errorf("it waits with %q, asking %+v, on %q", r.Reason, r.Doubts, e.held(t, dim, "account"))
+	}
+	e.fake.set("confidence", "high")
+	e.fake.set("reason", "")
+	e.fake.set("date", "2026-02-03")
 	e.fake.set("doubts", []any{})
 
 	// One that a person takes back stays theirs when it is read again.

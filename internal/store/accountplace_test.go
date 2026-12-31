@@ -221,13 +221,15 @@ func TestTheAccountOfALaterPaperIsReadWhereItWasShown(t *testing.T) {
 			numbered(t, s, 105, waterBill("512 340 987"))
 			shows(t, s, boss, 105, known)
 		}},
-		"a new one":                    {text: waterBill("836 227 104"), want: "836 227 104"},
-		"other words":                  {text: "Reference: 836 227 104"},
-		"not of that length":           {text: waterBill("836 227 1045")},
-		"two there":                    {text: waterBill("836 227 104") + "\nYour customer number: 512 340 981"},
-		"twice the same there":         {text: waterBill("836 227 104") + "\nYour customer number: 836227104", want: "836 227 104"},
-		"one digit off, on one scan":   {text: waterBill("512 340 987")},
-		"one digit off, on two papers": {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) { numbered(t, s, 105, waterBill("512 340 987")) }},
+		"a new one":                     {text: waterBill("836 227 104"), want: "836 227 104"},
+		"other words":                   {text: "Reference: 836 227 104"},
+		"not of that length":            {text: waterBill("836 227 1045")},
+		"two there":                     {text: waterBill("836 227 104") + "\nYour customer number: 512 340 981"},
+		"two there, spaced differently": {text: waterBill("512 340 981") + "\nYour customer number: 836-227-104"},
+		"two there, one in one piece":   {text: waterBill("836227104") + "\nYour customer number: 5123 409 81"},
+		"twice the same there":          {text: waterBill("836 227 104") + "\nYour customer number: 836227104", want: "836 227 104"},
+		"one digit off, on one scan":    {text: waterBill("512 340 987")},
+		"one digit off, on two papers":  {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) { numbered(t, s, 105, waterBill("512 340 987")) }},
 		"one digit off, not scanned": {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) {
 			exec(t, s, "UPDATE pages SET source = 'layer' WHERE document_id = 200")
 		}},
@@ -246,6 +248,14 @@ func TestTheAccountOfALaterPaperIsReadWhereItWasShown(t *testing.T) {
 		"after an answer that it is the other": {text: waterBill("836 227 104"), first: func(t *testing.T, s *Store) {
 			numbered(t, s, 105, waterBill("836 227 104"))
 			shows(t, s, boss, 105, "7001 2233 4455")
+		}},
+		"after an answer that it is the other, spaced differently": {text: waterBill("640 118 253"), first: func(t *testing.T, s *Store) {
+			numbered(t, s, 105, waterBill("836-227-104"))
+			shows(t, s, boss, 105, "7001 2233 4455")
+		}},
+		"after an answer that it is none, spaced differently": {text: waterBill("640 118 253"), first: func(t *testing.T, s *Store) {
+			numbered(t, s, 105, waterBill("8362 271 04"))
+			exec(t, s, "INSERT INTO document_by_hand SELECT 105, id FROM attributes WHERE key = 'account'")
 		}},
 		"once the answer is taken back": {text: waterBill("836 227 104"), first: func(t *testing.T, s *Store) { takeBack(t, s, 101, "account") }},
 		"once Claude changed it": {text: waterBill("836 227 104"), first: func(t *testing.T, s *Store) {
@@ -284,6 +294,14 @@ func TestWhereANumberStandsOnItsLine(t *testing.T) {
 		{"Account 512340981 / 01", "512340981", ""},
 		{"Account 512340981-A", "512340981", ""},
 		{"Account 512340981/A", "512340981", ""},
+		{"Account 512340981_22", "512340981", ""},
+		{"Account 512340981+22", "512340981", ""},
+		{"Account A-512340981", "512340981", ""},
+		{"Account A/512340981", "512340981", ""},
+		{"Account A 512340981", "512340981", ""},
+		{"Account A-512340981", "A-512340981", "account"},
+		{"Account n° 512340981", "512340981", "account"},
+		{"Account N: 512340981", "512340981", "account"},
 		{"Account 512340981 A", "512340981", ""},
 		{"Account 512340981 22", "512340981", ""},
 		{"Account 512340981,50", "512340981", ""},
@@ -294,7 +312,7 @@ func TestWhereANumberStandsOnItsLine(t *testing.T) {
 		p := places{}
 		p.learn(c.line, c.id)
 		var words []string
-		p.each(c.line, func(id, said string) {
+		p.each(c.line, func(id, said string, _ bool) {
 			if id != c.id {
 				t.Errorf("%q: found %q", c.line, id)
 			}
@@ -325,11 +343,15 @@ func TestADateOrAnotherNumberInThePlaceOfAnAccountIsNone(t *testing.T) {
 		{"51234098", "02 04 2022", ""},
 		{"512340", "5123.40", ""},
 		{"512340", "5,123.40", ""},
+		{"512340981", "A-836227104", ""},
+		{"512 340 981", "K-836 227 104", ""},
 	} {
 		p := places{}
 		p.learn(waterBill(c.shown), c.shown)
-		if got := strings.Join(p.at(waterBill(c.printed)), ", "); got != c.want {
-			t.Errorf("after %q, %q is read as %q, want %q", c.shown, c.printed, got, c.want)
+		var there spotted
+		there.look(p, waterBill(c.printed))
+		if there.several || there.id != c.want {
+			t.Errorf("after %q, %q is read as %q, want %q", c.shown, c.printed, there.id, c.want)
 		}
 	}
 }

@@ -165,19 +165,22 @@ func (c accountCase) elsewhere(ids []string) bool {
 	return len(fit) == 1 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
 }
 
+// placed is the account the document prints where a person showed it on another
+// of its sender's, or none.
+func (a *applier) placed(x attributes.Attribute, senderOn bool) (choice, error) {
+	if !senderOn {
+		return choice{}, nil
+	}
+	id, value, err := store.PlacedAccount(a.ctx, a.tx, x, a.id)
+	return choice{value, id}, err
+}
+
 // account decides which account the document is on, from what it prints and
 // what the model gave. With why set nothing is picked: offers is then what a
 // person has to choose between, the likeliest first. doubted is the model's own
 // doubt, nil where it had none or the document names one known account, and
 // unsure says that it had one. owner is who the document belongs to.
 func (a *applier) account(c accountCase, text docText, v classify.Value, doubted *classify.Doubt, unsure, senderOn bool, owner authz.Principal) (pick choice, why string, offers []choice, err error) {
-	if senderOn {
-		// A person showed where this sender prints it: no other number competes.
-		id, value, err := store.PlacedAccount(a.ctx, a.tx, c.x, a.id)
-		if err != nil || id != "" {
-			return choice{value, id}, "", nil, err
-		}
-	}
 	var main string
 	if len(v.IDs) > 0 {
 		main = v.IDs[0]

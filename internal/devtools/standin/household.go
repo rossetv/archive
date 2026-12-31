@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/rossetv/archive/internal/ai"
@@ -26,7 +27,8 @@ const (
 
 const (
 	welcomeFile = "welcome-to-acme-energy.pdf"
-	schoolSlot  = 3 // Sam's school, in library.cols
+	dashFile    = "acme-electricity-2026-04-11.pdf" // prints 1234-5678 where the others print 1234 5678
+	schoolSlot  = 3                                 // Sam's school, in library.cols
 )
 
 // kept is one paper of the household: what it prints and how the fake AI files it.
@@ -70,15 +72,16 @@ func makeHousehold() (out []kept) {
 	for i, amount := range amounts {
 		date := day(2026, time.December, 11).AddDate(0, -2*i, 0)
 		due := date.AddDate(0, 0, 24)
+		l := bill("acme-electricity", "Acme Energy", "Electricity bill", "Bill", "Alex", date, utilities...)
 		id := "1234 5678"
-		if i == 4 {
+		if l.file == dashFile {
 			id = "1234-5678"
 		}
 		body := append([]string{"Account number: " + id}, pay(amount, due)...)
 		if i > 0 {
 			body = append(body, "About: 1 Example Street")
 		}
-		add(bill("acme-electricity", "Acme Energy", "Electricity bill", "Bill", "Alex", date, utilities...), body...)
+		add(l, body...)
 	}
 	add(letter{welcomeFile, "Acme Energy", "Welcome to Acme Energy", "Letter", "Alex", day(2024, time.October, 2), utilities},
 		"Account number: 1234 5678", "Customer number: AE-20417", "Please quote either number when you call us.")
@@ -197,9 +200,11 @@ func (l *library) household(ctx context.Context, set string, docs int, alex int6
 	}
 	l.turn(ctx, attrs, p, true, ready)
 	l.fill(ctx, docs, alex)
-	file(func(k kept) bool { return k.col != schoolSlot && k.file != welcomeFile })
-	// After the bills: its account is then a known one, so filing asks nothing.
-	file(func(k kept) bool { return k.file == welcomeFile })
+	// After the other bills. The account is then a known one, so filing asks nothing
+	// of the letter, and the account shows its number as the first bill filed prints it.
+	late := []string{welcomeFile, dashFile}
+	file(func(k kept) bool { return k.col != schoolSlot && !slices.Contains(late, k.file) })
+	file(func(k kept) bool { return slices.Contains(late, k.file) })
 
 	main := l.accountID(ctx, "1234 5678")
 	must(l.a.Taxonomy.AddID(ctx, p, "account", main, "AE-20417"))

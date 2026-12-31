@@ -125,15 +125,20 @@ func (l *library) boardFiles(ctx context.Context, docs int, ids map[string]int64
 
 	l.fill(ctx, docs, alex)
 	add := l.adder(ctx, alex)
-	for _, k := range householdPapers {
-		// The welcome letter and the two after it would wait with a question, or
-		// merge senders; the newest bill and the clinic's letter come by email.
-		if slices.Contains([]string{welcomeFile, "acme-holdings.pdf", "stark-service-plan.pdf", billFile, clinicFile}, k.file) {
-			continue
+	file := func(want func(kept) bool) {
+		for _, k := range householdPapers {
+			if want(k) {
+				add(pagesPDF([][]string{k.lines}, nil, ""), k.file, l.cols[k.col])
+			}
 		}
-		add(pagesPDF([][]string{k.lines}, nil, ""), k.file, l.cols[k.col])
+		l.wait(ctx, 2*time.Minute)
 	}
-	l.wait(ctx, 2*time.Minute)
+	// The welcome letter and the two after it would wait with a question, or
+	// merge senders; the newest bill and the clinic's letter come by email.
+	not := []string{welcomeFile, "acme-holdings.pdf", "stark-service-plan.pdf", billFile, clinicFile, dashFile}
+	file(func(k kept) bool { return !slices.Contains(not, k.file) })
+	// After the other bills, as in household.
+	file(func(k kept) bool { return k.file == dashFile })
 }
 
 func (l *library) collection(ctx context.Context, name string) (id int64) {

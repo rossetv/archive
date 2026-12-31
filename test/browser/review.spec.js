@@ -310,6 +310,16 @@ test('a paper that Archive gave a sender can be filed without one', async ({ pag
   await expect.poll(async () => { const doc = await read(page, id); return [doc.status, doc.sender?.name]; }).toEqual(['needs', 'Hill Water']);
 });
 
+test('a paper that Archive gave a kind can be filed without one', async ({ page, standin }) => {
+  const [id] = await waiting(page, standin, 1);
+  await page.request.patch(`/api/documents/${id}`, { headers: headers(standin), data: { type: { name: 'Invoice' } } });
+  await doubts(page, id, [doubt('type', 'It could be either', 'Invoice', 'Letter')]);
+  await page.goto(`/#/review/${id}`);
+  await read_it(page);
+  await button(bar(page), 'No type').click();
+  await expect.poll(async () => { const doc = await read(page, id); return [doc.status, doc.type]; }).toEqual(['ready', undefined]);
+});
+
 test('a reason stored with advice to open the document is shown without it', async ({ page, standin }) => {
   const [id] = await waiting(page, standin, 1);
   const reason = 'OpenAI refused this document; open it to press Retry or fill in its details. OpenAI said: nope';

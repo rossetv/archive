@@ -190,7 +190,8 @@ func TestAnAccountIsOfferedOnlyWhereTheDocumentPrintsItsID(t *testing.T) {
 		accounts string
 		want     []string
 	}{
-		{known + `,{"ids":["AE-20418"]}`, []string{"AE-20418"}},
+		{`{"ids":["AE-20418"]},` + known, []string{"AE-20418"}},
+		{known + `,{"ids":["AE-20418"]}`, []string{"AE-20418"}}, // as asked by earlier versions
 		{known, nil},
 		{`{"ids":["GX-30002"]},{"ids":["AE-20418"]}`, []string{"AE-20418"}},
 		{`{"ids":["AE-2041"]},{"ids":["AE-20418"]}`, []string{"AE-20418"}}, // only a part of what is printed

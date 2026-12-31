@@ -313,6 +313,37 @@ func TestANearAccountIsNotOfferedFromACollectionTheReaderMayNotSee(t *testing.T)
 	}
 }
 
+func TestANearAccountHiddenSinceFilingIsNoLongerToldOf(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "1234 5678")
+	e.fake.set("account", idAnswer(""))
+	other := e.file(t, "Account 1234 5678")
+	e.fake.set("account", idAnswer("1234 5679"))
+	e.fake.mu.Lock()
+	e.fake.ocrText = "Account 1234 5679"
+	e.fake.mu.Unlock()
+	id := e.upload(t, "scan.jpg", jpegPhoto())
+	e.jobsIdle(t)
+	if got := e.review(t, id).Doubts; len(got) != 1 || got[0].Why != whyNear {
+		t.Fatalf("asked %+v, want %q while both are in sight", got, whyNear)
+	}
+	e.exec(t, `INSERT INTO collections (name) VALUES ('Medical')`)
+	e.exec(t, `UPDATE documents SET collection_id = (SELECT id FROM collections WHERE name = 'Medical') WHERE id = ?`, other)
+	reader := authz.Principal{UserID: e.alex.UserID + 1, Perms: e.alex.Perms, Collections: []int64{0}}
+	if err := e.db.R.QueryRow(`SELECT collection_id FROM documents WHERE id = ?`, id).Scan(&reader.Collections[0]); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.New(e.db).Review(context.Background(), reader, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Doubts) != 1 || got.Doubts[0].Why != "" {
+		t.Errorf("asked %+v, which tells of an account out of sight", got.Doubts)
+	}
+}
+
 func TestAShortKnownIDCountsOnlyWhenTheModelGivesIt(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

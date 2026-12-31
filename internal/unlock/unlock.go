@@ -119,7 +119,7 @@ func (s *Service) Try(ctx context.Context, p authz.Principal, id int64, password
 	s.mu.Unlock()
 
 	s.wg.Go(func() {
-		t.resp, t.err = s.run(p, id, password)
+		t.resp, t.err = s.run(p.UserID, id, password)
 		s.Wake()
 		s.mu.Lock()
 		t.ended = s.Now()
@@ -168,7 +168,7 @@ func (s *Service) answer(ctx context.Context, key string, t *try) (api.UnlockRes
 
 // run tries password on the paper id first, then on the others, until none is
 // left that was not tried, also of those that arrive meanwhile.
-func (s *Service) run(p authz.Principal, id int64, password string) (api.UnlockResponse, error) {
+func (s *Service) run(user, id int64, password string) (api.UnlockResponse, error) {
 	ctx := s.Life
 	resp := api.UnlockResponse{Opened: []int64{}}
 	// Why each paper stayed locked, where that is not the password.
@@ -182,10 +182,12 @@ func (s *Service) run(p authz.Principal, id int64, password string) (api.UnlockR
 				continue
 			}
 			tried[o] = true
-			err := s.typed(ctx, p, o, password)
+			err := s.typed(ctx, user, o, password)
 			switch {
 			case ctx.Err() != nil:
 				return api.UnlockResponse{}, ctx.Err()
+			case errors.Is(err, store.ErrForbidden):
+				return api.UnlockResponse{}, err
 			case err == nil:
 				resp.Opened = append(resp.Opened, o)
 			case !errors.Is(err, pdf.ErrEncrypted):
@@ -196,7 +198,10 @@ func (s *Service) run(p authz.Principal, id int64, password string) (api.UnlockR
 		if len(tried) == n {
 			break
 		}
-		var err error
+		p, err := editor(ctx, s.DB.R, user)
+		if err != nil {
+			return api.UnlockResponse{}, err
+		}
 		if left, err = s.Store.LockedPapers(ctx, p); err != nil {
 			return api.UnlockResponse{}, err
 		}

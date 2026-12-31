@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
@@ -42,14 +44,28 @@ func (s *Service) pages() engine {
 	return s.PDF
 }
 
-// typed unlocks one paper with the password p typed.
-func (s *Service) typed(ctx context.Context, p authz.Principal, id int64, password string) error {
+// editor is the user with the rights they have now, and ErrForbidden once they
+// may no longer edit: a try can outlast the rights it began with.
+func editor(ctx context.Context, q db.Queryer, user int64) (authz.Principal, error) {
+	p, err := auth.PrincipalIn(ctx, q, user)
+	if errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound) || err == nil && !p.Has(authz.View|authz.Edit) {
+		return p, store.ErrForbidden
+	}
+	return p, err
+}
+
+// typed unlocks one paper with the password user typed.
+func (s *Service) typed(ctx context.Context, user, id int64, password string) error {
 	if err := s.idle(ctx, id); err != nil {
+		return err
+	}
+	p, err := editor(ctx, s.DB.R, user)
+	if err != nil {
 		return err
 	}
 	vis, args := authz.Visible(p, "d", authz.Live)
 	var sha string
-	err := s.DB.R.QueryRowContext(ctx, "SELECT d.sha256 FROM documents d WHERE d.id = ? AND "+store.Locked("d")+" AND "+vis,
+	err = s.DB.R.QueryRowContext(ctx, "SELECT d.sha256 FROM documents d WHERE d.id = ? AND "+store.Locked("d")+" AND "+vis,
 		append([]any{id}, args...)...).Scan(&sha)
 	if errors.Is(err, sql.ErrNoRows) {
 		return errMoved
@@ -61,7 +77,7 @@ func (s *Service) typed(ctx context.Context, p authz.Principal, id int64, passwo
 	if err != nil {
 		return err
 	}
-	return s.swapTyped(ctx, p, id, sha, password, c)
+	return s.swapTyped(ctx, user, id, sha, password, c)
 }
 
 // idle waits for the paper to have no running job: nothing would be queued
@@ -171,17 +187,21 @@ func (s *Service) check(ctx context.Context, id int64, path, password, copySHA s
 	return fmt.Errorf("%w: the copy is not the same", pdf.ErrLockStays)
 }
 
-// swapTyped gives a locked paper p may edit its unlocked copy, remembers the
-// password for p and queues the reading, all or nothing.
-func (s *Service) swapTyped(ctx context.Context, p authz.Principal, id int64, locked, password string, c unlocked) error {
-	vis, args := authz.Visible(p, "documents", authz.Live)
-	cond := store.Locked("documents") + " AND " + vis +
-		" AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = documents.id AND j.state = 'running')"
+// swapTyped gives a locked paper user may still edit its unlocked copy,
+// remembers the password for user and queues the reading, all or nothing.
+func (s *Service) swapTyped(ctx context.Context, user, id int64, locked, password string, c unlocked) error {
 	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		p, err := editor(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		vis, args := authz.Visible(p, "documents", authz.Live)
+		cond := store.Locked("documents") + " AND " + vis +
+			" AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.document_id = documents.id AND j.state = 'running')"
 		if err := s.replace(ctx, tx, id, locked, c, cond, args); err != nil {
 			return err
 		}
-		entry, err := s.remember(ctx, tx, p.UserID, password)
+		entry, err := s.remember(ctx, tx, user, password)
 		if err != nil {
 			return err
 		}

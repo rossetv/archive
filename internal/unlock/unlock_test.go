@@ -85,6 +85,11 @@ func newEnv(t *testing.T) *env {
 		(2, 'sam@example.com', 'Sam', 1), (3, 'robin@example.com', 'Robin', 1)`)
 	e.exec(`INSERT INTO collections (id, name) VALUES (1, 'Household'), (2, 'Sam private')`)
 	e.exec(`INSERT INTO senders (id, name) VALUES (10, 'Acme Energy'), (11, 'Birch Bank')`)
+	for _, p := range []authz.Principal{alex, sam, robin} {
+		e.exec(`INSERT INTO groups (id, name, perms) VALUES (?1, 'Group ' || ?1, ?2)`, p.UserID, p.Perms)
+		e.exec(`INSERT INTO group_members (group_id, user_id) VALUES (?1, ?1)`, p.UserID)
+		e.exec(`INSERT INTO group_collections (group_id, collection_id) VALUES (?, ?)`, p.UserID, p.Collections[0])
+	}
 	return e
 }
 
@@ -439,6 +444,42 @@ func TestATryStaysWithinWhatThePersonMayEdit(t *testing.T) {
 	}
 	if e.state(theirs)+e.state(robins) != before {
 		t.Error("a paper out of reach changed")
+	}
+}
+
+func TestATryIsHeldToTheRightsThePersonHasByThen(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		change string
+		want   error
+	}{
+		"disabled":              {`UPDATE users SET disabled = 1 WHERE id = 1`, store.ErrForbidden},
+		"may only look":         {fmt.Sprintf(`UPDATE groups SET perms = %d WHERE id = 1`, authz.View), store.ErrForbidden},
+		"out of the collection": {`DELETE FROM group_collections WHERE group_id = 1`, store.ErrInvalid},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.remember(alex, "heron")
+			this := e.paper(robin.UserID, pdftest.Locked("heron", "payslip"))
+			other := e.paper(robin.UserID, pdftest.Locked("heron", "payslip 2"))
+			before := e.state(this) + e.state(other)
+			var copies atomic.Int64
+			e.s.engine = fake{Engine: engineOfAll, unlock: func(ctx context.Context, path, password string, w io.Writer) (int, error) {
+				copies.Add(1)
+				e.exec(c.change)
+				return engineOfAll.Unlock(ctx, path, password, w)
+			}}
+			if _, err := e.s.Try(context.Background(), alex, this, "heron"); !errors.Is(err, c.want) {
+				t.Errorf("err %v, want %v", err, c.want)
+			}
+			if e.state(this)+e.state(other) != before || e.passwords() != "1/1" {
+				t.Errorf("a paper changed, passwords %s", e.passwords())
+			}
+			if copies.Load() != 1 {
+				t.Errorf("it went on to %d papers", copies.Load())
+			}
+		})
 	}
 }
 

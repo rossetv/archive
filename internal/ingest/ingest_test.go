@@ -417,3 +417,43 @@ func TestAFileIsKnownToTheCleanUpBeforeItTakesItsPlace(t *testing.T) {
 		t.Errorf("%d files recorded, want 1", n)
 	}
 }
+
+// unlocked leaves a paper as unlocking its PDF does: another file, and the locked one on record.
+func unlocked(t *testing.T, d *db.DB, id int64) {
+	t.Helper()
+	exec(t, d, `INSERT INTO unlocked_papers (document_id, locked_sha, at) SELECT id, sha256, 1 FROM documents WHERE id = ?`, id)
+	exec(t, d, `UPDATE documents SET sha256 = ? WHERE id = ?`, strings.Repeat("f", 64), id)
+}
+
+func TestAnUnlockedPaperIsADuplicateOfItsLockedFileOnlyToWhoMaySeeIt(t *testing.T) {
+	s, d := setup(t)
+	first := ingest(t, s, principal(1, 1), pdf("locked"))
+	unlocked(t, d, first.DocumentID)
+	if again := ingest(t, s, principal(1, 1), pdf("locked")); !again.Duplicate || again.DocumentID != first.DocumentID {
+		t.Errorf("added again by its owner: %+v", again)
+	}
+	if sams := ingest(t, s, principal(2, 2), pdf("locked")); sams.Duplicate || sams.DocumentID == first.DocumentID {
+		t.Errorf("added by someone who may not see it: %+v", sams)
+	}
+}
+
+func TestIngestKeyOfAnUnlockedPaperStillNamesItsLockedFile(t *testing.T) {
+	s, d := setup(t)
+	send := func() Result {
+		t.Helper()
+		in := up("a.pdf", pdf("locked"))
+		in.IngestKey = "mail:m1:0"
+		res, err := s.Ingest(context.Background(), principal(1, 1), in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+	first := send()
+	unlocked(t, d, first.DocumentID)
+	// In the Trash it is no copy of anything, so only the key finds it.
+	exec(t, d, `UPDATE documents SET trashed_at = 1`)
+	if again := send(); !again.Repeat || again.DocumentID != first.DocumentID {
+		t.Errorf("the same mail again: %+v", again)
+	}
+}

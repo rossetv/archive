@@ -50,7 +50,7 @@ func (s *Service) fillStamps(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		sum := s.stamp(ctx, d.sha)
+		sum := s.Stamp(ctx, d.sha)
 		if sum == "" {
 			continue
 		}
@@ -61,10 +61,10 @@ func (s *Service) fillStamps(ctx context.Context) error {
 	return nil
 }
 
-// stamp is the second hash of a stored PDF, stamps.None where it can have none,
+// Stamp is the second hash of a stored PDF, stamps.None where it can have none,
 // or empty where the file could not be read or ctx ended while others were
 // hashed, so that a later start tries again.
-func (s *Service) stamp(ctx context.Context, sha string) string {
+func (s *Service) Stamp(ctx context.Context, sha string) string {
 	select {
 	case hashing <- struct{}{}:
 	default:

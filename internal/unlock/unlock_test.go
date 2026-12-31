@@ -286,7 +286,7 @@ func TestAFailureOnTheWayChangesNothing(t *testing.T) {
 				}
 				return looks, err
 			}}
-		}, context.Canceled},
+		}, store.ErrInvalid},
 		"the reading cannot be queued": {func(_ *testing.T, e *env) {
 			e.s.ReadAfresh = func(context.Context, *sql.Tx, int64) error { return os.ErrDeadlineExceeded }
 		}, os.ErrDeadlineExceeded},

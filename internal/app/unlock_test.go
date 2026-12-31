@@ -97,9 +97,6 @@ func TestTheProgramAsBuiltUnlocksALockedPDF(t *testing.T) {
 			t.Errorf("the service has no %s", f.Name)
 		}
 	}
-	if a.unlocks.Life != a.life {
-		t.Error("a try does not end with the program")
-	}
 
 	session, err := a.Auth.CreateSession(context.Background(), p.UserID, auth.KindNormal, "192.0.2.10", "test browser", true)
 	if err != nil {
@@ -137,6 +134,29 @@ func TestTheProgramAsBuiltUnlocksALockedPDF(t *testing.T) {
 	call("GET", "/api/me/pdf-passwords", "", &list)
 	if len(list.Passwords) != 1 || list.Passwords[0].Opened != 2 {
 		t.Errorf("remembered passwords = %+v", list.Passwords)
+	}
+}
+
+func TestAStopEndsATryAndNothingElseBeforeClose(t *testing.T) {
+	t.Parallel()
+	a, p := unlocker(t)
+	id := addLocked(t, a, p, "Payslip for April")
+	if _, err := a.DB.W.Exec(`UPDATE documents SET status = 'needs_look', reason = ? WHERE id = ?`, store.ReasonLocked, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.DB.W.Exec(`DELETE FROM jobs WHERE document_id = ?`, id); err != nil {
+		t.Fatal(err)
+	}
+	a.StopUploads()
+	_, err := a.unlocks.Try(context.Background(), p, id, "heron")
+	if !errors.Is(err, store.ErrInvalid) || !strings.HasSuffix(err.Error(), ": Archive is restarting. Type the password again.") {
+		t.Errorf("a try cut off: %v", err)
+	}
+	if a.life.Err() != nil {
+		t.Error("what goes on until Close ended with the tries")
+	}
+	if err := a.Close(); err != nil {
+		t.Error(err)
 	}
 }
 
@@ -184,5 +204,8 @@ func TestCloseWaitsForAnUnlockThatStillRuns(t *testing.T) {
 	}
 	if !ended.Load() {
 		t.Error("Close returned while a try still ran")
+	}
+	if a.unlocks.Life.Err() == nil {
+		t.Error("Close leaves a try to end by itself")
 	}
 }

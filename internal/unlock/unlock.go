@@ -52,7 +52,7 @@ type Service struct {
 	ReadAfresh func(ctx context.Context, tx *sql.Tx, id int64) error
 	Wake       func()
 	Now        func() time.Time
-	// Life ends the tries that go on after their request has.
+	// Life ends the tries, also those that go on after their request has.
 	Life context.Context
 
 	// For tests: an engine in place of PDF, and shorter waits.
@@ -120,6 +120,9 @@ func (s *Service) Try(ctx context.Context, p authz.Principal, id int64, password
 
 	s.wg.Go(func() {
 		t.resp, t.err = s.run(p.UserID, id, password)
+		if t.err != nil && s.Life.Err() != nil {
+			t.err = refusal("Archive is restarting. Type the password again.")
+		}
 		s.Wake()
 		s.mu.Lock()
 		t.ended = s.Now()

@@ -122,6 +122,8 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 		switch {
 		case w.pages:
 			next.doubt = len(kept) > 0
+		case next.step == stepRetry && ofNoQuestion(w.reason, asked):
+			next.doubt = true
 		case len(kept) == 0 && next.step == stepRetry:
 			next.status, next.step, next.reason, next.doubt = "ready", "", "", false
 		default:
@@ -132,6 +134,12 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 		}
 	}
 	return nil
+}
+
+// ofNoQuestion reports whether a document waits for something none of its
+// questions names, such as a page hard to read.
+func ofNoQuestion(reason string, doubts []classify.Doubt) bool {
+	return reason != "" && reason != unsure && !store.ReasonOfAnother(reason, "", doubts)
 }
 
 // reasonFor is why a document still waits once some of its questions are held:
@@ -294,6 +302,10 @@ func (s *Service) bringBackOne(ctx context.Context, tx *sql.Tx, set attributes.S
 		return nil
 	}
 	if len(back) > 0 {
+		accepted, err := acceptedAs(ctx, tx, h.id, h.was.reason)
+		if err != nil {
+			return err
+		}
 		now := h.waiting
 		now.doubts = next
 		switch {
@@ -302,12 +314,12 @@ func (s *Service) bringBackOne(ctx context.Context, tx *sql.Tx, set attributes.S
 		case now.status == "ready":
 			now.status, now.step, now.doubt = "needs_look", stepRetry, true
 			// With nothing of it answered in between, it waits as it did.
-			if len(h.doubts) == 0 && !still && h.was.step == stepRetry {
+			if len(h.doubts) == 0 && !still && h.was.step == stepRetry && !accepted {
 				now.reason, now.doubt = h.was.reason, h.was.doubt
 			} else {
 				now.reason = cmp.Or(pipeline.StoredReason(back[0].Why), unsure)
 			}
-		case !still && h.was.step != stepSender:
+		case !still && h.was.step != stepSender && !accepted:
 			now.reason = h.was.reason
 		}
 		if h.was.step == stepSender && asks(back, "sender") && now.step != stepDate && !h.pages {
@@ -326,6 +338,16 @@ func (s *Service) bringBackOne(ctx context.Context, tx *sql.Tx, set attributes.S
 	}
 	_, err = tx.ExecContext(ctx, `UPDATE held_questions SET doubts = ? WHERE document_id = ?`, string(b), h.id)
 	return err
+}
+
+// acceptedAs reports whether a person accepted the document, or put it right,
+// when it waited for reason, and has not had it read again since.
+func acceptedAs(ctx context.Context, tx *sql.Tx, doc int64, reason string) (yes bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history h WHERE h.document_id = ?1 AND h.undone_at IS NULL
+		AND (h.field = 'confirmed' AND h.old ->> '$.reason' = ?2
+			OR EXISTS (SELECT 1 FROM history s WHERE s.document_id = ?1 AND s.field = 'settled' AND s.new = h.id AND s.old ->> '$' = ?2))
+		AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = ?1 AND r.field IN ('reread', 'reclassify') AND r.id > h.id))`, doc, reason).Scan(&yes)
+	return yes, err
 }
 
 // setByHand reports whether a person has set the doubted attribute, which

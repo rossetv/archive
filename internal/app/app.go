@@ -86,9 +86,10 @@ type Config struct {
 const (
 	// publicRatePerMinute caps the unauthenticated endpoints per caller address.
 	publicRatePerMinute = 60
-	// jobWorkers is how many jobs run at once; the AI limiter and the shared
-	// decode slot bound the heavy parts further.
-	jobWorkers = 8
+	// jobWorkers is how many jobs run at once. Most of a job is the wait for the
+	// AI's answer, or for another paper to have made its new names; the limiter of
+	// the calls, the room for page pictures and the shared decode slot bound the rest.
+	jobWorkers = 96
 )
 
 // App is the wired archive.

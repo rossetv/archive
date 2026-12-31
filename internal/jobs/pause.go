@@ -183,6 +183,7 @@ func (l *Limiter) refused(provider string, number int, began, last time.Time, r 
 	}
 	p.number++
 	p.extend(now.Add(d))
+	l.shrink()
 	return answering
 }
 
@@ -194,4 +195,5 @@ func (l *Limiter) succeeded(provider string, began time.Time) {
 	if p := l.pauseOf(provider); began.After(p.since) {
 		p.since, p.grown = time.Time{}, 0
 	}
+	l.grow()
 }

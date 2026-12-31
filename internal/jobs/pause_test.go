@@ -419,3 +419,66 @@ func TestAnyOtherErrorComesBackFromTheOneCall(t *testing.T) {
 		t.Fatalf("err %v after %d calls", err, calls)
 	}
 }
+
+func TestCallsGrowInNumberWhileTakenAndHalveWhenRefused(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := NewGrowingLimiter(4, 8)
+		// round makes more calls than may be out, and reports the most that were.
+		round := func(refuse bool) int {
+			var out, most atomic.Int32
+			var wg sync.WaitGroup
+			for range 40 {
+				wg.Go(func() {
+					refused := false
+					err := l.Do(t.Context(), "p", func() error {
+						n := out.Add(1)
+						defer out.Add(-1)
+						for was := most.Load(); n > was && !most.CompareAndSwap(was, n); was = most.Load() {
+						}
+						time.Sleep(time.Second)
+						if refuse && !refused {
+							refused = true
+							return RateLimited(errors.New("slow down"), time.Second)
+						}
+						return nil
+					})
+					if err != nil {
+						t.Error(err)
+					}
+				})
+			}
+			wg.Wait()
+			return int(most.Load())
+		}
+		if n := round(false); n != 8 {
+			t.Errorf("%d calls out at most, want them to grow to 8", n)
+		}
+		if err := l.Do(t.Context(), "p", refusedOnce()); err != nil {
+			t.Fatal(err)
+		}
+		if l.limit != 4 {
+			t.Errorf("%d calls may be out after a refusal, want half of 8", l.limit)
+		}
+		if err := l.Do(t.Context(), "p", refusedOnce()); err != nil {
+			t.Fatal(err)
+		}
+		if l.limit != 4 {
+			t.Errorf("%d calls may be out, want no fewer than the 4 it began with", l.limit)
+		}
+		if n := round(true); n > 8 {
+			t.Errorf("%d calls out, more than 8", n)
+		}
+	})
+}
+
+// refusedOnce is a call that is taken the second time.
+func refusedOnce() func() error {
+	refused := false
+	return func() error {
+		if refused {
+			return nil
+		}
+		refused = true
+		return RateLimited(errors.New("slow down"), time.Second)
+	}
+}

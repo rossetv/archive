@@ -15,6 +15,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/jobs"
@@ -35,6 +37,10 @@ const maxEngineTime = 30 * time.Minute
 // errSpent says that the document's pictures have all been sent, or that the
 // PDF engine's time for it is used up.
 var errSpent = errors.New("the document's limit of reading is reached")
+
+// pictureRoom is how many bytes of page pictures are in memory at once. A batch
+// takes limits.OCRBytesPerCall while it is drawn, and then only what it holds.
+const pictureRoom = 12 * limits.OCRBytesPerCall
 
 // callsPerDocument is how many reading calls of one document are out at once.
 const callsPerDocument = 4
@@ -129,15 +135,41 @@ func (p *Pipeline) awaitSlot(ctx context.Context, provider string) error {
 	return nil
 }
 
-// holdBatch waits for a place for one more batch of page pictures and returns
-// what gives it up. The caller must hold none, or it could wait for its own.
-func (p *Pipeline) holdBatch(ctx context.Context) (release func(), err error) {
-	select {
-	case p.batches <- struct{}{}:
-		return sync.OnceFunc(func() { <-p.batches }), nil
-	case <-ctx.Done():
-		return nil, ctx.Err()
+// place is the room one batch of page pictures takes.
+type place struct {
+	room *semaphore.Weighted
+	size int64
+}
+
+// tryPlace takes the room for one more batch, nil when there is none now.
+func (p *Pipeline) tryPlace() *place {
+	if !p.pictures.TryAcquire(limits.OCRBytesPerCall) {
+		return nil
 	}
+	return &place{p.pictures, limits.OCRBytesPerCall}
+}
+
+// waitPlace waits for the room for one more batch. The caller must hold none, or
+// it could wait for its own.
+func (p *Pipeline) waitPlace(ctx context.Context) (*place, error) {
+	if err := p.pictures.Acquire(ctx, limits.OCRBytesPerCall); err != nil {
+		return nil, err
+	}
+	return &place{p.pictures, limits.OCRBytesPerCall}, nil
+}
+
+// keep gives back what a batch of size bytes does not need.
+func (l *place) keep(size int) {
+	if spare := l.size - int64(size); spare > 0 {
+		l.size -= spare
+		l.room.Release(spare)
+	}
+}
+
+// release gives the room back; a second time does nothing.
+func (l *place) release() {
+	l.room.Release(l.size)
+	l.size = 0
 }
 
 // countPictures counts n pictures about to be sent, and reports false when they
@@ -616,41 +648,39 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	size := 0
 	// wait holds the drawing back until what is drawn next could be sent.
 	wait := true
-	// release is set while the job has a place for the pages it draws next.
-	var release func()
+	// held is set while the job has a place for the pages it draws next.
+	var held *place
 	defer func() {
-		if release != nil {
-			release()
+		if held != nil {
+			held.release()
 		}
 		for _, c := range turnedDown {
 			c.release()
 		}
 	}()
-	// place takes one of the places all jobs share. end says the job goes no
-	// further.
-	place := func() (end bool, err error) {
-		if release != nil {
+	// takePlace takes a place in the room all jobs share. end says the job goes
+	// no further.
+	takePlace := func() (end bool, err error) {
+		if held != nil {
 			return false, nil
 		}
-		select {
-		case p.batches <- struct{}{}:
-			release = sync.OnceFunc(func() { <-p.batches })
+		if held = p.tryPlace(); held != nil {
 			return false, nil
-		default:
 		}
 		// Waiting with a batch of its own out, a job could wait for itself.
 		if end, err := settle(true); end || err != nil {
 			return end, err
 		}
-		release, err = p.holdBatch(ctx)
+		held, err = p.waitPlace(ctx)
 		return err != nil, err
 	}
 	flush := func() (end bool, err error) {
 		if len(batch) == 0 {
 			return false, nil
 		}
-		c := pageCall{pages: nums, imgs: batch, release: release}
-		batch, nums, size, wait, release = nil, nil, 0, true, nil
+		held.keep(size)
+		c := pageCall{pages: nums, imgs: batch, release: held.release}
+		batch, nums, size, wait, held = nil, nil, 0, true, nil
 		ok, err := reserve(c.imgs)
 		if err != nil || !ok {
 			c.release()
@@ -688,7 +718,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 			if calls.started != nil {
 				<-calls.started
 			}
-			if end, err := place(); end || err != nil {
+			if end, err := takePlace(); end || err != nil {
 				return err
 			}
 			if err := p.awaitSlot(ctx, cfg.OCR.Provider); err != nil {
@@ -741,7 +771,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 				return err
 			}
 		}
-		if end, err := place(); end || err != nil {
+		if end, err := takePlace(); end || err != nil {
 			return err
 		}
 		// Waiting for it may have ended the reading, or read this page.
@@ -775,8 +805,8 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 		// A tall page's slices are one batch.
 		wait = true
 		err = readSliced(n, imgs)
-		release()
-		release = nil
+		held.release()
+		held = nil
 		if err != nil {
 			return err
 		}

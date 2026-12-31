@@ -86,6 +86,11 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepClassifying); err != nil {
 		return err
 	}
+	// The wait for a call comes first, or of many papers most would be given the
+	// names there were before it.
+	if err := p.awaitSlot(ctx, cfg.Classify.Provider); err != nil {
+		return p.aiFailure(ctx, d.id, KindClassify, err)
+	}
 	// Before the names are read: one made in between counts as made since.
 	last, err := p.lastIDs(ctx)
 	if err != nil {

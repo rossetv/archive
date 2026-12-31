@@ -16,6 +16,8 @@ import (
 	"sync"
 	"time"
 
+	"golang.org/x/sync/semaphore"
+
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
@@ -118,7 +120,7 @@ type Deps struct {
 	// Heavy is the one slot shared with every other image and PDF decode.
 	Heavy imaging.Heavy
 	Queue *jobs.Queue
-	// Limiter caps AI calls in flight; New makes one of 12 when nil.
+	// Limiter caps AI calls in flight; New makes one when nil.
 	Limiter *jobs.Limiter
 	// Client returns the client for a provider ("anthropic" or "openai"), or
 	// an error wrapping ErrNoKey when no key is set.
@@ -137,10 +139,10 @@ type Pipeline struct {
 	Deps
 	mu   sync.Mutex
 	seen *inUse // nil until first looked at
-	// batches holds one for each call's worth of page pictures a reading has in
-	// memory: across all papers as many as there are calls, so that a provider
-	// refusing them, which keeps them waiting, cannot fill the memory.
-	batches chan struct{}
+	// pictures is the room for the page pictures that readings have in memory,
+	// in bytes and across all papers, so that a provider refusing them, which
+	// keeps them waiting, cannot fill the memory.
+	pictures *semaphore.Weighted
 	// naming is the turn of the one paper that may make new names: it lasts until
 	// they are written, so that the next paper is given them.
 	naming turn
@@ -165,13 +167,13 @@ type Pipeline struct {
 // New returns a pipeline over d.
 func New(d Deps) *Pipeline {
 	if d.Limiter == nil {
-		d.Limiter = jobs.NewLimiter(aiCalls)
+		d.Limiter = jobs.NewGrowingLimiter(leastCalls, mostCalls)
 	}
 	if d.Now == nil {
 		d.Now = time.Now
 	}
 	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
-		worked: (*pdf.Doc).Worked, batches: make(chan struct{}, aiCalls), wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
+		worked: (*pdf.Doc).Worked, pictures: semaphore.NewWeighted(pictureRoom), wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

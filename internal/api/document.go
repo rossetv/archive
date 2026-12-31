@@ -167,7 +167,9 @@ type RerunRequest struct {
 
 // ReviewResponse answers GET /api/documents/{id}/review (perm view): what a
 // person has to settle on a document that needs a look, in the order to ask.
-// For a document that needs none, cause is "" and doubts is empty. Cause and
+// For a document that needs none, cause is "" and doubts is empty. LockedOthers
+// is set for cause "locked" and who may edit: how many other locked papers they
+// may edit. Cause and
 // can_retry are those of DocumentRow. The documents to go through, newest
 // first, are GET /api/documents?status=needs&sort=added.
 type ReviewResponse struct {
@@ -176,7 +178,8 @@ type ReviewResponse struct {
 	Reason   string  `json:"reason"`
 	Doubts   []Doubt `json:"doubts"`
 	// Copy is the question of which of two scans to keep, asked before the doubts.
-	Copy *CopyQuestion `json:"copy,omitempty"`
+	Copy         *CopyQuestion `json:"copy,omitempty"`
+	LockedOthers *int          `json:"locked_others,omitempty"`
 }
 
 // Doubt is one thing to settle. Field is "title", "date", "sender", "type",

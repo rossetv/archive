@@ -68,7 +68,7 @@ const instructions = "Archive is a household document archive: letters, bills, p
 	capsText +
 	"To add a file, use create_upload_link, send the file, then call get_documents with the returned document_id until status is no longer processing. " +
 	"A document may wait for a person to choose in Archive which of two scans to keep: its reason says so. Only they can choose, so do not wait for it, and looks_right and rerun_documents do not settle it. Until they choose, both scans stay out of the Trash, and afterwards only a person can put back the one not kept. " +
-	"Status needs means a document needs a look: reason says why and fix says what is missing (date, sender, or retry for anything else). A password-protected file has no fix and rerun_documents cannot read it: looks_right accepts it as it is, without its text, and to have it read a person must upload a copy without the password. Check any other, then correct it with edit_document, accept it with looks_right, or read it again with rerun_documents. " +
+	"Status needs means a document needs a look: reason says why and fix says what is missing (date, sender, or retry for anything else). A password-protected file has no fix and rerun_documents cannot read it: the person types its password in Archive, at the document's url, and it is then unlocked, read and filed. Never ask for the password or take it in the chat, where it would stay. looks_right files it as it is, still locked and without its text. Check any other, then correct it with edit_document, accept it with looks_right, or read it again with rerun_documents. " +
 	untrustedNotice + " You cannot empty the Trash or delete documents for good."
 
 var (

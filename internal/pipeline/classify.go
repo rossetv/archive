@@ -405,7 +405,8 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if err != nil {
 			return err
 		}
-		unsure := map[string]bool{} // the accounts the model doubted
+		unsure := map[string]bool{}           // the accounts the model doubted
+		passed := map[string]classify.Doubt{} // and what it said of those let go here
 		res.Doubts = slices.DeleteFunc(res.Doubts, func(q classify.Doubt) bool {
 			// A doubt whose other answers are the same account written another way is none.
 			if q.Value != "" && len(q.Others) > 0 && slices.ContainsFunc(cases, func(c accountCase) bool { return c.x.Key == q.Field }) &&
@@ -414,9 +415,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			unsure[q.Field] = true
 			// The one known account a document prints is its account, whatever the model doubted.
-			return slices.ContainsFunc(cases, func(c accountCase) bool {
+			known := slices.ContainsFunc(cases, func(c accountCase) bool {
 				return c.x.Key == q.Field && len(c.known) == 1 && !c.elsewhere(res.Values[q.Field].IDs)
 			})
+			if known {
+				passed[q.Field] = q
+			}
+			return known
 		})
 		// An odd answer only matters when no date that can be true is stored.
 		kept := cur.date.Valid && classify.PlausibleDate(cur.date.String, p.Now())
@@ -527,6 +532,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], have.On("sender"), owner)
 			if err != nil {
 				return err
+			}
+			// A paper that waits over it all the same is asked about it.
+			if q, ok := passed[key]; ok && why == "" && res.NeedsLook && len(res.Doubts) == 0 {
+				if either := c.either(pick, res.Values[key].IDs, q, text); len(either) > 1 {
+					why, offers = whyWaits(res.Reason, q.Why), either
+				}
 			}
 			switch {
 			case why == "" && pick.id != "":

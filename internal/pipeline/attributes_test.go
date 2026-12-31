@@ -288,19 +288,52 @@ func TestADoubtfulAccountIDIsAskedAboutAndASoundOneIsNot(t *testing.T) {
 }
 
 // The known one may only be there to be paid from.
-func TestALowReadingOfAnotherNumberThanTheKnownAccountWaits(t *testing.T) {
+func TestAPaperThatWaitsOverItsKnownAccountIsAskedAboutBothNumbers(t *testing.T) {
 	t.Parallel()
-	const which = "Two numbers could be it"
-	e := newEnv(t, 2)
-	e.on(t, "account")
-	e.account(t, "512340981")
-	e.fake.set("account", idAnswer("836227104", "512340981"))
-	e.fake.set("confidence", "low")
-	e.fake.set("reason", which)
-	e.fake.set("doubts", []any{anID{"field": "account", "why": which, "printed": "836227104", "others": []any{anID{"value": "512340981", "printed": "512340981"}}}})
-	id := e.file(t, "Your customer number 836227104. Paid from 512340981")
-	if got := e.str(t, "SELECT status || '|' || reason FROM documents WHERE id = ?", id); got != "needs_look|"+which {
-		t.Errorf("%q", got)
+	const which, dim = "Two numbers could be it", "Most of the page is illegible"
+	for name, c := range map[string]struct {
+		given, other       string // the model's choice and what it doubts it for
+		confidence, reason string
+		offered            []string
+		why, waits, held   string // of the question, of the paper, and the account it is on
+	}{
+		"the other is likelier":   {"836227104", "512340981", "low", which, []string{"836227104", "512340981"}, which, which, ""},
+		"the known is likelier":   {"512340981", "836227104", "low", which, []string{"512340981", "836227104"}, which, which, ""},
+		"it gives no reason":      {"836227104", "512340981", "low", "", []string{"836227104", "512340981"}, which, which, ""},
+		"something else is wrong": {"836227104", "512340981", "low", dim, []string{"836227104", "512340981"}, dim + ". " + which, dim, ""},
+		"the other is not there":  {"512340981", "700122339", "low", which, nil, "", which, "512340981"},
+		"the reading is sure":     {"836227104", "512340981", "high", "", nil, "", "", "512340981"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.account(t, "512340981")
+			e.fake.set("account", idAnswer(c.given, c.other))
+			e.fake.set("confidence", c.confidence)
+			e.fake.set("reason", c.reason)
+			e.fake.set("doubts", []any{anID{"field": "account", "why": which, "printed": c.given, "others": []any{anID{"value": c.other, "printed": c.other}}}})
+			id := e.file(t, "Your customer number 836227104. Paid from 512340981")
+			r := e.review(t, id)
+			var offered []string
+			why := ""
+			for _, d := range r.Doubts {
+				why += d.Why
+				for _, o := range d.Candidates() {
+					offered = append(offered, o.ID)
+				}
+			}
+			if held := e.held(t, id, "account"); !slices.Equal(offered, c.offered) || why != c.why || r.Reason != c.waits || held != c.held {
+				t.Errorf("offered %v for %q, waits with %q, held %q", offered, why, r.Reason, held)
+			}
+			if len(c.offered) == 0 {
+				return
+			}
+			if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {IDs: []string{"836227104"}}}}); err != nil {
+				t.Fatal(err)
+			}
+			e.status(t, id, "ready")
+		})
 	}
 }
 

@@ -14,11 +14,14 @@ type UnlockResponse struct {
 	Unlocked bool    `json:"unlocked"` // this paper
 	Opened   []int64 `json:"opened"`   // every paper opened, this one included
 	// Left counts the locked papers this person may edit that are still locked,
-	// this one included, and Stuck those of them the password fits but whose
-	// copy failed, of which ThisStuck says this paper is one.
-	Left      int  `json:"left"`
-	Stuck     int  `json:"stuck"`
-	ThisStuck bool `json:"this_stuck"`
+	// this one included, and Stuck those of them that stayed locked for another
+	// reason than the password. This paper is one of these where ThisStuck says
+	// that the password fits it and no copy came of it, or ThisFailed that it
+	// could not be tried or changed just now, while others opened.
+	Left       int  `json:"left"`
+	Stuck      int  `json:"stuck"`
+	ThisStuck  bool `json:"this_stuck"`
+	ThisFailed bool `json:"this_failed"`
 }
 
 // PDFPasswordsResponse answers GET /api/me/pdf-passwords: the caller's

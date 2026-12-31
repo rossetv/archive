@@ -359,6 +359,52 @@ func TestAPasswordRightForOthersOnlyOpensThemAndIsOneEntry(t *testing.T) {
 	}
 }
 
+func TestAPaperThatFailedIsNotAnsweredAsHavingAnotherPassword(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		inject func(e *env, this, other int64)
+		want   api.UnlockResponse // Opened aside
+		opened int
+	}{
+		"the disk fills after this one": {func(e *env, _, _ int64) {
+			var asked atomic.Int64
+			e.s.Files.FreeSpace = func(string) (uint64, error) {
+				if asked.Add(1) > 1 {
+					return 0, nil
+				}
+				return 1 << 40, nil
+			}
+		}, api.UnlockResponse{Unlocked: true, Left: 3, Stuck: 2}, 1},
+		"a job of this one runs": {func(e *env, this, _ int64) {
+			e.exec(`INSERT INTO jobs (document_id, kind, state, payload, created_at, updated_at) VALUES (?, 'extract', 'running', '{}', 1, 1)`, this)
+		}, api.UnlockResponse{Left: 2, Stuck: 1, ThisFailed: true}, 2},
+		// Still counted, or the other that failed would be taken for this one.
+		"this one goes to the Trash and another fails": {func(e *env, this, other int64) {
+			e.exec(`INSERT INTO jobs (document_id, kind, state, payload, created_at, updated_at) VALUES (?, 'extract', 'running', '{}', 1, 1)`, other)
+			e.s.engine = fake{Engine: engineOfAll, looks: func(ctx context.Context, path, password string) ([]pdf.Look, error) {
+				e.exec(`UPDATE documents SET trashed_at = 5 WHERE id = ?`, this)
+				return engineOfAll.Looks(ctx, path, password)
+			}}
+		}, api.UnlockResponse{Left: 3, Stuck: 2, ThisFailed: true}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			e.s.runningWait = time.Millisecond
+			this := e.paper(alex.UserID, pdftest.Locked("heron", "payslip"))
+			other := e.paper(alex.UserID, pdftest.Locked("heron", "payslip 2"))
+			e.paper(alex.UserID, pdftest.Locked("heron", "payslip 3"))
+			e.paper(alex.UserID, pdftest.Locked("tide", "statement"))
+			c.inject(e, this, other)
+			r := e.try(alex, this, "heron")
+			if len(r.Opened) != c.opened || r.Unlocked != c.want.Unlocked || r.Left != c.want.Left || r.Stuck != c.want.Stuck ||
+				r.ThisStuck != c.want.ThisStuck || r.ThisFailed != c.want.ThisFailed {
+				t.Errorf("answer %+v, want %d opened and %+v", r, c.opened, c.want)
+			}
+		})
+	}
+}
+
 func TestAWrongPasswordRemembersNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

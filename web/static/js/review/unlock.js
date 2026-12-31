@@ -57,14 +57,15 @@ export const whyReview = (others, another) => {
   return `${first} and Archive takes it off, reads the paper and files it. It is ${others ? `tried on ${tried} too, and ` : ''}remembered for new ones you add.`;
 };
 
-export const refused = ({ opened, left, stuck, this_stuck: thisStuck }) => {
+export const refused = ({ opened, left, stuck, this_stuck: thisStuck, this_failed: thisFailed }) => {
   const n = opened.length;
+  if (thisFailed) return `It opened ${other(n)}. Archive couldn’t open this one just now. Try again.`;
   if (thisStuck) {
     return n ? `The password is right, but Archive couldn’t take it off this paper. It opened ${other(n)}.`
       : 'The password is right, but Archive couldn’t take it off. The paper stays as it was.';
   }
   if (n) return `Not this one’s, but it opened ${other(n)}.`;
-  if (stuck) return `Not this one’s. It is right for ${other(stuck)}, but Archive couldn’t take it off.`;
+  if (stuck) return `Not this one’s, and Archive couldn’t open ${other(stuck)}.`;
   return left > 1 ? 'It opens none of them.' : 'That isn’t its password.';
 };
 
@@ -76,7 +77,7 @@ export const unlocked = ({ opened, left, stuck }) => {
     !rest && `Archive is reading ${n === 1 ? 'it' : 'them'}.`,
     rest === 1 && 'The other one has another password.',
     rest > 1 && `The other ${rest} have another password.`,
-    stuck && `Archive couldn’t take it off ${other(stuck)}.`,
+    stuck && `Archive couldn’t open ${other(stuck)}.`,
   ].filter(Boolean).join(' ');
 };
 

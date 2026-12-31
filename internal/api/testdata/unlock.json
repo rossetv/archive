@@ -3,5 +3,6 @@
   "opened": [12, 14],
   "left": 2,
   "stuck": 1,
-  "this_stuck": false
+  "this_stuck": false,
+  "this_failed": false
 }

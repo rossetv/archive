@@ -4,7 +4,7 @@ const { test, expect } = require('./support/fixtures');
 
 test.describe.configure({ mode: 'parallel' });
 
-const answer = (more) => ({ unlocked: false, opened: [], left: 1, stuck: 0, this_stuck: false, ...more });
+const answer = (more) => ({ unlocked: false, opened: [], left: 1, stuck: 0, this_stuck: false, this_failed: false, ...more });
 
 test.beforeEach(async ({ page }) => {
   await page.clock.install();
@@ -24,7 +24,8 @@ test('the lines say how many other locked papers there are and what a password d
   }, {
     refused: [
       answer({ left: 3 }), answer({ left: 1 }), answer({ opened: [2, 3], left: 1 }), answer({ opened: [2], left: 1 }),
-      answer({ this_stuck: true, stuck: 1 }), answer({ this_stuck: true, stuck: 1, opened: [2] }), answer({ left: 3, stuck: 2 }),
+      answer({ this_stuck: true, stuck: 1 }), answer({ this_stuck: true, stuck: 1, opened: [2] }),
+      answer({ left: 3, stuck: 2 }), answer({ left: 3, stuck: 1 }), answer({ this_failed: true, stuck: 1, opened: [2, 3] }),
     ],
     unlocked: [
       answer({ opened: [1], left: 0 }), answer({ opened: [1], left: 1 }), answer({ opened: [1], left: 4 }),
@@ -53,7 +54,9 @@ test('the lines say how many other locked papers there are and what a password d
     'Not this one’s, but it opened 1 other.',
     'The password is right, but Archive couldn’t take it off. The paper stays as it was.',
     'The password is right, but Archive couldn’t take it off this paper. It opened 1 other.',
-    'Not this one’s. It is right for 2 others, but Archive couldn’t take it off.',
+    'Not this one’s, and Archive couldn’t open 2 others.',
+    'Not this one’s, and Archive couldn’t open 1 other.',
+    'It opened 2 others. Archive couldn’t open this one just now. Try again.',
   ]);
   expect(got.unlocked).toEqual([
     'Unlocked. Archive is reading it.',
@@ -61,8 +64,8 @@ test('the lines say how many other locked papers there are and what a password d
     'Unlocked. The other 4 have another password.',
     'Unlocked 2 papers. Archive is reading them.',
     'Unlocked 2 papers. The other 2 have another password.',
-    'Unlocked. Archive is reading it. Archive couldn’t take it off 1 other.',
-    'Unlocked 2 papers. The other one has another password. Archive couldn’t take it off 2 others.',
+    'Unlocked. Archive is reading it. Archive couldn’t open 1 other.',
+    'Unlocked 2 papers. The other one has another password. Archive couldn’t open 2 others.',
   ]);
 });
 
@@ -224,15 +227,21 @@ test.describe('in a sitting', () => {
     expect(await kept(page)).not.toContain('tide');
   });
 
-  test('where the password fits one that gave no copy, none of the others is said to have another', async ({ page }) => {
-    await sitting(page, [1, 2, 3, 4], { tide: answer({ opened: [1], left: 3, stuck: 1 }) });
-    await page.evaluate(() => { w.unlock('tide'); });
-    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('refused 4');
-    expect(await page.evaluate(async () => {
-      const { isAnother } = await window.appModule('review/unlock.js');
-      return [4, 3, 2].map(isAnother);
-    })).toEqual([true, false, false]);
-  });
+  for (const [when, more, marked] of [
+    ['one of the others failed, none of them', { stuck: 1 }, [true, false, false]],
+    ['this one alone failed, each of the others and not this one', { stuck: 1, this_failed: true }, [false, true, true]],
+    ['this one and another failed, no paper', { stuck: 2, this_failed: true }, [false, false, false]],
+  ]) {
+    test(`where ${when} is said to have another password`, async ({ page }) => {
+      await sitting(page, [1, 2, 3, 4], { tide: answer({ opened: [1], left: 3, ...more }) });
+      await page.evaluate(() => { w.unlock('tide'); });
+      await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('refused 4');
+      expect(await page.evaluate(async () => {
+        const { isAnother } = await window.appModule('review/unlock.js');
+        return [4, 3, 2].map(isAnother);
+      })).toEqual(marked);
+    });
+  }
 
   test('a password that opens nothing marks no paper, and a lost connection is told with no second try', async ({ page, expectError }) => {
     expectError(0, '/api/documents/2/unlock');

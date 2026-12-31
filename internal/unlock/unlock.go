@@ -171,59 +171,54 @@ func (s *Service) answer(ctx context.Context, key string, t *try) (api.UnlockRes
 func (s *Service) run(p authz.Principal, id int64, password string) (api.UnlockResponse, error) {
 	ctx := s.Life
 	resp := api.UnlockResponse{Opened: []int64{}}
-	stuck := map[int64]bool{}
-	var own error
-	one := func(doc int64) {
-		err := s.typed(ctx, p, doc, password)
-		switch {
-		case err == nil:
-			resp.Opened = append(resp.Opened, doc)
-		case errors.Is(err, pdf.ErrEncrypted) || ctx.Err() != nil:
-		case errors.Is(err, pdf.ErrLockStays):
-			stuck[doc] = true
-		default:
-			if doc == id {
-				own = err
-			}
-			slog.Warn("unlock: a paper could not be unlocked", "document", doc, "err", err)
-		}
-	}
-
-	one(id)
-	tried := map[int64]bool{id: true}
-	var left []int64
+	// Why each paper stayed locked, where that is not the password.
+	failed := map[int64]error{}
+	tried := map[int64]bool{}
+	left := []int64{id}
 	for {
-		ids, err := s.Store.LockedPapers(ctx, p)
-		if ctx.Err() != nil {
-			return api.UnlockResponse{}, ctx.Err()
-		}
-		if err != nil {
-			return api.UnlockResponse{}, err
-		}
 		n := len(tried)
-		for _, o := range ids {
-			if !tried[o] && ctx.Err() == nil {
-				tried[o] = true
-				one(o)
+		for _, o := range left {
+			if tried[o] {
+				continue
+			}
+			tried[o] = true
+			err := s.typed(ctx, p, o, password)
+			switch {
+			case ctx.Err() != nil:
+				return api.UnlockResponse{}, ctx.Err()
+			case err == nil:
+				resp.Opened = append(resp.Opened, o)
+			case !errors.Is(err, pdf.ErrEncrypted):
+				failed[o] = err
+				slog.Warn("unlock: a paper could not be unlocked", "document", o, "err", err)
 			}
 		}
 		if len(tried) == n {
-			left = ids
 			break
+		}
+		var err error
+		if left, err = s.Store.LockedPapers(ctx, p); err != nil {
+			return api.UnlockResponse{}, err
 		}
 	}
 
-	if own != nil && len(resp.Opened) == 0 {
+	own := failed[id]
+	resp.ThisStuck = errors.Is(own, pdf.ErrLockStays)
+	resp.ThisFailed = own != nil && !resp.ThisStuck
+	if resp.ThisFailed && len(resp.Opened) == 0 {
 		return api.UnlockResponse{}, told(own)
+	}
+	// One gone meanwhile still counts, as whoever reads Stuck takes it to be in it.
+	if own != nil && !slices.Contains(left, id) {
+		left = append(left, id)
 	}
 	resp.Unlocked = slices.Contains(resp.Opened, id)
 	resp.Left = len(left)
 	for _, o := range left {
-		if stuck[o] {
+		if failed[o] != nil {
 			resp.Stuck++
 		}
 	}
-	resp.ThisStuck = stuck[id] && slices.Contains(left, id)
 	return resp, nil
 }
 

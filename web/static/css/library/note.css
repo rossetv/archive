@@ -56,3 +56,17 @@
   .l-note[data-at='desk'].l-note-form { margin-top: -30px; }
   .l-note[data-at='desk'].l-note-hard { margin-top: -20px; }
 }
+
+/* A locked file: its password, and under it two ways on without one. */
+.l-note .l-note-password { min-height: 40px; padding: 0 10px; font-size: var(--font-size-body); }
+.l-note .l-note-password::placeholder { color: color-mix(in srgb, var(--note-ink) 62%, transparent); }
+.l-note .l-note-password[readonly] { color: color-mix(in srgb, var(--note-ink) 62%, transparent); }
+.l-note .l-note-two { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: var(--space-8); }
+.l-note .l-note-two > :only-child { grid-column: 1 / -1; }
+.l-note .l-note-two .l-note-opt { padding: 0 4px; white-space: nowrap; }
+.l-note-locked .l-note-why { margin-bottom: 10px; }
+.l-note-locked .l-note-refused { margin: 0; }
+.l-note[data-at='desk'].l-note-locked { margin-top: -30px; }
+.l-note[data-at='desk'].l-note-locked .l-note-paper { padding-top: 14px; }
+.l-note[data-at='desk'].l-note-locked .l-note-q { margin-bottom: 10px; font-size: 21px; }
+@media (max-width: 699px), (pointer: coarse) { .l-note .l-note-password { min-height: 44px; font-size: 16px; } }

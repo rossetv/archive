@@ -23,6 +23,8 @@ const (
 	MailPassword = "mail_password"
 	SESSecretKey = "ses_secret_key"
 	SMTPPassword = "smtp_password"
+	// PDFPassword seals a person's password for locked PDFs; its host is their user id in decimal.
+	PDFPassword = "pdf_password"
 
 	AnthropicHost = "api.anthropic.com"
 	OpenAIHost    = "api.openai.com"
@@ -116,6 +118,17 @@ func (s *Store) openRaw(name, host string, sealed []byte) ([]byte, bool) {
 	}
 	plain, err := s.gcm.Open(nil, sealed[:n], sealed[n:], aad(name, host))
 	return plain, err == nil
+}
+
+// Seal encrypts plaintext for a caller that keeps it itself. Only the same name and host open it.
+func (s *Store) Seal(name, host, plaintext string) []byte {
+	return s.seal(name, host, []byte(plaintext))
+}
+
+// Open returns what Seal was given, and false for another name, host or key.
+func (s *Store) Open(name, host string, sealed []byte) (string, bool) {
+	plain, ok := s.openRaw(name, host, sealed)
+	return string(plain), ok
 }
 
 // Set stores plaintext for name, replacing any earlier value, to be sent only to host.

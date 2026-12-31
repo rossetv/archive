@@ -195,7 +195,8 @@ const movedOn = (d) => (words.dayOf(d.moved_at) === words.dayOf(new Date().toISO
 function pileLine(list) {
   const lines = new Set(list.map((d) => words.under(d)));
   if (lines.size === 1) return words.under(list[0]);
-  return list.some((d) => d.agreed_at) ? 'for different reasons' : movedOn(list[0]);
+  const moved = new Set(list.map(movedOn));
+  return moved.size === 1 ? movedOn(list[0]) : 'on different days';
 }
 
 // Where a file's name may break: after an underscore and before its ending, which is no decimal.
@@ -478,8 +479,8 @@ export function drawTray() {
 
 /* ---------- the keyboard ---------- */
 
-// The papers in reading order, Claude's last. Those under the top of a pile are passed over.
-const PAPERS = '.td-page :is(.td-tray, .td-ask) .td-p';
+// The papers in reading order. Those under the top of a pile are passed over.
+const PAPERS = '.td-page .td-tray .td-p';
 const stops = () => [...document.querySelectorAll(PAPERS)].filter((p) => !p.hasAttribute('aria-hidden'));
 
 // One Tab stop for all the papers: the current paper, its tick and its Put back.

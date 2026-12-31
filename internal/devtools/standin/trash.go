@@ -26,8 +26,7 @@ import (
 const trashDays = int(limits.TrashRetention / (24 * time.Hour))
 
 // binned is a paper as the Trash holds it: who threw it away, whether through
-// Claude, and how many days it has left (which dates it even where Claude's
-// papers show none).
+// Claude, and how many days it has left, which is what dates it.
 type binned struct {
 	title, date, sender, kind string
 	col                       int

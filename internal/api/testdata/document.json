@@ -9,9 +9,9 @@
   "note": "Compare quotes before 20 Dec.",
   "file_info": {"name": "renewal.pdf", "mime": "application/pdf", "size_bytes": 421888},
   "in_trash": true,
-  "trash": {"moved_by": "Sam", "moved_by_id": 2, "by_claude": true, "moved_at": "2026-12-20T13:40:00Z", "agreed_at": "2026-12-26T14:05:00Z", "agreed_by": "Alex", "goes_at": "2027-01-25T14:05:00Z"},
+  "trash": {"moved_by": "Sam", "moved_by_id": 2, "by_claude": true, "moved_at": "2026-12-20T13:40:00Z", "goes_at": "2027-01-19T13:40:00Z"},
   "waiting": true,
-  "actions": ["restore", "delete_forever", "ask_again"],
+  "actions": ["restore", "delete_forever"],
   "history": [
     {"id": 311, "kind": "edit", "field": "tags", "what": "Added tag 2026", "who": "Alex", "by_claude": true, "at": "2026-12-20T20:12:00Z", "undone": false, "can_undo": true},
     {"id": 305, "kind": "edit", "field": "sender", "what": "Changed sender from Harbour Home to Harbour Insurance", "who": "Alex", "by_claude": false, "at": "2026-12-12T09:40:00Z", "undone": false, "can_undo": true},

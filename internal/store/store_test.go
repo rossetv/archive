@@ -266,7 +266,7 @@ func TestTrashedGetAndDaysLeft(t *testing.T) {
 		t.Fatalf("%v %+v", err, d)
 	}
 	tr, _ := s.Trash(context.Background(), sam)
-	if len(tr.Documents) != 1 || tr.Documents[0].DaysLeft == nil || *tr.Documents[0].DaysLeft != 2 {
+	if len(tr.Documents) != 1 || tr.Documents[0].DaysLeft != 2 {
 		t.Errorf("trash: %+v", tr.Documents)
 	}
 }

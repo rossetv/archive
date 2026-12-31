@@ -29,11 +29,10 @@ type HistoryEntry struct {
 // DocumentResponse answers GET /api/documents/{id} (perm view), and is also
 // the response of PATCH /api/documents/{id} and POST /api/history/{hid}/undo.
 // Actions are the things the caller may do to this document: view, download,
-// edit, trash, restore, delete_forever, rerun, agree, ask_again. InTrash is set
-// for a trashed document, which Trash then tells of (only restore,
-// delete_forever, agree and ask_again apply). Waiting is set while a
-// plain-language collection rule could still claim the document, which until
-// then is not shared through its collection.
+// edit, trash, restore, delete_forever, rerun. InTrash is set for a trashed
+// document, which Trash then tells of (only restore and delete_forever apply).
+// Waiting is set while a plain-language collection rule could still claim the
+// document, which until then is not shared through its collection.
 type DocumentResponse struct {
 	DocumentRow
 	Note    string         `json:"note"`

@@ -1,15 +1,10 @@
-/* The page's frame: the heading, then the tray, then Claude's question and the folders, as wide as the tray is drawn. */
+/* The page's frame: the heading, then the tray, then the folders, as wide as the tray is drawn. */
 /* A very large window makes the whole desk larger, papers and words with it. */
 .column.td-page { zoom: var(--window-scale); position: relative; display: flex; flex-flow: row wrap; align-content: flex-start; align-items: flex-end; width: min(1240px, 100%); }
 .td-page > :is(.td-head, .td-slot) { flex: 0 0 100%; min-width: 0; }
-/* Claude's note never lies over the bar where the page scrolls. */
-.td-page > .td-slot:has(> .td-ask) { position: relative; z-index: 0; isolation: isolate; }
 
 .td-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-14); min-height: var(--size-touch); margin-bottom: var(--space-16); }
-.td-head .td-n, .td-head .td-state { color: var(--colour-text-secondary); font-size: var(--font-size-body); }
-.td-head .td-n { padding-top: 7px; font-variant-numeric: tabular-nums; }
-.td-head .td-state { display: flex; flex: 1; justify-content: flex-end; align-items: center; gap: var(--space-8); min-width: 0; margin-right: 6px; text-align: right; }
-.td-head .td-state:not(:empty)::before { content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--colour-accent); }
+.td-head .td-n { padding-top: 7px; color: var(--colour-text-secondary); font-size: var(--font-size-body); font-variant-numeric: tabular-nums; }
 .td-head h1:focus { outline: none; }
 
 /* A paper on its way into a folder lies behind the folder's front, and the folder above its neighbours. */
@@ -21,19 +16,10 @@
 @media (width >= 700px) {
   .page:has(.td-page) { padding-top: calc(var(--safe-top) + 84px); padding-bottom: calc(var(--safe-bottom) + (var(--size-bar) + var(--space-28)) * var(--window-scale)); }
   .td-head { flex-wrap: nowrap; }
-  .td-head > .btn { flex: none; }
+  .td-head > .btn { flex: none; margin-left: auto; }
 }
 
-/* The folders stand beside the question, at its foot. */
-@media (width >= 1288px) {
-  /* Too wide a basis to share the line with what stands above. */
-  .td-page > .td-slot:has(> .td-folds) { order: 1; flex: 1 1 calc(100% - 412px); }
-  .td-page > .td-slot:has(> .td-ask) { order: 2; flex: none; margin-left: auto; }
-}
-
-/* Narrower, the question stands over the folders. */
 @media (700px <= width < 1288px) {
-  .td-page .td-ask { margin-top: 40px; }
   .td-page .td-folds { min-height: 0; margin-top: 40px; }
 }
 
@@ -41,9 +27,6 @@
   .td-head { gap: var(--space-10); padding-right: 56px; }
   .td-head h1.title-1 { padding-right: 0; }
   .td-head .td-n { padding-top: 5px; font-size: var(--font-size-callout); }
-  .td-head .td-state { display: none; }
-  .td-page .td-ask { margin-top: -6px; }
-  .td-page .td-folds.td-alone { margin-top: var(--space-8); }
   /* Emptying the Trash stands at the very end. */
   .td-page > .td-empty { height: var(--size-touch); margin: 34px auto 0; padding: 0 var(--space-20); }
 }

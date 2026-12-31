@@ -819,7 +819,7 @@ func (s *Store) Get(ctx context.Context, p authz.Principal, id int64) (api.Docum
 			resp.Trash = &move
 		}
 	}
-	resp.Actions = actions(p, inTrash, r.Status, resp.Trash)
+	resp.Actions = actions(p, inTrash, r.Status)
 	set, err := attributes.Load(ctx, s.db.R)
 	if err != nil {
 		return api.DocumentResponse{}, err
@@ -897,7 +897,7 @@ func (s *Store) seeAll(ctx context.Context, p authz.Principal, set attributes.Se
 	return out, nil
 }
 
-func actions(p authz.Principal, inTrash bool, status string, trash *api.TrashMove) []string {
+func actions(p authz.Principal, inTrash bool, status string) []string {
 	out := []string{}
 	add := func(perm authz.Perm, name string) {
 		if p.Has(perm) {
@@ -907,13 +907,6 @@ func actions(p authz.Principal, inTrash bool, status string, trash *api.TrashMov
 	if inTrash {
 		add(authz.Restore, "restore")
 		add(authz.EmptyTrash, "delete_forever")
-		if trash != nil && trash.ByClaude && !p.ViaClaude {
-			if trash.AgreedAt == "" {
-				add(authz.Trash, "agree")
-			} else {
-				add(authz.Trash, "ask_again")
-			}
-		}
 		return out
 	}
 	add(authz.View, "view")

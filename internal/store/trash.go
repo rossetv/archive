@@ -6,10 +6,8 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -102,7 +100,7 @@ func (e *editor) toTrash(id int64) error {
 	if e.p.UserID != 0 {
 		by = e.p.UserID
 	}
-	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = ?, trashed_by = ?, trashed_via_claude = ?, agreed_at = NULL, agreed_by = NULL, updated_at = ? WHERE id = ?",
+	_, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = ?, trashed_by = ?, trashed_via_claude = ?, trash_from = NULL, updated_at = ? WHERE id = ?",
 		e.now, by, e.p.ViaClaude, e.now, id)
 	return err
 }
@@ -126,7 +124,7 @@ func (e *editor) untrash(id int64) error {
 	if err := e.claudeMayRestore(id); err != nil {
 		return err
 	}
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, agreed_at = NULL, agreed_by = NULL, updated_at = ? WHERE id = ?",
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0, trash_from = NULL, updated_at = ? WHERE id = ?",
 		e.now, id); err != nil {
 		return err
 	}
@@ -270,111 +268,30 @@ func (s *Store) EmptyTrash(ctx context.Context, p authz.Principal, seen string, 
 	return n, err
 }
 
-// Agree records that a person lets the documents Claude moved to the Trash go:
-// each is deleted for good the retention from now. Only those p sees that nobody
-// had agreed to are changed and returned, so an earlier agreement keeps its date
-// and nothing is told of a document p may not see. Claude may never agree.
-func (s *Store) Agree(ctx context.Context, p authz.Principal, ids []int64) (api.TrashAgreeResponse, error) {
-	now := s.Now().Unix()
-	var by any
-	if p.UserID != 0 {
-		by = p.UserID
-	}
-	done, err := s.answer(ctx, p, ids, "agreed_at = ?, agreed_by = ?", []any{now, by}, "IS NULL", now)
-	out := api.TrashAgreeResponse{IDs: done}
-	if len(done) > 0 {
-		out.GoesAt = stamp(time.Unix(now, 0).Add(limits.TrashRetention).Unix())
-	}
-	return out, err
-}
-
-// AskAgain takes back a person's agreement, so that the documents wait for a
-// person again. Claude may not: that is a person's answer to it.
-func (s *Store) AskAgain(ctx context.Context, p authz.Principal, ids []int64) ([]int64, error) {
-	return s.answer(ctx, p, ids, "agreed_at = NULL, agreed_by = NULL", nil, "IS NOT NULL", s.Now().Unix())
-}
-
-// answer applies set, in one statement, to those of ids that are Claude's in the
-// Trash p sees and whose agreed_at passes is, and returns them in order.
-func (s *Store) answer(ctx context.Context, p authz.Principal, ids []int64, set string, setArgs []any, is string, now int64) ([]int64, error) {
-	if err := need(p, authz.Trash); err != nil {
-		return nil, err
-	}
-	if p.ViaClaude {
-		return nil, ErrForbidden
-	}
-	if len(ids) == 0 || len(ids) > maxTrash {
-		return nil, invalid("send 1 to %d documents", maxTrash)
-	}
-	list, err := json.Marshal(ids)
-	if err != nil {
-		return nil, err
-	}
-	vis, visArgs := authz.Visible(p, "d", authz.InTrash)
-	//nolint:gosec // set and is are fixed text, vis is built by authz.Visible
-	q := "UPDATE documents SET " + set + `, updated_at = ? WHERE id IN (SELECT d.id FROM documents d
-		WHERE d.id IN (SELECT value FROM json_each(?)) AND ` + vis + ` AND d.trashed_via_claude = 1 AND d.agreed_at ` + is + `) RETURNING id`
-	args := append(append(append([]any{}, setArgs...), now, string(list)), visArgs...)
-	out := []int64{}
-	err = s.db.Write(ctx, func(tx *sql.Tx) error {
-		out = []int64{}
-		rs, err := tx.QueryContext(ctx, q, args...)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = rs.Close() }()
-		for rs.Next() {
-			var id int64
-			if err := rs.Scan(&id); err != nil {
-				return err
-			}
-			out = append(out, id)
-		}
-		return errors.Join(rs.Err(), rs.Close())
-	})
-	if err != nil {
-		return nil, err
-	}
-	slices.Sort(out)
-	return out, nil
-}
-
 // trashColumns are what trashMarks reads, of documents d joined by trashJoins.
 const (
 	trashColumns = `d.trashed_at, d.trashed_by, d.trashed_via_claude, COALESCE(NULLIF(u.name, ''), u.email, ''),
-		d.agreed_at, COALESCE(NULLIF(a.name, ''), a.email, '')`
-	trashJoins = ` LEFT JOIN users u ON u.id = d.trashed_by LEFT JOIN users a ON a.id = d.agreed_by`
+		COALESCE(d.trash_from, d.trashed_at)`
+	trashJoins = ` LEFT JOIN users u ON u.id = d.trashed_by`
 )
 
 type trashMarks struct {
-	trashed, by, agreed sql.NullInt64
-	viaClaude           bool
-	movedBy, agreedBy   string
+	trashed, by, from sql.NullInt64
+	viaClaude         bool
+	movedBy           string
 }
 
 func (m *trashMarks) dest() []any {
-	return []any{&m.trashed, &m.by, &m.viaClaude, &m.movedBy, &m.agreed, &m.agreedBy}
+	return []any{&m.trashed, &m.by, &m.viaClaude, &m.movedBy, &m.from}
 }
 
-// move says what the marks of a trashed document tell, and when it goes: the
-// zero time while Claude's move waits for a person.
+// move says what the marks of a trashed document tell, and when it goes.
 func (m *trashMarks) move() (api.TrashMove, time.Time) {
-	out := api.TrashMove{MovedBy: m.movedBy, MovedByID: m.by.Int64, ByClaude: m.viaClaude, MovedAt: stamp(m.trashed.Int64)}
+	goes := time.Unix(m.from.Int64, 0).Add(limits.TrashRetention)
+	out := api.TrashMove{MovedBy: m.movedBy, MovedByID: m.by.Int64, ByClaude: m.viaClaude, MovedAt: stamp(m.trashed.Int64), GoesAt: stamp(goes.Unix())}
 	if out.MovedBy == "" && !m.viaClaude {
 		out.MovedBy = "a removed user"
 	}
-	from := m.trashed
-	if m.viaClaude {
-		from = m.agreed
-	}
-	if m.agreed.Valid {
-		out.AgreedAt, out.AgreedBy = stamp(m.agreed.Int64), m.agreedBy
-	}
-	if !from.Valid {
-		return out, time.Time{}
-	}
-	goes := time.Unix(from.Int64, 0).Add(limits.TrashRetention)
-	out.GoesAt = stamp(goes.Unix())
 	return out, goes
 }
 
@@ -392,8 +309,7 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		return out, "", invalid("bad cursor")
 	}
 	where, args := query.Where(p, query.Filter{Which: authz.InTrash}, "d", query.FacetNone)
-	counts := "SELECT COUNT(*), COUNT(*) FILTER (WHERE d.trashed_via_claude = 1 AND d.agreed_at IS NULL) FROM documents d WHERE " + where
-	if err := s.db.R.QueryRowContext(ctx, counts, args...).Scan(&out.Total, &out.Waiting); err != nil { //nolint:gosec // where is built by query.Where
+	if err := s.db.R.QueryRowContext(ctx, "SELECT COUNT(*) FROM documents d WHERE "+where, args...).Scan(&out.Total); err != nil { //nolint:gosec // where is built by query.Where
 		return out, "", err
 	}
 	if after != nil {
@@ -451,10 +367,7 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		r.Photo = strings.HasPrefix(mime, "image/")
 		var goes time.Time
 		r.TrashMove, goes = m.move()
-		if !goes.IsZero() {
-			days := max(int((goes.Sub(now)+24*time.Hour-1)/(24*time.Hour)), 0)
-			r.DaysLeft = &days
-		}
+		r.DaysLeft = max(int((goes.Sub(now)+24*time.Hour-1)/(24*time.Hour)), 0)
 		last = query.Cursor{Key: strconv.FormatInt(m.trashed.Int64, 10), ID: r.ID}
 		out.Documents = append(out.Documents, r)
 	}

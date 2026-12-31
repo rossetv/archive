@@ -17,7 +17,7 @@ import { openQuestion } from './head.js';
 import { setMode } from './reader.js';
 import { closeSheet } from '../sheet.js';
 import * as words from '../trash/words.js';
-import { question as claudeQuestion, goes } from '../trash/ask.js';
+import { goes } from '../trash/goes.js';
 import { folderCard } from '../trash/folders.js';
 import * as folderCounts from '../trash/filed.js';
 
@@ -722,28 +722,10 @@ function cutout(q, i) {
 }
 
 const IN_TRASH = 'This document is in the Trash.';
-const claudeAsks = (d) => Boolean(d.trash?.by_claude && !d.trash.agreed_at);
 export const inTrashWords = (d) => `In Trash, goes ${words.inDays(words.daysTo(d.trash.goes_at))}`;
 
 const putItBack = (kind) => h('button', { type: 'button', class: kind, 'aria-busy': st.ringing && 'true', 'aria-disabled': st.restoring && 'true', onclick: () => after(restore) },
   st.ringing && h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Put it back');
-
-// The paper as the Trash's own parts take it.
-const row = (d) => ({ ...d.trash, id: d.id, title: d.title || d.file, collection: d.collection });
-
-// Claude's question. Answering it from here is remembered, so that the keyboard goes on to what stands there next.
-function claudeNote(d) {
-  const paper = row(d);
-  const el = claudeQuestion([paper], { size: 'page', by: true, from: { ctx: st.ctx, papers: [paper], putBack: restore } });
-  return h('div', { class: 'td-say-note', 'data-key': 'note', onclick: (e) => { if (e.target.closest('button')) st.answered = 'asks'; } }, el);
-}
-
-function leafRow(d) {
-  const when = goes(row(d), { size: 'large', from: { ctx: st.ctx, papers: [row(d)] } });
-  // Can take the focus after a yes.
-  when.tabIndex = -1;
-  return h('div', { class: 'td-say-goes', 'data-key': 'goes', onclick: (e) => { if (e.target.closest('button')) st.answered = 'agreed'; } }, when);
-}
 
 // The folder it was filed in, a picture here and not a way to narrow anything.
 function folderHome(d) {
@@ -767,29 +749,15 @@ function folderHome(d) {
 // On a scan dropped as the second of two. "Put it back" keeps both: the answer itself is undone on the kept scan's page.
 export const otherKept = (d) => Boolean(d.kept) && h('p', { class: 'td-say', 'data-key': 'kept' }, 'The other scan was kept. ', h('a', { href: `#/doc/${d.kept}` }, 'Open the kept scan'));
 
-// In the Trash: when it goes, or Claude's question, then its folder and the way back.
-function keptHere(d) {
-  const mine = st;
-  const asks = claudeAsks(d);
-  if (mine.answered && mine.answered !== (asks ? 'asks' : 'agreed')) {
-    mine.answered = null;
-    queueMicrotask(() => {
-      const at = document.activeElement;
-      // The redraw may have handed the keyboard to whatever stands where the answer was.
-      if (st !== mine || !(at === document.body || at.id === 'page' || at.closest('.td-kept'))) return;
-      // No button: a second Enter would take back what was just done.
-      find(asks ? '.td-kept .td-note' : '.td-kept .td-goes')?.focus({ preventScroll: true });
-    });
-  }
-  return h('div', { class: 'td-kept', role: 'status', 'data-key': 'callout' },
-    h('span', { class: 'vh' }, IN_TRASH),
-    asks ? claudeNote(d) : leafRow(d),
-    d.status === 'processing' && h('p', { class: 'td-say' }, 'Filing paused while in the Trash.'),
-    otherKept(d),
-    h('div', { class: 'td-home' }, folderHome(d), !asks && (can('restore')
-      ? putItBack('btn primary')
-      : h('p', { class: 'td-say' }, 'Someone allowed to put papers back can bring it back.'))));
-}
+// In the Trash: when it goes, its folder and the way back.
+const keptHere = (d) => h('div', { class: 'td-kept', role: 'status', 'data-key': 'callout' },
+  h('span', { class: 'vh' }, IN_TRASH),
+  h('div', { class: 'td-say-goes', 'data-key': 'goes' }, goes(d.trash)),
+  d.status === 'processing' && h('p', { class: 'td-say' }, 'Filing paused while in the Trash.'),
+  otherKept(d),
+  h('div', { class: 'td-home' }, folderHome(d), can('restore')
+    ? putItBack('btn primary')
+    : h('p', { class: 'td-say' }, 'Someone allowed to put papers back can bring it back.')));
 
 // A paper being read says that first, and the question after.
 const asksWhichScan = (d) => Boolean(d.second_copy) && d.status !== 'processing';
@@ -819,7 +787,7 @@ function secondCopy(d) {
 // What a phone's page asks, of what stands there: 'trash', 'questions', 'look', or null for a notice that asks nothing.
 export function kindOf(card) {
   if (!card) return null;
-  if (st.doc.in_trash) return claudeAsks(st.doc) ? 'claude' : 'trash';
+  if (st.doc.in_trash) return 'trash';
   if (card.matches('.questions')) return 'questions';
   return st.doc.status === 'needs' || asksWhichScan(st.doc) ? 'look' : null;
 }
@@ -837,12 +805,6 @@ export function askLine(card) {
     const left = words.daysTo(d.trash.goes_at);
     return [h('div', { class: 'ask-line', 'data-key': 'trash' }, icon('trash', 's'), h('span', { class: ['t in-trash', left <= 7 && 'td-soon'] }, inTrashWords(d)),
       can('restore') && putItBack('btn primary small')),
-    h('span', { class: 'vh', role: 'status' }, IN_TRASH)];
-  }
-  if (kind === 'claude') {
-    return [h('button', { type: 'button', class: 'ask-line', 'data-key': 'ask', 'aria-haspopup': 'dialog', onclick: () => openQuestion() },
-      h('span', { class: 'dot warn', 'aria-hidden': 'true' }), h('span', { class: 't' }, 'Can this one go?'),
-      (st.ctx.can('restore') || st.ctx.can('trash')) && [' ', h('span', { class: 'go-ask' }, 'Answer')]),
     h('span', { class: 'vh', role: 'status' }, IN_TRASH)];
   }
   let text;
@@ -872,11 +834,8 @@ export function askLine(card) {
 // What the sheet behind the line holds, or null where nothing is asked.
 export function askSheet(card) {
   const kind = kindOf(card);
-  if (kind !== 'questions' && kind !== 'look' && kind !== 'claude') return null;
+  if (kind !== 'questions' && kind !== 'look') return null;
   const close = h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', onclick: () => st.asking.close() }, icon('close'));
-  if (kind === 'claude') {
-    return h('div', { class: 'ask-sheet td-asks' }, h('div', { class: 'panel-head', 'data-key': 'head' }, h('h2', null, 'Claude asks'), close), claudeNote(st.doc));
-  }
   if (kind === 'look') {
     return h('div', { class: 'ask-sheet' }, h('div', { class: 'panel-head', 'data-key': 'head' }, h('h2', null, noticeTitle(card)), close), card);
   }

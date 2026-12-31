@@ -49,24 +49,23 @@ export function since(iso) {
 const claudeFor = (d) => (d.moved_by_id ? `Claude for ${d.moved_by}` : 'Claude');
 const person = (d) => (d.moved_by_id ? d.moved_by : 'a removed user');
 
-// Who it is named after: "Alex", "Claude for Sam" (agreed), "Claude is asking".
-export const whom = (d) => (!d.by_claude ? person(d) : d.agreed_at ? claudeFor(d) : 'Claude is asking');
+// Who it is named after: "Alex", "Claude for Sam".
+export const whom = (d) => (d.by_claude ? claudeFor(d) : person(d));
 
-export const paperName = (d) => [d.title, whom(d), d.goes_at ? daysLeft(daysTo(d.goes_at)) : null].filter(Boolean).join(', ');
+export const paperName = (d) => [d.title, whom(d), daysLeft(daysTo(d.goes_at))].filter(Boolean).join(', ');
 
 export const pileName = (n, left) => `${papers(n)}, ${daysLeft(left)}`;
 
 // The line under a title on the tray.
 export function under(d) {
-  if (d.by_claude) return d.agreed_at ? (d.moved_by_id ? `Claude, for ${d.moved_by}` : 'Claude') : 'Claude is asking';
+  if (d.by_claude) return d.moved_by_id ? `Claude, for ${d.moved_by}` : 'Claude';
   const name = d.moved_by_id ? d.moved_by : 'A removed user';
   return `${name}, ${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
 }
 
-export function agreedBy(d) {
-  const moved = d.moved_by_id ? `Claude moved it, for ${d.moved_by}.` : 'Claude moved it.';
-  return `${moved} ${d.agreed_by || 'Somebody'} said yes on ${shortDay(d.agreed_at)}.`;
-}
+// "Alex threw it away", "Claude threw it away for Alex".
+export const threwAway = (d) => (d.by_claude ? `Claude threw it away${d.moved_by_id ? ` for ${d.moved_by}` : ''}`
+  : `${d.moved_by_id ? d.moved_by : 'A removed user'} threw it away`);
 
 export const folderName = (name, count) => `${name}, ${count === 0 ? 'Empty' : papers(count)}`;
 
@@ -93,15 +92,6 @@ export const someBack = (done, all, reason) => (done
 export const wasGone = (titles) => (titles.length === 1 ? `${quoted(titles[0])} was` : `${titles.length} were`) + ' no longer in the Trash';
 export const withGone = (message, gone) => (gone.length ? `${join(message, wasGone(gone))}.` : message);
 
-export const goesOn = (list, iso) => (list.length === 1 ? `${quoted(list[0].title)} goes on ${longDay(dayOf(iso))}` : `${papers(list.length)} go on ${longDay(dayOf(iso))}`);
-export const goesSome = (n, iso) => `${papers(n)} ${n === 1 ? 'goes' : 'go'} on ${longDay(dayOf(iso))}`;
-export const decidedOn = (n) => `${n} ${n === 1 ? 'was' : 'were'} already decided on.`;
-export const stillGoes = (iso) => `No answer came back. It still goes on ${longDay(dayOf(iso))}.`;
-export const STILL_ASKS = 'No answer came back. Claude’s question still stands.';
-export const QUESTION_BACK = 'Claude’s question is back';
-export const yesUnheard = () => 'No answer came back, so your yes may or may not have counted.';
-export const mayStillGo = (n) => `No answer came back, so the ${n === 1 ? 'paper' : 'papers'} may still go.`;
-
 export const thrownAway = (title, iso) => `${quoted(title)} is in the Trash until ${longDay(dayOf(iso))}`;
 export const deleted = (n) => (n == null ? 'Deleted for good' : n === 0 ? 'The Trash is empty now' : `${papers(n)} deleted for good`);
 export const NO_PAPER = 'This paper is no longer here';
@@ -110,7 +100,6 @@ export const NOT_THERE = 'That paper is no longer in the Trash';
 /* ---------- the page ---------- */
 
 export const count = (total, shown) => (shown === total ? papers(total) : `${num(shown)} of ${papers(total)}`);
-export const waitingFor = (n, mayAnswer) => `${num(n)} ${n === 1 ? 'waits' : 'wait'} for ${mayAnswer ? 'you' : 'an answer'}`;
 export const more = (n) => [`${num(n)} more`, 'not listed here'];
 export const searchHint = (n) => `Search ${papers(n)}`;
 export const onlyNewest = (n) => `Only the newest ${num(n)} were searched.`;
@@ -122,11 +111,8 @@ export const deleteTitle = (title) => `Delete ${quoted(title)} for good?`;
 export const deleteAllTitle = (n) => `Delete ${papers(n)} for good?`;
 export const ONE_LINE = 'This can’t be undone.';
 // listed: how many the list holds, which may be fewer than all there are.
-export function emptyLine(total, listed, waiting) {
-  const asked = waiting && `the ${waiting === 1 ? 'one' : num(waiting)} Claude asks about`;
-  if (total > listed) return `This empties the Trash, also the ${papers(total - listed)} not listed here${asked ? ` and ${asked}` : ''}. It can’t be undone.`;
-  if (asked) return `This empties the Trash, ${asked} too. It can’t be undone.`;
-  return 'This empties the Trash. It can’t be undone.';
-}
+export const emptyLine = (total, listed) => (total > listed
+  ? `This empties the Trash, also the ${papers(total - listed)} not listed here. It can’t be undone.`
+  : 'This empties the Trash. It can’t be undone.');
 export const NOTHING_DELETED = 'The Trash changed since you were asked, so nothing was deleted.';
 export const NOTHING_MORE = 'The Trash has changed, so nothing more was deleted.';

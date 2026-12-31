@@ -115,22 +115,10 @@ function tool(label, key, glyph, onclick, more) {
 
 // What the pill over the bar says of a paper in the Trash, where the details are not beside the page.
 function trashedPill(d) {
-  if (d.trash?.by_claude && !d.trash.agreed_at) {
-    return [h('span', { class: 'in-trash row-flex' }, h('span', { class: 'dot warn', 'aria-hidden': 'true' }), 'Can this one go?'),
-      // As the note has it, which gives a button to each of these.
-      (st.ctx.can('restore') || st.ctx.can('trash')) && h('button', { type: 'button', class: 'btn primary small', onclick: toTheNote }, 'Answer')];
-  }
   const soon = words.daysTo(d.trash.goes_at) <= 7;
   return [h('span', { class: ['in-trash row-flex', soon && 'td-soon'] }, icon('trash', 's'), inTrashWords(d)),
     can('restore') && h('button', { type: 'button', class: 'btn primary small', 'aria-busy': st.ringing && 'true', 'aria-disabled': st.restoring && 'true', onclick: restore },
       st.ringing && h('span', { class: 'spinner', 'aria-hidden': 'true' }), 'Put it back')];
-}
-
-// The note stands above the pages: it is brought back into sight and given the keyboard.
-function toTheNote() {
-  const note = st.root.querySelector('.td-kept .td-note button');
-  note?.scrollIntoView({ block: 'center' });
-  note?.focus({ preventScroll: true });
 }
 
 const numbered = () => [h('b', null, String(st.page)), h('span', { class: 'of' }, ` of ${st.doc.pages}`)];

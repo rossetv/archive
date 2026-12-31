@@ -3,7 +3,7 @@ import { h, clear } from '../dom.js';
 import { icon } from '../icons.js';
 import { label } from '../attributes.js';
 import { showFirstPage, thumb } from '../common.js';
-import { st, kept, may, redraw, shown, days, asked } from './state.js';
+import { st, kept, may, redraw, shown, days } from './state.js';
 import { where, grow } from './place.js';
 import { putBack } from './actions.js';
 import { placeOf } from './tray.js';
@@ -30,23 +30,20 @@ function setQuery(value) {
 function stopPicking() {
   // Safari gives a pressed button no focus: it goes to the page, or to what holds it.
   const held = pick.contains(document.activeElement) || document.activeElement?.contains(pick);
-  const on = document.activeElement?.closest('.td-p')?.dataset.id;
   kept.picking = false;
   kept.picked.clear();
   redraw();
   // A laid-out day on a phone has no Select: its own "Select all" stands for it.
   if (held) (select.getClientRects().length ? select : document.querySelector('[data-key="day-all"]'))?.focus({ preventScroll: true });
-  // Claude's papers lose their ticks with the picking, and the focus with them.
-  else if (on && document.activeElement === document.body) nameOf({ id: on })?.focus();
 }
 
-const firstFound = () => laidOut()[0] ?? days()[0]?.papers[0] ?? asked()[0];
+const firstFound = () => laidOut()[0] ?? days()[0]?.papers[0];
 const nameOf = (d) => d && placeOf(d.id)?.querySelector('[data-role="name"]');
 
 // The papers of the day laid out, if one is.
 function laidOut() {
   const { day } = where();
-  return (day === 'claude' ? asked() : days().find((d) => d.day === day)?.papers) ?? [];
+  return days().find((d) => d.day === day)?.papers ?? [];
 }
 
 // Clears the search and gives the keyboard the paper that was found, or the first where none was.
@@ -55,8 +52,8 @@ function leaveSearch() {
   setQuery('');
   if (picking() && wide.matches) return void seek.focus();
   const to = found ?? firstFound();
-  // A pile, and Claude's question, show only some of their papers: one of those stands for the rest.
-  const beside = days().find((d) => d.papers.includes(to))?.papers ?? asked();
+  // A pile shows only some of its papers: one of those stands for the rest.
+  const beside = days().find((d) => d.papers.includes(to))?.papers ?? [];
   ([to, ...beside].map(nameOf).find(Boolean) ?? document.querySelector('.td-page h1')).focus();
 }
 

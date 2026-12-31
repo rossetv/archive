@@ -142,7 +142,7 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 	// Not through the way out of Trash by hand, which would count as keeping both.
 	if u.Dropped != 0 {
 		if _, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0,
-			agreed_at = NULL, agreed_by = NULL, updated_at = ? WHERE id = ?`, e.now, u.Dropped); err != nil {
+			trash_from = NULL, updated_at = ? WHERE id = ?`, e.now, u.Dropped); err != nil {
 			return 0, err
 		}
 		if err := jobs.Unpark(e.ctx, e.tx, u.Dropped); err != nil {

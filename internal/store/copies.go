@@ -55,7 +55,7 @@ var (
 		"documents.trash_from", "documents.missed_pages", "documents.text_cut",
 		"documents.unread_retried", "documents.ai_pictures", "documents.ai_pictures_since", "documents.engine_ms",
 		"pages", "embeddings", "history", "jobs", "reread", "reread_pages", "date_answers", "fts", "fts_extra",
-		"copy_prints", "copy_pairs", "passages",
+		"copy_prints", "copy_pairs", "passages", "unlocked_papers",
 	}
 	// These are queues of work to do on a paper, or name it in passing.
 	copyNotApplicable = []string{"fts_stale", "reprocess_documents", "date_order_due", "copy_check_due", "attribute_moves",

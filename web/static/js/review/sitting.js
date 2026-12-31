@@ -1214,10 +1214,13 @@ function takeUnlock(step, mine, result, here) {
   const opened = new Set(result.opened);
   if (R === mine) {
     const asked = performance.now();
+    // It fits some that gave no copy, and the answer does not say which: none of the others is known to have another.
+    const unsure = result.stuck > (result.this_stuck ? 1 : 0);
     for (const locked of waiting().filter((s) => s.docs[0].cause === 'locked')) {
       if (locked.data?.review) locked.data.review.locked_others = Math.max(0, result.left - 1);
       const [doc] = locked.docs;
-      if (result.opened.length && !opened.has(doc.id) && !(doc.id === id && result.this_stuck)) markAnother([doc.id]);
+      const other = doc.id === id ? !result.this_stuck : !unsure;
+      if (result.opened.length && !opened.has(doc.id) && other) markAnother([doc.id]);
     }
     for (const n of opened) {
       // A list asked for before now still has it.

@@ -223,6 +223,16 @@ test.describe('in a sitting', () => {
     expect(await kept(page)).not.toContain('tide');
   });
 
+  test('where the password fits one that gave no copy, none of the others is said to have another', async ({ page }) => {
+    await sitting(page, [1, 2, 3, 4], { tide: answer({ opened: [1], left: 3, stuck: 1 }) });
+    await page.evaluate(() => { w.unlock('tide'); });
+    await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('refused 4');
+    expect(await page.evaluate(async () => {
+      const { isAnother } = await window.appModule('review/unlock.js');
+      return [4, 3, 2].map(isAnother);
+    })).toEqual([true, false, false]);
+  });
+
   test('a password that opens nothing marks no paper, and a lost connection is told with no second try', async ({ page, expectError }) => {
     expectError(0, '/api/documents/2/unlock');
     await sitting(page, [1, 2], { tide: answer({ left: 2 }) });

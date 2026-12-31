@@ -338,12 +338,10 @@ func (c accountCase) either(pick choice, given []string, q classify.Doubt, text 
 }
 
 // whyWaits is why a paper that waits for reason is asked what the model doubted
-// for why. A reason that is another is said too, as nothing else shows it.
+// for why. A reason that is another is said too, as nothing else shows it, and
+// keeps the paper from being filed along with the answer given for another.
 func whyWaits(reason, why string) string {
-	switch {
-	case why == "" || reason == why:
-		return cmp.Or(reason, reasonUnsure)
-	case reason == "":
+	if reason == "" || reason == why {
 		return why
 	}
 	return strings.TrimSuffix(reason, ".") + ". " + why

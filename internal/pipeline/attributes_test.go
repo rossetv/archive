@@ -337,6 +337,73 @@ func TestAPaperThatWaitsOverItsKnownAccountIsAskedAboutBothNumbers(t *testing.T)
 	}
 }
 
+// Its other question could be answered alone, and the account be lost.
+func TestAPaperThatWaitsForSomethingElseKeepsItsKnownAccount(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*testing.T, *env, int64){
+		"the account is left empty": func(t *testing.T, e *env, _ int64) {
+			e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'account'`)
+		},
+		"no sender":          func(_ *testing.T, e *env, _ int64) { e.fake.set("sender", "") },
+		"an impossible date": func(_ *testing.T, e *env, _ int64) { e.fake.set("date", "2062-01-01") },
+		"an unread page": func(t *testing.T, e *env, id int64) {
+			e.exec(t, `UPDATE documents SET missed_pages = '[2]' WHERE id = ?`, id)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t, 2)
+			e.on(t, "account")
+			e.fake.set("sender", "")
+			e.fake.set("date", "")
+			id := e.file(t, "Your customer number 836227104. Paid from 512340981")
+			e.account(t, "512340981")
+			e.fake.set("sender", "Acme Energy")
+			e.fake.set("date", "2026-02-03")
+			e.fake.set("account", idAnswer("836227104", "512340981"))
+			e.fake.set("confidence", "low")
+			e.fake.set("reason", "Two numbers could be it")
+			e.fake.set("doubts", []any{anID{"field": "account", "why": "Two numbers could be it", "printed": "836227104", "others": []any{anID{"value": "512340981", "printed": "512340981"}}}})
+			change(t, e, id)
+			if _, _, err := e.p.Rerun(context.Background(), e.alex, []int64{id}, "classify", 1); err != nil {
+				t.Fatal(err)
+			}
+			e.jobsIdle(t)
+			e.status(t, id, "needs_look")
+			if held := e.held(t, id, "account"); held != "512340981" {
+				t.Errorf("it is on %q", held)
+			}
+			if r := e.review(t, id); slices.ContainsFunc(r.Doubts, func(d api.Doubt) bool { return d.Field == "account" }) {
+				t.Errorf("asked %+v", r.Doubts)
+			}
+		})
+	}
+}
+
+func TestAPaperHardToReadIsNotFiledAlongWithAnAnswerAboutTheAccount(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "512340981")
+	e.fake.set("account", idAnswer("836227104", "512340981"))
+	e.fake.set("confidence", "low")
+	bill := func(n int, reason, why string) int64 {
+		e.fake.set("reason", reason)
+		e.fake.set("doubts", []any{anID{"field": "account", "why": why, "printed": "836227104", "others": []any{anID{"value": "512340981", "printed": "512340981"}}}})
+		return e.file(t, fmt.Sprintf("Bill %d. Your customer number 836227104. Paid from 512340981", n))
+	}
+	const which, dim = "Two numbers could be it", "Most of the page is illegible"
+	first, alike, silent, both := bill(1, which, which), bill(2, which, which), bill(3, dim, ""), bill(4, dim, which)
+	number := "836227104"
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, first,
+		api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {ID: &number}}, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	e.status(t, alike, "ready")
+	e.status(t, silent, "needs_look")
+	e.status(t, both, "needs_look")
+}
+
 func TestANearAccountIsNotOfferedFromACollectionTheReaderMayNotSee(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)

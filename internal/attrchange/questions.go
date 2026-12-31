@@ -122,6 +122,9 @@ func (s *Service) hold(ctx context.Context, tx *sql.Tx, set attributes.Set) erro
 		switch {
 		case w.pages:
 			next.doubt = len(kept) > 0
+		case len(kept) == 0 && next.step == stepRetry && w.reason != "" && w.reason != unsure && !store.ReasonOfAnother(w.reason, "", hidden):
+			// It waits for something that no question names, such as a page hard to read.
+			next.doubt = true
 		case len(kept) == 0 && next.step == stepRetry:
 			next.status, next.step, next.reason, next.doubt = "ready", "", "", false
 		default:

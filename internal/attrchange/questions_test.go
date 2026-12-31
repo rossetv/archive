@@ -95,3 +95,25 @@ func TestTurningAnAttributeOffDoesNotFileAHeldPaper(t *testing.T) {
 	w.want(paper, before)
 	w.want(`SELECT COUNT(*) FROM held_questions`, "0")
 }
+
+// Nobody has looked at what the paper waits for.
+func TestTurningAnAttributeOffDoesNotFileAPaperHardToRead(t *testing.T) {
+	for name, c := range map[string]struct{ reason, off string }{
+		"its question's reason": {"Two types fit.", "ready|||0"},
+		"no reason of its own":  {"The details may be wrong", "ready|||0"},
+		"another reason":        {"Most of the page is illegible", "needs_look|retry|Most of the page is illegible|1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.waits(1, "retry", c.reason, `[{"field":"type","why":"Two types fit."}]`, 1)
+			was := w.rows(state)
+			w.patch("type", on(false))
+			w.want(state, c.off)
+			w.patch("type", on(true))
+			w.want(state, was)
+			if got := w.review(1); len(got.Doubts) != 1 {
+				t.Errorf("back on it asks %+v", got.Doubts)
+			}
+		})
+	}
+}

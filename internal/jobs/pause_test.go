@@ -450,6 +450,14 @@ func TestCallsGrowInNumberWhileTakenAndHalveWhenRefused(t *testing.T) {
 			wg.Wait()
 			return int(most.Load())
 		}
+		for range 40 {
+			if err := l.Do(t.Context(), "p", func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if l.limit != 4 {
+			t.Errorf("%d calls may be out after calls one at a time, which show nothing", l.limit)
+		}
 		if n := round(false); n != 8 {
 			t.Errorf("%d calls out at most, want them to grow to 8", n)
 		}
@@ -464,6 +472,22 @@ func TestCallsGrowInNumberWhileTakenAndHalveWhenRefused(t *testing.T) {
 		}
 		if l.limit != 4 {
 			t.Errorf("%d calls may be out, want no fewer than the 4 it began with", l.limit)
+		}
+		// One of eight calls is refused, and the others, out before it, are taken.
+		if n := round(false); n != 8 {
+			t.Errorf("%d calls out at most, want them to grow to 8 again", n)
+		}
+		var wg sync.WaitGroup
+		for range 7 {
+			wg.Go(func() { _ = l.Do(t.Context(), "p", func() error { time.Sleep(time.Minute); return nil }) })
+		}
+		synctest.Wait()
+		if err := l.Do(t.Context(), "p", refusedOnce()); err != nil {
+			t.Fatal(err)
+		}
+		wg.Wait()
+		if l.limit != 4 {
+			t.Errorf("%d calls may be out: those sent before the refusal undid it", l.limit)
 		}
 		if n := round(true); n > 8 {
 			t.Errorf("%d calls out, more than 8", n)

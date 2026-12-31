@@ -35,6 +35,10 @@ func (p *Pipeline) digital(ctx context.Context, d document) (digital, known bool
 	if err != nil {
 		return false, false, err
 	}
+	if err := p.decoding.Acquire(ctx, 1); err != nil {
+		return false, false, err
+	}
+	defer p.decoding.Release(1)
 	doc, err := p.PDF.Open(ctx, path)
 	switch {
 	case errors.Is(err, pdf.ErrEncrypted), errors.Is(err, pdf.ErrTooManyPages), errors.Is(err, pdf.ErrInvalid), errors.Is(err, fs.ErrNotExist):

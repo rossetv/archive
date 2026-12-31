@@ -140,21 +140,25 @@ func parked(t *testing.T, in, and string) {
 // on their stack and one of in.
 func parkedAll(t *testing.T, n int, on string, in ...string) {
 	t.Helper()
-	buf := make([]byte, 1<<22)
 	for deadline := time.Now().Add(60 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
-		found := 0
-		for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
-			state, _, _ := strings.Cut(g, "\n")
-			blocked := strings.Contains(state, "[select") || strings.Contains(state, "[chan ")
-			if blocked && strings.Contains(g, on) && slices.ContainsFunc(in, func(f string) bool { return strings.Contains(g, f) }) {
-				found++
-			}
-		}
-		if found >= n {
+		if blockedIn(on, in...) >= n {
 			return
 		}
 	}
 	t.Fatalf("fewer than %d blocked in %v", n, in)
+}
+
+// blockedIn counts the goroutines that parkedAll waits for.
+func blockedIn(on string, in ...string) (found int) {
+	buf := make([]byte, 1<<22)
+	for _, g := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+		state, _, _ := strings.Cut(g, "\n")
+		blocked := strings.Contains(state, "[select") || strings.Contains(state, "[chan ")
+		if blocked && strings.Contains(g, on) && slices.ContainsFunc(in, func(f string) bool { return strings.Contains(g, f) }) {
+			found++
+		}
+	}
+	return found
 }
 
 // takeFirst answers the call that goes out alone.

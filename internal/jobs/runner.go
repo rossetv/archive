@@ -9,6 +9,7 @@ import (
 	"math/rand/v2"
 	"runtime/debug"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -107,7 +108,13 @@ type Runner struct {
 	OnRetry func(job Job, err error, next time.Time)
 	// OnFailed runs after a job failed for good.
 	OnFailed func(job Job, err error)
+
+	complained atomic.Int64 // when a failed claim was last logged
 }
+
+// complainEvery is how often failed claims are logged: with the disk full, every
+// worker fails once a second.
+const complainEvery = 10 // seconds
 
 // Run recovers interrupted jobs, then works until ctx ends and in-flight
 // handlers have returned. Jobs cancelled mid-way go back to the queue.
@@ -149,7 +156,10 @@ func (r *Runner) work(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			slog.Error("job claim failed", "err", err)
+			now, last := q.now().Unix(), r.complained.Load()
+			if now-last >= complainEvery && r.complained.CompareAndSwap(last, now) {
+				slog.Error("job claim failed", "err", err)
+			}
 			delay = time.Second
 		} else if at, has, nerr := q.nextDue(ctx); nerr == nil && has {
 			// A job already due may have come due since the claim, with nothing left to wake us.

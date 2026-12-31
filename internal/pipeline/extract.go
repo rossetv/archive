@@ -53,6 +53,10 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
 	}
+	if err := p.decoding.Acquire(ctx, 1); err != nil {
+		return err
+	}
+	defer p.decoding.Release(1)
 	thumbnail := func() { pdf.SaveThumbnail(ctx, p.PDF, p.Heavy, p.Files, d.sha, d.mime) }
 	if strings.HasPrefix(d.mime, "image/") {
 		thumbnail()

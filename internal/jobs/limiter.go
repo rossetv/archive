@@ -19,6 +19,7 @@ type Limiter struct {
 	least   int
 	most    int
 	taken   int // calls taken since limit last changed
+	shrunk  time.Time
 	inUse   int
 	waiting []chan struct{}
 }
@@ -49,9 +50,14 @@ func (l *Limiter) SetLimit(n int) {
 	l.mu.Unlock()
 }
 
-// grow counts a call that was taken; the caller holds mu.
-func (l *Limiter) grow() {
-	if l.taken++; l.taken < growAfter || l.limit >= l.most {
+// grow counts a call that was taken and began at began; the caller holds mu. It
+// says nothing of whether more would be taken when the slots were not all in
+// use beside it, or when it went out before the last refusal.
+func (l *Limiter) grow(began time.Time) {
+	if l.limit >= l.most || l.inUse < l.limit-1 || !began.After(l.shrunk) {
+		return
+	}
+	if l.taken++; l.taken < growAfter {
 		return
 	}
 	l.taken = 0
@@ -61,7 +67,7 @@ func (l *Limiter) grow() {
 
 // shrink follows a refusal that set a pause; the caller holds mu.
 func (l *Limiter) shrink() {
-	l.taken = 0
+	l.taken, l.shrunk = 0, time.Now()
 	l.limit = max(l.limit/2, l.least)
 }
 

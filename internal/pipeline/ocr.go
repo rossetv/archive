@@ -42,6 +42,9 @@ var errSpent = errors.New("the document's limit of reading is reached")
 // takes limits.OCRBytesPerCall while it is drawn, and then only what it holds.
 const pictureRoom = 12 * limits.OCRBytesPerCall
 
+// decoders is how many jobs open or draw a stored file at once.
+const decoders = 8
+
 // callsPerDocument is how many reading calls of one document are out at once.
 const callsPerDocument = 4
 
@@ -261,6 +264,10 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 	if err != nil {
 		return nil, "", fileProblem(err)
 	}
+	if err := p.decoding.Acquire(ctx, 1); err != nil {
+		return nil, "", err
+	}
+	defer p.decoding.Release(1)
 	if strings.HasPrefix(d.mime, "image/") {
 		head := make([]byte, 32)
 		f, err := os.Open(path) // #nosec G304 -- the path comes from the content-addressed store
@@ -331,6 +338,10 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 			if engine.spent(ctx) {
 				return nil, errSpent
 			}
+			if err := p.decoding.Acquire(ctx, 1); err != nil {
+				return nil, err
+			}
+			defer p.decoding.Release(1)
 			data, err := p.pageImages(doc, ctx, n)
 			if err != nil {
 				return nil, fileProblem(err)
@@ -365,6 +376,19 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	}
 	if err := p.setStep(ctx, d.id, stepReading); err != nil {
 		return err
+	}
+	// held is set while the job has a place for the pages it draws next.
+	var held *place
+	defer func() {
+		if held != nil {
+			held.release()
+		}
+	}()
+	// A photo's pictures are all made as it is opened.
+	if strings.HasPrefix(d.mime, "image/") {
+		if held, err = p.waitPlace(ctx); err != nil {
+			return err
+		}
 	}
 	src, reason, err := p.open(ctx, d)
 	if err != nil {
@@ -648,12 +672,7 @@ func (p *Pipeline) ocr(ctx context.Context, job jobs.Job) error {
 	size := 0
 	// wait holds the drawing back until what is drawn next could be sent.
 	wait := true
-	// held is set while the job has a place for the pages it draws next.
-	var held *place
 	defer func() {
-		if held != nil {
-			held.release()
-		}
 		for _, c := range turnedDown {
 			c.release()
 		}

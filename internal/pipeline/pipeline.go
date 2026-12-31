@@ -143,6 +143,10 @@ type Pipeline struct {
 	// in bytes and across all papers, so that a provider refusing them, which
 	// keeps them waiting, cannot fill the memory.
 	pictures *semaphore.Weighted
+	// decoding is held by the jobs that open or draw a stored file. They all want
+	// the one decode slot, which goes to whoever waited longest: a person opening
+	// a page waits behind these few and not behind every job there is.
+	decoding *semaphore.Weighted
 	// naming is the turn of the one paper that may make new names: it lasts until
 	// they are written, so that the next paper is given them.
 	naming turn
@@ -173,7 +177,7 @@ func New(d Deps) *Pipeline {
 		d.Now = time.Now
 	}
 	return &Pipeline{Deps: d, hasImage: (*pdf.Doc).HasImage, pageText: (*pdf.Doc).PageText, pageImages: (*pdf.Doc).PageJPEGs,
-		worked: (*pdf.Doc).Worked, pictures: semaphore.NewWeighted(pictureRoom), wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
+		worked: (*pdf.Doc).Worked, pictures: semaphore.NewWeighted(pictureRoom), decoding: semaphore.NewWeighted(decoders), wakeFill: make(chan struct{}, 1), fillWait: fillCallWait}
 }
 
 // Handlers returns the job handlers by kind, for jobs.Runner.

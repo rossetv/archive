@@ -86,16 +86,6 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	if err := p.setStep(ctx, d.id, stepClassifying); err != nil {
 		return err
 	}
-	// The wait for a call comes first, or of many papers most would be given the
-	// names there were before it.
-	if err := p.awaitSlot(ctx, cfg.Classify.Provider); err != nil {
-		return p.aiFailure(ctx, d.id, KindClassify, err)
-	}
-	// Before the names are read: one made in between counts as made since.
-	last, err := p.lastIDs(ctx)
-	if err != nil {
-		return err
-	}
 	in, set, err := p.classifyInput(ctx, d, "")
 	if err != nil {
 		return err
@@ -122,6 +112,23 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 		res, err = classify.Classify(ctx, c, cfg.Classify.Model, in)
 		return err
 	}
+	pr, err := p.ownerPrincipal(ctx, d.owner)
+	if err != nil {
+		return err
+	}
+	// The first call is given the names of when it starts: of many papers that
+	// wait for one, most would otherwise know none of those made meanwhile.
+	var last lastIDs
+	askFirst := func() (err error) {
+		// Before the names are read: one made in between counts as made since.
+		if last, err = p.lastIDs(ctx); err != nil {
+			return err
+		}
+		if in.Names, err = p.namesFor(ctx, in.Attributes, "", pr, nil); err != nil {
+			return err
+		}
+		return ask()
+	}
 	used := func() {
 		p.used(ctx, ai.Provider(cfg.Classify.Provider), cfg.Classify.Model, "filing", classify.FillAsk(in).Bytes(), res.Usage)
 	}
@@ -137,10 +144,10 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 	// All calls in one report, so that only the outcome counts towards the
 	// provider's health.
 	err = p.reportCalls(ctx, d.id, cfg, cfg.Classify.Provider, c, func() error {
-		err := p.request(ctx, cfg.Classify.Provider, d.id, ask)
+		err := p.request(ctx, cfg.Classify.Provider, d.id, askFirst)
 		if hasAdded(in.Attributes) && badRequest(err) {
 			in.Attributes = classify.Base(full)
-			err = p.request(ctx, cfg.Classify.Provider, d.id, ask)
+			err = p.request(ctx, cfg.Classify.Provider, d.id, askFirst)
 			refusedNow = err == nil
 		}
 		if err != nil {

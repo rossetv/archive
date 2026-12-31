@@ -476,16 +476,20 @@ func TestCrashIsCountedOnlyAgainstTheJobThatWasRunningAlone(t *testing.T) {
 	ctx := context.Background()
 	bystander, _ := q.Enqueue(ctx, nil, 1, "k", nil)
 	culprit, _ := q.Enqueue(ctx, nil, 2, "k", nil)
-	for range 2 { // both were running together when the process died
-		if _, ok, _ := q.claim(ctx); !ok {
-			t.Fatal("no job to claim")
+	// Both were running together when the process died, and again the next time:
+	// one crash alone holds nothing back.
+	for range 2 {
+		for range 2 {
+			if _, ok, _ := q.claim(ctx); !ok {
+				t.Fatal("no job to claim")
+			}
 		}
-	}
-	if err := q.Recover(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if crashesOf(t, q, culprit)+crashesOf(t, q, bystander) != 0 {
-		t.Fatal("a crash with two jobs running was counted on one of them")
+		if err := q.Recover(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if crashesOf(t, q, culprit)+crashesOf(t, q, bystander) != 0 {
+			t.Fatal("a crash with two jobs running was counted on one of them")
+		}
 	}
 	for range 3 { // from now the suspect runs alone, so each crash is its own
 		j, ok, _ := q.claim(ctx)

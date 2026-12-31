@@ -257,20 +257,21 @@ const failedRetention = 30 * 24 * time.Hour
 
 // Recover re-queues jobs left running by a crash. A lone job running is the
 // one that crashed, so the crash is counted on it. When several were running
-// there is no telling which stopped the process: none is counted, and each is
-// marked to run alone from now on, so the next crash is pinned on the right one.
+// there is no telling which stopped the process, and it was most likely none:
+// each is a suspect. One found so at a second crash runs alone from then on, so
+// that a third is pinned on the right one.
 func (q *Queue) Recover(ctx context.Context) error {
 	err := q.db.Write(ctx, func(tx *sql.Tx) error {
 		var n int
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM jobs WHERE state = 'running'`).Scan(&n); err != nil {
 			return err
 		}
-		key, set := "$.crashes", "coalesce(json_extract(payload, '$.crashes'), 0) + 1"
+		key, set := "'$.crashes'", "coalesce(json_extract(payload, '$.crashes'), 0) + 1"
 		if n > 1 {
-			key, set = "$.solo", "json('true')"
+			key, set = "iif("+hasKey("jobs", "suspect")+", '$.solo', '$.suspect')", "json('true')"
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE jobs SET state = 'queued', updated_at = ?,
-			payload = json_set(CASE WHEN json_type(payload) = 'object' THEN payload ELSE '{}' END, '`+key+`', `+set+`)
+			payload = json_set(CASE WHEN json_type(payload) = 'object' THEN payload ELSE '{}' END, `+key+`, `+set+`)
 			WHERE state = 'running'`, q.now().Unix())
 		if err != nil {
 			return err

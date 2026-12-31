@@ -7,13 +7,14 @@ import { parse, replace, waiting } from '../router.js';
 import { close, load, redraw } from '../activity.js';
 import { likeliest, placeOfValue } from '../review/answers.js';
 import { clearer } from '../review/clearer.js';
-import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
+import { barParts, chips, filedAs, inLibrary, others, unlockBox } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
 import { pairView, versus } from '../review/pair.js';
 import { keyless, cameFrom, reviewable } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
 import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
+import { refused as refusedWords } from '../review/unlock.js';
 import { askLeave } from '../settings/ui.js';
 import { fly, pictureOf, rect, spring, zoomOf } from './motion.js';
 import { folder, sheet as paperOf } from './things.js';
@@ -80,7 +81,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, lock: null, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -156,7 +157,7 @@ function begin(list) {
   // What was settled or taken back changes what the rest of the desk says.
   const { refreshMe } = V.ctx;
   const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); }, keyBox };
-  sitting.open(ctx, { draw, question, progress, clearer: () => V && S?.step && !S.ended && offerWords(), mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong, needs },
+  sitting.open(ctx, { draw, question, progress, clearer: () => V && S?.step && !S.ended && offerWords(), mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, unlocked, refused, wrong, needs },
     { ...list, wanted: name === 'review' && Number(params.id), groups: true });
   S = sitting.now();
 }
@@ -346,6 +347,8 @@ function draw(how) {
   V.pair?.destroy();
   V.pair = !S.ended && !S.problem && !step.done && step.data?.copy ? pairView(step.data.copy) : null;
   V.box.classList.toggle('of-two', Boolean(V.pair));
+  // Nothing is asked from here on, so what was typed goes with its field.
+  if (S.ended || S.problem) dropLock();
   if (S.ended) {
     clear(V.stage);
     clear(V.field);
@@ -412,6 +415,8 @@ function question(how) {
     clearTimeout(V.wait);
   }
   V.on = on;
+  // What was typed for one paper is not kept for when it is asked about again.
+  if (V.lock && (V.lock.step !== step || step.done)) dropLock();
   address();
   fill(barParts({
     step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
@@ -421,6 +426,7 @@ function question(how) {
       pick: (value, e) => S.answer(on, value, false, e),
       keep: (scan, e) => S.keep(on, scan, e),
       asIs: (e) => S.asIs(on, e),
+      lock: () => lockOf(step),
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
       apart: (e) => S.apart(on, e),
@@ -507,7 +513,8 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   const stays = !V.typing && stands(at);
   const ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
   V.due = 0;
-  const main = V.chips.querySelector('[data-main]');
+  // A locked file is answered by typing. A finger would be given its keyboard with the field, unasked.
+  const main = !matchMedia('(pointer: coarse)').matches && V.chips.querySelector('.rv-unlock input') || V.chips.querySelector('[data-main]');
   if (field) opened(field, had && ready);
   if (stays) at.focus({ preventScroll: true });
   else if (key) key.querySelector('input').focus({ preventScroll: true });
@@ -521,6 +528,52 @@ function offerWords() {
   const boxed = !V.grown && Boolean(V.field.firstChild || V.chips.querySelector('.rv-find:focus'));
   V.clearer.show(S.step.data && !S.step.done && !(boxed && !V.clearer.there) ? S.doubt().clearer : null, questionOf(S.step));
   layout();
+}
+
+/* ---------- a locked file ---------- */
+
+// The same field for as long as the same paper is asked about, so that drawing the question anew loses nothing typed.
+function lockOf(step) {
+  if (V.lock?.step === step) return V.lock.el;
+  const el = unlockBox(sendPassword);
+  const [input, button] = el.children;
+  input.addEventListener('input', () => {
+    if (!input.hasAttribute('aria-invalid')) return;
+    input.removeAttribute('aria-invalid');
+    unsay();
+  });
+  V.lock = { step, el, input, button };
+  return el;
+}
+
+function dropLock() {
+  V.lock?.el.remove();
+  V.lock = null;
+}
+
+function sendPassword(e) {
+  const { input, button } = V.lock;
+  if (!input.value) input.focus({ preventScroll: true });
+  else if (S.unlock(V.on, input.value, e)) {
+    button.setAttribute('aria-busy', 'true');
+    button.prepend(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
+  }
+}
+
+// The page holds no password once it has done its work.
+function unlocked() {
+  if (V.lock) V.lock.input.value = '';
+}
+
+function refused(step, result) {
+  // The line that says why, and the count, may have changed.
+  question();
+  if (!wrong(refusedWords(result))) V.ctx.toast(refusedWords(result), { kind: 'bad' });
+  const at = document.activeElement;
+  V.lock.input.setAttribute('aria-invalid', 'true');
+  if (at !== document.body && !V.box.contains(at)) return;
+  V.lock.input.focus({ preventScroll: true });
+  V.lock.input.select();
 }
 
 /* ---------- where the keyboard is ---------- */
@@ -668,8 +721,9 @@ function change(i) {
   if (S.change(S.on, i)) V.changed = performance.now();
 }
 
-// A key is asked for, an answer that came to nothing is told of, or whether to leave is being asked.
-const started = () => Boolean(V.keyFor || V.wrong.firstChild || V.asked);
+// A key is asked for, a password is being typed, an answer that came to nothing is told of, or whether to leave is
+// being asked.
+const started = () => Boolean(V.keyFor || V.lock?.input.value || V.wrong.firstChild || V.asked);
 
 // The key field stands where the answers were.
 function keyBox(el) {
@@ -1139,6 +1193,11 @@ function busy(on) {
     unsay();
     V.bar.setAttribute('aria-busy', 'true');
   } else V.bar.removeAttribute('aria-busy');
+  if (!V.lock) return;
+  V.lock.input.readOnly = on;
+  if (on) return;
+  V.lock.button.removeAttribute('aria-busy');
+  V.lock.button.querySelector('.spinner')?.remove();
 }
 
 function loading() {
@@ -1326,7 +1385,11 @@ function onKey(e) {
     take();
     cancel();
   } else if (typing) {
-    if (e.key === 'Enter') { take(); S.save(V.on, e); }
+    if (e.key === 'Enter') {
+      take();
+      if (e.target === V.lock?.input) sendPassword(e);
+      else S.save(V.on, e);
+    }
   } else if (S.ended || S.pos < 0) {
     // Nothing is on show.
   } else if (V.grown && V.pair?.pan(e.key)) {

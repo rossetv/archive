@@ -1,0 +1,176 @@
+// A locked PDF's password in Review and on the card in Activity. The papers and the server's answers are made up.
+const { test, expect } = require('./support/fixtures');
+const { ready, pastMoment } = require('./support/helpers');
+const { bar } = require('./support/pile');
+
+test.describe.configure({ mode: 'parallel' });
+
+const field = (page) => page.getByRole('textbox', { name: 'Password of this file' });
+const button = (scope, name) => scope.getByRole('button', { name, exact: true });
+const answer = (more) => ({ unlocked: false, opened: [], left: 2, stuck: 0, this_stuck: false, ...more });
+
+const paper = (id, more) => ({
+  id, title: `Payslip ${id}`, file: `payslip-${id}.pdf`, status: 'needs', in_trash: false, actions: ['edit'], cause: 'locked', can_retry: false,
+  reason: 'Password protected', sender: null, type: null, date: '', people: [], tags: [], attributes: [], asked: [], history: [], pages: 0,
+  waiting: false, added_at: '2026-12-28T12:00:00Z', collection: { id: 1, name: 'Household' }, ...more,
+});
+
+// The page hears of these papers and no others. reply answers each password: the answer, or a promise of it.
+async function serve(page, reply = () => answer(), papers = [paper(902), paper(901)]) {
+  const server = { papers, sent: [], saved: [] };
+  const waiting = () => server.papers.filter((d) => d.status === 'needs');
+  await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
+  await page.route('**/api/documents?status=needs*', (route) => route.fulfill({ json: { documents: waiting(), total: waiting().length, next_cursor: '' } }));
+  await page.route(/\/api\/activity(\?|$)/, async (route) => {
+    try {
+      const json = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...json, processing: [], processing_total: 0, held: [], rules_need: [], warnings: [], needs_look: waiting(), needs_look_total: waiting().length } });
+    } catch (e) {
+      if (!/disposed|closed|Test ended/.test(e.message)) throw e;
+    }
+  });
+  await page.route(/\/api\/documents\/9\d\d(\/\w+)?(\?|$)/, async (route) => {
+    const [, id, part] = new URL(route.request().url()).pathname.match(/\/(\d+)(?:\/(\w+))?$/);
+    const doc = server.papers.find((d) => d.id === Number(id));
+    if (part === 'unlock') {
+      const { password } = route.request().postDataJSON();
+      server.sent.push(password);
+      const got = await reply(password, doc);
+      if (!got) return route.abort();
+      for (const n of got.opened) server.papers.find((d) => d.id === n).status = 'processing';
+      return route.fulfill({ json: got });
+    }
+    if (route.request().method() !== 'GET') {
+      server.saved.push(route.request().url());
+      return route.fulfill({ json: {} });
+    }
+    if (part === 'review') return route.fulfill({ json: { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: [], locked_others: waiting().length - 1 } });
+    if (part) return route.fulfill({ status: 204 });
+    return route.fulfill({ json: doc });
+  });
+  return server;
+}
+
+async function open(page, at = '/#/review/902') {
+  await page.goto(at);
+  await expect(field(page)).toBeVisible();
+  await ready(page);
+}
+
+const held = () => {
+  let release;
+  return { promise: new Promise((resolve) => { release = resolve; }), release: (value) => release(value) };
+};
+
+test('the question asks for the password, with filing as it is and the document beside it', async ({ page }) => {
+  await serve(page);
+  await open(page);
+  await expect(bar(page)).toContainText('This file is locked');
+  await expect(bar(page)).toContainText('Type its password, and Archive takes it off, reads the paper and files it. It is tried on the other locked paper too, and remembered for new ones you add.');
+  await expect(bar(page).locator('.rv-answers button')).toHaveText(['Unlock', 'File it as it is', 'Open the document']);
+});
+
+test('one that cannot be filed as it is offers the password and the document alone', async ({ page }) => {
+  await serve(page, undefined, [paper(902, { fix: 'date' })]);
+  await open(page);
+  await expect(bar(page).locator('.rv-answers button')).toHaveText(['Unlock', 'Open the document']);
+});
+
+test('a finger is not given the keyboard with the question, and a mouse is', async ({ page, isMobile }) => {
+  await serve(page);
+  await open(page);
+  if (isMobile) await expect(field(page)).not.toBeFocused();
+  else await expect(field(page)).toBeFocused();
+});
+
+test('what is typed is dropped on leaving, and is nowhere else', async ({ page }) => {
+  await serve(page, undefined, [paper(902), paper(901, { cause: 'failed', can_retry: true, reason: 'Filing failed' })]);
+  await open(page);
+  await field(page).fill('heron');
+  await button(bar(page), 'Skip').click();
+  await expect(bar(page)).toContainText('Filing it failed');
+  expect(await page.evaluate(() => [...document.querySelectorAll('input')].filter((i) => i.value === 'heron').length)).toBe(0);
+  await pastMoment(page);
+  await button(bar(page), 'Skip').click();
+  await expect(field(page)).toHaveValue('');
+  await field(page).fill('tide');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Leave without filing?' })).toHaveCount(0);
+  const kept = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state]) + document.documentElement.outerHTML);
+  expect(kept).not.toMatch(/heron|tide/);
+});
+
+test('Enter in the field unlocks once, and on an empty field or on the question it sends nothing', async ({ page }) => {
+  const reply = held();
+  const server = await serve(page, () => reply.promise);
+  await open(page);
+  await field(page).focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.rv-q').focus();
+  await page.keyboard.press('Enter');
+  expect([server.sent, server.saved]).toEqual([[], []]);
+  await field(page).fill(' heron ');
+  await page.keyboard.down('Enter');
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await page.keyboard.press('Enter');
+  await expect(field(page)).toHaveAttribute('readonly', '');
+  await expect(button(bar(page), 'Unlock')).toHaveAttribute('aria-busy', 'true');
+  await expect(bar(page).locator('.btn .spinner')).toHaveCount(1);
+  reply.release(answer());
+  await expect(bar(page).getByRole('alert')).toBeVisible();
+  await expect(button(bar(page), 'Unlock')).not.toHaveAttribute('aria-busy');
+  await expect(bar(page).locator('.btn .spinner')).toHaveCount(0);
+  expect([server.sent, server.saved]).toEqual([[' heron '], []]);
+});
+
+test('a wrong password stays in the field, selected, to be typed over', async ({ page }) => {
+  const server = await serve(page);
+  await open(page);
+  await field(page).fill('tide');
+  await button(bar(page), 'Unlock').click();
+  await expect(bar(page).getByRole('alert')).toHaveText('It opens none of them.');
+  await expect(button(bar(page), 'Try again')).toHaveCount(0);
+  await expect(field(page)).toHaveAttribute('aria-invalid', 'true');
+  await expect(field(page)).toBeFocused();
+  expect(await field(page).evaluate((i) => [i.value, i.selectionStart, i.selectionEnd])).toEqual(['tide', 0, 4]);
+  expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state]))).not.toContain('tide');
+  await page.keyboard.type('h');
+  await expect(field(page)).toHaveValue('h');
+  await expect(field(page)).not.toHaveAttribute('aria-invalid');
+  await expect(bar(page).getByRole('alert')).toHaveCount(0);
+  expect(server.sent).toEqual(['tide']);
+});
+
+test('a password for the others says so, and the one shown is asked about anew with its field', async ({ page }) => {
+  await serve(page, () => answer({ opened: [901], left: 2 }), [paper(902), paper(901), paper(900)]);
+  await open(page);
+  await field(page).fill('tide');
+  await button(bar(page), 'Unlock').click();
+  await expect(bar(page).getByRole('alert')).toHaveText('Not this one’s, but it opened 1 other.');
+  await expect(bar(page)).toContainText('It has another password. Type it, and Archive takes it off, reads the paper and files it. It is tried on the other locked paper too');
+  await expect(field(page)).toHaveValue('tide');
+  await expect(bar(page).locator('.rv-left')).toHaveText('2 left');
+});
+
+test('a password that opens it moves on, and says how many it unlocked', async ({ page }) => {
+  await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
+  await open(page);
+  await field(page).fill('heron');
+  await button(bar(page), 'Unlock').click();
+  await expect(page.locator('.toasts')).toContainText('Unlocked. The other one has another password.');
+  await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+  await expect(field(page)).toHaveValue('');
+});
+
+test('a password that does not reach the server is told of with no offer to send it again', async ({ page, expectError }) => {
+  expectError(0, '/api/documents/902/unlock');
+  await serve(page, () => null);
+  await open(page);
+  await field(page).fill('heron');
+  await button(bar(page), 'Unlock').click();
+  await expect(bar(page).getByRole('alert')).toContainText('Not unlocked: Can’t reach the archive.');
+  await expect(button(bar(page), 'Try again')).toHaveCount(0);
+  await expect(field(page)).toHaveValue('heron');
+});

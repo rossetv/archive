@@ -9,6 +9,7 @@ import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, unp
 import { ANSWER, KEPT, outcome, reason, smallPrint, warning, WENT } from './pair.js';
 import { dayOf, longDay } from '../trash/words.js';
 import { attributeOf, current, isAdded, labelFor, othersBack, plural, said, saidWithOthers, shown, unpaidTitle } from './step.js';
+import { isAnother, passwordField, whyReview } from './unlock.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
 const HEADLINE = {
@@ -57,8 +58,9 @@ export function filedAs(title, picks, doc) {
 
 const nameOf = (d) => d.title || d.file;
 
-// What to do about a file that has a password, which nobody can give Archive.
-const LOCKED = 'Archive can’t open it without its password. Upload a copy saved without one, or file this one as it is, unread.';
+// A locked file's password and the button that sends it. press gets the event.
+export const unlockBox = (press) => h('div', { class: 'rv-unlock' },
+  passwordField({ class: 'field', placeholder: 'Password', 'aria-label': 'Password of this file' }), primary('Unlock', press));
 
 // What is asked: title (of the paper), label, ask, why, given (answered already), now (what is saved already), field,
 // answers (or, while something else is typed or picked, chips and the extras that stay under them), shelf (the other
@@ -256,12 +258,18 @@ function asked({ step, data, edit, on, me }, q) {
     look.dataset.main = 'true';
     return { ask: 'Does it look right?', answers: [look, button('Change something…', on.open)] };
   }
+  if (field === 'none' && review.cause === 'locked') {
+    return {
+      ask: HEADLINE.locked,
+      why: whyReview(review.locked_others, isAnother(step.docs[0].id)),
+      answers: [on.lock(), step.accepts && button('File it as it is', on.asIs), button('Open the document', on.open)],
+    };
+  }
   if (field === 'read' || field === 'none') {
     const accept = step.accepts;
     const retry = review.can_retry;
     return {
       ask: field === 'read' ? `Page ${q.page} can’t be read` : review.cause === 'no_credit' ? unpaidTitle(review.reason) : HEADLINE[review.cause] || 'It needs a look',
-      ...(review.cause === 'locked' && { why: accept ? LOCKED : LOCKED.replace(/, or .*$/, '.') }),
       answers: [
         retry ? primary('Try again', on.retry) : accept ? primary('File it as it is', on.asIs) : primary('Open the document', on.open),
         retry && accept && button('File it as it is', on.asIs),

@@ -16,6 +16,9 @@ func Locked(alias string) string {
 		alias + ".status = 'needs_look' AND " + alias + ".reason = '" + ReasonLocked + "')"
 }
 
+// Without ANALYZE, SQLite would read every live document through documents_added.
+var lockedSQL = "SELECT d.id FROM documents d INDEXED BY documents_status WHERE " + Locked("d")
+
 // LockedPapers are the locked papers p may edit, oldest first.
 func (s *Store) LockedPapers(ctx context.Context, p authz.Principal) ([]int64, error) {
 	if err := need(p, authz.Edit); err != nil {
@@ -23,7 +26,7 @@ func (s *Store) LockedPapers(ctx context.Context, p authz.Principal) ([]int64, e
 	}
 	vis, args := authz.Visible(p, "d", authz.Live)
 	ids := []int64{}
-	err := s.each(ctx, "SELECT d.id FROM documents d WHERE "+Locked("d")+" AND "+vis+" ORDER BY d.created_at, d.id", args,
+	err := s.each(ctx, lockedSQL+" AND "+vis+" ORDER BY d.created_at, d.id", args,
 		func(scan func(...any) error) error {
 			var id int64
 			err := scan(&id)

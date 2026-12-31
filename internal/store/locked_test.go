@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
@@ -52,5 +53,27 @@ func TestReviewCountsTheOtherLockedPapersOnlyForAnEditor(t *testing.T) {
 	exec(t, s, `UPDATE documents SET reason = 'unsure' WHERE id = 9`)
 	if r, err := s.Review(ctx, lockedEditor, 9); err != nil || r.LockedOthers != nil {
 		t.Errorf("not locked: %+v, %v", r, err)
+	}
+}
+
+func TestLockedPapersAreFoundWithoutReadingEveryPaper(t *testing.T) {
+	s := newStore(t)
+	vis, args := authz.Visible(lockedEditor, "d", authz.Live)
+	rows, err := s.db.R.Query("EXPLAIN QUERY PLAN "+lockedSQL+" AND "+vis+" ORDER BY d.created_at, d.id", args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = rows.Close() }()
+	var plan []string
+	for rows.Next() {
+		var a, b, c int
+		var line string
+		if err := rows.Scan(&a, &b, &c, &line); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, line)
+	}
+	if got := strings.Join(plan, " | "); !strings.Contains(got, "USING INDEX documents_status") {
+		t.Errorf("plan: %s", got)
 	}
 }

@@ -117,3 +117,53 @@ func TestTurningAnAttributeOffDoesNotFileAPaperHardToRead(t *testing.T) {
 		})
 	}
 }
+
+func TestWhatNoQuestionNamesOutlastsEveryQuestionTurnedOff(t *testing.T) {
+	const dim = "Most of the page is illegible"
+	w := newWorld(t)
+	w.waits(1, "retry", dim, `[{"field":"type","why":"Two types fit."},{"field":"sender","why":"Two names."}]`, 1)
+	w.patch("type", on(false))
+	w.patch("sender", on(false))
+	w.want(state, "needs_look|retry|"+dim+"|1")
+	if _, err := w.store.Confirm(ctx, admin, 1); err != nil {
+		t.Fatal(err)
+	}
+	// Accepted, it is not asked about again with the questions that come back.
+	w.patch("type", on(true))
+	w.want(state, "needs_look|retry|Two types fit.|1")
+	w.patch("sender", on(true))
+	if got := w.review(1); got.Reason == dim || len(got.Doubts) != 2 {
+		t.Errorf("back on it asks %+v", got)
+	}
+}
+
+func TestAReasonComesBackWithItsQuestionUnlessAPersonAcceptedIt(t *testing.T) {
+	const dim, asks = "Most of the page is illegible", `[{"field":"type","why":"Two types fit."}]`
+	for title, c := range map[string]struct {
+		meanwhile func(*world) error
+		want      string
+	}{
+		"accepted": {func(w *world) error { _, err := w.store.Confirm(ctx, admin, 1); return err }, "Two types fit."},
+		"put right": {func(w *world) error {
+			_, err := w.store.Edit(ctx, admin, 1, api.PatchRequest{Sender: &api.SetRef{Name: "Another Energy"}})
+			return err
+		}, "Two types fit."},
+		// As versions that did not keep it waiting left it.
+		"filed by itself": {func(w *world) error {
+			w.exec(`UPDATE documents SET status = 'ready', step = '', reason = '', doubts = '' WHERE id = 1`)
+			return nil
+		}, dim},
+	} {
+		t.Run(title, func(t *testing.T) {
+			w := newWorld(t)
+			w.waits(1, "retry", dim, asks, 1)
+			w.patch("type", on(false))
+			if err := c.meanwhile(w); err != nil {
+				t.Fatal(err)
+			}
+			w.want(`SELECT status FROM documents WHERE id = 1`, "ready")
+			w.patch("type", on(true))
+			w.want(state, "needs_look|retry|"+c.want+"|1")
+		})
+	}
+}

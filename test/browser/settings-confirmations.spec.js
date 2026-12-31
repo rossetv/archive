@@ -185,7 +185,7 @@ test('the emails say what was filed, partly filed and not filed, with links that
   const filed = await arrive({ files: ['text-pdf'] }, /^Filed: /);
   expect(filed.text).toContain('Your document is filed.');
   const partly = await arrive({ files: ['text-pdf', 'text-pdf', 'locked'] }, /^Filed 2 of 3: one file could not be read$/);
-  expect(partly.text).toContain('Not read: it is locked with a password. Send it again without one.');
+  expect(partly.text).toContain('Not read: it is locked with a password. Type the password in Archive and it is filed.');
   expect(partly.html.match(/href=/g)).toHaveLength(2);
   const nothing = await arrive({ attachment: 'word' }, /^Nothing filed: /);
   expect(nothing.text).toContain('Your message held nothing Archive can file.');

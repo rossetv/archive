@@ -200,7 +200,7 @@ func itemOf(e Entry, base string) item {
 	case Already:
 		it.Line = "Already in Archive, so not filed again."
 	case Locked:
-		it.Line = "Not read: it is locked with a password. Send it again without one."
+		it.Line = "Not read: it is locked with a password. Type the password in Archive and it is filed."
 	case Large, Size:
 		it.Line = "Not read: it is too large. Send it in smaller parts."
 	case Kind:

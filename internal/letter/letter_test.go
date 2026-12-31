@@ -77,7 +77,7 @@ Boiler service report
 https://archive.example.com/#/doc/410
 
 payslip.pdf
-Not read: it is locked with a password. Send it again without one.
+Not read: it is locked with a password. Type the password in Archive and it is filed.
 
 About your message “Papers for the house” to docs@inbox.example.com.
 `,

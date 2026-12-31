@@ -95,8 +95,8 @@ func copyUnlocked(w io.Writer, r io.Reader) error {
 }
 
 // Look is what one page shows: its size, and hashes of its text and of a small
-// picture of it. Drawn is false where the engine has not the memory or the time
-// to draw it, or cannot. Text is zero where it cannot be got.
+// picture of it. Drawn is false where its text or picture cannot be got: the
+// engine has not the memory or the time, or cannot.
 type Look struct {
 	W, H    float64
 	Text    [32]byte
@@ -132,14 +132,14 @@ func (d *Doc) look(ctx context.Context, n int) (Look, error) {
 	// The page's own doing, not the machine's: what a lost process was asked may
 	// well be answered another time.
 	beyond := func(err error) bool {
-		return ctx.Err() == nil && !errors.Is(err, errLost) && (errors.Is(err, ErrFailed) || errors.Is(err, ErrInvalid))
+		return ctx.Err() == nil && !errors.Is(err, errLost) && !errors.Is(err, errResting) &&
+			(errors.Is(err, ErrFailed) || errors.Is(err, ErrInvalid))
 	}
-	a, err := d.use(ctx, request{Op: opLook, Page: n})
-	if beyond(err) && !errors.Is(err, errResting) {
-		if a, err = d.use(ctx, request{Op: opLook, Page: n}); beyond(err) {
-			if a, err = d.use(ctx, request{Op: opLookText, Page: n}); beyond(err) && !errors.Is(err, errResting) {
-				a, err = answer{}, nil
-			}
+	q := request{Op: opLook, Page: n}
+	a, err := d.use(ctx, q)
+	if beyond(err) {
+		if a, err = d.use(ctx, q); beyond(err) {
+			a, err = answer{}, nil
 		}
 	}
 	if ctx.Err() != nil {
@@ -149,19 +149,13 @@ func (d *Doc) look(ctx context.Context, n int) (Look, error) {
 }
 
 // SameLooks reports whether the copy shows all that the locked file shows. A
-// page of which neither picture nor text was got is not known to.
+// page that was not drawn in both is not known to.
 func SameLooks(locked, copied []Look) bool {
 	if len(locked) == 0 || len(locked) != len(copied) {
 		return false
 	}
 	for i, l := range locked {
-		c := copied[i]
-		switch {
-		case l.W != c.W || l.H != c.H || l.Text != c.Text:
-			return false
-		case l.Drawn && (!c.Drawn || l.Picture != c.Picture):
-			return false
-		case !l.Drawn && l.Text == [32]byte{}:
+		if !l.Drawn || l != copied[i] {
 			return false
 		}
 	}
@@ -183,18 +177,16 @@ func (w *worker) save(doc references.FPDF_DOCUMENT, out io.Writer) error {
 }
 
 // look is what a page shows, without its size. A page pdfium will not draw, or
-// whose text it will not give, goes without.
-func (w *worker) look(q request, pg requests.Page) (l Look, err error) {
+// whose text it will not give, is not Drawn.
+func (w *worker) look(pg requests.Page) (l Look, err error) {
 	text, err := w.inst.GetPageText(&requests.GetPageText{Page: pg})
-	switch {
-	case err == nil:
-		l.Text = sha256.Sum256([]byte(text.Text))
-	case broke(err):
-		return l, err
-	}
-	if q.Op == opLookText {
+	if err != nil {
+		if broke(err) {
+			return l, err
+		}
 		return l, nil
 	}
+	l.Text = sha256.Sum256([]byte(text.Text))
 	size, err := w.inst.GetPageSize(&requests.GetPageSize{Page: pg})
 	if err != nil {
 		if broke(err) {

@@ -379,8 +379,8 @@ func TestSameLooksTrustsNothingTheCopyCouldNotBeChecked(t *testing.T) {
 		"another size":                 {drawn, Look{W: 2, H: 1, Text: text, Picture: pic, Drawn: true}, false},
 		"other words, same picture":    {drawn, Look{W: 1, H: 2, Text: pic, Picture: pic, Drawn: true}, false},
 		"not drawn in the copy":        {drawn, undrawn, false},
-		"not drawn in the locked file": {undrawn, drawn, true},
-		"nothing to compare":           {Look{W: 1, H: 2}, Look{W: 1, H: 2}, false},
+		"not drawn in the locked file": {undrawn, drawn, false},
+		"not drawn in either":          {undrawn, undrawn, false},
 	} {
 		if got := SameLooks([]Look{c.locked}, []Look{c.copied}); got != c.want {
 			t.Errorf("%s: %v", name, got)
@@ -391,17 +391,41 @@ func TestSameLooksTrustsNothingTheCopyCouldNotBeChecked(t *testing.T) {
 	}
 }
 
-func TestLooksKeepTheWordsOfAPageThatCannotBeDrawn(t *testing.T) {
+// A scan that will not draw could come out blank in the copy, with its text
+// layer or without one.
+func TestAPageThatWillNotDrawIsNotTheSameAsAnyCopy(t *testing.T) {
 	t.Parallel()
+	drawing := newEngine(t, time.Minute)
 	inst := &trapping{draw: errTrap}
+	failing := trappingEngine(t, inst)
+	for _, words := range []string{"", "Water bill"} {
+		inst.draws = 0
+		locked := looks(t, failing, textPDF(words), "")
+		if len(locked) != 1 || locked[0].Drawn || locked[0].W != 612 || inst.draws != 2 {
+			t.Fatalf("%q: drawn %d times, %+v", words, inst.draws, locked)
+		}
+		if is := looks(t, drawing, textPDF(words), ""); SameLooks(locked, is) {
+			t.Errorf("%q: the same as %+v", words, is)
+		}
+	}
+}
+
+// Two texts that were never got are not known to be alike.
+func TestAPageWhoseTextCannotBeGotIsNotTheSameAsItself(t *testing.T) {
+	t.Parallel()
+	inst := &trapping{}
 	e := trappingEngine(t, inst)
+	inst.Pdfium = textless{inst.Pdfium}
 	got := looks(t, e, textPDF("Water bill"), "")
-	if len(got) != 1 || got[0].Drawn || got[0].Text == ([32]byte{}) || got[0].W != 612 {
+	if SameLooks(got, got) {
 		t.Errorf("%+v", got)
 	}
-	if inst.draws != 2 {
-		t.Errorf("drawn %d times", inst.draws)
-	}
+}
+
+type textless struct{ pdfium.Pdfium }
+
+func (textless) GetPageText(*requests.GetPageText) (*responses.GetPageText, error) {
+	return nil, errors.New("no text")
 }
 
 // Taken for a page that cannot be drawn, its picture would not be compared.

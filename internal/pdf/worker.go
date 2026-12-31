@@ -311,8 +311,8 @@ func (w *worker) do(q request) (a answer, err error) {
 		if a.Pages, err = w.pageCount(doc); err == nil {
 			err = w.save(doc, copyTo)
 		}
-	case opLook, opLookText:
-		a.Look, err = w.look(q, pg)
+	case opLook:
+		a.Look, err = w.look(pg)
 	case opText:
 		var r *responses.GetPageText
 		if r, err = w.inst.GetPageText(&requests.GetPageText{Page: pg}); err != nil {

@@ -42,7 +42,6 @@ const (
 	opFits                // the number of pages, asked to try a password
 	opUnlock              // a copy without the password
 	opLook                // what a page shows
-	opLookText            // the same without its picture
 )
 
 // ofDocument reports whether o is asked of a file and no page of it.

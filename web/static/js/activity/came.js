@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { showFirstPage } from '../common.js';
 import { announce, toast } from '../toast.js';
 import { openLately } from '../activity.js';
-import { wasOpened } from '../review/unlock.js';
+import { opened } from '../review/unlock.js';
 import { fly, rect, slide } from './motion.js';
 import { card, folder, letterbox, stepLetterbox, stepSays } from './things.js';
 import * as trouble from './trouble.js';
@@ -76,7 +76,11 @@ function arrivals(shown) {
   const { data, ctx, desk } = mine;
   const was = mine.onWay;
   mine.onWay = new Map(data.processing.map((d) => [d.id, d]));
-  if (!was) return;
+  if (!was) {
+    // What was read out of sight cannot be told from what is now read again.
+    opened.clear();
+    return;
+  }
   const gone = [...was.keys()].filter((id) => !mine.onWay.has(id));
   if (!gone.length) return;
   const page = desk.querySelector('.dk-box .dk-in .dk-pg');
@@ -86,7 +90,8 @@ function arrivals(shown) {
   for (const id of gone) {
     const filed = data.came.find((d) => d.id === id);
     // Nothing more is said of what a password opened: a message here would take the place of the one that counted them.
-    const told = wasOpened(id);
+    // Only this once: read again, it is news.
+    const told = opened.delete(id);
     if (filed && shown.includes(id)) {
       slid.push(id);
       if (!told) said.push(`${nameOf(filed)} has arrived`);

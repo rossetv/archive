@@ -174,25 +174,28 @@ test('unlocking by Enter on the card leaves the keyboard on the next question', 
   await expect(bar(page).locator('.rv-q')).toBeFocused();
 });
 
+// So many newer papers that what is read now lands out of sight, where it would be told of in a message.
+const newer = () => Array.from({ length: 8 }, (_, i) => paper(980 + i, { status: 'ready' }));
+
+// Starts or ends the reading of papers, and has the desk read again.
+async function turn(page, server, statuses) {
+  for (const [id, status] of statuses) {
+    const doc = server.papers.find((d) => d.id === id);
+    doc.status = status;
+    server.came = server.came.filter((d) => d !== doc);
+    if (status === 'ready') server.came.push(doc);
+  }
+  await page.evaluate(async () => {
+    const { A } = await window.appModule('activity/ui.js');
+    while (A.st?.loading) await new Promise((done) => setTimeout(done, 20));
+    dispatchEvent(new Event('focus'));
+  });
+}
+
 test('the message of what a password opened outlasts their reading, and other papers are still announced', async ({ page }) => {
   const other = paper(950, { status: 'processing', title: 'Letter from elsewhere', cause: undefined });
   const server = await serve(page, () => answer({ unlocked: true, opened: [902, 901], left: 1 }), [paper(902), paper(901), paper(900), other]);
-  // So many newer ones that what is read now lands out of sight, where it would be told of in a message.
-  server.came = Array.from({ length: 8 }, (_, i) => paper(980 + i, { status: 'ready' }));
-  // Ends the reading of papers, and waits for the desk to have drawn what came of it.
-  const read = async (statuses, rows) => {
-    for (const [id, status] of statuses) {
-      const doc = server.papers.find((d) => d.id === id);
-      doc.status = status;
-      if (status === 'ready') server.came = [...server.came, doc];
-    }
-    await page.evaluate(async () => {
-      const { A } = await window.appModule('activity/ui.js');
-      while (A.st.loading) await new Promise((done) => setTimeout(done, 20));
-      dispatchEvent(new Event('focus'));
-    });
-    await expect(bar(page).locator('.rv-left')).toHaveText(rows);
-  };
+  server.came = newer();
   const toasts = page.locator('.toast:not(.leaving)');
   await open(page, '/#/activity');
   await field(page).fill('heron');
@@ -202,12 +205,39 @@ test('the message of what a password opened outlasts their reading, and other pa
   await expect(page.locator('.dk-came .dk-box')).toBeVisible();
 
   // One that now needs a look makes the pile longer, which shows that the read has been drawn.
-  await read([[901, 'ready'], [902, 'needs']], '2 left');
+  await turn(page, server, [[901, 'ready'], [902, 'needs']]);
+  await expect(bar(page).locator('.rv-left')).toHaveText('2 left');
   await expect(toasts).toHaveText([message]);
 
-  server.papers.find((d) => d.id === 902).status = 'needs';
-  await read([[950, 'ready']], '2 left');
+  await turn(page, server, [[950, 'ready']]);
   await expect(toasts).toHaveText(['Filed: Letter from elsewhere']);
+
+  // Read again, it is news like any other.
+  await turn(page, server, [[901, 'processing']]);
+  await expect(page.locator('.dk-box[data-paper="901"]')).toBeVisible();
+  await turn(page, server, [[901, 'ready']]);
+  await expect(toasts).toHaveText(['Filed: Payslip 901']);
+});
+
+test('a paper that a password opened and that was read out of sight is announced when it is read again', async ({ page }) => {
+  const server = await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
+  server.came = newer();
+  await open(page, '/#/activity');
+  await field(page).fill('heron');
+  await button(bar(page), 'Unlock').click();
+  const box = page.locator('.dk-box[data-paper="902"]');
+  await expect(box).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+
+  // Much later: the message has gone, the paper was filed, and its reading has started anew.
+  await page.evaluate(async () => {
+    (await window.appModule('toast.js')).clearToasts();
+    location.hash = '#/activity';
+  });
+  await expect(box).toBeVisible();
+  await turn(page, server, [[902, 'ready']]);
+  await expect(page.locator('.toast:not(.leaving)')).toHaveText(['Filed: Payslip 902']);
 });
 
 test('a password that does not reach the server is told of with no offer to send it again', async ({ page, expectError }) => {

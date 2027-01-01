@@ -38,10 +38,9 @@ export async function tryPassword(api, id, password) {
   return result;
 }
 
-// The papers a password has opened in this visit. One message told of them together.
-const opened = new Set();
+// The papers a password has opened, until Activity has seen them read. One message told of them together.
+export const opened = new Set();
 addEventListener('archive:signout', () => opened.clear());
-export const wasOpened = (id) => opened.has(id);
 
 const other = (n) => plural(n, 'other');
 

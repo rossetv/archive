@@ -19,7 +19,6 @@ import (
 	"golang.org/x/sync/semaphore"
 
 	"github.com/rossetv/archive/internal/ai"
-	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/copies"
@@ -678,75 +677,19 @@ func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step
 			return err
 		}
 	}
-	open, all, err := openDetails(ctx, tx, id)
+	// What the document waits to have confirmed is a guess from here on, as the
+	// question about it goes.
+	asked, err := store.UnconfirmedAsked(ctx, tx, id)
 	if err != nil {
+		return err
+	}
+	if err := store.SetUnsure(ctx, tx, id, store.Unsure{Guessed: asked}); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', ai_blocked = 0, updated_at = ? WHERE id = ?`, step, now, id); err != nil {
 		return err
 	}
-	// What the document waits to have confirmed is a guess from here on, as the
-	// question about it goes.
-	if all || len(open) > 0 {
-		keys, err := p.unconfirmed(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if !all {
-			keys = slices.DeleteFunc(keys, func(key string) bool { return !slices.Contains(open, key) })
-		}
-		if err := store.SetUnsure(ctx, tx, id, store.Unsure{Guessed: keys}); err != nil {
-			return err
-		}
-	}
 	return p.next(ctx, tx, id, kind, payload)
-}
-
-// openDetails are the details that a document waits to be told about, or all of
-// them after a poor reading that asks about none. The doubts that a document
-// keeps while it waits for something else, or for nothing, are answered.
-func openDetails(ctx context.Context, tx *sql.Tx, id int64) (keys []string, all bool, err error) {
-	var step, reason, stored string
-	var doubt bool
-	err = tx.QueryRowContext(ctx, `SELECT step, reason, doubts, doubt FROM documents WHERE id = ? AND status = 'needs_look'`, id).
-		Scan(&step, &reason, &stored, &doubt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
-		return nil, false, err
-	}
-	unread, err := missedPages(ctx, tx, id)
-	if err != nil {
-		return nil, false, err
-	}
-	if !doubt && step != fixDate && step != fixSender && (len(unread) == 0 || reason != store.UnreadReason(unread)) {
-		return nil, false, nil
-	}
-	doubts, err := storedDoubts(stored)
-	if err != nil {
-		slog.Warn("could not read a document's questions", "document", id, "err", err)
-	}
-	for _, q := range doubts {
-		keys = append(keys, q.Field)
-	}
-	// A sender taken off a document that was filed says nothing of the rest.
-	return keys, len(keys) == 0 && (doubt || step == fixSender && reason != "The sender is missing"), nil
-}
-
-// unconfirmed are the details that hold a value no person has set, on a document
-// that is being processed.
-func (p *Pipeline) unconfirmed(ctx context.Context, tx *sql.Tx, id int64) ([]string, error) {
-	set, err := attributes.Load(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	all := []string{"title", "date"}
-	for _, a := range set {
-		all = append(all, a.Key)
-	}
-	f, err := p.lookAt(ctx, tx, reprocess.Run{Scope: reprocess.Scope{Details: all}}, id)
-	return slices.DeleteFunc(f.details, func(key string) bool { return isEmpty(f.current[key]) }), err
 }
 
 // rescueStranded moves documents that are processing with no queued or

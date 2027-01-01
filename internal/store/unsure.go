@@ -6,8 +6,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -90,6 +93,103 @@ func ReadUnsure(ctx context.Context, q db.Queryer, doc int64) (u Unsure, err err
 		u.Guessed = append(u.Guessed, key)
 	}
 	return u, errors.Join(rows.Err(), rows.Close())
+}
+
+// AskedAbout are the details that a document waits to be told about, or all of
+// them after a poor reading that asks about none. They go on record as guesses
+// only once the question goes without a person's answer. The doubts that a
+// document keeps while it waits for something else, or for nothing, are answered.
+func AskedAbout(ctx context.Context, tx *sql.Tx, doc int64) (keys []string, all bool, err error) {
+	var step, reason, stored, missed string
+	var doubt bool
+	err = tx.QueryRowContext(ctx, `SELECT step, reason, doubts, doubt, missed_pages FROM documents WHERE id = ? AND status = 'needs_look'`, doc).
+		Scan(&step, &reason, &stored, &doubt, &missed)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	pages, err := AsksPages(missed, reason)
+	if err != nil || !doubt && !pages && step != "date" && step != "sender" {
+		return nil, false, err
+	}
+	var doubts []classify.Doubt
+	if stored != "" {
+		if err := json.Unmarshal([]byte(stored), &doubts); err != nil {
+			slog.Warn("could not read a document's questions", "document", doc, "err", err)
+		}
+	}
+	for _, q := range doubts {
+		keys = append(keys, q.Field)
+	}
+	return keys, doubt && len(keys) == 0, nil
+}
+
+// Unconfirmed are the details of a document that hold a value no person has set.
+func Unconfirmed(ctx context.Context, tx *sql.Tx, doc int64) (keys []string, err error) {
+	set, err := attributes.Load(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	var collection sql.NullInt64
+	var title, date bool
+	if err := tx.QueryRowContext(ctx, "SELECT collection_id, title <> '', doc_date IS NOT NULL FROM documents WHERE id = ?", doc).Scan(&collection, &title, &date); err != nil {
+		return nil, err
+	}
+	if date {
+		edited, err := DateEdited(ctx, tx, doc)
+		if err != nil {
+			return nil, err
+		}
+		date = !edited
+	}
+	held := map[string]bool{"title": title, "date": date}
+	for _, a := range set {
+		if !a.On() || a.ByArchive() || !a.Applies(collection.Int64) {
+			continue
+		}
+		var has bool
+		if err := tx.QueryRowContext(ctx, "SELECT ? IN ("+carriers(a)+")", doc).Scan(&has); err != nil { //nolint:gosec // carriers is fixed text and an id of ours
+			return nil, err
+		}
+		held[a.Key] = has
+	}
+	for _, key := range slices.Sorted(maps.Keys(held)) {
+		if !held[key] {
+			continue
+		}
+		var marked bool
+		if err := tx.QueryRowContext(ctx, "SELECT "+handMarked("?1", "?2"), doc, key).Scan(&marked); err != nil {
+			return nil, err
+		}
+		if !marked {
+			keys = append(keys, key)
+		}
+	}
+	return keys, nil
+}
+
+// UnconfirmedAsked are, of the Unconfirmed, those that the document waits to be
+// told about.
+func UnconfirmedAsked(ctx context.Context, tx *sql.Tx, doc int64) ([]string, error) {
+	asked, all, err := AskedAbout(ctx, tx, doc)
+	if err != nil || !all && len(asked) == 0 {
+		return nil, err
+	}
+	keys, err := Unconfirmed(ctx, tx, doc)
+	if all {
+		return keys, err
+	}
+	return slices.DeleteFunc(keys, func(key string) bool { return !slices.Contains(asked, key) }), err
+}
+
+// DateEdited reports whether the history holds a person's edit of the date. One
+// with a note is Archive's, by what a person answered about another document.
+func DateEdited(ctx context.Context, q db.Queryer, doc int64) (edited bool, err error) {
+	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
+		AND note IS NULL AND (user_id IS NOT NULL OR via_claude = 1))`, doc).Scan(&edited)
+	return edited, err
 }
 
 // unsureNote is the history value of an "unsure" entry.

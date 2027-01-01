@@ -521,6 +521,10 @@ func (r *Result) Holds(key string) bool {
 	return ok
 }
 
+// Poor reports whether nothing the reading holds is sure: most of the text can't
+// be read, or the model called it poor without naming the detail it doubts.
+func (r *Result) Poor() bool { return r.unreadable || r.Low && len(r.named) == 0 }
+
 // Doubted reports whether the model was unsure of the detail key.
 func (r *Result) Doubted(key string) bool { return slices.Contains(r.named, key) }
 

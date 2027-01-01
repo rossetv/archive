@@ -320,58 +320,160 @@ func (e *env) clueless() {
 	e.fake.set("doubts", []anID{unsureOf("sender"), unsureOf("type")})
 }
 
-func TestFiledAgainAPaperLosesWhatNobodyConfirmedOfAPoorReading(t *testing.T) {
+// faint is how the model reads a paper that then waits.
+type faint struct {
+	poor, unreadable bool // of the whole text
+	twoWays, never   bool // of the date
+	doubtsType       bool
+	askType          bool // doubted, and a person is to say
+	askSender        bool // there is none, and a person is to say
+	unpaged          bool // a page could not be read
+}
+
+func (e *env) faintly(t *testing.T, f faint) int64 {
+	t.Helper()
+	e.fake.set("confidence", "high")
+	if f.poor || f.twoWays {
+		e.fake.set("confidence", "low")
+	}
+	e.fake.set("unreadable", f.unreadable)
+	var doubts []anID
+	if f.twoWays {
+		e.fake.set("date", "2026-03-05")
+		doubts = append(doubts, unsureOf("date", could("2026-05-03")))
+	}
+	if f.never {
+		e.fake.set("date", "2026-02-31")
+	}
+	if f.askType {
+		e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'type'`)
+	}
+	if f.askType || f.doubtsType {
+		doubts = append(doubts, unsureOf("type", could("Reminder")))
+	}
+	if f.askSender {
+		e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'sender'`)
+		e.without("sender")
+	}
+	if f.unpaged {
+		e.fake.duringClassify = func() {
+			e.fake.duringClassify = nil
+			e.exec(t, `UPDATE documents SET missed_pages = '[2]'`)
+		}
+	}
+	return e.doubted(t, "Acme Energy, 05/03/2026", doubts...)
+}
+
+// clearly files the paper again, with a reading that is good but finds no clue.
+func (e *env) clearly(t *testing.T, id int64) {
+	t.Helper()
+	e.exec(t, `UPDATE attributes SET unsure = 'guess'`)
+	e.fake.duringClassify = func() {
+		e.fake.duringClassify = nil
+		e.exec(t, `UPDATE documents SET missed_pages = '[]'`)
+	}
+	e.fake.set("date", "2026-02-20")
+	e.clueless()
+	e.fileAgain(t, id)
+	e.status(t, id, "ready")
+}
+
+func TestFiledAgainAPaperLosesWhatItsLastReadingLeftUnconfirmed(t *testing.T) {
 	t.Parallel()
+	const both, sender, none = "Acme Energy Bill", "Acme Energy ", " "
 	for name, c := range map[string]struct {
-		doubts     []anID
-		unreadable bool
-		then       string // what it waits for besides
-		date       string
+		first faint
+		keeps string
 	}{
-		"no detail named":    {nil, false, "", "2026-02-20"},
-		"unreadable":         {nil, true, "", "2026-02-20"},
-		"unreadable, a hint": {[]anID{unsureOf("type")}, true, "", "2026-02-20"},
-		"a page is unread":   {nil, false, `UPDATE documents SET missed_pages = '[2]' WHERE id = ?`, "2026-02-20"},
-		"its date cannot be": {nil, false, `UPDATE documents SET doc_date = NULL WHERE id = ?`, "2026-02-31"},
+		"unreadable":                                 {faint{unreadable: true}, none},
+		"poor":                                       {faint{poor: true}, none},
+		"poor in its type":                           {faint{poor: true, doubtsType: true}, sender},
+		"a page missing":                             {faint{unpaged: true}, both},
+		"no date that can be":                        {faint{never: true}, both},
+		"a date that reads two ways":                 {faint{twoWays: true}, both},
+		"its type asked":                             {faint{askType: true}, sender},
+		"unreadable, in its type too":                {faint{unreadable: true, doubtsType: true}, none},
+		"unreadable, a page missing":                 {faint{unreadable: true, unpaged: true}, none},
+		"unreadable, no date that can be":            {faint{unreadable: true, never: true}, none},
+		"unreadable, a date that reads two ways":     {faint{unreadable: true, twoWays: true}, none},
+		"unreadable, its type asked":                 {faint{unreadable: true, askType: true}, none},
+		"unreadable, no sender":                      {faint{unreadable: true, askSender: true}, none},
+		"unreadable, its type asked, a page gone":    {faint{unreadable: true, askType: true, unpaged: true}, none},
+		"poor, a page missing":                       {faint{poor: true, unpaged: true}, none},
+		"poor, no date that can be":                  {faint{poor: true, never: true}, none},
+		"poor, no sender":                            {faint{poor: true, askSender: true}, none},
+		"poor in its type, a page missing":           {faint{poor: true, doubtsType: true, unpaged: true}, sender},
+		"poor in its type, no date that can be":      {faint{poor: true, doubtsType: true, never: true}, sender},
+		"a date that reads two ways, a page gone":    {faint{twoWays: true, unpaged: true}, both},
+		"a date that reads two ways, in its type":    {faint{twoWays: true, doubtsType: true}, sender},
+		"a date that reads two ways, its type asked": {faint{twoWays: true, askType: true}, sender},
+		"its type asked, a page missing":             {faint{askType: true, unpaged: true}, sender},
+		"its type asked, no date that can be":        {faint{askType: true, never: true}, sender},
+		"a page missing, no date that can be":        {faint{unpaged: true, never: true}, both},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := guessing(t)
-			e.fake.set("confidence", "low")
-			e.fake.set("unreadable", c.unreadable)
-			id := e.doubted(t, "A faint letter from Acme Energy", c.doubts...)
-			if c.then != "" {
-				e.exec(t, c.then, id)
-				e.fake.set("date", c.date)
-				e.fileAgain(t, id)
+			id := e.faintly(t, c.first)
+			if name != "poor in its type" {
+				e.status(t, id, "needs_look")
 			}
-			e.status(t, id, "needs_look")
-			own := "Mine"
-			if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Note: &own}); err != nil {
-				t.Fatal(err)
-			}
-			e.exec(t, `UPDATE documents SET missed_pages = '[]' WHERE id = ?`, id)
-			e.fake.set("date", "2026-02-20")
-			e.clueless()
-			e.fileAgain(t, id)
-			e.status(t, id, "ready")
-			if got := e.senderOf(t, id) + e.typeOf(t, id); got != "" || e.said(t, id) == "" {
-				t.Errorf("still holds %q, history %s", got, e.said(t, id))
-			}
-			if n := e.str(t, `SELECT count(*) FROM document_guessed WHERE document_id = ? AND key = 'note'`, id); n != "0" {
-				t.Error("what the person wrote is on record as a guess")
-			}
-			entry, err := strconv.ParseInt(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'sender'`, id), 10, 64)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := store.New(e.db).Undo(context.Background(), e.alex, entry); err != nil {
-				t.Fatal(err)
-			}
-			if got := e.senderOf(t, id); got != "Acme Energy" || !strings.Contains(e.guesses(t, id), "sender") {
-				t.Errorf("undone: sender %q, guesses %q", got, e.guesses(t, id))
+			e.clearly(t, id)
+			if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != c.keeps {
+				t.Errorf("keeps %q, want %q, history %s", got, c.keeps, e.said(t, id))
 			}
 		})
+	}
+}
+
+func TestAValueFromAnUnreadablePaperIsAGuessAgainOnceTheNextFilingIsUndone(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	id := e.faintly(t, faint{unreadable: true})
+	own := "Mine"
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Note: &own}); err != nil {
+		t.Fatal(err)
+	}
+	e.clearly(t, id)
+	if n := e.str(t, `SELECT count(*) FROM document_guessed WHERE document_id = ? AND key = 'note'`, id); n != "0" {
+		t.Error("what the person wrote is on record as a guess")
+	}
+	entry, err := strconv.ParseInt(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'sender'`, id), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.New(e.db).Undo(context.Background(), e.alex, entry); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.senderOf(t, id); got != "Acme Energy" || !strings.Contains(e.guesses(t, id), "sender") {
+		t.Errorf("undone: sender %q, guesses %q", got, e.guesses(t, id))
+	}
+}
+
+func TestAnAnswerAboutOneDetailOfAnUnreadablePaperConfirmsThatOneAlone(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	id := e.faintly(t, faint{unreadable: true, askType: true})
+	e.accept(t, id)
+	e.clearly(t, id)
+	if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != " Bill" {
+		t.Errorf("keeps %q", got)
+	}
+}
+
+func TestAnUnreadablePaperKeepsWhatWasSureBeforeThatReading(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	id := e.file(t, "A letter from Acme Energy")
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'type'`)
+	e.fake.set("unreadable", true)
+	e.fake.set("type", "Contract")
+	e.fake.set("doubts", []anID{unsureOf("type")})
+	e.fileAgain(t, id)
+	e.status(t, id, "needs_look")
+	e.clearly(t, id)
+	if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != "Acme Energy " {
+		t.Errorf("keeps %q", got)
 	}
 }
 

@@ -363,7 +363,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		// counts too. A sender's history also holds what Settings did to the list.
 		mask := classify.Field(cur.bits)
 		if mask&classify.FieldDate == 0 {
-			edited, err := dateEdited(ctx, tx, d.id)
+			edited, err := store.DateEdited(ctx, tx, d.id)
 			if err != nil {
 				return err
 			}
@@ -631,29 +631,74 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
+		status, step, reason := "processing", stepFiling, ""
+		if res.NeedsLook {
+			status = "needs_look"
+			step, reason = waitsOn(res, noSender)
+		}
+		if badDate {
+			status, step, reason = "needs_look", fixDate, reasonBadDate
+		}
+		// Unread pages outrank the rest: reading them again redoes the details too.
+		if len(unread) > 0 {
+			status, step, reason = "needs_look", fixRetry, store.UnreadReason(unread)
+		}
+		blockedAs := 0
+		if gaveUp && len(unread) > 0 {
+			blockedAs = pagesLeftByAI
+		}
+		doubts := ""
+		if len(res.Doubts) > 0 {
+			b, err := json.Marshal(res.Doubts)
+			if err != nil {
+				return err
+			}
+			doubts = string(b)
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, doubts = ?, updated_at = ? WHERE id = ?`,
+			status, step, reason, blockedAs, doubts, a.now, d.id); err != nil {
+			return err
+		}
+		// A doubt about what was read, not a missing field or a failed reading.
+		// Set on its own: the change of status above would clear it.
+		inDoubt := res.NeedsLook && step == fixRetry && len(unread) == 0
+		if inDoubt {
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = 1 WHERE id = ?`, d.id); err != nil {
+				return err
+			}
+		}
+		asked, all, err := store.AskedAbout(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
 		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(left, empty)}
-		// A poor reading that asks about no detail is sure of none.
-		poor := res.NeedsLook && len(res.Doubts) == 0
-		// What the document waits to have confirmed: accepted, that is no guess.
-		var waits store.Unsure
+		// What the document asks about is no guess: accepted, it is confirmed.
+		var rest store.Unsure
 		for _, key := range before.Guessed {
 			switch {
 			case slices.Contains(u.Guessed, key) || slices.Contains(u.Empty, key):
-			case poor || slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == key }):
-				waits.Sure = append(waits.Sure, key)
+			case all || slices.Contains(asked, key):
+				rest.Sure = append(rest.Sure, key)
+			case res.Poor():
+				rest.Guessed = append(rest.Guessed, key)
 			case sure(key):
 				u.Sure = append(u.Sure, key)
 			}
 		}
-		// Once it waits for its date or its pages, nothing else tells of a poor reading.
-		if poor && (badDate || len(unread) > 0) {
-			if waits.Guessed, err = p.unconfirmed(ctx, tx, d.id); err != nil {
+		// A poor reading is sure of nothing it put there.
+		if res.Poor() && !all {
+			keys, err := store.Unconfirmed(ctx, tx, d.id)
+			if err != nil {
 				return err
 			}
-			waits.Sure = nil
+			for _, key := range keys {
+				if a.put[key] && !slices.Contains(asked, key) {
+					rest.Guessed = append(rest.Guessed, key)
+				}
+			}
 		}
 		// Before the date order is settled, which goes by these rows.
-		for _, rows := range []store.Unsure{u, waits} {
+		for _, rows := range []store.Unsure{u, rest} {
 			if err := store.SetUnsure(ctx, tx, d.id, rows); err != nil {
 				return err
 			}
@@ -690,40 +735,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
 			return err
 		}
-		status, step, reason := "processing", stepFiling, ""
-		if res.NeedsLook {
-			status = "needs_look"
-			step, reason = waitsOn(res, noSender)
-		}
-		if badDate {
-			status, step, reason = "needs_look", fixDate, reasonBadDate
-		}
-		// Unread pages outrank the rest: reading them again redoes the details too.
-		if len(unread) > 0 {
-			status, step, reason = "needs_look", fixRetry, store.UnreadReason(unread)
-		}
-		blockedAs := 0
-		if gaveUp && len(unread) > 0 {
-			blockedAs = pagesLeftByAI
-		}
-		doubts := ""
-		if len(res.Doubts) > 0 {
-			b, err := json.Marshal(res.Doubts)
-			if err != nil {
-				return err
-			}
-			doubts = string(b)
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = ?, step = ?, reason = ?, awaiting_rules = 0, ai_blocked = ?, doubts = ?, updated_at = ? WHERE id = ?`,
-			status, step, reason, blockedAs, doubts, a.now, d.id); err != nil {
-			return err
-		}
-		// A doubt about what was read, not a missing field or a failed reading.
-		// Set on its own: the change of status above would clear it.
-		if res.NeedsLook && step == fixRetry && len(unread) == 0 {
-			if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = 1 WHERE id = ?`, d.id); err != nil {
-				return err
-			}
+		if inDoubt {
 			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, p.Now()); err != nil {
 				return err
 			}
@@ -783,14 +795,6 @@ func waitsOn(res classify.Result, noSender bool) (step, reason string) {
 	return step, cmp.Or(reason, reasonUnsure)
 }
 
-// dateEdited reports whether the history holds a person's edit of the date. One
-// with a note is Archive's, by what a person answered about another document.
-func dateEdited(ctx context.Context, q db.Queryer, id int64) (edited bool, err error) {
-	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
-		AND note IS NULL AND (user_id IS NOT NULL OR via_claude = 1))`, id).Scan(&edited)
-	return edited, err
-}
-
 // rerunByClaude reports whether Claude was the last to ask for the document to be
 // run again. Entries with no one behind them are Archive's own restarts, which
 // carry on what was asked before.
@@ -837,6 +841,8 @@ type applier struct {
 	now int64
 	// batch is that of the run writing, so that it can be undone as a whole.
 	batch string
+	// put are the details written, by key.
+	put   map[string]bool
 	wrote bool
 }
 
@@ -848,6 +854,10 @@ func (a *applier) log(field string, oldJ, newJ any) error {
 		batch, wasSet = a.batch, false
 	}
 	a.wrote = true
+	if a.put == nil {
+		a.put = map[string]bool{}
+	}
+	a.put[attributes.KeyOfHistoryField(field)] = true
 	_, err := a.tx.ExecContext(a.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
 		VALUES (?, ?, NULL, 0, ?, ?, ?, ?, ?)`, a.id, a.now, field, oldJ, newJ, batch, wasSet)
 	return err

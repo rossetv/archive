@@ -1,4 +1,5 @@
 // Which documents a person can go through, and the way into going through them.
+import { telling } from './unlock.js';
 
 // Causes only someone who may change the settings can put right.
 export const KEY = new Set(['no_key', 'key_refused']);
@@ -71,9 +72,12 @@ export function whenBack(read) {
 }
 
 let from = '';
+// The message of a password that stood as Review was last opened, if any.
+export let stoodBefore = null;
 
 export function openReview(navigate, id) {
   from = location.hash;
+  stoodBefore = telling();
   navigate(id ? '#/review/' + id : '#/review');
 }
 

@@ -29,7 +29,7 @@ import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
-import { markAnother, opened, refused, tryPassword, unlocked } from './unlock.js';
+import { markAnother, opened, refused, telling, tell, tryPassword, unlocked } from './unlock.js';
 import { dayOf, longDay } from '../trash/words.js';
 import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 
@@ -40,9 +40,9 @@ let R = null;
 // waits for it.
 let trying = null;
 addEventListener('archive:signout', () => { trying = null; });
-const isTried = (step) => !!trying && step?.docs[0]?.cause === 'locked';
-// Whether the message of how a password went tells of the paper id, or will once it has been tried on the rest.
-export const isTold = (id) => id === trying?.id || opened.has(id);
+const isTried = (doc) => !!trying && doc?.cause === 'locked';
+// Whether the message of how a password went tells of a paper, or will once it has been tried on the rest.
+export const isTold = (doc) => doc.id === trying?.id || opened.has(doc.id) || isTried(doc);
 // The message of this sitting now showing: a new one takes its place.
 let message;
 // What leaving would lose, or may not have been kept.
@@ -273,7 +273,7 @@ async function start(mine, { rows, total, asked } = {}) {
   const { wanted } = mine;
   // One left with some of its questions answered comes first.
   const first = wanted ? pull(wanted) : R.steps.find((s) => !s.group && !s.key && !s.others && halves.has(s.docs[0].id));
-  if (wanted && !first && !isTold(wanted)) mine.ctx.toast('That one was already sorted out');
+  if (wanted && !first && !isTold({ id: wanted })) mine.ctx.toast('That one was already sorted out');
   await visit(first || R.steps[0]);
 }
 
@@ -402,7 +402,7 @@ async function visit(step, how) {
       mine.problem = problem;
       return draw();
     }
-    if (!data) return passOver(step, data === false, theirs(step));
+    if (!data) return passOver(step, data === false, theirs(step), how === 'to');
     take(step, data);
   }
   mine.loading = false;
@@ -462,7 +462,7 @@ async function check(step, stillHere) {
   take(step, data);
   R.editing = false;
   draw();
-  if (!own && (touched || !same)) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
+  if (!own && (touched || !same && !telling())) R.ctx.toast(`“${nameOf(step)}” was changed meanwhile${touched ? ', so nothing was saved' : ''}`);
 }
 
 // A step found settled on coming back to it may be the person's own doing, by a request whose answer was lost.
@@ -546,8 +546,9 @@ function remove(id) {
 }
 
 // Somebody else settled it, or it is gone: said in a word, and the next one comes. One that is gone or
-// hidden from this person is not named, and lost says that answers of theirs for it go with it.
-function passOver(step, gone, lost) {
+// hidden from this person is not named, and lost says that answers of theirs for it go with it. asked: the person has
+// just pressed something for this paper.
+function passOver(step, gone, lost, asked) {
   turn(step, 'gone');
   // Never seen, or not to be seen any more, there is nothing to stay with.
   if (!gone && (step.data || unopened(step))) {
@@ -559,8 +560,7 @@ function passOver(step, gone, lost) {
   step.docs.forEach((d) => R.away.set(d.id, step.turned));
   drop([step]);
   if (gone && lost) R.ctx.toast(NO_LONGER, { kind: 'bad' });
-  // What the password being tried has opened is told of once, when it ends.
-  else if (gone || !isTried(step)) R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
+  else if ((gone || !isTold(step.docs[0])) && (asked || !telling())) R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   return next ? visit(next, 'next') : finish('next');
 }
@@ -953,7 +953,7 @@ async function sending(send, not = 'Not saved', about, again) {
     if (input && !mine.loading) input.readOnly = false;
   } catch (e) {
     done();
-    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true, unsent() || theirs(step));
+    if (e.status === 404 && R === mine && !mine.ended && cur() === step && (about ?? step) === step) return passOver(step, true, unsent() || theirs(step), true);
     // While another document loads, the field still shows what is already saved.
     if (input && !mine.loading) input.readOnly = false;
     const text = e.unanswered ? e.said || DOUBT : `${not}: ${e.message || 'something went wrong'}`;
@@ -1227,10 +1227,10 @@ async function unlock(password) {
 
 // name is that of the paper it was typed for, and step that paper where it is on show.
 function notUnlocked({ name }, step, e, ctx) {
-  if (step && e.status === 404) return passOver(step, true);
+  if (step && e.status === 404) return passOver(step, true, false, true);
   // Whether it opened anything is for the next list to say.
   const text = e.unanswered ? 'No answer came back, so it may or may not be unlocked.' : `Not unlocked: ${e.message || 'something went wrong'}`;
-  if (!step || !R.view.wrong?.(text)) ctx.toast(`${name}: ${text}`, { kind: 'bad' });
+  if (!step || !R.view.wrong?.(text)) tell(ctx, `${name}: ${text}`, 'bad');
   return undefined;
 }
 
@@ -1260,8 +1260,8 @@ function takeUnlock({ id, name }, step, result, ctx) {
     ctx.refreshMe();
   }
   if (step && opened.has(front)) R.view.unlocked?.(step, result);
-  if (result.unlocked) ctx.toast(unlocked(result), { kind: 'ok' });
-  else if (!(step && front === id && R.view.refused?.(step, result))) ctx.toast(`${name}: ${refused(result)}`, { kind: 'bad' });
+  if (result.unlocked) tell(ctx, unlocked(result), 'ok');
+  else if (!(step && front === id && R.view.refused?.(step, result))) tell(ctx, `${name}: ${refused(result)}`, 'bad');
   if (opened.has(front)) remove(front);
 }
 
@@ -1763,7 +1763,7 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     toType: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
     // Whether the paper on show waits for a password being tried, whichever screen sent it.
-    get trying() { return !this.ended && !this.problem && !this.step?.done && isTried(this.step); },
+    get trying() { return !this.ended && !this.problem && !this.step?.done && isTried(this.step?.docs[0]); },
     // Nothing is taken while an answer or a password is on its way.
     get saving() { return this.sending || this.trying; },
     // Those that come after the one on show, in their order.

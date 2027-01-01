@@ -16,9 +16,10 @@ const paper = (id, more) => ({
 });
 
 // The page hears of these papers and no others. reply answers each password: the answer, or a promise of it.
-// listed is how many of those being read the server names, as it counts the rest without naming them.
+// listed is how many of those being read the server names, as it counts the rest without naming them. before: what its
+// lists say still waits, where some have gone since.
 async function serve(page, reply = () => answer(), papers = [paper(902), paper(901)]) {
-  const server = { papers, came: [], sent: [], saved: [], listed: 50, desk: null };
+  const server = { papers, came: [], sent: [], saved: [], listed: 50, desk: null, before: null };
   const waiting = () => server.papers.filter((d) => d.status === 'needs');
   const reading = () => server.papers.filter((d) => d.status === 'processing').map((d) => ({ ...d, step: 1 }));
   await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
@@ -27,7 +28,8 @@ async function serve(page, reply = () => answer(), papers = [paper(902), paper(9
     try {
       const json = await (await route.fetch()).json();
       await server.desk;
-      await route.fulfill({ json: { ...json, processing: reading().slice(0, server.listed), processing_total: reading().length, came: server.came, held: [], rules_need: [], warnings: [], needs_look: waiting(), needs_look_total: waiting().length } });
+      const rows = server.before ?? waiting();
+      await route.fulfill({ json: { ...json, processing: reading().slice(0, server.listed), processing_total: reading().length, came: server.came, held: [], rules_need: [], warnings: [], needs_look: rows, needs_look_total: rows.length } });
     } catch (e) {
       if (!/disposed|closed|Test ended/.test(e.message)) throw e;
     }
@@ -353,6 +355,119 @@ test('a link to the paper whose password is being tried says nothing of it once 
   expect(await said()).toEqual([]);
 });
 
+test.describe('how a password went is the message that stays', () => {
+  const only = 'Unlocked. Archive is reading it.';
+  const another = 'Unlocked. The other one has another password.';
+  const review = (page, id) => page.evaluate(async (n) => (await window.appModule('review/pile.js')).openReview((hash) => { location.hash = hash; }, n), id);
+
+  // A password for 902 on its way, and the Library on show. said: every message from then on.
+  async function sent(page, papers) {
+    const reply = held();
+    const server = await serve(page, () => reply.promise, papers);
+    await open(page, '/#/activity');
+    const said = await messages(page);
+    await field(page).fill('heron');
+    await field(page).press('Enter');
+    await expect.poll(() => server.sent.length).toBe(1);
+    await toLibrary(page);
+    return { server, reply, said };
+  }
+
+  test('where it ends while Review, come to by a link, still reads a list that is empty by then', async ({ page }) => {
+    const { server, reply, said } = await sent(page, [paper(902)]);
+    const desk = held();
+    server.desk = desk.promise;
+    await review(page, 902);
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toHaveCount(0);
+    reply.release(answer({ unlocked: true, opened: [902], left: 0 }));
+    await expect.poll(said).toEqual([only]);
+    desk.release();
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+    expect(await said()).toEqual([only]);
+  });
+
+  test('where the list that Review comes with was made before it ended', async ({ page }) => {
+    const { server, reply, said } = await sent(page, [paper(902), paper(901)]);
+    const desk = held();
+    Object.assign(server, { desk: desk.promise, before: [paper(902), paper(901)] });
+    await review(page, 902);
+    await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toHaveCount(0);
+    reply.release(answer({ unlocked: true, opened: [902], left: 1 }));
+    await expect.poll(said).toEqual([another]);
+    desk.release();
+    await expect(bar(page)).toContainText('Payslip 901');
+    expect(await said()).toEqual([another]);
+  });
+
+  // 902 unlocked on the card in Activity, which gives its message.
+  async function unlocked(page, left) {
+    const said = await messages(page);
+    await field(page).fill('heron');
+    await field(page).press('Enter');
+    await expect(bar(page).locator('.rv-left')).toHaveText(`${left} left`);
+    return said;
+  }
+
+  test('where the paper that comes next was skipped before', async ({ page }) => {
+    await serve(page, () => answer({ unlocked: true, opened: [902], left: 0 }), [paper(903, { cause: 'doubt' }), paper(902)]);
+    await page.goto('/#/activity');
+    await expect(bar(page)).toContainText('Does it look right?');
+    await ready(page);
+    await pastMoment(page);
+    await button(bar(page), 'Skip').click();
+    await expect(field(page)).toBeVisible();
+    await ready(page);
+    const said = await unlocked(page, 1);
+    await expect(bar(page)).toContainText('Does it look right?');
+    expect(await said()).toEqual([only]);
+  });
+
+  const goes = (page, server, expectError, id) => {
+    expectError(404, `/api/documents/${id}`);
+    // A list that comes meanwhile would have the paper asked for a second time.
+    server.desk = new Promise(() => {});
+    return page.route(new RegExp(`/api/documents/${id}$`), (route) => route.fulfill({ status: 404, json: { error: 'not found' } }));
+  };
+
+  for (const [what, change] of [
+    ['is gone', (page, server, expectError) => goes(page, server, expectError, 901)],
+    ['was changed by somebody else', (page, server) => Object.assign(server.papers.find((d) => d.id === 901), { reason: 'The sender is not clear', date: '2026-12-01' })],
+  ]) {
+    test(`where the paper that comes next ${what}`, async ({ page, expectError }) => {
+      const server = await serve(page, () => answer({ unlocked: true, opened: [902], left: 0 }), [paper(902), paper(901, { cause: 'doubt' }), paper(900, { cause: 'doubt' })]);
+      await open(page, '/#/activity');
+      await change(page, server, expectError);
+      const said = await unlocked(page, what === 'is gone' ? 1 : 2);
+      await expect(bar(page)).toContainText(what === 'is gone' ? 'Payslip 900' : 'The sender is not clear');
+      expect(await said()).toEqual([only]);
+    });
+  }
+
+  for (const [what, press, text] of [
+    ['a link to a paper that somebody else has sorted out', async (page, server) => {
+      server.papers.find((d) => d.id === 910).status = 'ready';
+      await page.evaluate(() => { location.hash = '#/review/910'; });
+    }, '“Payslip 910” was already sorted out'],
+    ['an answer to a paper that is gone', async (page, server, expectError) => {
+      await goes(page, server, expectError, 901);
+      await button(bar(page), 'File it as it is').click();
+    }, 'That one is no longer here'],
+  ]) {
+    test(`but for what is said to ${what}, pressed after it`, async ({ page, expectError }) => {
+      const server = await serve(page, () => answer({ unlocked: true, opened: [902], left: 3 }), [paper(902), paper(901), paper(900), paper(910)]);
+      await open(page, '/#/activity');
+      const said = await unlocked(page, 3);
+      await ready(page);
+      await pastMoment(page);
+      await press(page, server, expectError);
+      await expect.poll(said).toEqual(['Unlocked. The other 3 have another password.', text]);
+    });
+  }
+});
+
+// As some seconds later, when the message of the password has gone.
+const quiet = (page) => page.evaluate(async () => (await window.appModule('toast.js')).clearToasts());
+
 // So many newer papers that what is read now lands out of sight, where it would be told of in a message.
 const newer = () => Array.from({ length: 8 }, (_, i) => paper(980 + i, { status: 'ready' }));
 
@@ -371,7 +486,7 @@ async function turn(page, server, statuses) {
   });
 }
 
-test('the message of what a password opened outlasts their reading, and other papers are still announced', async ({ page }) => {
+test('the message of what a password opened outlasts their reading and that of another paper, and papers read after it are announced', async ({ page }) => {
   const other = paper(950, { status: 'processing', title: 'Letter from elsewhere', cause: undefined });
   const server = await serve(page, () => answer({ unlocked: true, opened: [902, 901], left: 1 }), [paper(902), paper(901), paper(900), other]);
   server.came = newer();
@@ -389,6 +504,13 @@ test('the message of what a password opened outlasts their reading, and other pa
   await expect(bar(page).locator('.rv-left')).toHaveText('2 left');
   await expect(toasts).toHaveText([message]);
 
+  await turn(page, server, [[950, 'ready']]);
+  await expect(page.locator('.dk-came .dk-box')).toHaveCount(0);
+  await expect(toasts).toHaveText([message]);
+
+  await quiet(page);
+  await turn(page, server, [[950, 'processing']]);
+  await expect(page.locator('.dk-box[data-paper="950"]')).toBeVisible();
   await turn(page, server, [[950, 'ready']]);
   await expect(toasts).toHaveText(['Filed: Letter from elsewhere']);
 
@@ -420,6 +542,7 @@ test('a paper that a password opened and that was read out of sight is announced
   await toActivity(page);
   await expect(page.locator('.dk-came .dk-row').first()).toBeVisible();
 
+  await quiet(page);
   await turn(page, server, [[902, 'processing']]);
   await expect(box(page, 902)).toBeVisible();
   await turn(page, server, [[902, 'ready']]);

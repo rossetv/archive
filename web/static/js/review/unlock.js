@@ -45,6 +45,11 @@ export async function tryPassword(api, id, password) {
 export const opened = new Set();
 addEventListener('archive:signout', () => opened.clear());
 
+// The message of how a password went. While it stands, one that nobody asked for holds back: who has one asks telling().
+let told = null;
+export function tell(ctx, text, kind) { told = ctx.toast(text, { kind }); }
+export const telling = () => (told?.shown() ? told : null);
+
 const other = (n) => plural(n, 'other');
 
 export const whyNote = (others, another) => {

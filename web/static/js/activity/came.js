@@ -5,7 +5,7 @@ import { icon } from '../icons.js';
 import { showFirstPage } from '../common.js';
 import { announce, toast } from '../toast.js';
 import { openLately } from '../activity.js';
-import { opened } from '../review/unlock.js';
+import { opened, telling } from '../review/unlock.js';
 import { fly, rect, slide } from './motion.js';
 import { card, folder, letterbox, stepLetterbox, stepSays } from './things.js';
 import * as trouble from './trouble.js';
@@ -91,9 +91,8 @@ function arrivals(shown) {
   const said = [];
   for (const id of gone) {
     const filed = data.came.find((d) => d.id === id);
-    // Nothing more is said of what a password opened: a message here would take the place of the one that counted them.
-    // Only this once: read again, it is news.
-    const told = opened.has(id);
+    // Nothing more is said of what a password opened, only this once: read again, it is news.
+    const told = opened.has(id) || telling();
     if (whole) opened.delete(id);
     if (filed && shown.includes(id)) {
       slid.push(id);

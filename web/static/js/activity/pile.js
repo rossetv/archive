@@ -10,11 +10,11 @@ import { clearer } from '../review/clearer.js';
 import { barParts, chips, filedAs, inLibrary, lockedWhy, others, unlockBox } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
 import { pairView, versus } from '../review/pair.js';
-import { keyless, cameFrom, reviewable } from '../review/pile.js';
+import { keyless, cameFrom, reviewable, stoodBefore } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
 import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
-import { drawAround, refused as refusedWords } from '../review/unlock.js';
+import { drawAround, refused as refusedWords, telling } from '../review/unlock.js';
 import { askLeave } from '../settings/ui.js';
 import { fly, pictureOf, rect, spring, zoomOf } from './motion.js';
 import { folder, sheet as paperOf } from './things.js';
@@ -81,7 +81,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, lock: null, unlocked: false, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, lock: null, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -168,7 +168,6 @@ export function grow(params) {
   const { seeing, on } = V;
   unsee();
   V.grown = true;
-  V.unlocked = false;
   V.from = cameFrom();
   layout();
   if (!S) return;
@@ -209,7 +208,7 @@ async function find(id) {
     else shut();
     return;
   }
-  if (id && !S.visit(id) && !S.sending && !unread && !sitting.isTold(Number(id))) S.ctx.toast('That one was already sorted out');
+  if (id && !S.visit(id) && !S.sending && !unread && !sitting.isTold({ id: Number(id) })) S.ctx.toast('That one was already sorted out');
   address();
   if (S.step?.data) settle();
 }
@@ -261,7 +260,7 @@ export function unmount() {
   V.sizes.disconnect();
   V.pair?.destroy();
   V.clearer.stop();
-  if (S && V.grown && V.from && !V.unlocked && location.hash === V.from) tellCount();
+  if (S && V.grown && V.from && !telling() && location.hash === V.from) tellCount();
   S?.end();
   V = S = null;
 }
@@ -318,7 +317,8 @@ function address() {
 
 // Nothing is left on it for this person.
 function shut() {
-  if (V.from && !V.unlocked && !S.steps.length) V.ctx.toast('Nothing needs a look');
+  // The answer to a press, so a message of a password that stood there before it gives way, and no later one.
+  if (V.from && !S.steps.length && [null, stoodBefore].includes(telling())) V.ctx.toast('Nothing needs a look');
   close();
 }
 
@@ -338,7 +338,6 @@ function draw(how) {
   // The first one can be drawn before open() has returned.
   S = sitting.now();
   const { step } = S;
-  if (!S.ended) V.unlocked = false;
   loaded();
   // One sent to be read again goes back to the letterbox.
   if (how && V.shown && V.shown !== step && V.shown.done === 'again') flyTo(document.querySelector('.dk-box .dk-chute, .dk-came'));
@@ -360,7 +359,7 @@ function draw(how) {
     fill(unread(step, S.problem));
     drawTrying();
   } else {
-    if (step.skips && how === 'next' && !V.round) {
+    if (step.skips && how === 'next' && !V.round && !telling()) {
       V.round = true;
       S.ctx.toast('Back to what you skipped');
     }
@@ -587,8 +586,6 @@ function drawTrying() {
 
 // The page holds no password once it has done its work, and the paper goes without its padlock.
 function unlocked() {
-  // Where it was the last one, no other message takes the place of the one that says so.
-  V.unlocked = true;
   if (V.lock) V.lock.input.value = '';
   V.stage.querySelector('.rv-page.blank svg')?.remove();
 }

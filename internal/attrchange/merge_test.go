@@ -301,23 +301,129 @@ func TestAGuessStaysAGuessThroughAMergeAndGoesWithAClearedAttribute(t *testing.T
 	w.want(`SELECT key FROM document_guessed ORDER BY document_id, key`, into+"; title")
 }
 
-func TestUndoingAMergeTakesBackOnlyTheGuessTheMergeRecorded(t *testing.T) {
+// A detail of a paper: whether it holds a value, whether a person set it, and
+// what is on record of Archive being unsure of it.
+type detail struct {
+	value, hand bool
+	row         string
+}
+
+func TestAMergedDetailIsAsUnsureAsItsValuesAndItsUndoGivesBackWhatWasOnRecord(t *testing.T) {
+	froms := []detail{
+		{value: true},
+		{value: true, row: "guessed"},
+		{value: true, hand: true},
+		{value: true, hand: true, row: "guessed"},
+		{row: "empty"},
+		{},
+	}
+	// What the kept detail is after the merge, by the first four of froms. One that
+	// gets no value, as from the last two, stays as it was.
+	type want struct {
+		into detail
+		then [4]string
+	}
+	alone := []want{
+		{detail{row: "empty"}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
+		{detail{}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
+		// A guess whose value has been deleted since.
+		{detail{row: "guessed"}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
+		{detail{hand: true}, [4]string{"|1|", "|1|", "Chess|1|", "Chess|1|"}},
+		{detail{hand: true, row: "empty"}, [4]string{"|1|empty", "|1|empty", "Chess|1|", "Chess|1|"}},
+	}
+	for kind, wants := range map[attributes.Kind][]want{
+		attributes.One: append([]want{
+			{detail{value: true}, [4]string{"Golf|0|", "Golf|0|", "Golf|0|", "Golf|0|"}},
+			{detail{value: true, row: "guessed"}, [4]string{"Golf|0|guessed", "Golf|0|guessed", "Golf|0|guessed", "Golf|0|guessed"}},
+			{detail{value: true, hand: true}, [4]string{"Golf|1|", "Golf|1|", "Golf|1|", "Golf|1|"}},
+			{detail{value: true, hand: true, row: "guessed"}, [4]string{"Golf|1|guessed", "Golf|1|guessed", "Golf|1|guessed", "Golf|1|guessed"}},
+		}, alone...),
+		attributes.Several: append([]want{
+			{detail{value: true}, [4]string{"Chess,Golf|0|", "Chess,Golf|0|guessed", "Chess,Golf|1|", "Chess,Golf|1|"}},
+			{detail{value: true, row: "guessed"}, [4]string{"Chess,Golf|0|guessed", "Chess,Golf|0|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed"}},
+			{detail{value: true, hand: true}, [4]string{"Chess,Golf|1|", "Chess,Golf|1|", "Chess,Golf|1|", "Chess,Golf|1|"}},
+			{detail{value: true, hand: true, row: "guessed"}, [4]string{"Chess,Golf|1|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed"}},
+		}, alone...),
+	} {
+		t.Run(string(kind), func(t *testing.T) {
+			w := newWorld(t)
+			from, into := w.add("Club", kind), w.add("Team", kind)
+			paper := func(i, j int) int64 { return int64(100 + 10*i + j) }
+			for i, c := range wants {
+				for j, f := range froms {
+					w.doc(paper(i, j))
+					w.detail(paper(i, j), from, "Chess", f)
+					w.detail(paper(i, j), into, "Golf", c.into)
+				}
+			}
+			check := func(when string, want func(i, j int) string) {
+				t.Helper()
+				for i, c := range wants {
+					for j, f := range froms {
+						if got := w.detailOf(paper(i, j), into); got != want(i, j) {
+							t.Errorf("%s, %+v into %+v: %q, want %q", when, f, c.into, got, want(i, j))
+						}
+					}
+				}
+			}
+			before := map[int64]string{}
+			for i := range wants {
+				for j := range froms {
+					before[paper(i, j)] = w.detailOf(paper(i, j), into)
+				}
+			}
+			was := func(i, j int) string { return before[paper(i, j)] }
+			batch := w.merge(from, into)
+			check("merged", func(i, j int) string {
+				if j >= len(wants[i].then) {
+					return was(i, j)
+				}
+				return wants[i].then[j]
+			})
+			w.undo(batch)
+			check("undone", was)
+		})
+	}
+}
+
+// detail makes the detail key of a paper what d says, holding value.
+func (w *world) detail(doc int64, key, value string, d detail) {
+	w.t.Helper()
+	if d.value {
+		w.exec(`INSERT OR IGNORE INTO attribute_values (attribute_id, name) SELECT id, ? FROM attributes WHERE key = ?`, value, key)
+		w.exec(`INSERT INTO document_values (value_id, document_id, attribute_id, one, printed)
+			SELECT v.id, ?, a.id, a.kind <> 'several', '' FROM attributes a JOIN attribute_values v ON v.attribute_id = a.id WHERE a.key = ? AND v.name = ?`, doc, key, value)
+	}
+	if d.hand {
+		w.exec(`INSERT INTO document_by_hand (document_id, attribute_id) SELECT ?, id FROM attributes WHERE key = ?`, doc, key)
+	}
+	if d.row != "" {
+		w.exec(`INSERT INTO document_guessed VALUES (?, ?, ?)`, doc, key, d.row)
+	}
+}
+
+// detailOf is the values of a detail, whether a person set it and its record of doubt.
+func (w *world) detailOf(doc int64, key string) string {
+	w.t.Helper()
+	var got string
+	if err := w.d.R.QueryRowContext(ctx, `SELECT COALESCE((SELECT group_concat(v.name, ',' ORDER BY v.name) FROM document_values u
+			JOIN attribute_values v ON v.id = u.value_id WHERE u.document_id = ?1 AND u.attribute_id = a.id), '')
+		|| '|' || EXISTS (SELECT 1 FROM document_by_hand WHERE document_id = ?1 AND attribute_id = a.id)
+		|| '|' || COALESCE((SELECT state FROM document_guessed WHERE document_id = ?1 AND key = a.key), '')
+		FROM attributes a WHERE a.key = ?2`, doc, key).Scan(&got); err != nil {
+		w.t.Fatal(err)
+	}
+	return got
+}
+
+func TestTheUndoOfAMergeLeavesWhatAPaperFiledSinceSaysOfItsGuesses(t *testing.T) {
 	w := newWorld(t)
-	from, into := w.add("Club", attributes.Several), w.add("Team", attributes.Several)
-	for _, id := range []int64{4, 5, 6} {
-		w.doc(id)
-	}
-	for _, id := range []int64{1, 2, 4, 5, 6} {
-		w.set(id, from, api.AttributeChange{Refs: named("Chess")})
-	}
-	// Paper 2 holds a value of its own where the other goes.
-	w.set(2, into, api.AttributeChange{Refs: named("Golf")})
-	w.exec(`DELETE FROM document_by_hand`)
-	w.exec(`INSERT INTO document_guessed SELECT id, '` + from + `', 'guessed' FROM documents WHERE id <> 3`)
-	w.exec(`INSERT INTO document_guessed VALUES (4, '` + into + `', 'guessed'), (5, '` + into + `', 'empty')`)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.detail(1, from, "Chess", detail{value: true, row: "guessed"})
+	w.detail(2, from, "Chess", detail{value: true})
+	w.detail(2, into, "Golf", detail{row: "empty"})
 	batch := w.merge(from, into)
-	// Paper 6 is filed again after the merge, which says for itself what is a guess.
-	w.exec(`INSERT INTO history (document_id, at, field) VALUES (6, 1, 'reclassify')`)
+	w.exec(`INSERT INTO history (document_id, at, field) VALUES (1, 1, 'reclassify'), (2, 1, 'reread')`)
 	w.undo(batch)
-	w.want(`SELECT document_id, state FROM document_guessed WHERE key = '`+into+`' ORDER BY 1`, "4|guessed; 5|empty; 6|guessed")
+	w.want(`SELECT document_id, state FROM document_guessed WHERE key = '`+into+`' ORDER BY 1`, "1|guessed")
 }

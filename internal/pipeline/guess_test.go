@@ -315,6 +315,34 @@ func TestTheAnswerForASendersDatesServesOneWhoseOtherReadingTheModelLeftOut(t *t
 	}
 }
 
+func TestTheAnswerForASendersDatesServesOneThatMayHaveAThirdDate(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.fake.set("confidence", "low")
+	e.fake.set("sender", "Borealis Grid")
+	file := func(date, printed string) int64 {
+		t.Helper()
+		e.fake.set("date", date)
+		unsure := unsureOf("date", could("2026-06-15"))
+		unsure["printed"] = printed
+		return e.doubted(t, "Letter of "+printed+"\nPay by 15 June 2026", unsure)
+	}
+	first := file("2026-02-04", "04/02/2026")
+	e.status(t, first, "needs_look")
+	if d := e.review(t, first).Doubts; len(d) != 1 || len(d[0].Others) != 2 || d[0].Others[0].Value != "2026-04-02" || d[0].Others[1].Value != "2026-06-15" {
+		t.Errorf("asks %+v", d)
+	}
+	date := "2026-04-02"
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, first, api.PatchRequest{Date: &date, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	next := file("2026-03-05", "05/03/2026")
+	e.status(t, next, "ready")
+	if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, next); got != "2026-05-03" {
+		t.Errorf("date %s", got)
+	}
+}
+
 func TestADateThatReadsTwoWaysOnASureReadingIsGuessedAndIsNoAnswer(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)

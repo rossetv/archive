@@ -204,7 +204,8 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 }
 
 // waitsForOrder is the question of a document that waits to be told whether its
-// date is day or month first, else nil. With only, it waits for nothing else.
+// date is day or month first, else nil. A third date it may have asks nothing of
+// its own. With only, it waits for nothing else.
 func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 	other, ok := classify.Exchanged(d.date.String)
 	if !ok || d.status != "needs_look" || d.held || d.awaiting || !d.doubt && d.step != "sender" {
@@ -215,8 +216,7 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 		return nil, err
 	}
 	i := slices.IndexFunc(doubts, func(q classify.Doubt) bool { return q.Field == "date" })
-	if i < 0 || !slices.ContainsFunc(doubts[i].Others, func(o classify.Alternative) bool { return o.Value == other }) ||
-		slices.ContainsFunc(doubts[i].Others, func(o classify.Alternative) bool { return o.Value != other && o.Value != d.date.String }) {
+	if i < 0 || !slices.ContainsFunc(doubts[i].Others, func(o classify.Alternative) bool { return o.Value == other }) {
 		return nil, nil
 	}
 	if only {

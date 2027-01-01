@@ -192,7 +192,7 @@ func TestAnAnswerHoldsForLaterPapersOfTheSenderPrintedInTheSameForm(t *testing.T
 		"another sender":          {stampLine, `UPDATE documents SET sender_id = 11 WHERE id = ?1`, waitsApril},
 		"no sender":               {stampLine, `UPDATE documents SET sender_id = NULL WHERE id = ?1`, waitsApril},
 		"the sender in doubt":     {stampLine, `UPDATE documents SET doubts = json_insert(doubts, '$[#]', json('{"field":"sender","why":"Two fit"}')) WHERE id = ?1`, waitsApril},
-		"a third date in doubt":   {stampLine, `UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"2022-05-05"}')) WHERE id = ?1`, waitsApril},
+		"a third date in doubt":   {stampLine, `UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"2022-05-05"}')) WHERE id = ?1`, isFebruary},
 	} {
 		more := []string{}
 		if c.more != "" {
@@ -419,6 +419,36 @@ func TestOnlyAPersonsAnswerToTheQuestionIsLearnt(t *testing.T) {
 			}
 			if now := arrives(t, s, 102); now != waitsApril {
 				t.Errorf("the other is %q", now)
+			}
+		})
+	}
+}
+
+func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDate(t *testing.T) {
+	const may = "2022-05-06"
+	for name, c := range map[string]struct{ says, other string }{
+		"the order":      {february, isFebruary},
+		"the third date": {may, waitsApril},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			for _, id := range []int64{101, 102} {
+				stamped(t, s, id, april, stampLine+"\nPay by 06/05/2022",
+					`UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"`+may+`"}')) WHERE id = ?1`)
+			}
+			was := everything(t, s)
+			got := answer(t, s, boss, 101, c.says)
+			if now := filedNow(t, s, 102); now != c.other {
+				t.Errorf("the other is %q, want %q", now, c.other)
+			}
+			if got.FiledAlong == nil {
+				return
+			}
+			if _, err := s.UndoBatch(context.Background(), boss, got.FiledAlong.Batch); err != nil {
+				t.Fatal(err)
+			}
+			if now := everything(t, s); now != was {
+				t.Errorf("undone it is\n%s\nwant\n%s", now, was)
 			}
 		})
 	}

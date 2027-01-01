@@ -16,8 +16,9 @@ const paper = (id, more) => ({
 });
 
 // The page hears of these papers and no others. reply answers each password: the answer, or a promise of it.
+// listed is how many of those being read the server names, as it counts the rest without naming them.
 async function serve(page, reply = () => answer(), papers = [paper(902), paper(901)]) {
-  const server = { papers, came: [], sent: [], saved: [] };
+  const server = { papers, came: [], sent: [], saved: [], listed: 50 };
   const waiting = () => server.papers.filter((d) => d.status === 'needs');
   const reading = () => server.papers.filter((d) => d.status === 'processing').map((d) => ({ ...d, step: 1 }));
   await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
@@ -25,7 +26,7 @@ async function serve(page, reply = () => answer(), papers = [paper(902), paper(9
   await page.route(/\/api\/activity(\?|$)/, async (route) => {
     try {
       const json = await (await route.fetch()).json();
-      await route.fulfill({ json: { ...json, processing: reading(), processing_total: reading().length, came: server.came, held: [], rules_need: [], warnings: [], needs_look: waiting(), needs_look_total: waiting().length } });
+      await route.fulfill({ json: { ...json, processing: reading().slice(0, server.listed), processing_total: reading().length, came: server.came, held: [], rules_need: [], warnings: [], needs_look: waiting(), needs_look_total: waiting().length } });
     } catch (e) {
       if (!/disposed|closed|Test ended/.test(e.message)) throw e;
     }
@@ -45,7 +46,7 @@ async function serve(page, reply = () => answer(), papers = [paper(902), paper(9
       server.saved.push(route.request().url());
       return route.fulfill({ json: {} });
     }
-    if (part === 'review') return route.fulfill({ json: { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: [], locked_others: waiting().length - 1 } });
+    if (part === 'review') return route.fulfill({ json: { cause: doc.cause, can_retry: doc.can_retry, reason: doc.reason, doubts: [] } });
     if (part) return route.fulfill({ status: 204 });
     return route.fulfill({ json: doc });
   });
@@ -230,25 +231,72 @@ test('the message of what a password opened outlasts their reading, and other pa
   await expect(toasts).toHaveText(['Filed: Payslip 901']);
 });
 
+const toLibrary = async (page) => {
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+};
+const toActivity = (page) => page.evaluate(() => { location.hash = '#/activity'; });
+const box = (page, id) => page.locator(`.dk-box[data-paper="${id}"]`);
+// What was last said, which stands here after its message has gone.
+const lastSaid = (page) => page.locator('.toasts + [role="status"]');
+
 test('a paper that a password opened and that was read out of sight is announced when it is read again', async ({ page }) => {
   const server = await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
   server.came = newer();
   await open(page, '/#/activity');
   await field(page).fill('heron');
   await button(bar(page), 'Unlock').click();
-  const box = page.locator('.dk-box[data-paper="902"]');
-  await expect(box).toBeVisible();
-  await page.evaluate(() => { location.hash = '#/library'; });
-  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
-
-  // Much later: the message has gone, the paper was filed, and its reading has started anew.
-  await page.evaluate(async () => {
-    (await window.appModule('toast.js')).clearToasts();
-    location.hash = '#/activity';
-  });
-  await expect(box).toBeVisible();
+  await expect(box(page, 902)).toBeVisible();
+  await toLibrary(page);
   await turn(page, server, [[902, 'ready']]);
-  await expect(page.locator('.toast:not(.leaving)')).toHaveText(['Filed: Payslip 902']);
+  await toActivity(page);
+  await expect(page.locator('.dk-came .dk-row').first()).toBeVisible();
+
+  await turn(page, server, [[902, 'processing']]);
+  await expect(box(page, 902)).toBeVisible();
+  await turn(page, server, [[902, 'ready']]);
+  await expect(lastSaid(page)).toHaveText('Filed: Payslip 902');
+});
+
+for (const [listed, which] of [[50, 'all of them listed'], [1, 'more of them than are listed']]) {
+  test(`coming back while what a password opened is still read, ${which}, leaves its message the last one`, async ({ page }) => {
+    const server = await serve(page, () => answer({ unlocked: true, opened: [902, 901], left: 1 }), [paper(902), paper(901), paper(900)]);
+    Object.assign(server, { came: newer(), listed });
+    await open(page, '/#/activity');
+    await field(page).fill('heron');
+    await button(bar(page), 'Unlock').click();
+    await expect(page.locator('.dk-box')).toContainText('1 more');
+    await toLibrary(page);
+    await toActivity(page);
+    await expect(page.locator('.dk-box')).toContainText('1 more');
+
+    await turn(page, server, [[902, 'ready']]);
+    await expect(box(page, 901)).not.toContainText('more');
+    await turn(page, server, [[901, 'ready']]);
+    await expect(page.locator('.dk-box')).toHaveCount(0);
+    await expect(lastSaid(page)).toHaveText('Unlocked 2 papers. The other one has another password.');
+  });
+}
+
+test('a paper that a password opened stays untold when newer ones push it off the list for a while', async ({ page }) => {
+  const server = await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
+  Object.assign(server, { came: newer(), listed: 1 });
+  await open(page, '/#/activity');
+  await field(page).fill('heron');
+  await button(bar(page), 'Unlock').click();
+  await expect(box(page, 902)).toBeVisible();
+  const said = await lastSaid(page).textContent();
+  expect(said).toContain('Unlocked');
+
+  server.papers.unshift(paper(950, { status: 'processing', cause: undefined }));
+  await turn(page, server, []);
+  await expect(box(page, 950)).toBeVisible();
+  server.papers.shift();
+  await turn(page, server, []);
+  await expect(box(page, 902)).toBeVisible();
+  await turn(page, server, [[902, 'ready']]);
+  await expect(page.locator('.dk-box')).toHaveCount(0);
+  await expect(lastSaid(page)).toHaveText(said);
 });
 
 for (const at of ['/#/activity', '/#/review/902']) {

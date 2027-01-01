@@ -76,9 +76,11 @@ function arrivals(shown) {
   const { data, ctx, desk } = mine;
   const was = mine.onWay;
   mine.onWay = new Map(data.processing.map((d) => [d.id, d]));
+  // Papers beyond the end of a cut list are being read too.
+  const whole = data.processing.length >= data.processing_total;
   if (!was) {
-    // What was read out of sight cannot be told from what is now read again.
-    opened.clear();
+    // What was read out of sight is news when it is read again.
+    if (whole) for (const id of opened) if (!mine.onWay.has(id)) opened.delete(id);
     return;
   }
   const gone = [...was.keys()].filter((id) => !mine.onWay.has(id));
@@ -91,7 +93,8 @@ function arrivals(shown) {
     const filed = data.came.find((d) => d.id === id);
     // Nothing more is said of what a password opened: a message here would take the place of the one that counted them.
     // Only this once: read again, it is news.
-    const told = opened.delete(id);
+    const told = opened.has(id);
+    if (whole) opened.delete(id);
     if (filed && shown.includes(id)) {
       slid.push(id);
       if (!told) said.push(`${nameOf(filed)} has arrived`);

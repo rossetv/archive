@@ -532,20 +532,22 @@ func TestAGuessFiledAgainStaysOneUntilTheModelIsSure(t *testing.T) {
 	}
 }
 
-func TestUndoingALaterFilingBringsAGuessBackAsAGuess(t *testing.T) {
+func TestUndoingALaterFilingBringsBackAGuessAsAGuessAndASureValueAsSure(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
+		first  []anID
 		sender string
 		doubts []anID
+		want   string
 	}{
-		"filed surely as another": {"Borealis Grid", nil},
-		"filed as another guess":  {"Borealis Grid", []anID{unsureOf("sender")}},
-		"left empty":              {"", []anID{unsureOf("sender")}},
+		"a guess filed surely as another": {[]anID{unsureOf("sender")}, "Borealis Grid", nil, "sender"},
+		"a guess left empty":              {[]anID{unsureOf("sender")}, "", []anID{unsureOf("sender")}, "sender"},
+		"a sure one filed as a guess":     {nil, "Borealis Grid", []anID{unsureOf("sender")}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := guessing(t)
-			id := e.doubted(t, "Acme Energy and Borealis Grid", unsureOf("sender"))
+			id := e.doubted(t, "Acme Energy and Borealis Grid", c.first...)
 			e.fake.set("sender", c.sender)
 			e.fake.set("doubts", append([]anID{}, c.doubts...))
 			e.fileAgain(t, id)
@@ -559,8 +561,8 @@ func TestUndoingALaterFilingBringsAGuessBackAsAGuess(t *testing.T) {
 			if _, err := store.New(e.db).Undo(context.Background(), e.alex, entry); err != nil {
 				t.Fatal(err)
 			}
-			if got := e.senderOf(t, id); got != "Acme Energy" || e.guesses(t, id) != "sender" {
-				t.Errorf("sender %q, guesses %q", got, e.guesses(t, id))
+			if got := e.senderOf(t, id); got != "Acme Energy" || e.guesses(t, id) != c.want {
+				t.Errorf("sender %q, guesses %q, want %q", got, e.guesses(t, id), c.want)
 			}
 		})
 	}

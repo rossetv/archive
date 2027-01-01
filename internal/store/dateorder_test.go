@@ -712,3 +712,65 @@ func TestADateAcceptedAlongWithAnotherCorrectionIsUndoneWithIt(t *testing.T) {
 	}
 	accept(t, s)
 }
+
+const guessedSender = `INSERT INTO document_guessed VALUES (?1, 'sender', 'guessed')`
+
+// knownSender is the person saying that the sender of a paper is right.
+const knownSender = `UPDATE documents SET set_by_person = set_by_person | 4 WHERE id = %d`
+
+func TestAGuessedSenderTeachesNoDateOrderUntilAPersonSetsIt(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine, guessedSender)
+	stamped(t, s, 102, april, stampLine)
+	answer(t, s, boss, 101, february)
+	if now := filedNow(t, s, 102); now != waitsApril {
+		t.Errorf("filed along by a guess: %q", now)
+	}
+	if now := arrives(t, s, 102); now != waitsApril {
+		t.Errorf("filed on a guess: %q", now)
+	}
+	exec(t, s, fmt.Sprintf(knownSender, 101))
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("with the sender set: %q", now)
+	}
+}
+
+func TestAPaperWithAGuessedSenderTakesNoDateOrderUntilAPersonSetsIt(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	stamped(t, s, 102, april, stampLine, guessedSender)
+	answer(t, s, boss, 101, february)
+	if now := filedNow(t, s, 102); now != waitsApril {
+		t.Errorf("filed along: %q", now)
+	}
+	if now := arrives(t, s, 102); now != waitsApril {
+		t.Errorf("filed as answered: %q", now)
+	}
+	exec(t, s, fmt.Sprintf(knownSender, 102))
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("with the sender set: %q", now)
+	}
+}
+
+func TestAPaperWithAGuessedSenderThatShowsItsOrderIsFiledByIt(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	// Its other stamp can only be day first, against what was answered for the sender.
+	stamped(t, s, 102, april, stampLine+"\nRECEIVED 25/02/2022 by post", guessedSender)
+	answer(t, s, boss, 101, april)
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("not filed by what it shows: %q", now)
+	}
+}
+
+func TestAnAnswerOnAPaperWithAGuessedSenderFilesNoOtherByItsDate(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	answer(t, s, boss, 101, february)
+	stamped(t, s, 102, april, stampLine, guessedSender)
+	stamped(t, s, 103, april, stampLine)
+	answer(t, s, boss, 102, february)
+	if now := filedNow(t, s, 103); now != waitsApril {
+		t.Errorf("filed along: %q", now)
+	}
+}

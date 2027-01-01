@@ -2,6 +2,7 @@ package attrchange_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
@@ -278,4 +279,24 @@ func TestAMergeLeavesTheTagsAPersonTookOffGone(t *testing.T) {
 	if got := w.onDocument("tag"); got != "" {
 		t.Errorf("tags hold %q", got)
 	}
+}
+
+func TestAGuessStaysAGuessThroughAMergeAndGoesWithAClearedAttribute(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.set(1, from, one("Chess"))
+	w.set(2, from, one("Golf"))
+	w.exec(`DELETE FROM document_by_hand WHERE document_id = 1`)
+	w.exec(`INSERT INTO document_guessed VALUES (1, '` + from + `', 'guessed'), (2, '` + from + `', 'guessed'), (1, 'title', 'guessed')`)
+	w.merge(from, into)
+	// Paper 2's value was set by hand, so it is no guess where it goes either.
+	const rows = `SELECT document_id, key, state FROM document_guessed WHERE key = '`
+	w.want(rows+into+`'`, "1|"+into+"|guessed")
+	w.want(`SELECT COUNT(*) FROM document_guessed WHERE key = '`+from+`'`, "2")
+
+	w.clock = noon.Add(30*24*time.Hour + time.Hour)
+	if n, err := w.s.Prune(ctx); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	w.want(`SELECT key FROM document_guessed ORDER BY document_id, key`, into+"; title")
 }

@@ -230,6 +230,10 @@ func TestTheAccountOfALaterPaperIsReadWhereItWasShown(t *testing.T) {
 		"twice the same there":          {text: waterBill("836 227 104") + "\nYour customer number: 836227104", want: "836 227 104"},
 		"one digit off, on one scan":    {text: waterBill("512 340 987")},
 		"one digit off, on two papers":  {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) { numbered(t, s, 105, waterBill("512 340 987")) }},
+		"one digit off, the other paper's sender a guess": {text: waterBill("512 340 987"), first: func(t *testing.T, s *Store) {
+			numbered(t, s, 105, waterBill("512 340 987"))
+			unsure(t, s, 105, Unsure{Guessed: []string{"sender"}})
+		}},
 		"one digit off, not scanned": {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) {
 			exec(t, s, "UPDATE pages SET source = 'layer' WHERE document_id = 200")
 		}},
@@ -435,5 +439,79 @@ func TestOnlyTheLatestAnswersTeach(t *testing.T) {
 	}
 	if got, _ := placedOn(t, s, 200); got != "836 227 104" {
 		t.Errorf("given %q once that answer is an old one", got)
+	}
+}
+
+func TestAGuessedSenderTeachesNoAccountPlaceAndTakesNone(t *testing.T) {
+	for name, guessed := range map[string]int64{"on the answered paper": 101, "on the other": 102} {
+		t.Run(name, func(t *testing.T) {
+			s := billed(t)
+			numbered(t, s, 101, waterBill("512 340 981"))
+			numbered(t, s, 102, waterBill("836 227 104"))
+			unsure(t, s, guessed, Unsure{Guessed: []string{"sender"}})
+			shows(t, s, boss, 101, "512 340 981")
+			if now := onAccount(t, s, 102); now != waitsForIt {
+				t.Errorf("filed along: %q", now)
+			}
+			if given, _ := placedOn(t, s, 102); given != "" {
+				t.Errorf("given %q", given)
+			}
+			exec(t, s, fmt.Sprintf(knownSender, guessed))
+			if given, _ := placedOn(t, s, 102); given != "836 227 104" {
+				t.Errorf("with the sender set, given %q", given)
+			}
+		})
+	}
+}
+
+func TestAGuessedSenderNeitherVouchesForAnAccountNorIsVouchedFor(t *testing.T) {
+	s := billed(t)
+	for id := int64(101); id <= 103; id++ {
+		numbered(t, s, id, "Harbour Water")
+	}
+	exec(t, s, `UPDATE documents SET sender_id = 11 WHERE id = 101`)
+	exec(t, s, `INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, '512340981' FROM attributes WHERE key = 'account'`)
+	exec(t, s, `INSERT INTO document_values (document_id, attribute_id, value_id, one)
+		SELECT d.id, a.id, 900, 1 FROM attributes a, documents d WHERE a.key = 'account' AND d.id IN (101, 102)`)
+	strange := func(doc int64) (yes bool) {
+		t.Helper()
+		err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
+			set, err := attributes.Load(context.Background(), tx)
+			if err != nil {
+				return err
+			}
+			a, _ := set.ByKey("account")
+			yes, err = OnlyOthers(context.Background(), tx, a, doc, 900)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return yes
+	}
+	if strange(103) {
+		t.Error("the sender's own paper did not vouch")
+	}
+	unsure(t, s, 102, Unsure{Guessed: []string{"sender"}})
+	if !strange(103) {
+		t.Error("a guessed sender vouched")
+	}
+	exec(t, s, fmt.Sprintf(knownSender, 102))
+	unsure(t, s, 103, Unsure{Guessed: []string{"sender"}})
+	if !strange(103) {
+		t.Error("a guessed sender was vouched for")
+	}
+}
+
+// The sender's earlier answer still holds, but this one is given on a paper that may not be the sender's.
+func TestAnAnswerOnAPaperWithAGuessedSenderFilesNoOtherByItsAccount(t *testing.T) {
+	s := billed(t)
+	numbered(t, s, 101, waterBill("512 340 981"))
+	shows(t, s, boss, 101, "512 340 981")
+	numbered(t, s, 102, waterBill("836 227 104"), guessedSender)
+	numbered(t, s, 103, waterBill("640 118 253"))
+	shows(t, s, boss, 102, "836 227 104")
+	if now := onAccount(t, s, 103); now != waitsForIt {
+		t.Errorf("filed along: %q", now)
 	}
 }

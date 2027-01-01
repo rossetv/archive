@@ -101,6 +101,9 @@ func (s *Service) clear(ctx context.Context, tx *sql.Tx, a attributes.Attribute)
 			return err
 		}
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM document_guessed WHERE key = ?`, a.Key); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM value_changes WHERE kind = ?`, a.Key); err != nil {
 		return err
 	}

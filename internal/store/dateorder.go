@@ -310,7 +310,7 @@ func (e *editor) waitsFor(d *docState) (doubts []classify.Doubt, alone bool, err
 // form, and whether they were asked.
 func (e *editor) answers(sender int64, form string) (o orders, asked bool, err error) {
 	err = e.tx.QueryRowContext(e.ctx, `SELECT COALESCE(MAX(a.day_first), 0), COALESCE(MAX(1 - a.day_first), 0), COALESCE(MAX(a.asked), 0)
-		FROM date_answers a JOIN documents d ON d.id = a.document_id WHERE a.form = ? AND d.sender_id = ?`, form, sender).
+		FROM date_answers a JOIN documents d ON d.id = a.document_id WHERE a.form = ? AND d.sender_id = ? AND NOT `+Guessed("d.id", "'sender'"), form, sender).
 		Scan(&o.dayFirst, &o.monthFirst, &asked)
 	return o, asked, err
 }
@@ -448,12 +448,17 @@ func settleDateOrder(ctx context.Context, tx *sql.Tx, p authz.Principal, id int6
 	if undone, err := e.tookBack(id); err != nil || undone {
 		return err
 	}
+	// Nothing is taken from the papers of a sender that is only a guess.
+	guessed, err := e.guessed(id, "sender")
+	if err != nil {
+		return err
+	}
 	if q.shown != (orders{}) {
 		dayFirst, ok := q.shown.one()
 		if !ok {
 			return nil
 		}
-		if d.ids["sender"].Valid && q.print.form != "" {
+		if d.ids["sender"].Valid && !guessed && q.print.form != "" {
 			given, _, err := e.answers(d.ids["sender"].Int64, q.print.form)
 			if err != nil || given.has(!dayFirst) {
 				return err
@@ -461,7 +466,7 @@ func settleDateOrder(ctx context.Context, tx *sql.Tx, p authz.Principal, id int6
 		}
 		return e.fileInOrder(d, q, dayFirst, asPrinted)
 	}
-	if printed {
+	if printed || guessed {
 		return nil
 	}
 	dayFirst, ok, err := e.learnt(d.ids["sender"], q.print.form)
@@ -517,11 +522,14 @@ func (e *editor) learnOrder(id int64, q *dateQuestion) error {
 		id, q.print.form, dayFirst, q.asked, e.batch); err != nil || !q.asked {
 		return err
 	}
+	if guessed, err := e.guessed(id, "sender"); err != nil || guessed {
+		return err
+	}
 	if known, ok, err := e.learnt(sender, q.print.form); err != nil || !ok || known != dayFirst {
 		return err
 	}
 	others, err := column[int64](e.ctx, e.tx, `SELECT id FROM documents WHERE sender_id = ? AND id <> ? AND status = 'needs_look' AND doubt = 1
-		AND trashed_at IS NULL ORDER BY id`, sender.Int64, id)
+		AND trashed_at IS NULL AND NOT `+Guessed("documents.id", "'sender'")+` ORDER BY id`, sender.Int64, id)
 	if err != nil {
 		return err
 	}

@@ -571,7 +571,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return invalid("bad %s", field)
 		}
 		if v == cur {
-			return nil
+			return e.answer(d, field)
 		}
 		changed = true
 		if field == "title" {
@@ -591,7 +591,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if r.Date != nil {
 		v := strings.TrimSpace(*r.Date)
 		// A date already stored is left be, so saving other fields still works.
-		if v != d.date.String {
+		if v == d.date.String {
+			if err := e.answer(d, "date"); err != nil {
+				return false, err
+			}
+		} else {
 			if v != "" && !classify.PlausibleDate(v, time.Unix(e.now, 0)) {
 				return false, invalid("bad date: use a day from 1900 to a year from now")
 			}
@@ -633,6 +637,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		}
 		cur := d.ids[f.field]
 		if nv.ID == cur.Int64 {
+			if err := e.answer(d, f.field); err != nil {
+				return false, err
+			}
 			continue
 		}
 		if f.field == "sender" && nv.ID != 0 {
@@ -734,6 +741,10 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 				return false, err
 			}
 			if err := e.log(id, l.Field, listJSON(before), listJSON(after)); err != nil {
+				return false, err
+			}
+		} else if c.whole || len(c.add) > 0 {
+			if err := e.answer(d, a.Key); err != nil {
 				return false, err
 			}
 		}

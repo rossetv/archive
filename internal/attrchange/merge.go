@@ -423,6 +423,13 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 			return false, err
 		}
 	}
+	// A value nobody set by hand stays as unsure as it was.
+	if !source && !mark {
+		if _, err := m.tx.ExecContext(m.ctx, `INSERT OR REPLACE INTO document_guessed (document_id, key, state)
+			SELECT document_id, ?, state FROM document_guessed WHERE document_id = ? AND key = ?`, m.to.Key, doc, m.from.Key); err != nil {
+			return false, err
+		}
+	}
 	after, err := state(m.ctx, m.tx, m.to, doc)
 	if err != nil {
 		return false, err

@@ -198,11 +198,12 @@ func TestADeletedDocumentLeavesNoRowBehind(t *testing.T) {
 		`INSERT INTO attribute_moves (batch, what, document_id) VALUES ('b', 'value', 1)`,
 		`INSERT INTO attribute_fills (attribute_id, document_id) VALUES (20, 1)`,
 		`INSERT INTO held_questions VALUES (1, 'retry', 'r', '[]', 1, 1)`,
+		`INSERT INTO document_guessed VALUES (1, 'a20', 'guessed')`,
 		`DELETE FROM documents`,
 	} {
 		exec(t, d, q)
 	}
-	for _, table := range []string{"document_values", "document_details", "document_by_hand", "attribute_moves", "attribute_fills", "held_questions"} {
+	for _, table := range []string{"document_values", "document_details", "document_by_hand", "attribute_moves", "attribute_fills", "held_questions", "document_guessed"} {
 		if n := one[int](t, d, `SELECT COUNT(*) FROM `+table); n != 0 {
 			t.Errorf("%s kept %d rows", table, n)
 		}

@@ -44,7 +44,7 @@ var (
 		"documents.collection_id", "documents.awaiting_rules", "documents.set_by_person",
 		"documents.status", "documents.step", "documents.reason", "documents.doubts", "documents.doubt",
 		"documents.ai_blocked", "documents.held",
-		"document_tags", "document_people", "document_values", "document_details", "document_by_hand",
+		"document_tags", "document_people", "document_values", "document_details", "document_by_hand", "document_guessed",
 		"attribute_fills", "held_questions",
 	}
 	// These tell of the paper's own file, arrival or work, or stay with it.

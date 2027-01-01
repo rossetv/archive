@@ -44,7 +44,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 When Archive is unsure of a detail, it files the paper with its best guess: nothing waits, and no mark says it was a guess. The paper's **History** says so, such as "Wasn’t sure of sender and type, so used its best guess".
 
 - An attribute that holds one value gets one guess. For People, Tags and your own attributes that hold several names, two or more values about as likely are all added.
-- With no good guess, the detail is left empty. So is an account number that looks misread or like somebody else's. Filing a paper again never empties what Archive was sure of.
+- With no good guess, the detail is left empty. So is an account number that looks misread or like somebody else's. Filing a paper again doesn't empty what Archive was sure of, apart from an account number that now looks misread or like somebody else's.
 - A guess counts as your answer for later papers only once you set it yourself. Saving the same value does that.
 
 A document needs a look when Archive has nothing good to go on: its pages can't be read, it is a [locked PDF](#locked-pdfs), the AI calls its whole reading poor without saying which detail, its date is impossible (31 February), or Archive is unsure which of two ways to read its date. It also waits for a detail you set to [**Ask me**](#attributes). Answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
@@ -84,7 +84,8 @@ Otherwise Archive asks **Which scan do you want to keep?** in **Activity**, show
 
 - the two differ in page count, or have more than 20 pages (a signature could be missed);
 - the scan it would keep looks the poorer in some way: far fewer pixels on any page, cut off, or without a signature (a second one counts), stamp or handwriting that the other has;
-- it would change who sees what: somebody would lose sight of the paper; somebody new would see the kept scan, and that one came by email, was filed where they can't see, bears a signature, stamp or handwriting of its own, or has something typed on it; or whoever added the new scan could not answer the question;
+- somebody would lose sight of the paper, or somebody would newly see the kept scan and it had already been filed out of their sight, came by email, bears a signature, stamp or handwriting of its own, or has something typed on it;
+- whoever added the new scan could not answer the question;
 - it would go against what you did: a detail or tag set or emptied by hand on either scan would read differently on the kept one, or the scan to go is one you brought back from the Trash, undid a choice about or answered **Keep both** about.
 
 | Answer | What happens |
@@ -178,9 +179,11 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - Spaces, dashes, dots and capitals make no difference: `1234-5678` is the same ID.
 - An account is named after its sender until you give it a name of your own.
-- When the AI cannot tell which account a letter is for, say because it prints two numbers, Archive guesses the paper's main number, or leaves Account empty where that looks misread or like somebody else's. With **Account** on **Ask me**, you are asked instead; being asked and answering, here and in the next two points, means that setting. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. A letter that prints only that account number goes to the account with the IBAN; where two IBANs end in it, you are asked. Answer **Both, it is one account** and either number finds it from then on.
-- Your answer also shows where that sender prints the account: after the same words, such as “Your customer number”. The sender's other letters that wait only for this are filed with it, each on the number it prints there, and later ones ask nothing. A message says how many, and its **Undo**, or **Back** in **Activity**, takes back all of it. You are still asked where a letter lacks those words, has two numbers after them or spaces its number another way, where your answers for the sender disagree, where one scan alone shows a number one character off a known one, and where only other senders' letters are on that account.
-- The answers are only numbers the letter prints, or longer ones, such as IBANs, that end in one. Where a scan got a digit wrong, type the right number under **Another ID…**.
+- An IBAN and the account number in it count as one, and so does its sort code where it fits only one IBAN. A letter that prints only that account number goes to the account with the IBAN.
+- When the AI cannot tell which account a letter is for, say because it prints two numbers, Archive guesses the paper's main number, or leaves Account empty where that looks misread or like somebody else's.
+- To be asked instead, set **Account** to **Ask me**. You are then also asked where two IBANs end in the number a letter prints. Answer **Both, it is one account** and either number finds it from then on.
+- With **Ask me**, your answer also shows where that sender prints the account: after the same words, such as “Your customer number”. The sender's other letters that wait only for this are filed with it, each on the number it prints there, and later ones ask nothing. A message says how many, and its **Undo**, or **Back** in **Activity**, takes back all of it. You are still asked where a letter lacks those words, has two numbers after them or spaces its number another way, where your answers for the sender disagree, where one scan alone shows a number one character off a known one, and where only other senders' letters are on that account.
+- The answers you are offered are only numbers the letter prints, or longer ones, such as IBANs, that end in one. Where a scan got a digit wrong, type the right number under **Another ID…**.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
 - One account that is already there twice, once by its IBAN and once by its number, stays so until you merge the two on **Account**'s page.
 - An account has a wrong ID? On **Account**'s page, press the account and remove the ID under **Its numbers**, after **Add a number** for the right one if it is the only one (you need to see every collection). Documents that print it move to an account of their own; merge the two to go back.

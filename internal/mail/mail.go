@@ -1114,7 +1114,7 @@ func (s *Service) decide(ctx context.Context, in *inbox, size int64, uid msgUID)
 		case err != nil && !errors.Is(err, ErrNoUser):
 			return "", nil, err
 		case err == nil && p.Has(authz.Upload):
-			n, listed, err := s.file(ctx, p, e, cfg, messageRef(in.box, in.uv, uid), nil)
+			n, listed, err := s.file(ctx, p, e, cfg, surelyProven(cfg, e), messageRef(in.box, in.uv, uid), nil)
 			if err != nil {
 				return "", nil, err
 			}
@@ -1265,15 +1265,16 @@ func original(cfg settings.Mail, held bool) string {
 // delete the original. ref names this
 // message in the skipped list, and its ingest key when it has no Message-ID.
 // held is set when the message is a held one. cfg's kind is the one the message
-// came through. It returns the number of documents and what became of each file.
-func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg settings.Mail, ref string, held *heldFiling) (int, []letter.File, error) {
+// came through, and sure is what surelyProven said as it came in. It returns the
+// number of documents and what became of each file.
+func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg settings.Mail, sure bool, ref string, held *heldFiling) (int, []letter.File, error) {
 	base := messageID(e.Header)
 	if base == "" {
 		base = ref
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
 	to := deliveredTo(e.Header, cfg)
-	from, sure := senderProven(cfg, e), surelyProven(cfg, e)
+	from := senderProven(cfg, e)
 	n, unread := 0, 0
 	brought := 0 // of n, those that were not in the archive before this message or its last filing by hand
 	var over []string

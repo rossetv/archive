@@ -605,9 +605,9 @@ func senderProven(cfg settings.Mail, e *entity) string {
 	return from
 }
 
-// surelyProven reports whether a message filed now is surely from its sender:
-// the sender check is on, the sender passed it, and the verdict is known to be
-// of the provider that runs the inbox.
+// surelyProven reports whether a message that comes in through cfg's inbox is
+// surely from its sender: the sender check is on, the sender passed it, and the
+// verdict is known to be of the provider that runs the inbox.
 func surelyProven(cfg settings.Mail, e *entity) bool {
 	from := senderProven(cfg, e)
 	switch {

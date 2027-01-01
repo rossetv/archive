@@ -21,7 +21,7 @@ A locked PDF waits for its password to be typed [in Archive](documents.md#locked
 
 In **Settings, Email**, set up the mailbox and choose **An ordinary mailbox**. Under **Who runs it?** pick iCloud, Gmail or Fastmail, or **Another** and enter **Its incoming (IMAP) server**. Enter the **Email address or login** and the **App password**, made in your mail account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses it accepts**, put the address people send documents to.
 
-With **Another**, emailed locked PDFs open by themselves only once **Mail server whose sender check counts** is filled in, under **Rarely needed**. Open an email you received in that mailbox, show its full header, and copy the name that follows `Authentication-Results:` in the topmost such line with `dmarc`, `dkim` or `spf` in it, such as `mx.example.com`. Email without a check by that server is then held. If your emails have no such line, leave the field empty and type the passwords in Archive.
+With **Another**, emailed locked PDFs open by themselves only once **Mail server whose sender check counts** is filled in, under **Rarely needed**. Open an email you received in that mailbox, show its full header, and copy the name that follows `Authentication-Results:` in the topmost such line with `dmarc`, `dkim` or `spf` in it, such as `mx.example.com`. It counts for email that comes in from then on, and email without a check by that server is then held. If your emails have no such line, leave the field empty and type the passwords in Archive.
 
 Press **Test and save**. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
 

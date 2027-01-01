@@ -40,7 +40,7 @@ func TestAnEmailReadAgainAfterItsPaperWasUnlockedMakesNoSecondPaper(t *testing.T
 	cfg := settings.Mail{AcceptAddresses: []string{acceptAddr}}
 	read := func() {
 		t.Helper()
-		if _, _, err := e.svc.file(ctx, p, m, cfg, "x", nil); err != nil {
+		if _, _, err := e.svc.file(ctx, p, m, cfg, false, "x", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

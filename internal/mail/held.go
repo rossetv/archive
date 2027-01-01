@@ -308,6 +308,7 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 		case room.present || room.before:
 		case room.dropped:
 			// A person moved a dropped message back, so it is held again, as long as a new one.
+			// Whether its sender was surely proven stays as first decided.
 			var id, received int64
 			if err := tx.QueryRowContext(ctx, `UPDATE held_mail SET dropped_at = NULL, reason = ?, kind = ?, expires_at = ? WHERE blob_sha256 = ? RETURNING id, received_at`,
 				reason, kindOf(cfg), now.Add(limits.HeldMailTTL).Unix(), sha).Scan(&id, &received); err != nil {
@@ -322,8 +323,8 @@ func (s *Service) hold(ctx context.Context, raw []byte, from string, e *entity, 
 			if err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at, reason, filed, kind)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, from, subjectOf(e.Header), now.Unix(), sha, size, string(meta), now.Add(limits.HeldMailTTL).Unix(), reason, filed, kindOf(cfg)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO held_mail (from_addr, subject, received_at, blob_sha256, size, attachments, expires_at, reason, filed, kind, mail_proven)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, from, subjectOf(e.Header), now.Unix(), sha, size, string(meta), now.Add(limits.HeldMailTTL).Unix(), reason, filed, kindOf(cfg), surelyProven(cfg, e)); err != nil {
 				return err
 			}
 		}
@@ -796,8 +797,9 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	}
 	defer release()
 	var sha, from, reason, kind string
+	var sure bool
 	held := &heldFiling{id: id}
-	if err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, from_addr, reason, filed, kind FROM held_mail WHERE id = ?`, id).Scan(&sha, &from, &reason, &held.filed, &kind); err != nil {
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, from_addr, reason, filed, kind, mail_proven FROM held_mail WHERE id = ?`, id).Scan(&sha, &from, &reason, &held.filed, &kind, &sure); err != nil {
 		return a, err
 	}
 	p, err := s.principal(ctx, userID)
@@ -827,7 +829,7 @@ func (s *Service) acceptHeld(ctx context.Context, id, userID int64, allow bool) 
 	n := 0
 	var listed []letter.File
 	if !unreadable && !infected {
-		if n, listed, err = s.file(ctx, p, e, asHeld(cfg, kind), "held/"+sha, held); err != nil {
+		if n, listed, err = s.file(ctx, p, e, asHeld(cfg, kind), sure, "held/"+sha, held); err != nil {
 			return a, err
 		}
 	}
@@ -951,8 +953,9 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 	}
 	defer release()
 	var sha, reason, kind string
+	var sure bool
 	held := &heldFiling{id: id}
-	err = s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, reason, filed, kind FROM held_mail WHERE id = ?`, id).Scan(&sha, &reason, &held.filed, &kind)
+	err = s.DB.R.QueryRowContext(ctx, `SELECT blob_sha256, reason, filed, kind, mail_proven FROM held_mail WHERE id = ?`, id).Scan(&sha, &reason, &held.filed, &kind, &sure)
 	cfg = asHeld(cfg, kind)
 	n := 0
 	var listed []letter.File
@@ -974,7 +977,7 @@ func (s *Service) fileAllowed(ctx context.Context, p authz.Principal, cfg settin
 				s.keepHeld(ctx, id, r)
 				return
 			}
-			n, listed, err = s.file(ctx, p, e, cfg, "held/"+sha, held)
+			n, listed, err = s.file(ctx, p, e, cfg, sure, "held/"+sha, held)
 		}
 	}
 	a.Documents += n

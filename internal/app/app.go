@@ -218,7 +218,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	a.life, a.stop = context.WithCancel(context.WithoutCancel(ctx))
 	var stopping context.Context
 	stopping, a.StopUploads = context.WithCancel(a.life)
-	a.unlocks = &unlock.Service{DB: d, Files: a.Files, PDF: a.PDF, Secrets: a.Secrets, Settings: a.Settings, Ingest: a.Ingest, Store: a.Store,
+	a.unlocks = &unlock.Service{DB: d, Files: a.Files, PDF: a.PDF, Secrets: a.Secrets, Ingest: a.Ingest, Store: a.Store,
 		ReadAfresh: a.Pipeline.ReadAfresh, Wake: a.Queue.Wake, Now: a.now, Life: stopping}
 	a.Pipeline.Unlock = a.unlocks.Arrived
 	// The form that asks for the attributes is tried again when they change, and

@@ -21,7 +21,6 @@ import (
 	"github.com/rossetv/archive/internal/ingest"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/secrets"
-	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -41,13 +40,12 @@ type engine interface {
 
 // Service unlocks papers. All exported fields are required.
 type Service struct {
-	DB       *db.DB
-	Files    *files.Store
-	PDF      *pdf.Engine
-	Secrets  *secrets.Store
-	Settings *settings.Store
-	Ingest   *ingest.Service
-	Store    *store.Store
+	DB      *db.DB
+	Files   *files.Store
+	PDF     *pdf.Engine
+	Secrets *secrets.Store
+	Ingest  *ingest.Service
+	Store   *store.Store
 	// ReadAfresh queues a paper to be read from the start, inside tx.
 	ReadAfresh func(ctx context.Context, tx *sql.Tx, id int64) error
 	Wake       func()
@@ -264,7 +262,7 @@ func (s *Service) Arrived(ctx context.Context, id int64) (bool, error) {
 	var owner int64
 	// A paper read again has a "reread" entry. It is not coming in: whoever asked
 	// for that must not open it with its owner's password. Nor is an emailed paper
-	// opened whose mail was not surely from its sender when it was filed.
+	// opened whose mail was not surely from its sender when it came in.
 	err := s.DB.R.QueryRowContext(ctx, `SELECT sha256, owner_id FROM documents d
 		WHERE id = ? AND mime = 'application/pdf' AND status = 'processing' AND trashed_at IS NULL
 		AND (source <> 'email' OR mail_proven = 1)

@@ -66,7 +66,7 @@ type Input struct {
 	ReceivedAtAddress string
 	// VerifiedFrom is the mail's From address when the mail server vouched for it.
 	VerifiedFrom string
-	// MailProven is set for a mail whose sender was surely proven as it was filed.
+	// MailProven is set for a mail whose sender was surely proven as it came in.
 	// Without it, no remembered password is tried on what the mail brings.
 	MailProven bool
 	// IngestKey, when set, makes the call idempotent: a repeat of the same file

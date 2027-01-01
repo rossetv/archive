@@ -26,7 +26,6 @@ import (
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/pdf/pdftest"
 	"github.com/rossetv/archive/internal/secrets"
-	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
 )
 
@@ -66,7 +65,7 @@ func newEnv(t *testing.T) *env {
 	}
 	fs := files.New(t.TempDir())
 	e := &env{T: t, db: d}
-	e.s = &Service{DB: d, Files: fs, PDF: engineOfAll, Secrets: sec, Settings: settings.New(d),
+	e.s = &Service{DB: d, Files: fs, PDF: engineOfAll, Secrets: sec,
 		Ingest: &ingest.Service{DB: d, Files: fs}, Store: store.New(d), Now: time.Now, Life: ctx,
 		Wake: func() { e.woken.Add(1) }, answerWait: time.Hour, // no try is left running unless a test says so
 		ReadAfresh: func(ctx context.Context, tx *sql.Tx, id int64) error {
@@ -692,10 +691,6 @@ func TestARememberedPasswordOpensItsOwnersArrivingPaperOnly(t *testing.T) {
 	e.exec(`UPDATE documents SET source = 'email', mail_proven = 1 WHERE id = ?`, mailed)
 	unproven := e.arriving(alex.UserID, pdftest.Locked("heron", "mailed by anybody"))
 	e.exec(`UPDATE documents SET source = 'email', verified_from = 'alex@example.com' WHERE id = ?`, unproven)
-	// What the setting says by now does not count.
-	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: true}); err != nil {
-		t.Fatal(err)
-	}
 	for what, id := range map[string]int64{"another's": sams, "read again": again, "already waiting": waiting, "from an unproven mail": unproven} {
 		before := e.state(id)
 		if ok, err := e.s.Arrived(ctx, id); ok || err != nil || e.state(id) != before {
@@ -703,9 +698,6 @@ func TestARememberedPasswordOpensItsOwnersArrivingPaperOnly(t *testing.T) {
 		}
 	}
 
-	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: false}); err != nil {
-		t.Fatal(err)
-	}
 	if ok, err := e.s.Arrived(ctx, mailed); !ok || err != nil {
 		t.Errorf("from a proven mail: %v %v", ok, err)
 	}

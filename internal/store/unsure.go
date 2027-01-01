@@ -222,33 +222,46 @@ func LogUnsure(ctx context.Context, tx *sql.Tx, doc int64, u Unsure, at int64) e
 }
 
 // nameGuesses records in the History of a paper that an answer filed what it
-// holds as a guess, unless the latest entry names it all.
+// holds as a guess, unless the latest entry names it all. What Archive settles by
+// itself as it files the paper goes in the entry of that filing.
 func (e *editor) nameGuesses(doc int64) error {
 	keys, err := Guesses(e.ctx, e.tx, doc)
 	if err != nil || len(keys) == 0 {
 		return err
 	}
 	var filed bool
-	var last string
-	if err := e.tx.QueryRowContext(e.ctx, "SELECT "+reopenable+`, COALESCE((SELECT new FROM history WHERE document_id = documents.id
-		AND field = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1), '{}') FROM documents WHERE id = ?`, fieldUnsure, doc).Scan(&filed, &last); err != nil || !filed {
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT "+reopenable+" FROM documents WHERE id = ?", doc).Scan(&filed); err != nil || !filed {
 		return err
 	}
+	var last, at int64
+	var said string
 	var note unsureNote
-	if err := json.Unmarshal([]byte(last), &note); err != nil {
+	err = e.tx.QueryRowContext(e.ctx, "SELECT id, at, new FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1", doc, fieldUnsure).
+		Scan(&last, &at, &said)
+	if err == nil {
+		err = json.Unmarshal([]byte(said), &note)
+	}
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
-	if !slices.ContainsFunc(keys, func(key string) bool { return !slices.Contains(note.Guessed, key) }) {
+	unnamed := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return slices.Contains(note.Guessed, key) })
+	if len(unnamed) == 0 {
 		return nil
+	}
+	if last != 0 && at == e.now && e.p.UserID == 0 {
+		note.Guessed = append(note.Guessed, unnamed...)
+		_, err := e.tx.ExecContext(e.ctx, "UPDATE history SET new = ? WHERE id = ?", marshal(note).String, last)
+		return err
 	}
 	return LogUnsure(e.ctx, e.tx, doc, Unsure{Guessed: keys}, e.now)
 }
 
 // unnameGuesses takes back what nameGuesses recorded with the answer hid, where
-// undoing that has the paper wait again.
+// undoing that has the paper wait again. What a filing wrote is no answer, and its
+// line stands.
 func (e *editor) unnameGuesses(doc, hid int64) error {
 	_, err := e.tx.ExecContext(e.ctx, `UPDATE history SET undone_at = ?1 WHERE document_id = ?2 AND field = ?3 AND undone_at IS NULL
-		AND id > ?4 AND at = (SELECT at FROM history WHERE id = ?4)
+		AND id > ?4 AND at = (SELECT at FROM history WHERE id = ?4 AND (user_id IS NOT NULL OR via_claude = 1 OR note IS NOT NULL))
 		AND EXISTS (SELECT 1 FROM documents WHERE id = ?2 AND NOT `+reopenable+")", e.now, doc, fieldUnsure, hid)
 	return err
 }

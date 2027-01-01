@@ -9,6 +9,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/attributes"
@@ -748,7 +749,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		if inDoubt {
-			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, p.Now()); err != nil {
+			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, time.Unix(a.now, 0)); err != nil {
 				return err
 			}
 		}

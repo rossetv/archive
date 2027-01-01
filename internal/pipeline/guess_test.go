@@ -479,6 +479,28 @@ func TestTheHistoryNamesWhatAnUnreadablePaperThatAsksNothingFills(t *testing.T) 
 	}
 }
 
+func TestUndoingWhatAnEarlierFilingSetLeavesItsLineAboutGuesses(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	id := e.doubted(t, "A letter from Acme Energy", unsureOf("sender", could("Borealis Grid")))
+	e.status(t, id, "ready")
+	tag, err := strconv.ParseInt(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'tags'`, id), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'type'`)
+	e.without("sender")
+	e.fake.set("doubts", []anID{unsureOf("type", could("Reminder"))})
+	e.fileAgain(t, id)
+	e.status(t, id, "needs_look")
+	if _, err := store.New(e.db).Undo(context.Background(), e.alex, tag); err != nil {
+		t.Fatal(err)
+	}
+	if n := e.str(t, `SELECT count(*) FROM history WHERE document_id = ? AND field = 'unsure' AND undone_at IS NULL`, id); n != "1" || e.guesses(t, id) != "sender" {
+		t.Errorf("%s lines stand, guesses %q", n, e.guesses(t, id))
+	}
+}
+
 func TestAValueFromAnUnreadablePaperIsAGuessAgainOnceTheNextFilingIsUndone(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
@@ -731,6 +753,13 @@ func TestTheAnswerForASendersDatesServesOneThatMayHaveAThirdDate(t *testing.T) {
 		if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, id); got != "2026-05-03" || e.guesses(t, id) != "date" {
 			t.Errorf("date %s, guesses %q", got, e.guesses(t, id))
 		}
+	}
+	// Filed as it is read, its one line names the date beside the other guess.
+	e.fake.set("doubts", []anID{unsureOf("date", could("2026-05-03"), could("2026-06-15")), unsureOf("type", could("Reminder"))})
+	both := e.file(t, "Letter of 05/03/2026\nPay by 15 June 2026, no. 4")
+	e.status(t, both, "ready")
+	if got := e.str(t, `SELECT group_concat(new) FROM history WHERE document_id = ? AND field = 'unsure'`, both); got != note("type date", "", "") {
+		t.Errorf("history %s", got)
 	}
 	// A guess, it gives way to a reading that is sure.
 	e.fake.set("confidence", "high")

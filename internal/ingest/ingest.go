@@ -66,6 +66,9 @@ type Input struct {
 	ReceivedAtAddress string
 	// VerifiedFrom is the mail's From address when the mail server vouched for it.
 	VerifiedFrom string
+	// MailProven is set for a mail whose sender was surely proven as it was filed.
+	// Without it, no remembered password is tried on what the mail brings.
+	MailProven bool
 	// IngestKey, when set, makes the call idempotent: a repeat of the same file
 	// returns the document the first call made. A different file under a used
 	// key is another document.
@@ -300,9 +303,9 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 	now := s.Now().Unix()
 	r, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, size,
-			source, source_detail, received_at_address, verified_from, ingest_key, set_by_person, awaiting_rules, created_at, updated_at, stamp_sha)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''))`,
-		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, in.VerifiedFrom, key,
+			source, source_detail, received_at_address, verified_from, mail_proven, ingest_key, set_by_person, awaiting_rules, created_at, updated_at, stamp_sha)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''))`,
+		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, in.VerifiedFrom, in.MailProven, key,
 		int64(setByPerson), awaiting, now, now, stamp)
 	if err != nil {
 		return Result{}, err

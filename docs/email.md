@@ -15,11 +15,13 @@ Whichever you choose, list the senders you trust under **Who can send things in?
 
 Archive files 50 files from one message, and reads 200 attachments at most. What it leaves out has to be sent in another message. The same panel lists such emails from the past week (to those who see every collection), and the confirmation email says so too, and where the original is: Archive does not delete it.
 
-A locked PDF waits for its password to be typed [in Archive](documents.md#locked-pdfs), unless the person it is filed as has a remembered password that opens it. With **Turn away forged senders** off, it always waits, because anybody could have sent it in that person's name.
+A locked PDF waits for its password to be typed [in Archive](documents.md#locked-pdfs), unless the person it is filed as has a remembered password that opens it. Archive tries remembered passwords only when it is sure who sent the email: **Turn away forged senders** has to be on, the sender has to pass that check, and the inbox has to be with Amazon SES, iCloud, Gmail, Fastmail or [another provider whose server you named](#mailbox-imap).
 
 ## Mailbox (IMAP)
 
 In **Settings, Email**, set up the mailbox and choose **An ordinary mailbox**. Under **Who runs it?** pick iCloud, Gmail or Fastmail, or **Another** and enter **Its incoming (IMAP) server**. Enter the **Email address or login** and the **App password**, made in your mail account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses it accepts**, put the address people send documents to.
+
+With **Another**, emailed locked PDFs open by themselves only once **Mail server whose sender check counts** is filled in, under **Rarely needed**. Open an email you received in that mailbox, show its full header, and copy the name that follows `Authentication-Results:` in the topmost such line with `dmarc`, `dkim` or `spf` in it, such as `mx.example.com`. Email without a check by that server is then held. If your emails have no such line, leave the field empty and type the passwords in Archive.
 
 Press **Test and save**. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
 

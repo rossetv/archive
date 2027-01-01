@@ -604,3 +604,20 @@ func senderProven(cfg settings.Mail, e *entity) string {
 	}
 	return from
 }
+
+// surelyProven reports whether a message filed now is surely from its sender:
+// the sender check is on, the sender passed it, and the verdict is known to be
+// of the provider that runs the inbox.
+func surelyProven(cfg settings.Mail, e *entity) bool {
+	from := senderProven(cfg, e)
+	switch {
+	case !cfg.RequireAuthenticated || from == "":
+		return false
+	case cfg.IsSES() || trustedAuthserv(cfg) != "":
+		return true
+	case within(cfg.Host, "imap.gmail.com"):
+		return authenticated(e.Header, "mx.google.com", from)
+	}
+	// Fastmail gives every message it receives a verdict, under names it does not publish.
+	return within(cfg.Host, "imap.fastmail.com")
+}

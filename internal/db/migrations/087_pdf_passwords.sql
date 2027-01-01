@@ -22,3 +22,6 @@ CREATE TRIGGER documents_file_cleanable AFTER UPDATE OF sha256 ON documents WHEN
     INSERT INTO cleanable_files (sha256, at) VALUES (OLD.sha256, unixepoch())
     ON CONFLICT (sha256) DO UPDATE SET at = excluded.at;
 END;
+-- Whether the mail a paper came by was surely from its sender, decided as the mail was filed.
+-- Without it, no remembered password is tried on the paper.
+ALTER TABLE documents ADD COLUMN mail_proven INTEGER NOT NULL DEFAULT 0 CHECK (mail_proven IN (0, 1));

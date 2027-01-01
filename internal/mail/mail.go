@@ -1273,7 +1273,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 	}
 	detail := fromAddress(e.Header) + "\n" + subjectOf(e.Header)
 	to := deliveredTo(e.Header, cfg)
-	proven := senderProven(cfg, e)
+	from, sure := senderProven(cfg, e), surelyProven(cfg, e)
 	n, unread := 0, 0
 	brought := 0 // of n, those that were not in the archive before this message or its last filing by hand
 	var over []string
@@ -1334,7 +1334,7 @@ func (s *Service) file(ctx context.Context, p authz.Principal, e *entity, cfg se
 		}
 		res, err := s.Ingest.Ingest(ctx, p, ingest.Input{
 			Reader: src, Filename: name, Source: "email", SourceDetail: detail,
-			ReceivedAtAddress: to, VerifiedFrom: proven, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
+			ReceivedAtAddress: to, VerifiedFrom: from, MailProven: sure, IngestKey: "mail:" + base + ":" + strconv.Itoa(a.Index),
 		})
 		switch {
 		case held != nil && held.read.err != nil:

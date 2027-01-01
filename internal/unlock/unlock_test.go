@@ -689,30 +689,28 @@ func TestARememberedPasswordOpensItsOwnersArrivingPaperOnly(t *testing.T) {
 	e.exec(`INSERT INTO history (document_id, at, field) VALUES (?, 1, 'reread')`, again)
 	waiting := e.paper(alex.UserID, pdftest.Locked("heron", "waiting"))
 	mailed := e.arriving(alex.UserID, pdftest.Locked("heron", "mailed"))
-	e.exec(`UPDATE documents SET source = 'email', verified_from = 'alex@example.com' WHERE id = ?`, mailed)
-	held := e.arriving(alex.UserID, pdftest.Locked("heron", "held and filed"))
-	e.exec(`UPDATE documents SET source = 'email' WHERE id = ?`, held)
-	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: false}); err != nil {
+	e.exec(`UPDATE documents SET source = 'email', mail_proven = 1 WHERE id = ?`, mailed)
+	unproven := e.arriving(alex.UserID, pdftest.Locked("heron", "mailed by anybody"))
+	e.exec(`UPDATE documents SET source = 'email', verified_from = 'alex@example.com' WHERE id = ?`, unproven)
+	// What the setting says by now does not count.
+	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: true}); err != nil {
 		t.Fatal(err)
 	}
-	for what, id := range map[string]int64{"another's": sams, "read again": again, "already waiting": waiting,
-		"mailed with the sender check off": mailed, "held and filed with it off": held} {
+	for what, id := range map[string]int64{"another's": sams, "read again": again, "already waiting": waiting, "from an unproven mail": unproven} {
 		before := e.state(id)
 		if ok, err := e.s.Arrived(ctx, id); ok || err != nil || e.state(id) != before {
 			t.Errorf("%s: opened %v, %v", what, ok, err)
 		}
 	}
 
-	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: true}); err != nil {
+	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: false}); err != nil {
 		t.Fatal(err)
 	}
-	for what, id := range map[string]int64{"mailed": mailed, "held and filed": held} {
-		if ok, err := e.s.Arrived(ctx, id); !ok || err != nil {
-			t.Errorf("%s with the sender check on: %v %v", what, ok, err)
-		}
+	if ok, err := e.s.Arrived(ctx, mailed); !ok || err != nil {
+		t.Errorf("from a proven mail: %v %v", ok, err)
 	}
 	got := e.str(`SELECT status || '|' || (SELECT COUNT(*) FROM jobs WHERE document_id = d.id) FROM documents d WHERE id = ?`, mailed)
-	if got != "processing|0" || e.stored(mailed) || e.passwords() != "1/3" {
+	if got != "processing|0" || e.stored(mailed) || e.passwords() != "1/2" {
 		t.Errorf("paper %q, passwords %s", got, e.passwords())
 	}
 }

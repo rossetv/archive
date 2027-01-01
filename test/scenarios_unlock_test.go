@@ -335,7 +335,7 @@ func TestUnlockLeavesAPaperFiledAsItIsAlone(t *testing.T) {
 	wantSameFile(t, web, kept.ID, january)
 }
 
-func TestUnlockOpensHeldMailFiledByAnAdminForItsOwner(t *testing.T) {
+func TestUnlockOpensHeldMailFiledByAnAdminOnlyIfItsSenderWasProven(t *testing.T) {
 	t.Parallel()
 	r, alex, web := lockedRig(t)
 	mb := newMailbox(t)
@@ -344,20 +344,28 @@ func TestUnlockOpensHeldMailFiledByAnAdminForItsOwner(t *testing.T) {
 	web.unlock(t, first.ID, "heron")
 	web.settled(t, first.ID)
 
-	mb.deliver(forward("stranger@example.net", archiveAddr, "held-slip@example.net", "A payslip", map[string][]byte{"february.pdf": february}))
+	// The mail server vouches for example.org only.
+	mb.deliver(forward("robin@example.org", archiveAddr, "held-1@example.org", "A payslip", map[string][]byte{"february.pdf": february}))
+	mb.deliver(forward("robin@example.net", archiveAddr, "held-2@example.net", "A payslip", map[string][]byte{"march.pdf": march}))
 	must(t, r.app.Mail.Poll(context.Background()))
 	var act api.ActivityResponse
 	web.get("/api/activity").want(t, 200).into(t, &act)
-	if len(act.Held) != 1 {
+	if len(act.Held) != 2 {
 		t.Fatalf("held mail = %+v", act.Held)
 	}
-	web.send("POST", "/api/held/"+itoa(act.Held[0].ID)+"/accept", api.AcceptHeldRequest{UserID: alex.ID}).want(t, 200)
+	for _, held := range act.Held {
+		web.send("POST", "/api/held/"+itoa(held.ID)+"/accept", api.AcceptHeldRequest{UserID: alex.ID}).want(t, 200)
+	}
 	lib := web.documents(t, "")
-	if lib.Total != 2 {
+	if lib.Total != 3 {
 		t.Fatalf("library holds %d papers", lib.Total)
 	}
 	for _, d := range lib.Documents {
-		wantFiled(t, web.settled(t, d.ID))
+		if got := web.settled(t, d.ID); got.File.Name == "march.pdf" {
+			wantLocked(t, got)
+		} else {
+			wantFiled(t, got)
+		}
 	}
 }
 
@@ -382,6 +390,30 @@ func TestUnlockedPasswordIsNotTriedOnEmailWhileSendersAreNotChecked(t *testing.T
 	d = r.emailed(t, web, mb, without)
 	wantLocked(t, d)
 	wantSameFile(t, web, d.ID, march)
+}
+
+func TestUnlockedPasswordIsTriedOnEmailOnceItsServerIsNamed(t *testing.T) {
+	t.Parallel()
+	r, alex, web := lockedRig(t)
+	mb := newMailbox(t)
+	r.connectMailbox(t, web, mb, map[string]int64{"alex@example.org": alex.ID})
+	first := web.add(t, "january.pdf", january)
+	web.unlock(t, first.ID, "heron")
+	web.settled(t, first.ID)
+	named := func(server string) {
+		t.Helper()
+		cfg, err := r.app.Settings.Mail(context.Background())
+		must(t, err)
+		cfg.TrustedAuthservID = server
+		must(t, r.app.Settings.Put(context.Background(), settings.KeyMail, cfg))
+	}
+
+	named("")
+	d := r.emailed(t, web, mb, forward("alex@example.org", archiveAddr, "slip-4@example.org", "A payslip", map[string][]byte{"february.pdf": february}))
+	wantLocked(t, d)
+	wantSameFile(t, web, d.ID, february)
+	named("mx.example.com")
+	wantFiled(t, r.emailed(t, web, mb, forward("alex@example.org", archiveAddr, "slip-5@example.org", "A payslip", map[string][]byte{"march.pdf": march})))
 }
 
 func TestUnlockedEmailedFileIsConfirmedAsFiledAndALockedOneAsWaiting(t *testing.T) {

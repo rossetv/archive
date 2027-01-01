@@ -260,26 +260,21 @@ func told(err error) error {
 // Arrived tries the owner's remembered passwords on a locked PDF that is just
 // coming in, and reports whether the paper now has the unlocked file.
 func (s *Service) Arrived(ctx context.Context, id int64) (bool, error) {
-	var sha, source string
+	var sha string
 	var owner int64
 	// A paper read again has a "reread" entry. It is not coming in: whoever asked
-	// for that must not open it with its owner's password.
-	err := s.DB.R.QueryRowContext(ctx, `SELECT sha256, owner_id, source FROM documents d
+	// for that must not open it with its owner's password. Nor is an emailed paper
+	// opened whose mail was not surely from its sender when it was filed.
+	err := s.DB.R.QueryRowContext(ctx, `SELECT sha256, owner_id FROM documents d
 		WHERE id = ? AND mime = 'application/pdf' AND status = 'processing' AND trashed_at IS NULL
+		AND (source <> 'email' OR mail_proven = 1)
 		AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.field = 'reread')`, id).
-		Scan(&sha, &owner, &source)
+		Scan(&sha, &owner)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
-	}
-	// With the sender check off, nothing says that a mail is from its owner.
-	if source == "email" {
-		mail, err := s.Settings.Mail(ctx)
-		if err != nil || !mail.RequireAuthenticated {
-			return false, err
-		}
 	}
 	passwords, err := s.remembered(ctx, s.DB.R, owner)
 	if err != nil {

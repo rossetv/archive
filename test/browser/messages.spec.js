@@ -341,6 +341,8 @@ test('other news while a check is on its way does not make a second one', async 
 test('an answer heard while a check is on its way is checked once more', async ({ page }) => {
   await page.clock.install();
   await trash(page);
+  // What is being read is also asked about by the clock.
+  await stopClock(page);
   let release;
   const held = new Promise((resolve) => { release = resolve; });
   let asked = 0;
@@ -349,8 +351,11 @@ test('an answer heard while a check is on its way is checked once more', async (
     if (++asked === 2) await held;
     await route.fulfill({ json: { id: 9001, status: 'needs', title: 'Water bill' } });
   });
+  // Adding a file has the app ask who is signed in, and that answer has it check too where a file needs a look.
+  const known = page.evaluate(() => new Promise((heard) => addEventListener('archive:me', () => heard(), { once: true })));
   await pick(page, ['a.pdf']);
   await expect(message(page)).toHaveText('Reading a.pdf…');
+  await known;
   const look = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await look();
   await expect(message(page)).toHaveText('Water bill needs a look');

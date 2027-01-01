@@ -101,6 +101,8 @@ The panel has two parts. **How to file** is the sheet of instructions, which hol
 
 Each is numbered and written in plain words. By default the AI writes a full date in a title or note as 2026-03-14 (date fields still show 3 Dec 2026); that is an instruction you can edit or delete. To say which collection documents go to, edit the collection rules in **Settings, Collections**. The filing AI is told today's date (the server's), so you may speak of past or future dates.
 
+So that regular post keeps the same title, the AI is also shown the sender, type and title of up to 15 papers already filed: those on an account the new paper prints, and those from senders it names. They are only papers that whoever added the new one may see. An instruction wins over an old title.
+
 What the box adds goes to the top, so it wins where two disagree. A move or a deletion saves at once, as does anything else you press. Words you type hold only once you press **Save** (or Enter). Put an exception to a broader instruction, such as for school letters, above it: below it, the two are marked as a clash.
 
 When you save an instruction or an attribute's rule, the AI checks it:

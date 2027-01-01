@@ -19,7 +19,7 @@ import (
 
 // Abilities numbers what filing can see and set. Raising it has every rule
 // checked again.
-const Abilities = 5
+const Abilities = 6
 
 // List is a list of rules.
 type List string
@@ -190,8 +190,8 @@ What each kind can hold:
 - %s: one day from 1900 to 2199, however far ahead, printed or worked out from the document
 - %s: one figure with its currency, only as the document prints it, in an attribute of this kind. A rule may also say how amounts are written in a title, a note or a text attribute, which the step can follow
 
-What it sees: the file name; the text of the pages that are not blank, all of it where it holds at most %d characters together, else the first %d and last %d pages and then the next ones while there is room; the names already in use in the attributes that hold names, and the household's IDs that the document prints; the rules.
-It does not see the pictures or layout of pages, any other document (so it cannot compare, count or spot duplicates), who sent or added the document, or when it was sent, scanned or uploaded.
+What it sees: the file name; the text of the pages that are not blank, all of it where it holds at most %d characters together, else the first %d and last %d pages and then the next ones while there is room; the names already in use in the attributes that hold names, and the household's IDs that the document prints; the sender, type and title of some papers filed before, such as last year's of a yearly statement, so that it can title this one alike; the rules.
+It does not see the pictures or layout of pages, anything more of any other document (so it cannot compare, count or spot duplicates), who sent or added the document, or when it was sent, scanned or uploaded.
 It can do no action: no sending, reminding, deleting, calculating across documents or looking anything up.`,
 		classify.MaxTitleRunes, listed(set),
 		kindWords[attributes.One],

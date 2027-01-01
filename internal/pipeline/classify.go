@@ -127,6 +127,9 @@ func (p *Pipeline) classifyOnce(ctx context.Context, job jobs.Job) error {
 		if in.Names, err = p.namesFor(ctx, in.Attributes, "", pr, nil); err != nil {
 			return err
 		}
+		if in.Earlier, err = p.earlier(ctx, pr, d, full, in.Pages); err != nil {
+			return err
+		}
 		return ask()
 	}
 	used := func() {

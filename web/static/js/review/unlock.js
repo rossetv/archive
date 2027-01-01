@@ -90,10 +90,19 @@ export const markAnother = (ids) => ids.forEach((id) => another.add(id));
 // field is for a new one, and offers to save what is typed as the address changes.
 const isFirefox = () => CSS.supports('-moz-orient', 'inline');
 
-function keepFirefoxOut(input) {
+function keepFirefoxOut(input, attrs) {
   // It looks before the page hears of the focus, and finds a text field. A screen reader says aloud what is typed in one,
-  // so this is a password before the first key.
-  input.addEventListener('focusin', () => Object.assign(input, { autocomplete: 'new-password', type: 'password' }), { once: true });
+  // so this is a password before the first key. Firefox never forgets that it was one, so an empty one that gets the focus
+  // again makes way for a new one.
+  input.addEventListener('focusin', () => {
+    if (input.type === 'text') Object.assign(input, { autocomplete: 'new-password', type: 'password' });
+    else if (!input.value) {
+      const fresh = passwordField(attrs);
+      fresh.readOnly = input.readOnly;
+      input.replaceWith(fresh);
+      fresh.focus({ preventScroll: true });
+    }
+  });
   // Empty while the router rewrites the address, and as it was again where the screen stays.
   const hide = () => {
     const { value, selectionStart, selectionEnd } = input;
@@ -118,7 +127,7 @@ export function passwordField(attrs) {
     ...attrs, type: firefox ? 'text' : 'password', autocomplete: firefox ? 'off' : 'one-time-code', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false',
     'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true,
   });
-  const done = firefox && keepFirefoxOut(input);
+  const done = firefox && keepFirefoxOut(input, attrs);
   // Emptied once it has left the page. Drawn anew, it is back by the time this is asked.
   const gone = new MutationObserver(() => {
     if (input.isConnected) return;
@@ -130,5 +139,17 @@ export function passwordField(attrs) {
   return input;
 }
 
-// Alone in a form, Firefox takes no other field of the page for its username. Enter is the screen's own to answer.
+// Draws what the field is in. Firefox offers to save what a field holds as it goes, even to be put back at once, so it is
+// empty meanwhile. It has its text again before draw's caller gives it the focus, as Firefox's list is for an empty one.
+export function drawAround(input, draw) {
+  const { value, selectionStart, selectionEnd } = input ?? {};
+  if (value) input.value = '';
+  draw();
+  if (!value || !input.isConnected) return;
+  input.value = value;
+  input.setSelectionRange(selectionStart, selectionEnd);
+}
+
+// The field is the form's first element, and not always the same one. Alone in a form, Firefox takes no other field of
+// the page for its username. Enter is the screen's own to answer.
 export const passwordForm = (attrs, ...children) => h('form', { ...attrs, onsubmit: (e) => e.preventDefault() }, ...children);

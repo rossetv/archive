@@ -8,7 +8,7 @@ import { askLeave } from '../settings/ui.js';
 import { askOf, boxLabels, choices, valueOf } from '../review/answers.js';
 import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
-import { isAnother, passwordField, passwordForm, refused as stillLocked, whyNote } from '../review/unlock.js';
+import { drawAround, isAnother, passwordField, passwordForm, refused as stillLocked, whyNote } from '../review/unlock.js';
 import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, unpaidTitle, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
 import { reason } from '../review/pair.js';
@@ -448,15 +448,15 @@ function lockOf(step) {
   const { id } = paperOf(step);
   if (lock?.id === id) return lock;
   // The desk gives the keyboard back to what has a key, once it has moved things.
-  const input = passwordField({
+  const form = passwordForm({ class: 'l-note-unlock' }, passwordField({
     class: 'l-note-field l-note-password', 'data-key': 'l-note-password', 'data-nav': true, placeholder: 'Password', 'aria-label': 'Password of this file',
     oninput: () => {
       if (!refused) return;
       refused = '';
       mark();
     },
-  });
-  lock = { id, input, form: passwordForm({ class: 'l-note-unlock' }, input), wrong: false };
+  }));
+  lock = { id, form, get input() { return form.elements[0]; }, wrong: false };
   return lock;
 }
 
@@ -480,12 +480,10 @@ function whyOf(step, asks) {
 }
 
 function paint(step) {
-  const was = lock;
+  const was = lock?.input;
   const typing = lock && document.activeElement === lock.input;
   const { title, why: asks, opts, form, hard } = content(step);
   if (!isLocked(step)) lock = null;
-  // Firefox offers to save what a field holds as it goes.
-  if (was && was !== lock) was.input.value = '';
   const why = whyOf(step, asks);
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
@@ -495,7 +493,7 @@ function paint(step) {
     why && h('p', { class: 'l-note-why' }, why),
     h('div', { class: 'l-note-opts' }, opts),
     refused && !isLocked(step) && refusal(refused));
-  box.replaceChildren(paper);
+  drawAround(was, () => box.replaceChildren(paper));
   if (lock && typing) lock.input.focus({ preventScroll: true });
 }
 

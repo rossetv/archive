@@ -171,21 +171,36 @@ test.describe('the field', () => {
     await expect.poll(() => page.evaluate(() => window.stopped)).toBe(true);
   });
 
+  // Firefox looks at a field that gets the focus ahead of everything on the page. seen is what it finds each time.
+  const asInFirefox = (page) => page.evaluate(async () => {
+    const { passwordField, passwordForm } = await window.appModule('review/unlock.js');
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...asked) => asked[0] === '-moz-orient' || supports(...asked);
+    window.form = passwordForm({}, passwordField({}));
+    window.now = () => { const { type, autocomplete, value } = window.form.elements[0]; return [type, autocomplete, value]; };
+    window.seen = [];
+    addEventListener('focusin', () => window.seen.push(window.now()), true);
+    document.body.append(window.form);
+    window.form.elements[0].focus();
+  });
+
   test('is no password field as Firefox looks for one to fill in, and is one before a key can reach it', async ({ page }) => {
-    const kinds = await page.evaluate(async () => {
-      const { passwordField } = await window.appModule('review/unlock.js');
-      const supports = CSS.supports.bind(CSS);
-      CSS.supports = (...asked) => asked[0] === '-moz-orient' || supports(...asked);
-      const input = passwordField({});
-      const kind = () => [input.type, input.autocomplete];
-      const seen = [];
-      // Where Firefox looks: ahead of everything on the page.
-      addEventListener('focusin', () => seen.push(kind()), { capture: true, once: true });
-      document.body.append(input);
-      input.focus();
-      return [...seen, kind()];
+    await asInFirefox(page);
+    expect(await page.evaluate(() => [window.seen, window.now()])).toEqual([[['text', 'off', '']], ['password', 'new-password', '']]);
+  });
+
+  test('is a new one where the focus comes back to it empty, and the same one where it holds something', async ({ page }) => {
+    await asInFirefox(page);
+    const back = () => page.evaluate(() => {
+      window.seen = [];
+      const was = window.form.elements[0];
+      was.blur();
+      was.focus();
+      return { same: window.form.elements[0] === was, last: window.seen.at(-1), focused: document.activeElement === window.form.elements[0], now: window.now() };
     });
-    expect(kinds).toEqual([['text', 'off'], ['password', 'new-password']]);
+    expect(await back()).toEqual({ same: false, last: ['text', 'off', ''], focused: true, now: ['password', 'new-password', ''] });
+    await page.keyboard.insertText('heron');
+    expect(await back()).toMatchObject({ same: true, now: ['password', 'new-password', 'heron'] });
   });
 
   test('keeps what it holds as it is drawn anew, and nothing once it has left the page', async ({ page }) => {

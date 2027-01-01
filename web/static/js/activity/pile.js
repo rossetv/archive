@@ -14,7 +14,7 @@ import { keyless, cameFrom, reviewable } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
 import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
-import { refused as refusedWords } from '../review/unlock.js';
+import { drawAround, refused as refusedWords } from '../review/unlock.js';
 import { askLeave } from '../settings/ui.js';
 import { fly, pictureOf, rect, spring, zoomOf } from './motion.js';
 import { folder, sheet as paperOf } from './things.js';
@@ -415,6 +415,8 @@ function question(how) {
     clearTimeout(V.wait);
   }
   V.on = on;
+  // Firefox offers to save what a field holds as the address changes and as it goes.
+  if (V.lock && V.lock.step !== step) V.lock.input.value = '';
   address();
   fill(barParts({
     step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by, lockedOthers: S.lockedOthers,
@@ -491,7 +493,7 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
   bar.classList.toggle('editing', Boolean(field || key));
   put(V.given, ...(key ? [] : given ?? []));
-  put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat()));
+  drawAround(V.lock?.input, () => put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat())));
   put(V.field, field);
   bar.classList.toggle('naming', Boolean(field && 'named' in field.dataset));
   if (!typing) roomy(false);
@@ -540,18 +542,18 @@ function offerWords() {
 function lockOf(step) {
   if (V.lock?.step === step) return V.lock.el;
   const el = unlockBox(sendPassword);
-  const [input, button] = el.children;
-  input.addEventListener('input', () => {
+  const button = el.querySelector('button');
+  el.addEventListener('input', ({ target: input }) => {
     if (!input.hasAttribute('aria-invalid')) return;
     input.removeAttribute('aria-invalid');
     unsay();
   });
-  V.lock = { step, el, input, button };
+  V.lock = { step, el, button, get input() { return el.elements[0]; } };
   return el;
 }
 
 function dropLock() {
-  V.lock?.el.remove();
+  if (V.lock) drawAround(V.lock.input, () => V.lock.el.remove());
   V.lock = null;
 }
 

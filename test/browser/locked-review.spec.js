@@ -103,6 +103,29 @@ test('what is typed is dropped on leaving, and is nowhere else', async ({ page }
   expect(kept).not.toMatch(/heron|tide/);
 });
 
+test('the field is empty as the address changes and as it goes, and holds a wrong password again', async ({ page }) => {
+  await serve(page);
+  await open(page);
+  // What a browser that offers to save it would read at those moments.
+  await page.evaluate(() => {
+    window.read = [];
+    const look = () => { const el = document.querySelector('.rv-unlock input'); if (el) window.read.push(el.value); };
+    for (const [owner, name] of [[history, 'pushState'], [history, 'replaceState'], [Element.prototype, 'replaceChildren']]) {
+      const real = owner[name];
+      owner[name] = function (...args) { if (owner === history || this.querySelector('.rv-unlock')) look(); return real.apply(this, args); };
+    }
+  });
+  const read = () => page.evaluate(() => window.read.splice(0));
+  await field(page).fill('tide');
+  await field(page).press('Enter');
+  await expect(bar(page).getByRole('alert')).toBeVisible();
+  await expect(field(page)).toHaveValue('tide');
+  expect(new Set(await read())).toEqual(new Set(['']));
+  await button(bar(page), 'Skip').click();
+  await expect(page).toHaveURL(/901$/);
+  expect(new Set(await read())).toEqual(new Set(['']));
+});
+
 test('Enter in the field unlocks once, and on an empty field or on the question it sends nothing', async ({ page }) => {
   const reply = held();
   const server = await serve(page, () => reply.promise);

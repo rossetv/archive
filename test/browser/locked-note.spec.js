@@ -220,8 +220,8 @@ test('no move of the note takes what is typed out of the page, and the text and 
   await field(page).pressSequentially('heron');
   await field(page).evaluate((el) => el.setSelectionRange(1, 3));
   const holds = async (what) => {
-    await expect(field(page), what).toHaveValue('heron');
-    expect(await field(page).evaluate((el) => [el.selectionStart, el.selectionEnd]), what).toEqual([1, 3]);
+    // In one reading: a changing address empties the field for a moment, which may fall between two.
+    await expect.poll(() => field(page).evaluate((el) => [el.value, el.selectionStart, el.selectionEnd]), what).toEqual(['heron', 1, 3]);
     expect((await taken()).filter(Boolean), what).toEqual([]);
   };
   const turned = async (at, stacked) => {
@@ -239,6 +239,8 @@ test('no move of the note takes what is typed out of the page, and the text and 
     if (at === 'view') await page.evaluate((n) => { location.hash = `#/library?paper=${n}`; }, id);
     else await page.keyboard.press('Escape');
     await expect(page.locator('.l-note')).toHaveAttribute('data-at', at);
+    // Escape draws the desk before the address has changed.
+    await expect(page).toHaveURL(at === 'view' ? new RegExp(`paper=${id}$`) : /#\/library$/);
     await holds(at);
     // Opening and closing say where the keyboard goes.
     await expect(field(page)).not.toBeFocused();
@@ -267,6 +269,8 @@ test('back from a large paper that took its place, the field is empty again as t
   await openUnheard(page);
   await expect(field(page)).toHaveCount(0);
   await page.keyboard.press('Escape');
+  // Or the step back empties the field by itself, before the change made here is looked at.
+  await expect(page).toHaveURL(/#\/library$/);
   await field(page).fill('heron');
   expect(await field(page).evaluate((el) => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: location.href, newURL: location.href })); return el.value; })).toBe('');
   await expect(field(page)).toHaveValue('heron');

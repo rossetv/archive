@@ -17,6 +17,8 @@ import (
 func (w *world) onDocument(key string) string {
 	w.t.Helper()
 	switch key {
+	case "note":
+		return w.rows(`SELECT id, note, set_by_person & 64 <> 0 FROM documents ORDER BY 1`)
 	case "sender":
 		return w.rows(`SELECT d.id, s.name, d.set_by_person & 4 <> 0 FROM documents d JOIN senders s ON s.id = d.sender_id ORDER BY 1`)
 	case "tag":
@@ -328,7 +330,7 @@ func TestAMergeCarriesMarksAndGuessesAndEachUndoGivesBackWhatWasThere(t *testing
 	both := []want{
 		{detail{}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
 		// A guess whose value has been deleted since.
-		{detail{guess: true}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
+		{detail{guess: true}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|guessed", "Chess|1|guessed"}},
 		{detail{hand: true}, [4]string{"|1|", "|1|", "Chess|1|", "Chess|1|"}},
 		// It holds the merged value already.
 		{detail{value: "Chess"}, [4]string{"Chess|0|", "Chess|0|", "Chess|1|", "Chess|1|"}},
@@ -510,31 +512,54 @@ func TestTheUndoOfAMergeKeepsAMarkOnWhatAnEarlierEntrysUndoBroughtBack(t *testin
 	}
 }
 
-func TestAMergeIntoOneOfTheFirstFiveIsUndoneInEitherOrderWithAnEdit(t *testing.T) {
+func TestADetailOfAnyKindChangedSinceAMergeIsLeftAloneByItsUndo(t *testing.T) {
 	note := "Rowing"
-	for key, c := range map[string]struct {
+	set := func(c api.AttributeChange) func(string) api.PatchRequest {
+		return func(key string) api.PatchRequest {
+			return api.PatchRequest{Attributes: map[string]api.AttributeChange{key: c}}
+		}
+	}
+	as := func(p api.PatchRequest) func(string) api.PatchRequest {
+		return func(string) api.PatchRequest { return p }
+	}
+	for name, c := range map[string]struct {
 		kind attributes.Kind
+		into string
 		had  api.AttributeChange
-		edit api.PatchRequest
+		edit func(key string) api.PatchRequest
 	}{
-		"note":   {attributes.Text, text("Chess"), api.PatchRequest{Note: &note}},
-		"sender": {attributes.One, one("Chess"), api.PatchRequest{Sender: &api.SetRef{Name: "Rowing"}}},
-		"tag":    {attributes.One, one("Chess"), api.PatchRequest{AddTags: named("Rowing")}},
+		"note":    {attributes.Text, "note", text("Chess"), as(api.PatchRequest{Note: &note})},
+		"sender":  {attributes.One, "sender", one("Chess"), as(api.PatchRequest{Sender: &api.SetRef{Name: "Rowing"}})},
+		"tags":    {attributes.One, "tag", one("Chess"), as(api.PatchRequest{AddTags: named("Rowing")})},
+		"text":    {attributes.Text, "", text("Chess"), set(text("Rowing"))},
+		"amount":  {attributes.Amount, "", amount("5"), set(amount("6"))},
+		"account": {attributes.ID, "", id("1234 5678"), set(id("8765 4321"))},
 	} {
-		t.Run(key, func(t *testing.T) {
+		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			from := w.add("Club", c.kind)
+			from, into := w.add("Club", c.kind), c.into
+			if into == "" {
+				into = w.add("Team", c.kind)
+			}
 			w.set(1, from, c.had)
-			const detail = `SELECT note, sender_id, set_by_person, (SELECT COUNT(*) FROM document_tags) FROM documents WHERE id = 1`
-			before := w.rows(detail)
-			w.undoEntries(w.merge(from, key))
-			w.want(detail, before)
+			before := w.onDocument(into)
+			w.undoEntries(w.merge(from, into))
+			if got := w.onDocument(into); got != before {
+				t.Errorf("its entry undone: %q, want %q", got, before)
+			}
 			w.undo(w.last())
-			batch := w.merge(from, key)
-			w.edit(1, c.edit)
+			batch := w.merge(from, into)
+			merged := w.onDocument(into)
+			w.edit(1, c.edit(into))
+			edited := w.onDocument(into)
 			w.undo(batch)
-			w.undoLast(attributes.HistoryField(key))
-			w.want(detail, before)
+			if got := w.onDocument(into); got != edited {
+				t.Errorf("the merge undone: %q, want %q", got, edited)
+			}
+			w.undoLast(attributes.HistoryField(into))
+			if got := w.onDocument(into); got != merged {
+				t.Errorf("the edit undone: %q, want %q", got, merged)
+			}
 		})
 	}
 }

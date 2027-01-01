@@ -451,8 +451,9 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	if err != nil {
 		return false, err
 	}
-	// One guess among the values makes the detail a guess, unless a person set it.
-	wrote := had && !empty || theirs && !source && !mark
+	// One guess among the values makes the detail a guess, unless a person set it. What
+	// was one before stays on record under the mark, as through an edit by hand.
+	wrote := had && (source || !empty) || theirs && !source && !mark
 	if err := store.SetGuessRow(m.ctx, m.tx, doc, m.to.Key, wrote); err != nil {
 		return false, err
 	}
@@ -743,95 +744,50 @@ func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, bat
 }
 
 // takeBack undoes the merge under batch on the document of moves, whose first says
-// how the detail was. A detail changed since stays as it is, and undoing the change
-// then leads to what was there before the merge.
+// how the detail was. A detail changed since is left alone whole.
 func takeBack(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string, moves []move) error {
 	doc, was := moves[0].doc, moves[0].was
-	next, err := changeSince(ctx, tx, to, batch, doc, was.Last)
-	if err != nil {
+	if changed, err := changedSince(ctx, tx, to, batch, doc, was.Last); err != nil || changed {
 		return err
 	}
-	if moves[0].what == moveValue && moves[0].value == 0 {
-		moves = moves[1:]
-	}
-	left := true // the detail held something without what the merge gave it
-	switch {
-	case next.id != 0 && len(moves) > 0:
-		if left, err = forget(ctx, tx, to, next, moves); err != nil {
-			return err
+	for _, m := range moves {
+		var err error
+		if m.what == moveDetail {
+			err = removeDetail(ctx, tx, to, doc, m.was)
+		} else if m.value != 0 {
+			err = unlink(ctx, tx, to, doc, m.value)
 		}
-	case next.id == 0:
-		for _, m := range moves {
-			if m.what == moveDetail {
-				err = removeDetail(ctx, tx, to, doc, m.was)
-			} else {
-				err = unlink(ctx, tx, to, doc, m.value)
-			}
-			if err != nil {
-				return err
-			}
-		}
-		if err := tx.QueryRowContext(ctx, "SELECT ? IN ("+carriers(to)+")", doc).Scan(&left); err != nil { //nolint:gosec // conditions are fixed text
+		if err != nil {
 			return err
 		}
 	}
-	if err := store.Unguess(ctx, tx, batch, doc, to.Key, was.Wrote, was.Before); err != nil {
+	if err := store.Unguess(ctx, tx, batch, doc, to.Key, was.Wrote, was.Before); err != nil || was.Mark {
 		return err
 	}
 	// The merge marked only what was marked on the merged attribute, so any other
 	// mark is from somebody confirming the value since, and speaks for what is left.
-	merged, err := marked(ctx, tx, from, doc)
-	if err != nil || was.Mark || left && !merged {
+	var left bool
+	if err := tx.QueryRowContext(ctx, "SELECT ? IN ("+carriers(to)+")", doc).Scan(&left); err != nil { //nolint:gosec // conditions are fixed text
 		return err
 	}
-	if next.id == 0 {
-		return setMark(ctx, tx, to, doc, false)
-	}
-	_, err = tx.ExecContext(ctx, `UPDATE history SET was_set = 0 WHERE id = ?`, next.id)
-	return err
-}
-
-// change is an entry of a document's history, and what the detail held before it.
-type change struct {
-	id  int64
-	old sql.NullString
-}
-
-// changeSince is the first change made to a document's detail after the merge
-// under batch that stands, the zero change for none. One from before a merge that
-// only marked the detail counts too once it is undone. None is of a list change in
-// Settings, which has to be undone before the merge.
-func changeSince(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch string, doc int64, last *int64) (c change, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT id, old FROM history WHERE document_id = ?1 AND field = ?2
-		AND (undone_at IS NULL AND id > COALESCE(?4, (SELECT MAX(id) FROM history WHERE batch = ?3 AND document_id = ?1)) OR undone_at IS NOT NULL AND id = ?4)
-		ORDER BY id LIMIT 1`, doc, attributes.HistoryField(a.Key), batch, last).Scan(&c.id, &c.old)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return c, err
-}
-
-// forget takes the values a merge gave out of what the change next recalls of the
-// detail before it, and reports whether that still holds anything.
-func forget(ctx context.Context, tx *sql.Tx, a attributes.Attribute, next change, gave []move) (left bool, err error) {
-	var old any // one value was there only where the merge gave it
-	if a.Kind == attributes.Several && next.old.Valid {
-		var list []json.RawMessage
-		if err := json.Unmarshal([]byte(next.old.String), &list); err != nil {
-			return false, err
+	if left {
+		merged, err := marked(ctx, tx, from, doc)
+		if err != nil || !merged {
+			return err
 		}
-		list = slices.DeleteFunc(list, func(v json.RawMessage) bool {
-			var r ref
-			return json.Unmarshal(v, &r) == nil && slices.ContainsFunc(gave, func(m move) bool { return m.value == r.ID })
-		})
-		b, err := json.Marshal(list)
-		if err != nil {
-			return false, err
-		}
-		old, left = string(b), len(list) > 0
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE history SET old = ? WHERE id = ?`, old, next.id)
-	return left, err
+	return setMark(ctx, tx, to, doc, false)
+}
+
+// changedSince reports whether a change made to a document's detail after the merge
+// under batch stands. One from before a merge that only marked the detail counts too
+// once it is undone. None is of a list change in Settings, which has to be undone
+// before the merge.
+func changedSince(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch string, doc int64, last *int64) (yes bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field = ?2
+		AND (undone_at IS NULL AND id > COALESCE(?4, (SELECT MAX(id) FROM history WHERE batch = ?3 AND document_id = ?1)) OR undone_at IS NOT NULL AND id = ?4))`,
+		doc, attributes.HistoryField(a.Key), batch, last).Scan(&yes)
+	return yes, err
 }
 
 // dropID takes an added ID off the account, unless a document filed since

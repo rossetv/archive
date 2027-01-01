@@ -37,25 +37,23 @@ type at struct {
 	key string
 }
 
-// walked is a detail taken through an order of steps, with what a person did to it.
+// walked is a detail taken through an order of steps, with how it should be.
 type walked struct {
 	origin
 	at
 	order     string
-	start     string
-	said      []string // what a person says it holds, nil for nothing said
-	done      []spoken // what stands, oldest first
+	is        held
+	done      []change // the edits and the merge that stand, oldest first
+	merge     int      // which of them is the merge, -1 for none
 	confirmed bool     // since the merge
-	everTrue  bool     // confirmed once, which no step undoes
-	idle      bool     // a step did nothing, so a shorter order has the rest
-	failed    bool
+	idle      bool     // it failed, or a step did nothing, so a shorter order has the rest
 	trail     string
 }
 
-// spoken is an edit or the merge, with what a person had said before it.
-type spoken struct {
-	said  []string
-	merge bool
+// change is how a detail was before an edit or the merge, and the values that gave it.
+type change struct {
+	was  held
+	gave []string
 }
 
 // held is a detail as it is, with its newest edit and entry of a merge that stand.
@@ -136,12 +134,12 @@ func (w *world) walk(states []origin, global string) {
 		for i, s := range states {
 			w.detail(doc, from[i], s.from)
 			w.detail(doc, into[i], s.kept)
-			all = append(all, &walked{origin: s, at: at{doc, into[i]}, order: order})
+			all = append(all, &walked{origin: s, at: at{doc, into[i]}, order: order, merge: -1})
 		}
 	}
 	now := w.details()
 	for _, p := range all {
-		p.start = now[p.at].String()
+		p.is = now[p.at]
 	}
 	step := func(of func(*walked) rune) {
 		was := now
@@ -152,8 +150,12 @@ func (w *world) walk(states []origin, global string) {
 				batches = append(batches, w.merge(from[i], into[i]))
 			}
 		case stepUndoMerge:
+			lines := w.rows(laterLines)
 			for _, batch := range batches {
 				w.undo(batch)
+			}
+			if got := w.rows(laterLines); got != lines {
+				w.t.Errorf("%s: the undo of the merge has history read\n%s\nwant\n%s", global, got, lines)
 			}
 		}
 		edits := map[int64]map[string]api.AttributeChange{}
@@ -185,7 +187,7 @@ func (w *world) walk(states []origin, global string) {
 				continue
 			}
 			if s == stepMerge {
-				p.merged(before, is)
+				p.merged(is)
 			}
 			p.trail += fmt.Sprintf(" %c %s", s, is)
 			p.idle = s != stepMerge && s != stepUndoMerge && before.String() == is.String() && before.edit == is.edit
@@ -211,54 +213,56 @@ func (w *world) walk(states []origin, global string) {
 	if strings.LastIndexByte(global, stepMerge) > strings.LastIndexByte(global, stepUndoMerge) {
 		step(func(*walked) rune { return stepUndoMerge })
 	}
-	for _, p := range all {
-		is := now[p.at]
-		is.hand = is.hand && !p.everTrue
-		if !p.idle && !p.failed && is.String() != p.start {
-			w.t.Errorf("%+v: %q at first, and all undone%s", p.origin, p.start, p.trail)
-		}
-	}
 }
 
-// check fails where a detail is not as a person said, or is marked though nobody did.
+// laterLines is what the history says of changes that are not of a merge.
+const laterLines = `SELECT id, old, new, was_set FROM history WHERE batch IS NULL OR batch NOT IN (SELECT batch FROM attribute_changes) ORDER BY id`
+
+// check fails where a detail is not as it should be, or Archive's own guess reads as
+// more than one.
 func (p *walked) check(t *testing.T, h held) {
 	t.Helper()
-	lost := slices.ContainsFunc(p.said, func(v string) bool { return !slices.Contains(h.values, v) })
-	if !p.failed && (lost || h.hand != (p.said != nil) || h.hand && (len(p.said) == 0) != (len(h.values) == 0)) {
-		p.failed = true
-		t.Errorf("%+v: a person said %q (%t):%s", p.origin, p.said, p.said != nil, p.trail)
+	guessed := p.from.guess && slices.Contains(h.values, p.from.value) || p.kept.guess && slices.Contains(h.values, p.kept.value)
+	if h.String() != p.is.String() || guessed && !h.hand && !h.guess {
+		p.idle = true
+		t.Errorf("%+v: want %s:%s", p.origin, p.is, p.trail)
 	}
 }
 
 // merged notes what a merge did, if it did anything.
-func (p *walked) merged(was, is held) {
+func (p *walked) merged(is held) {
 	p.confirmed = false
-	if len(is.values) == len(was.values) && was.hand == is.hand {
-		return
-	}
-	p.done = append(p.done, spoken{p.said, true})
-	if p.from.hand {
-		p.said = slices.Clone(is.values)
+	if p.is.String() != is.String() {
+		p.merge, p.done, p.is = len(p.done), append(p.done, change{p.is, is.values}), is
 	}
 }
 
-// unmerged takes the merge out of what was done. A confirmation of its value goes
-// with it, but for what else the detail held.
+// unmerged takes the merge back where nothing was changed since. A confirmation of
+// its value goes with it, but for what else the detail held.
 func (p *walked) unmerged() {
-	i := slices.IndexFunc(p.done, func(s spoken) bool { return s.merge })
-	if i < 0 {
+	if p.merge < 0 {
 		return
 	}
-	left := p.done[i].said
-	if p.confirmed && p.kept.value != "" {
-		left = []string{p.kept.value}
+	if p.merge == len(p.done)-1 {
+		p.is = p.done[p.merge].was
+		p.is.hand = p.is.hand || p.confirmed && len(p.is.values) > 0
 	}
-	p.done = slices.Delete(p.done, i, i+1)
-	if i < len(p.done) {
-		p.done[i].said = left
-	} else {
-		p.said = left
+	p.done, p.merge = slices.Delete(p.done, p.merge, p.merge+1), -1
+}
+
+// unedited takes the newest edit back. Of a list that is what the edit itself changed,
+// so a value that a merge undone before it left there stays.
+func (p *walked) unedited() {
+	last := p.done[len(p.done)-1]
+	now := slices.Clone(last.was.values)
+	for _, v := range p.is.values {
+		if p.kind == attributes.Several && !slices.Contains(last.gave, v) {
+			now = append(now, v)
+		}
 	}
+	slices.Sort(now)
+	p.is, p.done = last.was, p.done[:len(p.done)-1]
+	p.is.values = slices.Compact(now)
 }
 
 // says is what an edit has a detail hold that is h, nil where step is none.
@@ -277,11 +281,10 @@ func (p *walked) says(step rune, h held) []string {
 // save is the edit that has a detail hold values, and notes it.
 func (p *walked) save(values []string, h held) api.AttributeChange {
 	if !slices.Equal(values, h.values) {
-		p.done = append(p.done, spoken{said: p.said})
-		p.said = values
+		p.done = append(p.done, change{p.is, values})
+		p.is.values, p.is.hand = values, true
 	} else if h.guess && !h.hand {
-		p.said, p.everTrue = values, true
-		p.confirmed = len(p.done) > 0 && p.done[len(p.done)-1].merge
+		p.is.hand, p.confirmed = true, p.merge >= 0 && p.merge == len(p.done)-1
 	}
 	switch {
 	case len(values) == 0:
@@ -304,8 +307,7 @@ func (w *world) undoes(tx *sql.Tx, p *walked, step rune, h held) {
 	}
 	switch {
 	case step == stepUndoEdit && undone(h.edit):
-		last := len(p.done) - 1
-		p.said, p.done = p.done[last].said, p.done[:last]
+		p.unedited()
 	case step == stepUndoMerge, step == stepUndoEntry && undone(h.entry):
 		p.unmerged()
 	}

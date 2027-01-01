@@ -561,9 +561,6 @@ func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error
 			return err
 		}
 	}
-	if old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id) {
-		return nil
-	}
 	// A known account learns the IBAN a paper gives it, so that no other IBAN
 	// ending in the same number joins it.
 	var joined []string
@@ -575,6 +572,9 @@ func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error
 		if added {
 			joined = []string{c.id}
 		}
+	}
+	if old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id) {
+		return nil
 	}
 	if _, err := a.tx.ExecContext(a.ctx, `DELETE FROM document_values WHERE document_id = ? AND attribute_id = ?`, a.id, x.ID); err != nil {
 		return err

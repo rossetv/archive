@@ -396,12 +396,23 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	case len(kept) > 0 && undated:
 		// The questions left speak for themselves.
 		r.Reason = ""
-	case len(kept) == 0 && (overDate || r.lowOverNothing(undated, byPerson)):
+	case len(kept) == 0 && !r.unreadable && (overDate || r.lowOverNothing(undated, byPerson)):
 		r.Low, r.Reason = false, ""
 	case !r.stored && r.heard.low && !r.unreadable && len(kept) == 1 && kept[0].Field == "date":
 		// The date's question is all it waits for, which filing by the sender's
 		// answer has to see.
 		r.Reason = kept[0].Why
+	}
+	// An answer about the date's order must not file a paper that can't be read,
+	// so its reason does not speak of the date. Other questions speak for themselves.
+	if r.unreadable && !r.stored && (len(kept) == 0 || slices.ContainsFunc(kept, func(d Doubt) bool { return d.Field == "date" })) {
+		var date Doubt
+		if i := slices.IndexFunc(r.whys, func(d Doubt) bool { return d.Field == "date" }); i >= 0 {
+			date = r.whys[i]
+		}
+		if aboutDate(r.Reason, &date) {
+			r.Reason = cantBeRead
+		}
 	}
 	// A low reading that names no doubt waits, as nothing tells which detail is
 	// poor. One that names some waits for pages that can't be read or a sender
@@ -432,15 +443,10 @@ func (r *Result) readsTwoWays(d Doubt) bool {
 // is, and records what became of the detail. An ID is left to the caller.
 func (r *Result) guess(a attributes.Attribute, isAttribute bool, d Doubt) {
 	if !isAttribute {
-		// A paper without a date is filed with none, and a title or date that is
-		// already filed is not taken away.
-		if !r.Holds(d.Field) && len(d.Others) > 0 && !(d.Field == "date" && r.Undated) {
-			switch d.Field {
-			case "title":
-				r.Title, r.Fields = d.Others[0].Value, r.Fields|FieldTitle
-			case "date":
-				r.Date, r.Fields = d.Others[0].Value, r.Fields|FieldDate
-			}
+		// A date is never taken from what it might also be: the paper keeps the
+		// one it has filed, or has none.
+		if d.Field == "title" && r.Title == "" && len(d.Others) > 0 {
+			r.Title, r.Fields = d.Others[0].Value, r.Fields|FieldTitle
 		}
 		if r.Holds(d.Field) {
 			r.Guessed = append(r.Guessed, d.Field)
@@ -455,7 +461,7 @@ func (r *Result) guess(a attributes.Attribute, isAttribute bool, d Doubt) {
 		names := r.names(a)
 		none := len(names) == 0
 		for i, o := range d.Others {
-			if !o.AsLikely && !(none && i == 0) || len(names) >= mostNames(a) {
+			if !o.AsLikely && (!none || i != 0) || len(names) >= mostNames(a) {
 				continue
 			}
 			if n := o.Value; !slices.ContainsFunc(names, func(m string) bool { return sameName(m, n) }) {
@@ -548,7 +554,7 @@ func (r *Result) Without(settled, applies, byPerson func(key string) bool) bool 
 	}
 	r.Doubts = slices.DeleteFunc(slices.Clone(r.heard.doubts), func(d Doubt) bool { return settled(d.Field) })
 	r.named = slices.DeleteFunc(r.named, settled)
-	if len(r.named) == 0 && r.Reason == "" {
+	if len(r.named) == 0 && r.Reason == "" && !r.unreadable {
 		r.Low = false
 	}
 	return r.Settle(applies, byPerson)
@@ -556,6 +562,10 @@ func (r *Result) Without(settled, applies, byPerson func(key string) bool) bool 
 
 // DateMissing is why a document without a date waits where nothing else was said.
 const DateMissing = "The date is missing"
+
+// cantBeRead is why an unreadable paper waits where what was said of it would
+// not keep it waiting.
+const cantBeRead = "Most of the text can’t be read"
 
 var dateWord = regexp.MustCompile(`(?i)\b(dates?|dated|undated)\b`)
 
@@ -687,12 +697,11 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, sile
 		delete(open, "tag")
 		delete(open, "note")
 	}
-	for _, d := range a.Doubts {
-		field := strings.ToLower(d.Field)
+	for _, d := range oneEachField(a.Doubts) {
+		field := d.Field
 		if !open[field] || in.SetByPerson&fieldOf[field] != 0 {
 			continue
 		}
-		open[field] = false
 		clipped := Doubt{Field: field, Why: sentence(d.Why), Printed: clean(d.Printed, maxNameRunes), WrongID: d.WrongID}
 		x, isAttribute := list.ByKey(field)
 		g := a.given(x)
@@ -736,6 +745,28 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, sile
 		out = append(out, clipped)
 	}
 	return out, silent, first
+}
+
+// oneEachField is the first doubt of each field, with what a later one says
+// against it: that the ID is wrong, and the names that are as likely.
+func oneEachField(doubts []Doubt) (out []Doubt) {
+	at := map[string]int{}
+	for _, d := range doubts {
+		d.Field = strings.ToLower(d.Field)
+		i, ok := at[d.Field]
+		if !ok {
+			at[d.Field] = len(out)
+			out = append(out, d)
+			continue
+		}
+		out[i].WrongID = out[i].WrongID || d.WrongID
+		for _, o := range d.Others {
+			if o.AsLikely {
+				out[i].Others = append(slices.Clip(out[i].Others), o)
+			}
+		}
+	}
+	return out
 }
 
 // doubtedNames are those of the names held for x that any of its doubts gives.

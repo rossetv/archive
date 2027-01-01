@@ -519,6 +519,11 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			return res.Holds(key) && !res.Doubted(key)
 		}
+		// What is left empty loses what an earlier reading put there, as History says.
+		// Before the accounts: a sender left empty no longer counts for them.
+		if err := a.emptyDetails(have, res.Empty); err != nil {
+			return err
+		}
 		// The accounts go by the sender, which teaches them nothing where it is a guess.
 		senderRow := store.Unsure{}
 		switch {
@@ -624,10 +629,6 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if err != nil {
 				return err
 			}
-		}
-		// What is left empty loses what an earlier reading put there, as History says.
-		if err := a.emptyDetails(have, res.Empty); err != nil {
-			return err
 		}
 		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(res.Empty, empty)}
 		for _, key := range before.Guessed {

@@ -407,20 +407,22 @@ func TestARunOverFiledPapersLeavesWhatWasGuessed(t *testing.T) {
 func TestPagesThatCannotBeReadWaitAndASingleUnsureDetailDoesNot(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
+		confidence string
 		doubts     []anID
 		unreadable bool
 		status     string
 	}{
-		"one detail":        {[]anID{unsureOf("type")}, false, "ready"},
-		"unreadable":        {[]anID{unsureOf("type")}, true, "needs_look"},
-		"no detail named":   {[]anID{}, false, "needs_look"},
-		"only a title":      {[]anID{unsureOf("title")}, false, "ready"},
-		"a sender to guess": {[]anID{unsureOf("sender")}, false, "ready"},
+		"one detail":                  {"low", []anID{unsureOf("type")}, false, "ready"},
+		"unreadable":                  {"low", []anID{unsureOf("type")}, true, "needs_look"},
+		"unreadable, said with trust": {"high", []anID{unsureOf("type")}, true, "needs_look"},
+		"no detail named":             {"low", []anID{}, false, "needs_look"},
+		"only a title":                {"low", []anID{unsureOf("title")}, false, "ready"},
+		"a sender to guess":           {"low", []anID{unsureOf("sender")}, false, "ready"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := guessing(t)
-			e.fake.set("confidence", "low")
+			e.fake.set("confidence", c.confidence)
 			e.fake.set("unreadable", c.unreadable)
 			id := e.doubted(t, "A faint letter", c.doubts...)
 			e.status(t, id, c.status)
@@ -454,6 +456,15 @@ func TestASenderOnlyGuessedPicksNoAccountInTheSameFiling(t *testing.T) {
 			if got := e.held(t, id, "account"); got != c.want {
 				t.Errorf("account %q, want %q", got, c.want)
 			}
+			// With no clue who sent it the next time, the guess counts for nothing.
+			if c.want == "" {
+				e.fake.set("sender", "")
+				e.fileAgain(t, id)
+				if got := e.held(t, id, "account"); got != "" {
+					t.Errorf("without a clue: account %q", got)
+				}
+				e.fake.set("sender", "Acme Energy")
+			}
 			// Sure of the sender now, it counts at once.
 			e.fake.set("doubts", []anID{unsureOf("account")})
 			e.fileAgain(t, id)
@@ -461,5 +472,60 @@ func TestASenderOnlyGuessedPicksNoAccountInTheSameFiling(t *testing.T) {
 				t.Errorf("filed again: account %q", got)
 			}
 		})
+	}
+}
+
+func TestAnAnswerAboutTheDateFilesNoPaperThatCannotBeRead(t *testing.T) {
+	t.Parallel()
+	for name, reason := range map[string]string{
+		"nothing said":        "",
+		"the date among else": "Most of the text cannot be read, the date included",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := guessing(t)
+			e.fake.set("confidence", "low")
+			e.twoWay("2026-02-04", "2026-04-02")
+			first := e.file(t, "Received 04/02/2026 by post, no. 1")
+			date := "2026-04-02"
+			if _, err := store.New(e.db).Edit(context.Background(), e.alex, first, api.PatchRequest{Date: &date, Confirm: true}); err != nil {
+				t.Fatal(err)
+			}
+			e.fake.set("unreadable", true)
+			e.fake.set("reason", reason)
+			e.twoWay("2026-03-05", "2026-05-03")
+			second := e.file(t, "Received 05/03/2026 by post, no. 2")
+			e.status(t, second, "needs_look")
+			if got := e.review(t, second).Reason; got != "Most of the text can’t be read" {
+				t.Errorf("waits with %q", got)
+			}
+		})
+	}
+}
+
+func TestFiledAgainAPaperKeepsItsDateOverWhatItMightAlsoBe(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	id := e.file(t, "A letter")
+	filed := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, id)
+	e.fake.set("date", "")
+	e.fake.set("doubts", []anID{unsureOf("date", could("2025-05-05"))})
+	e.fileAgain(t, id)
+	if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, id); got != filed {
+		t.Errorf("date %q, want %q", got, filed)
+	}
+}
+
+func TestAnAccountGuessedAndThenSureLearnsTheIBAN(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.on(t, "account")
+	e.onAGuess(t, "12345678")
+	e.fake.set("account", idAnswer(testIBAN))
+	id := e.doubted(t, "Statement, account "+testIBAN, unsureOf("account"))
+	e.fake.set("doubts", []anID{})
+	e.fileAgain(t, id)
+	if got := e.str(t, `SELECT count(*) FROM attribute_ids WHERE norm = ?`, idmatch.Norm(testIBAN)); got != "1" || e.guesses(t, id) != "" {
+		t.Errorf("the account has the IBAN %s times, guesses %q", got, e.guesses(t, id))
 	}
 }

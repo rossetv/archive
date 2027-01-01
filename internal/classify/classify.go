@@ -618,7 +618,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		}
 		return r
 	}
-	r.Low, r.unreadable = a.Confidence == "low", a.Unreadable
+	r.Low, r.unreadable = a.Confidence == "low" || a.Unreadable, a.Unreadable
 	r.Reason = sentence(a.Reason)
 	if in.Attributes == nil {
 		r.NeedsLook = r.Low

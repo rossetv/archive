@@ -178,3 +178,11 @@ func TestALowReadingOverADetailThatIsNotPrintedIsFiled(t *testing.T) {
 		}
 	}
 }
+
+func TestAnUnreadablePaperWaitsThoughOnlyItsDateIsSaidToBeMissing(t *testing.T) {
+	r := filed(t, Input{}, "x", map[string]any{"confidence": "low", "unreadable": true, "reason": DateMissing})
+	r.Undated = true
+	if !r.Settle(everywhere, nobody) {
+		t.Errorf("filed: %+v", r)
+	}
+}

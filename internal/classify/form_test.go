@@ -616,6 +616,34 @@ func TestTwoDoubtsOfOneAttributeTakeAwayTheNamesOfBoth(t *testing.T) {
 	}
 }
 
+func TestASecondDoubtOfOneDetailStillSaysWhatItHasAgainstIt(t *testing.T) {
+	set := change(household(), "account", func(a *attributes.Attribute) { a.Unsure = attributes.Guess })
+	set = change(set, "person", func(a *attributes.Attribute) { a.Unsure = attributes.Guess })
+	doubt := func(field string, wrong bool, others ...any) any {
+		return map[string]any{"field": field, "why": "w", "printed": "", "wrong_id": wrong, "others": append([]any{}, others...)}
+	}
+	leo := map[string]any{"value": "Leo", "printed": "", "as_likely": true}
+	r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{
+		"account": map[string]any{"id": "1234 5678", "others": []string{}}, "people": []string{"Mia"},
+		"doubts": []any{doubt("account", false), doubt("person", false), doubt("account", true), doubt("person", false, leo)},
+	})
+	r.Settle(everywhere, nobody)
+	if len(r.Unasked) != 1 || !r.Unasked[0].WrongID || !slices.Equal(r.People, []string{"Mia", "Leo"}) {
+		t.Errorf("unasked %+v, people %v", r.Unasked, r.People)
+	}
+}
+
+func TestAnUnreadablePaperWaitsOnceEveryDoubtItNamedIsSettled(t *testing.T) {
+	r := filed(t, Input{}, "Account 1234 5678", map[string]any{
+		"confidence": "low", "unreadable": true, "account": map[string]any{"id": "1234 5678", "others": []string{}},
+		"doubts": []any{map[string]any{"field": "account", "why": "w", "printed": "", "others": []any{}}},
+	})
+	r.Settle(everywhere, nobody)
+	if !r.Without(func(key string) bool { return key == "account" }, everywhere, nobody) {
+		t.Errorf("filed: %+v", r)
+	}
+}
+
 func TestADoubtHasRoomForNamesOnlyWhereAnAttributeHoldsSeveral(t *testing.T) {
 	for want, set := range map[bool]attributes.Set{true: household(), false: only(household(), "sender", "account")} {
 		var form formSchema

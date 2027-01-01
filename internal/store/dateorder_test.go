@@ -774,3 +774,32 @@ func TestAnAnswerOnAPaperWithAGuessedSenderFilesNoOtherByItsDate(t *testing.T) {
 		t.Errorf("filed along: %q", now)
 	}
 }
+
+func TestADateSettledByItsOrderIsNoGuessUntilThatIsUndone(t *testing.T) {
+	const guessedDate = `INSERT INTO document_guessed VALUES (?1, 'date')`
+	for name, c := range map[string]struct {
+		answered, has, prints, filed, field string
+	}{
+		"as the date it had":           {april, april, stampLine, isApril, "confirmed"},
+		"with day and month exchanged": {april, february, stampLine, isApril, "date"},
+		"as the paper shows":           {"", april, stampLine + "\nRECEIVED 25/02/2022 by post", isFebruary, "date"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			if c.answered != "" {
+				answer(t, s, boss, stamped(t, s, 101, april, stampLine), c.answered)
+			}
+			stamped(t, s, 102, c.has, c.prints, guessedDate)
+			if now := arrives(t, s, 102); now != c.filed {
+				t.Fatalf("filed %q", now)
+			}
+			if got := guesses(t, s, 102); got != "" {
+				t.Errorf("filed, guessed %q", got)
+			}
+			takeBack(t, s, 102, c.field)
+			if got := guesses(t, s, 102); got != "date" {
+				t.Errorf("undone, guessed %q", got)
+			}
+		})
+	}
+}

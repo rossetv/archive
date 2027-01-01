@@ -143,6 +143,8 @@ func (s *Store) confirm(e *editor, d *docState) error {
 type keptMarks struct {
 	By         int64   `json:"by"`
 	Attributes []int64 `json:"attributes"`
+	// DateGuessed says that the answer took the date off what is guessed.
+	DateGuessed bool `json:"date_guessed,omitempty"`
 }
 
 // logKept notes under the entry hid the attributes the last edit kept as they were.
@@ -150,7 +152,7 @@ func (e *editor) logKept(doc, hid int64) error {
 	if len(e.kept) == 0 {
 		return nil
 	}
-	return e.logBookkeeping(doc, marshal(keptMarks{hid, e.kept}).String, nil)
+	return e.logBookkeeping(doc, marshal(keptMarks{By: hid, Attributes: e.kept}).String, nil)
 }
 
 // remark takes off the marks that logKept noted under the entry hid, or with on
@@ -168,6 +170,11 @@ func (e *editor) remark(doc, hid int64, on bool) error {
 	var kept keptMarks
 	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
 		return err
+	}
+	if kept.DateGuessed {
+		if err := SetGuessRow(e.ctx, e.tx, doc, "date", !on); err != nil {
+			return err
+		}
 	}
 	set, err := e.attrs()
 	if err != nil {

@@ -45,7 +45,7 @@ const other = (n) => plural(n, 'other');
 
 export const whyNote = (others, another) => {
   const tried = others === 1 ? 'the other locked paper' : `the ${others} other locked papers`;
-  if (!others) return `${another ? 'This one has another password' : 'Type its password'}. Archive takes it off, and keeps it for new ones you add.`;
+  if (!others) return another ? 'It has another password. Type it, and Archive takes it off and keeps it for new ones you add.' : 'Type its password. Archive takes it off, and keeps it for new ones you add.';
   return `${another ? 'It has another password' : 'Type its password'}. Archive tries it on ${tried}, and keeps it for new ones you add.`;
 };
 

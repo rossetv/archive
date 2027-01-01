@@ -39,7 +39,7 @@ test('the lines say how many other locked papers there are and what a password d
     'Type its password. Archive takes it off, and keeps it for new ones you add.',
     'It has another password. Archive tries it on the 2 other locked papers, and keeps it for new ones you add.',
     'It has another password. Archive tries it on the other locked paper, and keeps it for new ones you add.',
-    'This one has another password. Archive takes it off, and keeps it for new ones you add.',
+    'It has another password. Type it, and Archive takes it off and keeps it for new ones you add.',
   ]);
   expect(got.review).toEqual([
     'Type its password, and Archive takes it off, reads the paper and files it. It is tried on the other 2 locked papers too, and remembered for new ones you add.',

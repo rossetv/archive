@@ -246,7 +246,7 @@ test('on the desk the opened paper leaves and the next one is asked about', asyn
   await field(page).press('Enter');
   await expect(page.locator('.toasts').getByText('Unlocked. The other one has another password.')).toBeVisible();
   await expect(page.locator('.l-desk-asked')).not.toHaveAttribute('data-id', front);
-  await expect(note(page)).toContainText('This one has another password.');
+  await expect(note(page)).toContainText('It has another password. Type it,');
   await expect(field(page)).toHaveValue('');
   // No padlock on the one that is open; the next one is still locked.
   expect(await page.evaluate(() => window.flown)).toEqual([false]);

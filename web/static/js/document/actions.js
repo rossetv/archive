@@ -28,7 +28,10 @@ export async function rerun(what, message) {
     if (e.unanswered) e.message = 'No answer came back, and it was not read again.';
     throw e;
   });
-  if (!await save(null, null, send, (d) => ran(d, had)) || st !== mine) return;
+  if (!await save(null, null, send, (d) => ran(d, had))) return;
+  // The upload tray learns from this that the paper is being read again.
+  mine.ctx.refreshMe();
+  if (st !== mine) return;
   toast(message + '…');
   load();
 }

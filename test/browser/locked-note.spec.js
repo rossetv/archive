@@ -1,6 +1,6 @@
 // The password of a locked PDF, typed on its note in the Library.
 const { test, expect } = require('./support/fixtures');
-const { ready } = require('./support/helpers');
+const { openQuestion, pastMoment, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-household'], ownStandin: true });
 
@@ -253,6 +253,100 @@ test('on the desk the opened paper leaves and the next one is asked about', asyn
   // No padlock on the one that is open; the next one is still locked.
   expect(await page.evaluate(() => window.flown)).toEqual([false]);
   await expect(page.locator('.l-desk-asked .l-desk-lock')).toBeVisible();
+});
+
+test.describe('in Review, a password that opens the last that waits', () => {
+  const bar = (page) => page.locator('.rv-bar');
+
+  // Every message from here on.
+  const messages = async (page) => {
+    await page.evaluate(() => {
+      window.messages = [];
+      new MutationObserver((list) => { for (const el of list.flatMap((m) => [...m.addedNodes])) window.messages.push(el.textContent); })
+        .observe(document.querySelector('.toasts + [role="status"]'), { childList: true });
+    });
+    return () => page.evaluate(() => window.messages);
+  };
+
+  // So many locked papers wait and nothing else does. Answers the id of the newest.
+  async function wait(page, standin, count) {
+    await lockedWait(page, standin, count);
+    for (const { id, cause } of (await get(page, '/api/documents?status=needs')).documents) if (cause !== 'locked') await trash(page, id);
+    return (await locked(page))[0].id;
+  }
+
+  async function unlock(page) {
+    const input = bar(page).getByLabel('Password of this file');
+    await expect(input).toBeVisible();
+    await ready(page);
+    await input.fill('heron');
+    await input.press('Enter');
+  }
+
+  const fromPage = async (page, id) => {
+    await page.goto(`/#/doc/${id}`);
+    await openQuestion(page);
+    await page.locator(':is(.doc-side, .ask-sheet) .callout').getByRole('button', { name: 'Unlock it' }).click();
+  };
+  const fromNote = async (page) => {
+    await open(page);
+    await button(page, 'Fill it in').click();
+  };
+
+  for (const [from, go, back] of [['its page', fromPage, /#\/doc\/\d+$/], ['the note', fromNote, /#\/library$/]]) {
+    for (const [count, text] of [[1, 'Unlocked. Archive is reading it.'], [3, 'Unlocked 3 papers. Archive is reading them.']]) {
+      test(`come to from ${from}, ${count === 1 ? 'the only one' : 'three at once'}, goes back there and says that alone`, async ({ page, standin }) => {
+        await go(page, await wait(page, standin, count));
+        const said = await messages(page);
+        await unlock(page);
+        await expect(page).toHaveURL(back);
+        await expect(bar(page)).toHaveCount(0);
+        // The Library tells by itself of what has been read since.
+        expect((await said()).filter((t) => !t.includes('is filed in'))).toEqual([text]);
+      });
+    }
+  }
+
+  test('is the last thing said, also where another was filed before it', async ({ page, standin }) => {
+    const id = await wait(page, standin, 2);
+    await fromPage(page, id);
+    await expect(bar(page)).toBeVisible();
+    await ready(page);
+    await pastMoment(page);
+    const said = await messages(page);
+    await bar(page).getByRole('button', { name: 'File it as it is' }).click();
+    await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+    await unlock(page);
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+    await expect(bar(page)).toHaveCount(0);
+    expect((await said()).at(-1)).toBe('Unlocked. Archive is reading it.');
+  });
+
+  test('before another is filed there, leaves the last word to the count', async ({ page, standin }) => {
+    await wait(page, standin, 1);
+    await standin.control('/mail', { files: ['locked-tide'] });
+    await expect.poll(async () => (await locked(page)).length).toBe(2);
+    const id = (await locked(page))[1].id;
+    await fromPage(page, id);
+    const said = await messages(page);
+    await unlock(page);
+    await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+    await ready(page);
+    await pastMoment(page);
+    await bar(page).getByRole('button', { name: 'File it as it is' }).click();
+    await expect(page).toHaveURL(new RegExp(`#/doc/${id}$`));
+    await expect.poll(async () => (await said()).at(-1)).toBe('1 paper filed');
+  });
+
+  test('on the card in Activity, leaves it to be said to who then follows a link that nothing waits', async ({ page, standin }) => {
+    const id = await wait(page, standin, 1);
+    await page.evaluate(() => { location.hash = '#/activity'; });
+    await unlock(page);
+    await expect(bar(page)).toBeHidden();
+    const said = await messages(page);
+    await page.evaluate(async (n) => (await window.appModule('review/pile.js')).openReview((hash) => { location.hash = hash; }, n), id);
+    await expect.poll(said).toContain('Nothing needs a look');
+  });
 });
 
 test.describe('for someone who may only view', () => {

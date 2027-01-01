@@ -81,7 +81,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, lock: null, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, lock: null, unlocked: false, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -168,6 +168,7 @@ export function grow(params) {
   const { seeing, on } = V;
   unsee();
   V.grown = true;
+  V.unlocked = false;
   V.from = cameFrom();
   layout();
   if (!S) return;
@@ -260,7 +261,7 @@ export function unmount() {
   V.sizes.disconnect();
   V.pair?.destroy();
   V.clearer.stop();
-  if (S && V.grown && V.from && location.hash === V.from) tellCount();
+  if (S && V.grown && V.from && !V.unlocked && location.hash === V.from) tellCount();
   S?.end();
   V = S = null;
 }
@@ -317,7 +318,7 @@ function address() {
 
 // Nothing is left on it for this person.
 function shut() {
-  if (V.from && !S.steps.length) V.ctx.toast('Nothing needs a look');
+  if (V.from && !V.unlocked && !S.steps.length) V.ctx.toast('Nothing needs a look');
   close();
 }
 
@@ -337,6 +338,7 @@ function draw(how) {
   // The first one can be drawn before open() has returned.
   S = sitting.now();
   const { step } = S;
+  if (!S.ended) V.unlocked = false;
   loaded();
   // One sent to be read again goes back to the letterbox.
   if (how && V.shown && V.shown !== step && V.shown.done === 'again') flyTo(document.querySelector('.dk-box .dk-chute, .dk-came'));
@@ -585,6 +587,8 @@ function drawTrying() {
 
 // The page holds no password once it has done its work, and the paper goes without its padlock.
 function unlocked() {
+  // Where it was the last one, no other message takes the place of the one that says so.
+  V.unlocked = true;
   if (V.lock) V.lock.input.value = '';
   V.stage.querySelector('.rv-page.blank svg')?.remove();
 }

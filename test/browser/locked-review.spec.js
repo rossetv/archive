@@ -129,6 +129,64 @@ test('the field is empty as the address changes and as it goes, and holds a wron
   expect(new Set(await read())).toEqual(new Set(['']));
 });
 
+const grown = (page) => page.locator('.dk-pile.dk-grown');
+
+test('no change of size and no drawing takes what is typed out of the page, and the text, the caret and the keyboard are there after each', async ({ page }) => {
+  // As Firefox, which offers to save what a password field holds as it, or anything around it, leaves the page.
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...asked) => asked[0] === '-moz-orient' || supports(...asked);
+    const taken = window.taken = [];
+    customElements.define('x-watch', class extends HTMLElement {
+      disconnectedCallback() { taken.push(this.parentNode.querySelector('input').value); }
+    });
+  });
+  const wide = { width: 1440, height: 900 };
+  await page.setViewportSize(wide);
+  const server = await serve(page);
+  await open(page, '/#/activity');
+  await field(page).focus();
+  await field(page).evaluate((el) => el.form.append(document.createElement('x-watch')));
+  await field(page).pressSequentially('heron');
+  await field(page).evaluate((el) => el.setSelectionRange(1, 3));
+  const holds = async (what) => {
+    await expect(field(page), what).toHaveValue('heron');
+    await expect(field(page), what).toBeFocused();
+    expect(await field(page).evaluate((el) => [el.selectionStart, el.selectionEnd]), what).toEqual([1, 3]);
+    expect(await page.evaluate(() => window.taken.filter(Boolean)), what).toEqual([]);
+  };
+  const turned = async (what) => {
+    for (const size of [{ width: 820, height: 1180 }, { width: 390, height: 844 }, wide]) {
+      await page.setViewportSize(size);
+      await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))));
+      await holds(`${what}, ${size.width} wide`);
+    }
+  };
+
+  await turned('on the card');
+  server.papers.unshift(paper(903));
+  await turn(page, server, []);
+  await expect(bar(page)).toContainText('tried on the other 2 locked papers too');
+  await holds('as another comes in');
+  await page.evaluate(() => { location.hash = '#/review/902'; });
+  await expect(grown(page)).toHaveCount(1);
+  await holds('grown');
+  await turned('grown');
+  await page.keyboard.press('Escape');
+  await expect(grown(page)).toHaveCount(0);
+  await expect(page.locator('.dk-pile')).toHaveCount(1);
+  await holds('on the card again');
+  // A refusal has the question drawn anew around the field.
+  await field(page).press('Enter');
+  await expect(bar(page).getByRole('alert')).toHaveText('It opens none of them.');
+  await expect(field(page)).toHaveValue('heron');
+  await expect(field(page)).toBeFocused();
+  expect(await page.evaluate(() => window.taken.filter(Boolean))).toEqual([]);
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.locator('x-watch')).toHaveCount(0);
+  expect(await page.evaluate(() => window.taken.filter(Boolean))).toEqual([]);
+});
+
 test('Enter in the field unlocks once, and on an empty field or on the question it sends nothing', async ({ page }) => {
   const reply = held();
   const server = await serve(page, () => reply.promise);
@@ -550,7 +608,7 @@ test('a paper that a password opened and that was read out of sight is announced
 });
 
 for (const [listed, which] of [[50, 'all of them listed'], [1, 'more of them than are listed']]) {
-  test(`coming back while what a password opened is still read, ${which}, leaves its message the last one`, async ({ page }) => {
+  test(`coming back while what a password opened is still read, ${which}, says nothing of their reading`, async ({ page }) => {
     const server = await serve(page, () => answer({ unlocked: true, opened: [902, 901], left: 1 }), [paper(902), paper(901), paper(900)]);
     Object.assign(server, { came: newer(), listed });
     await open(page, '/#/activity');
@@ -561,11 +619,13 @@ for (const [listed, which] of [[50, 'all of them listed'], [1, 'more of them tha
     await toActivity(page);
     await expect(page.locator('.dk-box')).toContainText('1 more');
 
+    await quiet(page);
+    const said = await messages(page);
     await turn(page, server, [[902, 'ready']]);
     await expect(box(page, 901)).not.toContainText('more');
     await turn(page, server, [[901, 'ready']]);
     await expect(page.locator('.dk-box')).toHaveCount(0);
-    await expect(lastSaid(page)).toHaveText('Unlocked 2 papers. The other one has another password.');
+    expect(await said()).toEqual([]);
   });
 }
 
@@ -576,8 +636,8 @@ test('a paper that a password opened stays untold when newer ones push it off th
   await field(page).fill('heron');
   await button(bar(page), 'Unlock').click();
   await expect(box(page, 902)).toBeVisible();
-  const said = await lastSaid(page).textContent();
-  expect(said).toContain('Unlocked');
+  await quiet(page);
+  const said = await messages(page);
 
   server.papers.unshift(paper(950, { status: 'processing', cause: undefined }));
   await turn(page, server, []);
@@ -587,7 +647,7 @@ test('a paper that a password opened stays untold when newer ones push it off th
   await expect(box(page, 902)).toBeVisible();
   await turn(page, server, [[902, 'ready']]);
   await expect(page.locator('.dk-box')).toHaveCount(0);
-  await expect(lastSaid(page)).toHaveText(said);
+  expect(await said()).toEqual([]);
 });
 
 for (const at of ['/#/activity', '/#/review/902']) {

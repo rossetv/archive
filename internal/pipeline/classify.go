@@ -519,13 +519,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			return res.Holds(key) && !res.Doubted(key)
 		}
-		// What is left empty loses what an earlier reading was unsure of, as History says.
+		// What is left empty loses what an earlier reading guessed, as History says.
 		// Before the accounts: a sender left empty no longer counts for them.
-		open, err := openQuestions(ctx, tx, d.id)
-		if err != nil {
-			return err
-		}
-		left, err := a.emptyDetails(have, res.Empty, slices.Concat(before.Guessed, open))
+		left, err := a.emptyDetails(have, res.Empty, before.Guessed)
 		if err != nil {
 			return err
 		}
@@ -636,14 +632,31 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 		}
 		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(left, empty)}
+		// A poor reading that asks about no detail is sure of none.
+		poor := res.NeedsLook && len(res.Doubts) == 0
+		// What the document waits to have confirmed: accepted, that is no guess.
+		var waits store.Unsure
 		for _, key := range before.Guessed {
-			if !slices.Contains(u.Guessed, key) && !slices.Contains(u.Empty, key) && sure(key) {
+			switch {
+			case slices.Contains(u.Guessed, key) || slices.Contains(u.Empty, key):
+			case poor || slices.ContainsFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == key }):
+				waits.Sure = append(waits.Sure, key)
+			case sure(key):
 				u.Sure = append(u.Sure, key)
 			}
 		}
+		// Once it waits for its date or its pages, nothing else tells of a poor reading.
+		if poor && (badDate || len(unread) > 0) {
+			if waits.Guessed, err = p.unconfirmed(ctx, tx, d.id); err != nil {
+				return err
+			}
+			waits.Sure = nil
+		}
 		// Before the date order is settled, which goes by these rows.
-		if err := store.SetUnsure(ctx, tx, d.id, u); err != nil {
-			return err
+		for _, rows := range []store.Unsure{u, waits} {
+			if err := store.SetUnsure(ctx, tx, d.id, rows); err != nil {
+				return err
+			}
 		}
 		if err := store.LogUnsure(ctx, tx, d.id, u, a.now); err != nil {
 			return err
@@ -727,9 +740,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 }
 
 // emptyDetails takes away what the document holds for each of the details, none
-// of which is an ID, where that is among unsure. It returns those now empty: a
-// value that Archive was sure of stays.
-func (a *applier) emptyDetails(set attributes.Set, keys, unsure []string) (empty []string, err error) {
+// of which is an ID, where that is among the guessed. It returns those now empty:
+// a value that Archive was sure of stays.
+func (a *applier) emptyDetails(set attributes.Set, keys, guessed []string) (empty []string, err error) {
 	for _, key := range keys {
 		x, ok := set.ByKey(key)
 		if !ok {
@@ -743,7 +756,7 @@ func (a *applier) emptyDetails(set attributes.Set, keys, unsure []string) (empty
 		if f.current[key], err = filedValue(a.ctx, a.tx, f, x, a.id); err != nil {
 			return nil, err
 		}
-		if !isEmpty(f.current[key]) && !slices.Contains(unsure, key) {
+		if !isEmpty(f.current[key]) && !slices.Contains(guessed, key) {
 			continue
 		}
 		if err := a.empty(f, x); err != nil {
@@ -752,27 +765,6 @@ func (a *applier) emptyDetails(set attributes.Set, keys, unsure []string) (empty
 		empty = append(empty, key)
 	}
 	return empty, nil
-}
-
-// openQuestions are the details that the document was still asked about when it
-// was sent to be filed. It keeps its doubts once a person has answered them.
-func openQuestions(ctx context.Context, tx *sql.Tx, id int64) (keys []string, err error) {
-	rows, err := tx.QueryContext(ctx, `SELECT q.value ->> 'field' FROM documents d, json_each(IIF(json_valid(d.doubts), d.doubts, '[]')) q
-		WHERE d.id = ? AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.undone_at IS NULL
-			AND (h.user_id IS NOT NULL OR h.via_claude = 1) AND (h.field = 'confirmed'
-				OR EXISTS (SELECT 1 FROM history s WHERE s.document_id = h.document_id AND s.field = 'settled' AND s.new = h.id)))`, id)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
-			return nil, err
-		}
-		keys = append(keys, key)
-	}
-	return keys, rows.Err()
 }
 
 // waitsOn is the step and the reason with which a document waits on res, a

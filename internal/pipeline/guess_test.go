@@ -264,24 +264,39 @@ func TestFiledAgainAPaperKeepsWhatArchiveWasSureOfWhereTheModelGivesNone(t *test
 	}
 }
 
-func TestFiledAgainAPaperLosesAValueOnlyWhileItsQuestionIsOpen(t *testing.T) {
+// accept is the person saying that a waiting paper is right as it is.
+func (e *env) accept(t *testing.T, id int64) {
+	t.Helper()
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFiledAgainAPaperLosesAValueThatItsLastQuestionLeftOpen(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		answered   bool
+		accepted   []bool // each time it was asked about
 		want, said string
 	}{
-		"still asked":          {false, "", note("", "type", "")},
-		"accepted by a person": {true, "Bill", ""},
+		"never accepted":                 {[]bool{false}, "", note("", "type", "")},
+		"accepted":                       {[]bool{true}, "Bill", ""},
+		"accepted before it asked again": {[]bool{true, false}, "", note("", "type", "")},
+		"accepted once it asked again":   {[]bool{false, true}, "Bill", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := guessing(t)
 			e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'type'`)
-			id := e.doubted(t, "A letter from Acme Energy", unsureOf("type", could("Reminder")))
-			e.status(t, id, "needs_look")
-			if c.answered {
-				if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Confirm: true}); err != nil {
-					t.Fatal(err)
+			var id int64
+			for n, accepted := range c.accepted {
+				if n == 0 {
+					id = e.doubted(t, "A letter from Acme Energy", unsureOf("type", could("Reminder")))
+				} else {
+					e.fileAgain(t, id)
+				}
+				e.status(t, id, "needs_look")
+				if accepted {
+					e.accept(t, id)
 				}
 			}
 			e.exec(t, `UPDATE attributes SET unsure = 'guess' WHERE key = 'type'`)
@@ -293,6 +308,139 @@ func TestFiledAgainAPaperLosesAValueOnlyWhileItsQuestionIsOpen(t *testing.T) {
 				t.Errorf("type %q, want %q, history %s", got, c.want, e.said(t, id))
 			}
 		})
+	}
+}
+
+// clueless has the model read the paper well, but doubt its sender and type and
+// give neither.
+func (e *env) clueless() {
+	e.fake.set("confidence", "high")
+	e.fake.set("unreadable", false)
+	e.without("sender", "type")
+	e.fake.set("doubts", []anID{unsureOf("sender"), unsureOf("type")})
+}
+
+func TestFiledAgainAPaperLosesWhatNobodyConfirmedOfAPoorReading(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		doubts     []anID
+		unreadable bool
+		then       string // what it waits for besides
+		date       string
+	}{
+		"no detail named":    {nil, false, "", "2026-02-20"},
+		"unreadable":         {nil, true, "", "2026-02-20"},
+		"unreadable, a hint": {[]anID{unsureOf("type")}, true, "", "2026-02-20"},
+		"a page is unread":   {nil, false, `UPDATE documents SET missed_pages = '[2]' WHERE id = ?`, "2026-02-20"},
+		"its date cannot be": {nil, false, `UPDATE documents SET doc_date = NULL WHERE id = ?`, "2026-02-31"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := guessing(t)
+			e.fake.set("confidence", "low")
+			e.fake.set("unreadable", c.unreadable)
+			id := e.doubted(t, "A faint letter from Acme Energy", c.doubts...)
+			if c.then != "" {
+				e.exec(t, c.then, id)
+				e.fake.set("date", c.date)
+				e.fileAgain(t, id)
+			}
+			e.status(t, id, "needs_look")
+			own := "Mine"
+			if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Note: &own}); err != nil {
+				t.Fatal(err)
+			}
+			e.exec(t, `UPDATE documents SET missed_pages = '[]' WHERE id = ?`, id)
+			e.fake.set("date", "2026-02-20")
+			e.clueless()
+			e.fileAgain(t, id)
+			e.status(t, id, "ready")
+			if got := e.senderOf(t, id) + e.typeOf(t, id); got != "" || e.said(t, id) == "" {
+				t.Errorf("still holds %q, history %s", got, e.said(t, id))
+			}
+			if n := e.str(t, `SELECT count(*) FROM document_guessed WHERE document_id = ? AND key = 'note'`, id); n != "0" {
+				t.Error("what the person wrote is on record as a guess")
+			}
+			entry, err := strconv.ParseInt(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'sender'`, id), 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.New(e.db).Undo(context.Background(), e.alex, entry); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.senderOf(t, id); got != "Acme Energy" || !strings.Contains(e.guesses(t, id), "sender") {
+				t.Errorf("undone: sender %q, guesses %q", got, e.guesses(t, id))
+			}
+		})
+	}
+}
+
+func TestFiledAgainAPaperThatWaitedForSomethingElseKeepsWhatWasSure(t *testing.T) {
+	t.Parallel()
+	const doubted = `doubts = '[{"field":"type","why":"Two fit"}]'`
+	for name, c := range map[string]struct{ waits, want string }{
+		"its collection":                  {`step = 'collection', reason = 'Choose a collection', awaiting_rules = 1, ` + doubted, "Acme Energy Bill"},
+		"a sender taken off":              {`step = 'sender', reason = 'The sender is missing'`, "Acme Energy Bill"},
+		"its date":                        {`step = 'date', reason = 'The date is missing'`, "Acme Energy Bill"},
+		"its pages":                       {`step = 'retry', reason = 'Page 2 could not be read', missed_pages = '[2]'`, "Acme Energy Bill"},
+		"its pages, the type open":        {`step = 'retry', reason = 'Page 2 could not be read', missed_pages = '[2]', ` + doubted, "Acme Energy "},
+		"the AI, once the type was given": {`step = 'retry', reason = 'The AI provider was unavailable', ` + doubted, "Acme Energy Bill"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := guessing(t)
+			id := e.file(t, "A letter from Acme Energy")
+			e.exec(t, `UPDATE documents SET status = 'needs_look', `+c.waits+` WHERE id = ?`, id)
+			e.clueless()
+			e.fileAgain(t, id)
+			if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != c.want || e.guesses(t, id) != "" {
+				t.Errorf("holds %q, want %q, guesses %q", got, c.want, e.guesses(t, id))
+			}
+		})
+	}
+}
+
+func TestAPoorReadingAfterAnotherMakesNothingSureUntilItIsAccepted(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.fake.set("confidence", "low")
+	id := e.doubted(t, "A faint letter from Acme Energy")
+	e.fileAgain(t, id)
+	e.status(t, id, "needs_look")
+	if got := e.said(t, id); got != "" {
+		t.Errorf("history %s", got)
+	}
+	e.accept(t, id)
+	e.clueless()
+	e.fileAgain(t, id)
+	if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != "Acme Energy Bill" || e.guesses(t, id) != "" {
+		t.Errorf("accepted, holds %q, guesses %q", got, e.guesses(t, id))
+	}
+}
+
+// The account is known only from this paper, so it vouches for nothing.
+func TestAnAccountOfAPoorReadingDoesNotConfirmItself(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.on(t, "account")
+	e.fake.set("confidence", "low")
+	e.fake.set("account", idAnswer("1234 5678"))
+	id := e.doubted(t, "A faint letter about 1234 5678")
+	e.status(t, id, "needs_look")
+	if got := e.held(t, id, "account"); got != "1234 5678" {
+		t.Fatalf("account %q", got)
+	}
+	e.fake.set("confidence", "high")
+	e.fake.set("doubts", []anID{unsureOf("account")})
+	e.fileAgain(t, id)
+	e.status(t, id, "ready")
+	if got := e.held(t, id, "account"); got != "1234 5678" || e.guesses(t, id) != "account" {
+		t.Errorf("doubted, account %q, guesses %q", got, e.guesses(t, id))
+	}
+	e.fake.set("doubts", []anID{})
+	e.fileAgain(t, id)
+	if got := e.held(t, id, "account"); got != "1234 5678" || e.guesses(t, id) != "" {
+		t.Errorf("sure, account %q, guesses %q", got, e.guesses(t, id))
 	}
 }
 

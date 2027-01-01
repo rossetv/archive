@@ -184,6 +184,16 @@ func UnconfirmedAsked(ctx context.Context, tx *sql.Tx, doc int64) ([]string, err
 	return slices.DeleteFunc(keys, func(key string) bool { return !slices.Contains(asked, key) }), err
 }
 
+// Guesses are, of the Unconfirmed, those on record as a guess.
+func Guesses(ctx context.Context, tx *sql.Tx, doc int64) ([]string, error) {
+	u, err := ReadUnsure(ctx, tx, doc)
+	if err != nil || len(u.Guessed) == 0 {
+		return nil, err
+	}
+	keys, err := Unconfirmed(ctx, tx, doc)
+	return slices.DeleteFunc(keys, func(key string) bool { return !slices.Contains(u.Guessed, key) }), err
+}
+
 // DateEdited reports whether the history holds a person's edit of the date. One
 // with a note is Archive's, by what a person answered about another document.
 func DateEdited(ctx context.Context, q db.Queryer, doc int64) (edited bool, err error) {
@@ -208,6 +218,38 @@ func LogUnsure(ctx context.Context, tx *sql.Tx, doc int64, u Unsure, at int64) e
 	note := unsureNote{append([]string{}, u.Guessed...), append([]string{}, u.Empty...), append([]string{}, u.Sure...)}
 	_, err := tx.ExecContext(ctx, "INSERT INTO history (document_id, at, field, new) VALUES (?, ?, ?, ?)",
 		doc, at, fieldUnsure, marshal(note).String)
+	return err
+}
+
+// nameGuesses records in the History of a paper that an answer filed what it
+// holds as a guess, unless the latest entry names it all.
+func (e *editor) nameGuesses(doc int64) error {
+	keys, err := Guesses(e.ctx, e.tx, doc)
+	if err != nil || len(keys) == 0 {
+		return err
+	}
+	var filed bool
+	var last string
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT "+reopenable+`, COALESCE((SELECT new FROM history WHERE document_id = documents.id
+		AND field = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1), '{}') FROM documents WHERE id = ?`, fieldUnsure, doc).Scan(&filed, &last); err != nil || !filed {
+		return err
+	}
+	var note unsureNote
+	if err := json.Unmarshal([]byte(last), &note); err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(keys, func(key string) bool { return !slices.Contains(note.Guessed, key) }) {
+		return nil
+	}
+	return LogUnsure(e.ctx, e.tx, doc, Unsure{Guessed: keys}, e.now)
+}
+
+// unnameGuesses takes back what nameGuesses recorded with the answer hid, where
+// undoing that has the paper wait again.
+func (e *editor) unnameGuesses(doc, hid int64) error {
+	_, err := e.tx.ExecContext(e.ctx, `UPDATE history SET undone_at = ?1 WHERE document_id = ?2 AND field = ?3 AND undone_at IS NULL
+		AND id > ?4 AND at = (SELECT at FROM history WHERE id = ?4)
+		AND EXISTS (SELECT 1 FROM documents WHERE id = ?2 AND NOT `+reopenable+")", e.now, doc, fieldUnsure, hid)
 	return err
 }
 

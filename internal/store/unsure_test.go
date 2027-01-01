@@ -134,6 +134,10 @@ func TestAcceptingWhatClaudesUndoneCorrectionLeftConfirmsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const names = `SELECT COALESCE(group_concat(new), '') FROM history WHERE document_id = 1 AND field = 'unsure' AND undone_at IS NULL`
+	if got := one[string](t, s, names); got != `{"guessed":["date","sender","tag"],"empty":[],"sure":[]}` {
+		t.Errorf("corrected, history %s", got)
+	}
 	if _, err := s.Undo(ctx, boss, doc.Wrote[0]); err != nil {
 		t.Fatal(err)
 	}
@@ -142,6 +146,9 @@ func TestAcceptingWhatClaudesUndoneCorrectionLeftConfirmsIt(t *testing.T) {
 	}
 	if got := guesses(t, s, 1); got != "" {
 		t.Errorf("accepted, guesses %q", got)
+	}
+	if got := one[string](t, s, names); got != "" {
+		t.Errorf("accepted, history %s", got)
 	}
 }
 

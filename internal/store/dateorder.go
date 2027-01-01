@@ -362,13 +362,6 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 		note = readDayFirst
 	}
 	note += ", " + because
-	if q.third {
-		set, err := e.attrs()
-		if err != nil {
-			return err
-		}
-		note += ". " + unsureWords(set, unsureNote{Guessed: []string{"date"}})
-	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET note = ? WHERE id = (SELECT MAX(id) FROM history WHERE document_id = ? AND field = ?)",
 		note, d.id, field); err != nil {
 		return err

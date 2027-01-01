@@ -146,6 +146,8 @@ type editor struct {
 	trashed bool
 	// stayed is the document that the undo of an answer about two scans left in the other one's collection.
 	stayed int64
+	// filed is the document that markReady last filed, whose guesses finish has still to name.
+	filed int64
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -426,6 +428,12 @@ func (e *editor) setList(d *docState, l ListField, list []nameRef) error {
 func (e *editor) finish(d *docState) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = ?, updated_at = ? WHERE id = ?", int64(d.bits), e.now, d.id); err != nil {
 		return err
+	}
+	if e.filed == d.id {
+		e.filed = 0
+		if err := e.nameGuesses(d.id); err != nil {
+			return err
+		}
 	}
 	set, err := e.attrs()
 	if err != nil {
@@ -783,17 +791,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	var asked []string
-	if e.p.ViaClaude {
-		if asked, err = UnconfirmedAsked(e.ctx, e.tx, id); err != nil {
-			return false, err
-		}
-	}
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if d.step == "date" {
 			err = e.settleDate(d)
 		} else {
-			err = e.markReady(id)
+			err = e.corrected(id, e.p.ViaClaude)
 		}
 		if err != nil {
 			return false, err
@@ -802,7 +804,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	} else if d.status == "needs_look" && d.doubt && !pages && len(corrected) > 0 && !e.bulk {
-		if err := e.markReady(id); err != nil {
+		if err := e.corrected(id, e.p.ViaClaude); err != nil {
 			return false, err
 		}
 		for _, field := range corrected {
@@ -811,14 +813,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			}
 		}
 	}
-	if err := e.finish(d); err != nil || len(asked) == 0 {
-		return true, err
-	}
-	// Claude answered for one detail, and no person saw the rest.
-	if still, all, err := AskedAbout(e.ctx, e.tx, id); err != nil || all || len(still) > 0 {
-		return true, err
-	}
-	return true, SetUnsure(e.ctx, e.tx, id, Unsure{Guessed: asked})
+	return true, e.finish(d)
 }
 
 // sameValues reports whether two lists, neither with a value twice, hold the same ones.
@@ -828,7 +823,23 @@ func sameValues(a, b []nameRef) bool {
 	})
 }
 
+// corrected files a document by the correction of one detail. Made through
+// Claude, no person saw what else the document asks about.
+func (e *editor) corrected(id int64, viaClaude bool) error {
+	if viaClaude {
+		asked, err := UnconfirmedAsked(e.ctx, e.tx, id)
+		if err != nil {
+			return err
+		}
+		if err := SetUnsure(e.ctx, e.tx, id, Unsure{Guessed: asked}); err != nil {
+			return err
+		}
+	}
+	return e.markReady(id)
+}
+
 func (e *editor) markReady(id int64) error {
+	e.filed = id
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id); err != nil {
 		return err
 	}

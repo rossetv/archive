@@ -426,6 +426,59 @@ func TestFiledAgainAPaperLosesWhatItsLastReadingLeftUnconfirmed(t *testing.T) {
 	}
 }
 
+func TestTheHistoryNamesAGuessThatTheNextReadingSaysNothingOfOnceThePaperIsFiled(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		first  faint
+		guess  string
+		again  []anID // the details that the next reading asks about
+		status string
+		said   string
+	}{
+		"the date":                      {faint{twoWays: true}, "date", nil, "ready", note("date", "", "")},
+		"the type":                      {faint{askType: true}, "type", nil, "ready", note("type", "", "")},
+		"the date, still to settle":     {faint{twoWays: true}, "date", []anID{unsureOf("sender", could("Borealis Grid"))}, "needs_look", ""},
+		"the type, no longer kept here": {faint{twoWays: true, doubtsType: true}, "type", nil, "ready", note("", "", "date")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := guessing(t)
+			id := e.faintly(t, c.first)
+			e.status(t, id, "needs_look")
+			e.exec(t, `UPDATE attributes SET unsure = iif(key = 'sender', 'ask', 'guess')`)
+			if strings.HasSuffix(name, "no longer kept here") {
+				e.exec(t, `UPDATE attributes SET everywhere = 0 WHERE key = 'type'`)
+			}
+			e.fake.set("confidence", "high")
+			e.without(c.guess)
+			e.fake.set("doubts", append([]anID{}, c.again...))
+			e.fileAgain(t, id)
+			e.status(t, id, c.status)
+			if got := e.said(t, id); got != c.said || e.guesses(t, id) != c.guess {
+				t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
+			}
+		})
+	}
+}
+
+func TestTheHistoryNamesWhatAnUnreadablePaperThatAsksNothingFills(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	id := e.file(t, "A letter from Acme Energy")
+	own := "Contract"
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Type: &api.SetRef{Name: own}}); err != nil {
+		t.Fatal(err)
+	}
+	e.fake.set("unreadable", true)
+	e.fake.set("sender", "Borealis Grid")
+	e.fake.set("doubts", []anID{unsureOf("type", could("Reminder"))})
+	e.fileAgain(t, id)
+	e.status(t, id, "ready")
+	if got := e.said(t, id); got != note("sender", "", "") || e.guesses(t, id) != "sender" {
+		t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
+	}
+}
+
 func TestAValueFromAnUnreadablePaperIsAGuessAgainOnceTheNextFilingIsUndone(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
@@ -455,6 +508,9 @@ func TestAnAnswerAboutOneDetailOfAnUnreadablePaperConfirmsThatOneAlone(t *testin
 	e := guessing(t)
 	id := e.faintly(t, faint{unreadable: true, askType: true})
 	e.accept(t, id)
+	if got := e.said(t, id); got != note(e.guesses(t, id), "", "") || !strings.Contains(got, "sender") {
+		t.Errorf("accepted, history %s, guesses %q", got, e.guesses(t, id))
+	}
 	e.clearly(t, id)
 	if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != " Bill" {
 		t.Errorf("keeps %q", got)

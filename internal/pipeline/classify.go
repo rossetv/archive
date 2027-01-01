@@ -679,10 +679,10 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			case slices.Contains(u.Guessed, key) || slices.Contains(u.Empty, key):
 			case all || slices.Contains(asked, key):
 				rest.Sure = append(rest.Sure, key)
-			case res.Poor():
-				rest.Guessed = append(rest.Guessed, key)
-			case sure(key):
+			case !res.Poor() && sure(key):
 				u.Sure = append(u.Sure, key)
+			default:
+				rest.Guessed = append(rest.Guessed, key)
 			}
 		}
 		// A poor reading is sure of nothing it put there.
@@ -701,6 +701,18 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		for _, rows := range []store.Unsure{u, rest} {
 			if err := store.SetUnsure(ctx, tx, d.id, rows); err != nil {
 				return err
+			}
+		}
+		// Filed, its History names every guess there is, also an earlier reading's.
+		if status != "needs_look" {
+			guesses, err := store.Guesses(ctx, tx, d.id)
+			if err != nil {
+				return err
+			}
+			for _, key := range guesses {
+				if !slices.Contains(u.Guessed, key) {
+					u.Guessed = append(u.Guessed, key)
+				}
 			}
 		}
 		if err := store.LogUnsure(ctx, tx, d.id, u, a.now); err != nil {

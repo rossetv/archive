@@ -54,6 +54,7 @@ for (const [what, paper, kept, told] of [
   ['goes as any trashed paper where no other scan is named', { json: inTrash }, null, false],
 ]) {
   test(`a file dropped once it was read ${what}`, async ({ page, expectError }) => {
+    await page.clock.install();
     if (paper.status) expectError(paper.status, '/api/documents/9001');
     await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
       ? route.fulfill({ json: { results: [{ name: 'a.pdf', document_id: 9001 }] } }) : route.fallback()));
@@ -76,5 +77,10 @@ for (const [what, paper, kept, told] of [
     if (!told) return expect(tray).toHaveCount(0);
     await expect(tray).toContainText('a.pdf wasn’t kept, you already have this paper');
     await expect(tray.getByRole('link', { name: 'Open the scan you have' })).toHaveAttribute('href', '#/doc/7');
+    await page.clock.runFor(20_000);
+    await expect(tray).toBeVisible();
+    await tray.getByRole('link', { name: 'Open the scan you have' }).click();
+    await expect(page).toHaveURL(/#\/doc\/7$/);
+    await expect(tray).toHaveCount(0);
   });
 }

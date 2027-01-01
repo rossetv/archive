@@ -279,17 +279,18 @@ function sayProblems() {
   const [one] = bad;
   const many = bad.length > 1;
   const same = bad.every((r) => r.state === 'same');
-  // A single one is said and done with; several stay, for Show to list.
-  const over = same && !many;
+  // A single one is said and done with; several stay, for Show to list, and so does a scan that wasn't kept, whose
+  // message would give way to that of a paper filed at the same time.
+  const over = same && !many && !one.dropped;
   const text = many || same ? words(bad) : `${one.name}: ${one.reason}`;
   const action = many ? { label: 'Show', fn: openTray }
-    : same ? { label: 'Look', fn: () => openPaper(one.id) }
+    : same ? { label: 'Look', fn: () => { forgetRows(bad); openPaper(one.id); } }
       : one.retry ? { label: 'Try again', fn: retryUploads }
         : one.lost && can('upload') ? { label: 'Add again', fn: openPicker }
           : null;
   // The one before is told again here, and nothing else would take it away.
   problem?.close();
-  // What is only already here is over; what did not arrive stays until seen to, as in the tray.
+  // What is only already here is over; the rest stays until seen to, as in the tray.
   if (over) queueMicrotask(() => forgetRows(bad));
   const handle = toast(text, {
     kind: bad.some((r) => r.state === 'failed') ? 'bad' : '',

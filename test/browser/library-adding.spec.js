@@ -234,6 +234,54 @@ test('several papers already there are listed by Show, each to be opened, and cl
   await expect(message(page)).toHaveCount(0);
 });
 
+// The papers the files become: those of dropped give way to paper 1, which was kept, and the rest are filed, all found
+// at one look.
+async function readTogether(page, dropped) {
+  const ids = new Map();
+  await page.route(/\/api\/documents(\?sort=added&limit=100)?$/, (route) => {
+    if (route.request().method() !== 'POST') return route.fulfill({ json: { documents: [...ids].filter(([name]) => !dropped.includes(name)).map(([name, id]) => ({ id, title: name, file: name, status: 'ready' })) } });
+    const name = route.request().postDataBuffer().toString().match(/filename="([^"]+)"/)[1];
+    ids.set(name, 9001 + ids.size);
+    return route.fulfill({ json: { results: [{ name, document_id: ids.get(name) }] } });
+  });
+  await page.route(/\/api\/documents\/90\d\d$/, (route) => route.fulfill({
+    json: { id: Number(route.request().url().split('/').pop()), status: 'ready', in_trash: true, kept: 1, trash: { moved_by: 'Archive', by_archive: true } },
+  }));
+}
+const made = (...names) => names.map((name) => ({ name, buffer: Buffer.from(name) }));
+
+for (const [others, sum] of [[[], null], [['new.pdf'], '1 filed, 1 not kept']]) {
+  test(`a scan Archive did not keep is told of until seen to, ${sum ? 'also beside a paper that is filed' : 'by itself'}`, async ({ page }) => {
+    await page.clock.install();
+    await readTogether(page, ['poor.pdf']);
+    await at(page, OPEN);
+    await add(page, ...made('poor.pdf', ...others));
+    if (sum) await expect(message(page).filter({ hasText: sum })).toBeVisible();
+    const told = message(page).filter({ hasText: 'poor.pdf wasn’t kept, you already have this paper' });
+    await expect(told).toBeVisible();
+    await page.clock.runFor(20_000);
+    await expect(message(page)).toHaveCount(1);
+    await told.getByRole('button', { name: 'Look' }).click();
+    await expect.poll(() => hashOf(page)).toBe(`${OPEN}&paper=1`);
+    await expect(message(page)).toHaveCount(0);
+    await page.evaluate(() => { location.hash = '#/activity'; });
+    await expect(page.locator('.l-frame')).toHaveCount(0);
+    await expect(tray(page)).toHaveCount(0);
+  });
+}
+
+test('several scans Archive did not keep are listed by Show, each with the way to the one it kept', async ({ page }) => {
+  await readTogether(page, ['poor.pdf', 'worse.pdf']);
+  await at(page, OPEN);
+  await add(page, ...made('poor.pdf', 'worse.pdf'));
+  await message(page).filter({ hasText: '2 not kept' }).getByRole('button', { name: 'Show' }).click();
+  for (const name of ['poor.pdf', 'worse.pdf']) {
+    const row = tray(page).getByRole('listitem').filter({ hasText: name });
+    await expect(row).toContainText('Not kept, you already have this paper');
+    await expect(row.getByRole('link', { name: 'Open the scan you have' })).toHaveAttribute('href', '#/doc/1');
+  }
+});
+
 test('after a reload half-way, what was not sent is said and can be added again', async ({ page }) => {
   await page.route('**/api/documents', (route) => (route.request().method() === 'POST' ? undefined : route.fallback()));
   await at(page, OPEN);

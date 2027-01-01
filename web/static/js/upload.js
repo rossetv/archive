@@ -136,7 +136,10 @@ function act(r) {
   if (canRetry(r)) return { label: 'Retry', name: `Retry ${r.name}`, fn: () => retry([r]) };
   if (r.lost && can('upload')) return { label: 'Add again', name: `Add ${r.name} again`, fn: openPicker };
   if (r.state === 'needs' && review(r)) return { label: 'Review', name: `Review ${r.title}`, href: `#/review/${r.id}`, fn: () => openReview(navigate, r.id) };
-  if (['filed', 'needs', 'same'].includes(r.state) && can('view')) return { label: 'Open', name: r.dropped ? 'Open the scan you have' : `Open ${r.title || r.name}`, href: `#/doc/${r.id}` };
+  if (['filed', 'needs', 'same'].includes(r.state) && can('view')) {
+    const href = `#/doc/${r.id}`;
+    return r.dropped ? { label: 'Open', name: 'Open the scan you have', href, fn: () => { drop([r]); navigate(href); } } : { label: 'Open', name: `Open ${r.title || r.name}`, href };
+  }
   return null;
 }
 

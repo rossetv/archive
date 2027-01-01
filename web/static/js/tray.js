@@ -84,7 +84,8 @@ export function words(rows) {
   }
   return [
     [count(rows, 'filed'), 'filed'], [count(rows, 'added'), 'added'], [needs, needs === 1 ? 'needs a look' : 'need a look'],
-    [failed, 'not added'], [count(rows, 'same'), 'already here'], [count(rows, 'skipped'), 'skipped'],
+    [failed, 'not added'], [rows.filter((r) => r.state === 'same' && !r.dropped).length, 'already here'],
+    [rows.filter((r) => r.dropped).length, 'not kept'], [count(rows, 'skipped'), 'skipped'],
   ].filter(([n]) => n).map(([n, what]) => `${n} ${what}`).join(', ');
 }
 
@@ -176,6 +177,9 @@ function build() {
   pin(el);
 }
 
+// What became of a scan that wasn't kept stays until seen to.
+const over = (r) => DONE.has(r.state) && !r.dropped;
+
 // Closed in the end by itself, though not while unfolded, out of sight, or under a pointer or the keyboard.
 function leaveSoon(gone) {
   clearTimeout(timer);
@@ -213,5 +217,5 @@ export function drawTray(rows, { act, main, dismiss, gone }) {
   }
   fold(open);
   progress(rows);
-  if (rows.every((r) => DONE.has(r.state))) leaveSoon(gone);
+  if (rows.every(over)) leaveSoon(gone);
 }

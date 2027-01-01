@@ -46,7 +46,7 @@ Archive deletes a message from the bucket once it has held it, dealt with a list
 A message is held, and nothing is filed, when:
 
 - its sender is not under **Who can send things in?**, or that sender's Archive user is disabled or may not add documents;
-- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, on the Email panel, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind. While it is off, a collection's **Post from** rules work only with Amazon SES, iCloud, Gmail, Fastmail or a mail server named under **Rarely needed**;
+- your mail provider, or Amazon, does not confirm who sent it (SPF, DKIM or DMARC), or the lines of its header end in different ways, so that this cannot be relied on. **Turn away forged senders**, on the Email panel, switches this check off; do that only if your provider adds no such results. It is one setting for both kinds of inbox, so keep it on with Amazon SES and look at it when you change the kind. While it is off, a collection's **Post from** rules work only with Amazon SES, iCloud, Gmail, Fastmail or [another provider whose server you named](#mailbox-imap), which has to add its check to every email;
 - it has still failed to file after a day;
 - with Amazon SES, Amazon's virus check could not tell whether it holds a [virus](#viruses).
 

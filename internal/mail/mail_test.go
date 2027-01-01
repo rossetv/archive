@@ -358,7 +358,7 @@ func TestResumeAfterCrashMakesNoDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := e.svc.file(context.Background(), p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, false, "x", nil); err != nil {
+	if _, _, err := e.svc.file(context.Background(), p, entity, settings.Mail{AcceptAddresses: []string{acceptAddr}}, proof{}, "x", nil); err != nil {
 		t.Fatal(err)
 	}
 	c := e.client()

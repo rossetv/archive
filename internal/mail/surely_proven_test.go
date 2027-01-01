@@ -132,6 +132,41 @@ func TestHeldMailKeepsTheAnswerOfTheServerItCameFrom(t *testing.T) {
 	}
 }
 
+func TestHeldMailKeepsTheSenderRulesMayActOnAsItCame(t *testing.T) {
+	e := newEnv(t)
+	set := func(checked bool, server string) {
+		e.save(func(c *settings.Mail) { c.RequireAuthenticated, c.TrustedAuthservID = checked, server })
+	}
+	hold := func(file string) {
+		e.deliver(msg("robin@example.net", acceptAddr, file+"@example.net", netAuth, pdfAtt(file, file)))
+		e.poll()
+	}
+	file := func(names ...string) {
+		for _, name := range names {
+			id := e.n(`SELECT id FROM held_mail WHERE attachments LIKE '%' || ? || '%'`, name)
+			if _, _, err := e.svc.AcceptHeld(context.Background(), int64(id), 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	set(false, "")
+	hold("unproven.pdf")
+	set(true, "")
+	hold("proven.pdf")
+	hold("before.pdf")
+	if _, err := e.d.W.Exec(`UPDATE held_mail SET verified_from = NULL WHERE attachments LIKE '%before.pdf%'`); err != nil {
+		t.Fatal(err)
+	}
+	set(false, "mx.example.com")
+	file("unproven.pdf", "before.pdf")
+	set(false, "")
+	file("proven.pdf")
+	const want = "before.pdf robin@example.net, proven.pdf robin@example.net, unproven.pdf "
+	if got := e.text(`SELECT group_concat(filename || ' ' || verified_from, ', ') FROM (SELECT * FROM documents ORDER BY filename)`); got != want {
+		t.Errorf("papers: %q, want %q", got, want)
+	}
+}
+
 func TestAmazonsVerdictProvesAMailWhileSendersAreChecked(t *testing.T) {
 	e, s3 := newSESEnv(t)
 	e.save(func(c *settings.Mail) { c.TrustedAuthservID = "" })

@@ -615,6 +615,12 @@ func surelyProven(cfg settings.Mail, e *entity) bool {
 	return cfg.RequireAuthenticated && from != "" && ownVerdict(cfg, e, from)
 }
 
+// proof is what was known of a message's sender as it came in.
+type proof struct {
+	from string // what senderProven said
+	sure bool   // what surelyProven said
+}
+
 // ownVerdict reports whether the verdict that vouched for from is known to be
 // of the provider that runs the inbox.
 func ownVerdict(cfg settings.Mail, e *entity, from string) bool {

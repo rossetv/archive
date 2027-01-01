@@ -440,7 +440,7 @@ function mailboxPage(p, data, saved) {
   const done = field('Then move the email to', m.processed_folder, 'Empty leaves it where it is.');
   const accept = field('Addresses it accepts', m.accept_for, 'Where people send documents. Separate several with commas.', { placeholder: 'docs@example.com' });
   const folder = field('Folder to read', m.read_folder, 'Usually INBOX.', { placeholder: 'INBOX' });
-  const checker = field('Mail server whose sender check counts', m.trusted_authserv_id, 'If empty, the topmost check counts, and emailed locked PDFs open by themselves only with iCloud, Gmail or Fastmail.');
+  const checker = field('Mail server whose sender check counts', m.trusted_authserv_id, 'If empty, the topmost check counts, but only while Turn away forged senders is on, and emailed locked PDFs open by themselves only with iCloud, Gmail or Fastmail.');
 
   const region = field('AWS region', m.region, 'Its short form: eu-west-1 is Ireland.', { placeholder: 'eu-west-1' });
   const bucket = field('Bucket', m.bucket, '', { placeholder: 'example-archive-inbox' });

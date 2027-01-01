@@ -905,3 +905,69 @@ func TestASecondDownloadIsToldAsAlreadyThere(t *testing.T) {
 		t.Fatalf("sent %v", sent)
 	}
 }
+
+// drop leaves paper 1 in the Trash as Archive does when it keeps scan 2 of the
+// same paper.
+func (e *env) drop() {
+	e.sql(`UPDATE documents SET trashed_at = 5 WHERE id = 1`)
+	e.sql(`INSERT INTO copy_pairs (id, old_id, new_id, asks_id, state, answer, created_at) VALUES (1, 1, 2, 2, 'answered', 'new', 1)`)
+	e.sql(`INSERT INTO history (document_id, at, field, new) VALUES (1, 5, 'copy', '{"pair":1,"answer":"new","this":"old"}')`)
+}
+
+func TestAScanThatWasNotKeptIsStillAnswered(t *testing.T) {
+	const (
+		asKept  = "the kept scan"
+		asSent  = "the file as filed"
+		asLive  = "the paper itself"
+		leftOut = "nothing"
+	)
+	for _, c := range []struct {
+		name  string
+		setup func(e *env)
+		want  string
+	}{
+		{"kept scan the person may see", func(*env) {}, asKept},
+		{"kept scan in another person's collection", func(e *env) { e.sql(`UPDATE documents SET collection_id = 2, owner_id = 2 WHERE id = 2`) }, asSent},
+		{"no permission to view", func(e *env) { e.sql(`UPDATE groups SET perms = ?`, int64(authz.Upload)) }, asSent},
+		{"kept scan gone", func(e *env) { e.sql(`UPDATE documents SET trashed_at = 6 WHERE id = 2`) }, asSent},
+		{"kept scan waits for an answer", func(e *env) { e.sql(`UPDATE documents SET held = 1 WHERE id = 2`) }, asSent},
+		{"a person put it in the Trash", func(e *env) { e.sql(`UPDATE history SET user_id = 1`) }, leftOut},
+		{"the choice was undone", func(e *env) {
+			e.sql(`UPDATE documents SET trashed_at = NULL WHERE id = 1`)
+			e.sql(`UPDATE history SET undone_at = 7`)
+		}, asLive},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(t, "tls")
+			e.doc(1, "Acme Energy photo", "ready", "", 1, 1)
+			e.doc(2, "Borealis Grid bill", "ready", "", 1, 1)
+			e.drop()
+			c.setup(e)
+			e.row("m1", letter.File{Name: "photo.jpg", Document: 1, Was: letter.Filed})
+			e.pass()
+			sent := e.smtp.Sent()
+			if c.want == leftOut {
+				if len(sent) != 0 || e.count() != 0 {
+					t.Fatalf("sent %d, rows left %d", len(sent), e.count())
+				}
+				return
+			}
+			if len(sent) != 1 {
+				t.Fatalf("sent %d", len(sent))
+			}
+			all := sent[0].Subject + sent[0].Text
+			for s, want := range map[string]bool{
+				"Already in Archive": c.want == asKept,
+				"Borealis Grid bill": c.want == asKept,
+				"/#/doc/2":           c.want == asKept,
+				"photo.jpg":          c.want == asSent,
+				"Acme Energy photo":  c.want == asLive,
+				"/#/doc/1":           c.want == asLive,
+			} {
+				if strings.Contains(all, s) != want {
+					t.Errorf("%q shown: %v, want %v:\n%s", s, !want, want, sent[0].Text)
+				}
+			}
+		})
+	}
+}

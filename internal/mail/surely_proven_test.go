@@ -42,6 +42,21 @@ func TestAMailIsSurelyProvenOnlyByTheInboxsOwnProvider(t *testing.T) {
 		if got := surelyProven(cfg, m); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+		// With the check off, collection rules by sender believe no other verdict either.
+		cfg.RequireAuthenticated = false
+		if got := senderProven(cfg, m) != ""; got != tc.want {
+			t.Errorf("%s, unchecked: a rule by sender sees it %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestWhileSendersAreCheckedARuleBelievesAServerNobodyNamed(t *testing.T) {
+	m, err := readEntity(msg("alex@example.org", acceptAddr, "p1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := senderProven(settings.Mail{Host: "imap.example.com", RequireAuthenticated: true}, m); got != "alex@example.org" {
+		t.Errorf("a rule by sender sees %q", got)
 	}
 }
 

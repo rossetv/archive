@@ -596,10 +596,12 @@ func vouched(cfg settings.Mail, e *entity, from string) bool {
 }
 
 // senderProven is the From address collection rules may act on: the header
-// names one mailbox and the receiving server vouches for its domain.
+// names one mailbox and the receiving server vouches for its domain. The sender
+// check is off for providers that give no verdict, so one counts then only
+// where it is known to be the provider's own.
 func senderProven(cfg settings.Mail, e *entity) string {
 	from := fromAddress(e.Header)
-	if len(addresses(e.Header, "From")) != 1 || !vouched(cfg, e, from) {
+	if len(addresses(e.Header, "From")) != 1 || !vouched(cfg, e, from) || !cfg.RequireAuthenticated && !ownVerdict(cfg, e, from) {
 		return ""
 	}
 	return from
@@ -610,9 +612,13 @@ func senderProven(cfg settings.Mail, e *entity) string {
 // verdict is known to be of the provider that runs the inbox.
 func surelyProven(cfg settings.Mail, e *entity) bool {
 	from := senderProven(cfg, e)
+	return cfg.RequireAuthenticated && from != "" && ownVerdict(cfg, e, from)
+}
+
+// ownVerdict reports whether the verdict that vouched for from is known to be
+// of the provider that runs the inbox.
+func ownVerdict(cfg settings.Mail, e *entity, from string) bool {
 	switch {
-	case !cfg.RequireAuthenticated || from == "":
-		return false
 	case cfg.IsSES() || trustedAuthserv(cfg) != "":
 		return true
 	case within(cfg.Host, "imap.gmail.com"), within(cfg.Host, "imap.googlemail.com"):

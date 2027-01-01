@@ -2,7 +2,7 @@
 
 A self-hosted home for your letters, bills and receipts. It reads each one, files it, and finds it again for you, in the web app or through Claude.
 
-![One electricity bill arrives by email, upload or Claude. Archive reads it, with AI if it is a scan, files it with a title, date, collection and the attributes you choose, such as an account and an amount, and asks you when it is not sure. Then you search for it or ask Claude.](docs/images/how-it-works.svg)
+![One electricity bill arrives by email, upload or Claude. Archive reads it, with AI if it is a scan, files it with a title, date, collection and the attributes you choose, such as an account and an amount, and asks you when it can't tell. Then you search for it or ask Claude.](docs/images/how-it-works.svg)
 
 ## Install
 

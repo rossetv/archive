@@ -10,9 +10,10 @@ When a paper comes in that you already have:
 
 - The same file as a paper you can see is not added, and Archive says it is there already, also for a [locked PDF](#locked-pdfs) that has been unlocked since.
 - Nor, as a rule, is the same PDF downloaded again, where only the date and ID stamps inside the file differ. A signed, encrypted or unusually built PDF is added, and may then be treated as a second scan.
-- A second scan is added, and may wait unfiled until you [choose which to keep](#two-scans-of-one-paper).
+- A second scan is added and compared. Archive [keeps the better one by itself](#two-scans-of-one-paper), or the new one may wait unfiled until you choose.
+- A file dropped in favour of another scan, by you or by Archive, is not added again, and you get a link to the scan that was kept. This lasts while that one is in Archive, also after the dropped file has left the Trash. Somebody who can't see the kept scan gets no refusal. A new scan of the same paper is taken in and compared.
 
-A paper in the Trash does not count.
+Otherwise, a paper in the Trash does not count.
 
 On a phone, **Trash** and **Settings** are under your initials.
 
@@ -40,9 +41,15 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 ## Check
 
-When Archive is not sure or can hardly read a scan, the document needs a look: answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
+When Archive is unsure of a detail, it files the paper with its best guess: nothing waits, and no mark says it was a guess. The paper's **History** says so, such as "Wasn't sure of Sender and Type, so used its best guess".
 
-A paper with no date of its own is filed without one, under **No date**, with no question; one the AI is unsure of for another reason still needs a look. Archive asks for a date only when it read one it can't use, such as 31 February, or isn't sure of the one it chose. If it was unsure whether a date on the paper is its own, and took none, the paper's **History** names those it weighed, and **Undo** there asks you.
+- An attribute that holds one value gets one guess. For People, Tags and your own attributes that hold several names, two or more values about as likely are all added.
+- With no good guess, the detail is left empty. So is an account number that looks misread or like somebody else's.
+- A guess counts as your answer for later papers only once you set it yourself. Saving the same value does that.
+
+A document needs a look when Archive has nothing good to go on: its pages can't be read, it is a [locked PDF](#locked-pdfs), the AI calls its whole reading poor without saying which detail, or its date is impossible (31 February) or can be read two ways. It also waits for a detail you set to [**Ask me**](#attributes). Answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
+
+A paper with no date of its own is filed without one, under **No date**, with no question. If Archive was unsure whether a date on the paper is its own, and took none, the paper's **History** names those it weighed, and **Undo** there asks you.
 
 A date in figures, such as 04/02/2022, may be 4 February or 2 April. Archive asks which, once for each sender and the words printed on the date's line, such as "Received … by post". Your answer also files that sender's other papers that wait only for this, and later ones follow it. A message says how many, and its **Undo**, or **Back** in **Activity**, takes back all of it, except papers changed since. If you later give that paper the other date, **Take them back** makes the others wait again and leaves that paper as it is. Papers already filed stay as they are. You are asked each time where the line holds nothing but the date, where another answer or paper of that sender shows the opposite order, or where the paper itself may have the other date in words with the year last, such as 2 April 2022 or 2 de abril de 2022, or has it as 2022-04-02.
 
@@ -67,7 +74,19 @@ Nobody knows the password? **File it as it is**, in **Activity**, keeps the file
 
 ### Two scans of one paper
 
-When a paper has nearly the same words and the same numbers as one you have, Archive asks **Which scan do you want to keep?** in **Activity**, and shows both. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. Finding the two uses no AI; then, where it can, AI suggests an answer and says why, from one small look at both scans on your AI key. Of a paper longer than 4 pages it looks at no more than 4 pages of each, so look through long ones yourself.
+When a paper has nearly the same words and the same numbers as one you have, AI compares the two in one small look on your AI key (finding them uses none). It sees no more than 4 pages of each.
+
+Where there is no doubt, Archive keeps the better scan itself, or the one already filed if they are equal (the one that came first, if both or neither are filed). The other goes to the Trash, and **Activity** says **Kept one of two scans of …**, with **Undo**: the dropped scan comes back, both papers are as they were, and Archive asks you instead of choosing those two again.
+
+There is no doubt only when the AI is certain they are the very same document, handwriting and all, and no number reads differently on the two (one that can be read on only one of them does not count).
+
+Otherwise Archive asks **Which scan do you want to keep?** in **Activity**, shows both, and where it can says what the AI suggests and why. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. It also asks, however certain the AI is, when:
+
+- the two differ in page count, or have more than 4 pages (a signature could be missed);
+- the scan it would keep has far fewer pixels, is cut off, or lacks a signature, stamp or handwriting the other has;
+- somebody who can see either scan could not see the kept one, or whoever added it could not answer the question;
+- something set by hand on the dropped scan would be left behind;
+- you have brought that scan back from the Trash or answered **Keep both** about it.
 
 | Answer | What happens |
 |---|---|
@@ -75,7 +94,7 @@ When a paper has nearly the same words and the same numbers as one you have, Arc
 | **Keep the old scan** | It stays as it is, and gets any note or tags you put on the new one. The new scan goes to the Trash. |
 | **Keep both** | Both stay, the new one is filed as usual, and Archive does not ask about these two again. |
 
-Only what the table names goes over, so a title or date typed on the dropped scan can stay behind, and so can notes and tags where someone who sees the kept scan could not see the dropped one. The message after your answer says when something did.
+When Archive chooses, the kept scan gets what the matching answer would give it. Only what the table names goes over, so a title or date typed on the dropped scan can stay behind, and so can notes and tags where someone who sees the kept scan could not see the dropped one. The message after your answer says when something did.
 
 The scan you drop stays in the [Trash](#delete) for 30 days. **Undo** in the message, or **Back** in **Activity**, takes the answer back. Later, use **Undo** in the paper's **History**, while the dropped scan is still in the Trash.
 
@@ -83,7 +102,7 @@ Only someone who may edit and delete both papers can answer; until then a new on
 
 Monthly or yearly papers that differ in their date or numbers are filed as usual. So are papers alike but for a name (one letter for each of two children) or for one digit that could be a misread, where the AI's look tells them apart; where it can't, or AI is not set up, you are asked. Archive does not catch photos with almost no text, very bad scans, a scan with a page missing, or newer versions of a document.
 
-Papers that were in Archive before it compared scans are checked once, in the background, after the upgrade, with that same look for each pair found; those already filed stay filed while you are asked. A paper added while that runs may be filed before its question comes.
+Papers that were in Archive before it compared scans are checked once, in the background, after the upgrade, with that same look for each pair found; those already filed stay filed while the question is open. A paper added while that runs may be filed before its question comes. Questions still open when you upgrade get one more look, and are settled by the same rules.
 
 ## Filing
 
@@ -132,9 +151,11 @@ On an attribute's own page you can:
 
 - rename it and reword its rule (**What to write here**), ready-made ones included, then press **Save**;
 - limit it to some collections, under **On documents in**, **Only some**. The AI fills it in only there;
-- under **When it isn't sure**, choose **Ask me**, so that a document waits for your answer in **Activity**, or **Leave it empty**;
+- under **When it isn't sure**, choose **Use its best guess** (the default: [filed without a question](#check)), **Ask me**, so that a document waits in **Activity** for that detail, or **Leave it empty**;
 - rename, merge (**Same as…**) and delete the names it knows. Archive remembers a merged or renamed name, so you do not merge it twice;
 - **Merge into another…** attribute of the same kind that is on (one name can also go into several names).
+
+Upgrading from a version without **Use its best guess** moves every attribute on **Ask me** to it; **Leave it empty** stays, and you can choose **Ask me** again. Papers already waiting keep their questions until they are answered or filed again.
 
 On these pages, deleting and merging, names included, need you to see every collection.
 
@@ -158,7 +179,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - Spaces, dashes, dots and capitals make no difference: `1234-5678` is the same ID.
 - An account is named after its sender until you give it a name of your own.
-- When the AI cannot tell which account a letter is for, say because it prints two numbers, you are asked. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. A letter that prints only that account number goes to the account with the IBAN; where two IBANs end in it, you are asked. Answer **Both, it is one account** and either number finds it from then on.
+- When the AI cannot tell which account a letter is for, say because it prints two numbers, Archive guesses the paper's main number, or leaves Account empty where that looks misread or like somebody else's. With **Account** on **Ask me**, you are asked instead, and that is what "asked" means below. An IBAN and the account number in it are not two, nor is its sort code where it fits only one IBAN. A letter that prints only that account number goes to the account with the IBAN; where two IBANs end in it, you are asked. Answer **Both, it is one account** and either number finds it from then on.
 - Your answer also shows where that sender prints the account: after the same words, such as “Your customer number”. The sender's other letters that wait only for this are filed with it, each on the number it prints there, and later ones ask nothing. A message says how many, and its **Undo**, or **Back** in **Activity**, takes back all of it. You are still asked where a letter lacks those words, has two numbers after them or spaces its number another way, where your answers for the sender disagree, where one scan alone shows a number one character off a known one, and where only other senders' letters are on that account.
 - The answers are only numbers the letter prints, or longer ones, such as IBANs, that end in one. Where a scan got a digit wrong, type the right number under **Another ID…**.
 - A new ID is kept only if the document prints it. A known ID goes to the AI provider only with a document that prints it, unless you also wrote it into a rule or kept it as a name in another list.
@@ -169,7 +190,7 @@ Turn on **Account**, and the letters a provider sends about one account come tog
 
 - On scans and photos, Archive draws no frame around the ID it read.
 - A scanner's PDF with its own text layer counts as digital: a misread ID becomes a new account without a question. Merge the two.
-- If a provider's letters all print two numbers, filling in filed documents leaves Account empty on them until you answer for one in **Activity**. Then run it again.
+- If a provider's letters all print two numbers, filling in filed documents leaves Account empty on them until you set it on one of them yourself, or answer for one in **Activity**. Then run it again.
 - Amounts are not converted between currencies: filtering from 50 to 200 compares the figures.
 
 ## Documents already filed
@@ -216,6 +237,6 @@ Archive files what people you list send or forward to an address of its own, thr
 
 ![A deleted document stays in the Trash for 30 days, where anyone allowed to can put it back. Then its file is set aside in orphans/ for 30 more. After 60 days it is gone, except in your own backups. Delete for good and Empty Trash skip the first 30 days.](images/deleted.svg)
 
-What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. What Claude throws away for you goes the same way, and the Trash says it was Claude. The [scan you did not keep](#two-scans-of-one-paper) goes there too; if you **Put back** that one by hand, you have kept both.
+What you throw away stays in the Trash for 30 days, and one press on **Put back** returns it. What Claude throws away for you goes the same way, and the Trash says it was Claude. The [scan not kept](#two-scans-of-one-paper), whether you chose or Archive did, goes there too; if you **Put back** that one by hand, you have kept both.
 
 Deleting a document now, or emptying the Trash, needs a passkey.

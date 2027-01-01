@@ -82,7 +82,8 @@ type ActivityResponse struct {
 // to show than What. Undo is the address that takes a line of one change back,
 // empty where it can't be undone now; a line of several is undone from its sheet,
 // so has none here. Maker is the id of the user who made it,
-// left out where their name is: two may share a name. Documents counts the
+// left out where their name is: two may share a name. Who is "Archive", with no
+// Maker, for a choice it made between two scans. Documents counts the
 // papers the reader is told of, Trash is set for a move to the Trash, and
 // Replaced means later changes stand over all of it.
 type ChangeLine struct {

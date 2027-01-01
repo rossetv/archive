@@ -366,3 +366,39 @@ func TestTheGuessedAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestUndoTakesBackAnIBANThatAGuessTaughtOnceItWasSure(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.on(t, "account")
+	e.onAGuess(t, "12345678")
+	e.fake.set("account", idAnswer(testIBAN))
+	id := e.doubted(t, "Statement, account "+testIBAN, unsureOf("account"))
+	s := store.New(e.db)
+	said := func() (entry int64, out string) {
+		t.Helper()
+		doc, err := s.Get(context.Background(), e.alex, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, h := range doc.History {
+			if h.Field == "account" {
+				entry, out = h.ID, out+h.What+"\n"
+			}
+		}
+		return entry, out
+	}
+	_, before := said()
+	e.fake.set("doubts", []anID{})
+	e.fileAgain(t, id)
+	entry, after := said()
+	if after != before {
+		t.Errorf("the History says %q, and said %q", after, before)
+	}
+	if _, err := s.Undo(context.Background(), e.alex, entry); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.str(t, `SELECT group_concat(norm) FROM attribute_ids`); got != idmatch.Norm("12345678") || e.held(t, id, "account") != "" {
+		t.Errorf("after the undo the account has %q, the paper %q", got, e.held(t, id, "account"))
+	}
+}

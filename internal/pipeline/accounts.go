@@ -561,6 +561,10 @@ func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error
 			return err
 		}
 	}
+	same := old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id)
+	if same {
+		c.id = printed // as the entry that put it there has it
+	}
 	// A known account learns the IBAN a paper gives it, so that no other IBAN
 	// ending in the same number joins it.
 	var joined []string
@@ -573,7 +577,10 @@ func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error
 			joined = []string{c.id}
 		}
 	}
-	if old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id) {
+	if same {
+		if joined != nil {
+			return a.taughtBy(x, c)
+		}
 		return nil
 	}
 	if _, err := a.tx.ExecContext(a.ctx, `DELETE FROM document_values WHERE document_id = ? AND attribute_id = ?`, a.id, x.ID); err != nil {
@@ -590,4 +597,15 @@ func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error
 		}
 	}
 	return a.log(x.Key, old, next)
+}
+
+// taughtBy notes that the account learnt the ID c from the document, which was
+// on it already, under the entry that put it there, so that undoing that takes
+// the ID back. An entry that left the document the ID it had, as a merge does,
+// is none: with the note it would read otherwise.
+func (a *applier) taughtBy(x attributes.Attribute, c choice) error {
+	_, err := a.tx.ExecContext(a.ctx, `UPDATE history SET new = json_set(new, '$.joined', json_array(?))
+		WHERE id = (SELECT MAX(id) FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL)
+			AND new ->> 'id' = ? AND old ->> 'name' IS NOT new ->> 'name'`, c.id, a.id, x.Key, c.value)
+	return err
 }

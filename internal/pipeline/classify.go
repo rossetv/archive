@@ -783,10 +783,11 @@ func waitsOn(res classify.Result, noSender bool) (step, reason string) {
 	return step, cmp.Or(reason, reasonUnsure)
 }
 
-// dateEdited reports whether the history holds a person's edit of the date.
+// dateEdited reports whether the history holds a person's edit of the date. One
+// with a note is Archive's, by what a person answered about another document.
 func dateEdited(ctx context.Context, q db.Queryer, id int64) (edited bool, err error) {
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
-		AND (user_id IS NOT NULL OR via_claude = 1))`, id).Scan(&edited)
+		AND note IS NULL AND (user_id IS NOT NULL OR via_claude = 1))`, id).Scan(&edited)
 	return edited, err
 }
 

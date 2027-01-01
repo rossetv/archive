@@ -538,13 +538,13 @@ func (e *editor) unconfirm(d *docState, hid int64, old string) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, d.id); err != nil {
 		return err
 	}
-	// Settled by the order it is printed in, the date was no longer a guess.
-	if _, guess, err := e.before(d.id, "confirmed", hid); err != nil {
+	// Settling the order it is printed in can have made the date a guess or ended that.
+	_, guess, err := e.before(d.id, "confirmed", hid)
+	if err != nil {
 		return err
-	} else if guess {
-		if err := SetGuessRow(e.ctx, e.tx, d.id, "date", true); err != nil {
-			return err
-		}
+	}
+	if err := SetGuessRow(e.ctx, e.tx, d.id, "date", guess); err != nil {
+		return err
 	}
 	if err := e.remark(d.id, hid, false); err != nil {
 		return err

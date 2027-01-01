@@ -563,14 +563,24 @@ func TestTheAnswerForASendersDatesServesOneThatMayHaveAThirdDate(t *testing.T) {
 	if d := e.review(t, first).Doubts; len(d) != 1 || len(d[0].Others) != 2 || d[0].Others[0].Value != "2026-04-02" || d[0].Others[1].Value != "2026-06-15" {
 		t.Errorf("asks %+v", d)
 	}
+	along := file("2026-03-05", "05/03/2026")
 	date := "2026-04-02"
 	if _, err := store.New(e.db).Edit(context.Background(), e.alex, first, api.PatchRequest{Date: &date, Confirm: true}); err != nil {
 		t.Fatal(err)
 	}
-	next := file("2026-03-05", "05/03/2026")
-	e.status(t, next, "ready")
-	if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, next); got != "2026-05-03" {
-		t.Errorf("date %s", got)
+	for _, id := range []int64{along, file("2026-03-05", "05/03/2026")} {
+		e.status(t, id, "ready")
+		if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, id); got != "2026-05-03" || e.guesses(t, id) != "date" {
+			t.Errorf("date %s, guesses %q", got, e.guesses(t, id))
+		}
+	}
+	// A guess, it gives way to a reading that is sure.
+	e.fake.set("confidence", "high")
+	e.fake.set("date", "2026-06-15")
+	e.fake.set("doubts", []anID{})
+	e.fileAgain(t, along)
+	if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, along); got != "2026-06-15" || e.guesses(t, along) != "" {
+		t.Errorf("read again, date %s, guesses %q", got, e.guesses(t, along))
 	}
 }
 

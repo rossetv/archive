@@ -94,6 +94,7 @@ type dateQuestion struct {
 	shown orders
 	said  orders // as which the document has the date in words or in ISO form too
 	asked bool   // a person was asked it
+	third bool   // it may be another date altogether, which no order tells
 }
 
 // spelled reports whether a page has the date in words, or what may be it in
@@ -204,8 +205,7 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 }
 
 // waitsForOrder is the question of a document that waits to be told whether its
-// date is day or month first, else nil. A third date it may have asks nothing of
-// its own. With only, it waits for nothing else.
+// date is day or month first, else nil. With only, it waits for nothing else.
 func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 	other, ok := classify.Exchanged(d.date.String)
 	if !ok || d.status != "needs_look" || d.held || d.awaiting || !d.doubt && d.step != "sender" {
@@ -236,6 +236,7 @@ func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
 	q, err := e.readQuestion(d)
 	if q != nil {
 		q.asked = true
+		q.third = slices.ContainsFunc(doubts[i].Others, func(o classify.Alternative) bool { return o.Value != other && o.Value != d.date.String })
 	}
 	return q, err
 }
@@ -319,6 +320,7 @@ func (e *editor) tookBack(id int64) (yes bool, err error) {
 // fileInOrder files d, which waits only for q, with the date read in the order
 // given. Undoing its one entry asks again. One whose words say the opposite is
 // left waiting; words that agree settle nothing, as they may be of another date.
+// One that may be a third date is filed as a guess.
 func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, because string) error {
 	if q.said.has(!dayFirst) {
 		return nil
@@ -337,8 +339,8 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 		if err := e.setColumn(d, field, date); err != nil {
 			return err
 		}
-		// Archive's own reading is not marked as set by a person.
-		if e.p.UserID == 0 {
+		// Archive's own reading is not marked as set by a person, and neither is a guess.
+		if e.p.UserID == 0 || q.third {
 			d.bits = marks
 		}
 		if err := e.log(d.id, field, jsonString(q.date), jsonString(date)); err != nil {
@@ -352,15 +354,23 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 			return err
 		}
 	}
-	if err := SetGuessRow(e.ctx, e.tx, d.id, "date", false); err != nil {
+	if err := SetGuessRow(e.ctx, e.tx, d.id, "date", q.third); err != nil {
 		return err
 	}
 	note := readMonthFirst
 	if dayFirst {
 		note = readDayFirst
 	}
+	note += ", " + because
+	if q.third {
+		set, err := e.attrs()
+		if err != nil {
+			return err
+		}
+		note += ". " + unsureWords(set, unsureNote{Guessed: []string{"date"}})
+	}
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE history SET note = ? WHERE id = (SELECT MAX(id) FROM history WHERE document_id = ? AND field = ?)",
-		note+", "+because, d.id, field); err != nil {
+		note, d.id, field); err != nil {
 		return err
 	}
 	return e.finish(d)

@@ -424,10 +424,11 @@ func TestOnlyAPersonsAnswerToTheQuestionIsLearnt(t *testing.T) {
 	}
 }
 
-func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDate(t *testing.T) {
+func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDateWhichStaysAGuess(t *testing.T) {
 	const may = "2022-05-06"
 	for name, c := range map[string]struct{ says, other string }{
-		"the order":      {february, isFebruary},
+		"the other way":  {february, isFebruary},
+		"as it was read": {april, isApril},
 		"the third date": {may, waitsApril},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -444,11 +445,21 @@ func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDate(t *testing.
 			if got.FiledAlong == nil {
 				return
 			}
+			doc, err := s.Get(context.Background(), boss, 102)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h := doc.History; guesses(t, s, 102) != "date" || len(h) != 1 || !strings.Contains(h[0].What, "as answered for this sender. Wasn’t sure of date") {
+				t.Errorf("guesses %q, history %+v", guesses(t, s, 102), h)
+			}
 			if _, err := s.UndoBatch(context.Background(), boss, got.FiledAlong.Batch); err != nil {
 				t.Fatal(err)
 			}
 			if now := everything(t, s); now != was {
 				t.Errorf("undone it is\n%s\nwant\n%s", now, was)
+			}
+			if got := guesses(t, s, 102); got != "" {
+				t.Errorf("undone, guesses %q", got)
 			}
 		})
 	}

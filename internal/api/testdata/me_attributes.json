@@ -8,8 +8,8 @@
   "activity_count": 0,
   "trash_days": 30,
   "attributes": [
-    {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "ask": true, "everywhere": true, "collections": [], "on_rows": false},
-    {"key": "a12", "name": "Team", "kind": "one", "line": "The team it is about", "ask": false, "everywhere": false, "collections": [4], "on_rows": false},
-    {"key": "amount", "builtin": "amount", "name": "Amount", "kind": "amount", "line": "What it comes to", "ask": false, "everywhere": true, "collections": [], "on_rows": true}
+    {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "unsure": "ask", "everywhere": true, "collections": [], "on_rows": false},
+    {"key": "a12", "name": "Team", "kind": "one", "line": "The team it is about", "unsure": "leave", "everywhere": false, "collections": [4], "on_rows": false},
+    {"key": "amount", "builtin": "amount", "name": "Amount", "kind": "amount", "line": "What it comes to", "unsure": "leave", "everywhere": true, "collections": [], "on_rows": true}
   ]
 }

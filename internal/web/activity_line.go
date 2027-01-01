@@ -684,8 +684,8 @@ func netPatch(saves []*attrchange.Change) (was, now attrchange.Patch) {
 		if n.On != nil {
 			was.On, now.On = o.On, cmp.Or(now.On, n.On)
 		}
-		if n.Ask != nil {
-			was.Ask, now.Ask = o.Ask, cmp.Or(now.Ask, n.Ask)
+		if n.Unsure != nil {
+			was.Unsure, now.Unsure = o.Unsure, cmp.Or(now.Unsure, n.Unsure)
 		}
 		if n.OnRows != nil {
 			was.OnRows, now.OnRows = o.OnRows, cmp.Or(now.OnRows, n.OnRows)
@@ -718,7 +718,7 @@ func patched(was, now attrchange.Patch) (words []string, back bool) {
 	collections := was.Collections != nil && now.Collections != nil && slices.Equal(*was.Collections, *now.Collections)
 	add("collections", now.Everywhere != nil || now.Collections != nil,
 		(now.Everywhere == nil || equal(was.Everywhere, now.Everywhere)) && (now.Collections == nil || collections))
-	add("answer when unsure", now.Ask != nil, equal(was.Ask, now.Ask))
+	add("answer when unsure", now.Unsure != nil, equal(was.Unsure, now.Unsure))
 	add("place on rows", now.OnRows != nil, equal(was.OnRows, now.OnRows))
 	if len(words) == 0 {
 		return same, len(same) > 0
@@ -755,8 +755,11 @@ func editUnit(saves []*attrchange.Change) unit {
 		case "collections":
 			u.group = "edit.where"
 		case "answer when unsure":
-			u.group, u.other = "edit.ask", "not to ask"
-			if now.Ask != nil && *now.Ask {
+			u.group, u.other = "edit.ask", "to leave it empty"
+			switch *now.Unsure {
+			case attributes.Guess:
+				u.other = "to use its best guess"
+			case attributes.AskMe:
 				u.other = "to ask"
 			}
 		default:

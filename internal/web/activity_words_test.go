@@ -8,6 +8,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/taxonomy"
 )
@@ -50,10 +51,11 @@ func TestTagsATitleAndTheTrashOfTheSamePapersAreAllUndoneTogether(t *testing.T) 
 
 func TestSettingsThatAreNoPartOfAnAttributeAreNotNamedAsOne(t *testing.T) {
 	yes, no, rule, was := true, false, "The day it ends.", "The end."
+	ask := attributes.AskMe
 	here, there := []int64{1}, []int64{2}
 	for want, now := range map[string]attrchange.Patch{
 		"Turned on ‘Expires’ and changed its rule":      {Rule: &rule, On: &yes},
-		"Turned off ‘Expires’ and changed its settings": {On: &no, Ask: &yes},
+		"Turned off ‘Expires’ and changed its settings": {On: &no, Unsure: &ask},
 		"Changed the rule and collections of ‘Expires’": {Rule: &rule, Collections: &there},
 	} {
 		old := attrchange.Patch{Rule: &was}
@@ -61,9 +63,9 @@ func TestSettingsThatAreNoPartOfAnAttributeAreNotNamedAsOne(t *testing.T) {
 			was := !*now.On
 			old.On = &was
 		}
-		if now.Ask != nil {
-			was := !*now.Ask
-			old.Ask = &was
+		if now.Unsure != nil {
+			was := attributes.Leave
+			old.Unsure = &was
 		}
 		if now.Collections != nil {
 			old.Collections = &here

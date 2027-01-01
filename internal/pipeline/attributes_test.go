@@ -43,7 +43,7 @@ func (e *env) on(t *testing.T, keys ...string) {
 // own adds an attribute of the household's own and returns its key.
 func (e *env) own(t *testing.T, name, kind string, ask bool) string {
 	t.Helper()
-	e.exec(t, `INSERT INTO attributes (key, name, kind, rule, ask, position, made_at) VALUES ('new', ?, ?, 'The one it concerns.', ?, 20, 1)`, name, kind, ask)
+	e.exec(t, `INSERT INTO attributes (key, name, kind, rule, unsure, position, made_at) VALUES ('new', ?, ?, 'The one it concerns.', iif(?, 'ask', 'leave'), 20, 1)`, name, kind, ask)
 	e.exec(t, `UPDATE attributes SET key = 'a' || id WHERE key = 'new'`)
 	key := e.str(t, `SELECT key FROM attributes WHERE name = ?`, name)
 	e.on(t, key)
@@ -342,7 +342,7 @@ func TestAPaperThatWaitsForSomethingElseKeepsItsKnownAccount(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*testing.T, *env, int64){
 		"the account is left empty": func(t *testing.T, e *env, _ int64) {
-			e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'account'`)
+			e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'account'`)
 		},
 		"no sender":          func(_ *testing.T, e *env, _ int64) { e.fake.set("sender", "") },
 		"an impossible date": func(_ *testing.T, e *env, _ int64) { e.fake.set("date", "2062-01-01") },
@@ -548,7 +548,7 @@ func TestOfTwoKnownAccountsPrintedTheModelPicks(t *testing.T) {
 		t.Errorf("account with no pick = %q", got)
 	}
 	// Set to leave it empty, nobody is asked.
-	e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'account'`)
+	e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'account'`)
 	left := e.file(t, "Once more 1234 5678 and AE-20417")
 	e.status(t, left, "ready")
 	if got := e.held(t, left, "account"); got != "" {
@@ -668,7 +668,7 @@ func TestAnUnreadableDocumentWaitsThoughAllItDoubtsIsLeftEmpty(t *testing.T) {
 func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
-	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'tag'`)
 	// Left out without a doubt: a sure document is filed without it.
 	e.fake.set("sender", "")
 	e.fake.set("tags", []string{"Home", "Water", "Travel"})
@@ -680,7 +680,7 @@ func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
 		t.Errorf("review = %+v", r)
 	}
 
-	e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'tag'`)
+	e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'tag'`)
 	left := e.file(t, "Another letter about the house")
 	e.status(t, left, "ready")
 	if got := e.str(t, `SELECT group_concat(t.name, ',') FROM document_tags d JOIN tags t ON t.id = d.tag_id WHERE d.document_id = ?`, left); got != "Home,Water" {
@@ -705,8 +705,8 @@ func TestAMissingSenderHoldsADocumentOnlyWhereSenderIsAsked(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change, step string
 	}{
-		"asked":     {change: `UPDATE attributes SET ask = 1 WHERE key = 'sender'`, step: fixSender},
-		"not asked": {change: `UPDATE attributes SET ask = 0 WHERE key = 'sender'`, step: fixRetry},
+		"asked":     {change: `UPDATE attributes SET unsure = 'ask' WHERE key = 'sender'`, step: fixSender},
+		"not asked": {change: `UPDATE attributes SET unsure = 'leave' WHERE key = 'sender'`, step: fixRetry},
 		"off":       {change: `UPDATE attributes SET enabled = 0 WHERE key = 'sender'`, step: fixRetry},
 	} {
 		t.Run(name, func(t *testing.T) {

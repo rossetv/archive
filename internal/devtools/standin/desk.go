@@ -196,8 +196,9 @@ func (l *library) deskLife(ctx context.Context, ms *mailServer, ctl *control, id
 	_, _, err = l.a.Taxonomy.Rename(ctx, p, "tag", tags.Values[i].ID, "bank accounts")
 	must(err)
 	stamp(`UPDATE value_changes SET at = ? WHERE id = (SELECT MAX(id) FROM value_changes)`, changed+3*time.Minute)
-	_, err = attrs.Add(ctx, p, attrchange.New{Name: "Warranty", Kind: attributes.Date, Rule: "When the warranty of what was bought ends"})
+	warranty, err := attrs.Add(ctx, p, attrchange.New{Name: "Warranty", Kind: attributes.Date, Rule: "When the warranty of what was bought ends"})
 	must(err)
+	l.leaveUnsure(ctx, warranty.Key)
 	stamp(`UPDATE attribute_changes SET at = ? WHERE id = (SELECT MAX(id) FROM attribute_changes)`, changed)
 	l.wait(ctx, 2*time.Minute)
 

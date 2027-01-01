@@ -66,7 +66,7 @@ func TestANewArchiveHoldsTheReadyMadeOnes(t *testing.T) {
 		g, w := got[i], want[i]
 		g.ID = 0
 		if g.Key != w.Key || g.Builtin != w.Builtin || g.Name != w.Name || g.Kind != w.Kind || g.Rule != w.Rule || g.Line != w.Line ||
-			g.Enabled != w.Enabled || g.Ask != w.Ask || !g.Everywhere || g.OnRows != w.OnRows || g.Position != w.Position {
+			g.Enabled != w.Enabled || g.Unsure != w.Unsure || !g.Everywhere || g.OnRows != w.OnRows || g.Position != w.Position {
 			t.Errorf("database %+v\nready-made %+v", g, w)
 		}
 	}

@@ -114,6 +114,7 @@ func (l *library) boardFiles(ctx context.Context, docs int, ids map[string]int64
 	attrs := &attrchange.Service{DB: l.a.DB}
 	team, err := attrs.Add(ctx, p, attrchange.New{Name: "Team", Kind: attributes.One, Rule: "The team or club a document is about"})
 	must(err)
+	l.leaveUnsure(ctx, team.Key)
 	_, err = rulecheck.CheckAttribute(ctx, l.a.DB, ai.New(ai.OpenAI, l.creds.AIKey, opts...), "gpt-5-mini",
 		rulecheck.Draft{Name: team.Name, Kind: team.Kind, Rule: team.Rule})
 	must(err)

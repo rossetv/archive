@@ -32,7 +32,7 @@ func doubt(field, why string, offered ...string) map[string]any {
 }
 
 func TestADateDetailIsAskedAboutWhereTheModelGaveOrOfferedOne(t *testing.T) {
-	set := change(household(), "expires", func(a *attributes.Attribute) { a.Ask = true })
+	set := change(household(), "expires", func(a *attributes.Attribute) { a.Unsure = attributes.AskMe })
 	month := "Only a month is printed"
 	for name, c := range map[string]struct {
 		answer map[string]any
@@ -78,8 +78,8 @@ func TestAnUndatedPaperIsFiledUnlessSomethingBesideItsDateIsUnclear(t *testing.T
 		"a sender doubted, no date":   {"The date is unclear", []any{sender}, true, "", "sender"},
 		"a type that is not asked of": {illegible, []any{date, doubt("type", "It may be a bill")}, true, illegible, ""},
 	} {
-		set := change(household(), "type", func(a *attributes.Attribute) { a.Ask = false })
-		set = change(set, "person", func(a *attributes.Attribute) { a.Ask = true })
+		set := change(household(), "type", func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
+		set = change(set, "person", func(a *attributes.Attribute) { a.Unsure = attributes.AskMe })
 		answer := map[string]any{"confidence": "low", "reason": c.reason}
 		if c.doubts != nil {
 			answer["doubts"] = c.doubts
@@ -103,8 +103,8 @@ func TestAReadingWithoutADoubtIsJudgedAsOneThatNeverHadIt(t *testing.T) {
 	expires := doubt("expires", which, "03/2027")
 	date := doubt("date", "No date is printed", "2026-02-03")
 	person := doubt("person", "Two people are named")
-	set := change(change(household(), "expires", func(a *attributes.Attribute) { a.Ask = true }),
-		"person", func(a *attributes.Attribute) { a.Ask = true })
+	set := change(change(household(), "expires", func(a *attributes.Attribute) { a.Unsure = attributes.AskMe }),
+		"person", func(a *attributes.Attribute) { a.Unsure = attributes.AskMe })
 	for name, c := range map[string]struct {
 		confidence, reason string
 		rest               []any
@@ -157,9 +157,9 @@ func TestALowReadingOverADetailThatIsNotPrintedIsFiled(t *testing.T) {
 	total, end := doubt("amount", "No total is printed"), doubt("expires", "No end is printed")
 	set := household()
 	for _, key := range []string{"amount", "expires"} {
-		set = change(set, key, func(a *attributes.Attribute) { a.Ask = true })
+		set = change(set, key, func(a *attributes.Attribute) { a.Unsure = attributes.AskMe })
 	}
-	set = change(set, "tag", func(a *attributes.Attribute) { a.Ask = false })
+	set = change(set, "tag", func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	for name, c := range map[string]struct {
 		reason string
 		doubts []any

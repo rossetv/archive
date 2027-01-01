@@ -174,6 +174,7 @@ func (l *library) household(ctx context.Context, set string, docs int, alex int6
 	} {
 		a, err := attrs.Add(ctx, p, n)
 		must(err)
+		l.leaveUnsure(ctx, a.Key)
 		// As the page does when it adds one, so that a verdict is held.
 		_, err = rulecheck.CheckAttribute(ctx, l.a.DB, checker, "gpt-5-mini", rulecheck.Draft{Name: a.Name, Kind: a.Kind, Rule: a.Rule})
 		must(err)

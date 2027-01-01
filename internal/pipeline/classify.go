@@ -534,7 +534,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		// A missing sender holds a document only where it would be asked about.
 		sender, ok := have.ByKey("sender")
-		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Ask
+		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Unsure != attributes.Leave
 		// askable reports whether the document waits with nothing to answer. Beside
 		// another question an account left empty could be passed over.
 		askable := func() bool {
@@ -558,7 +558,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if err != nil {
 				return err
 			}
-			if q, ok := passed[key]; ok && why == "" && c.x.Ask && askable() {
+			if q, ok := passed[key]; ok && why == "" && c.x.Unsure != attributes.Leave && askable() {
 				if either := c.either(pick, res.Values[key].IDs, q, text); len(either) > 1 {
 					why, offers = whyWaits(res.Reason, cmp.Or(q.Why, reasonUnsure)), either
 				}
@@ -566,7 +566,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			switch {
 			case why == "" && pick.id != "":
 				err = a.setAccount(c.x, pick)
-			case why != "" && c.x.Ask && len(offers) > 0:
+			case why != "" && c.x.Unsure != attributes.Leave && len(offers) > 0:
 				// Empty while it waits, and no account is made.
 				err = a.setAccount(c.x, choice{})
 				if i >= 0 {

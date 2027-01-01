@@ -19,9 +19,12 @@ import (
 func household() attributes.Set {
 	set := attributes.Ready()
 	for i := range set {
-		set[i].Enabled = true
+		set[i].Enabled, set[i].Unsure = true, attributes.Leave
+		if slices.Contains([]string{"sender", "type", "person", "account"}, set[i].Key) {
+			set[i].Unsure = attributes.AskMe
+		}
 	}
-	return append(set, attributes.Attribute{Key: "a14", Name: `The "club"`, Kind: attributes.Several, Rule: "Which clubs.", Enabled: true, Everywhere: true})
+	return append(set, attributes.Attribute{Key: "a14", Name: `The "club"`, Kind: attributes.Several, Rule: "Which clubs.", Enabled: true, Everywhere: true, Unsure: attributes.Leave})
 }
 
 func only(set attributes.Set, on ...string) attributes.Set {
@@ -387,8 +390,8 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		}
 		return out
 	}
-	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
-	set = change(set, "a14", func(a *attributes.Attribute) { a.Ask = true })
+	set := change(household(), "person", func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
+	set = change(set, "a14", func(a *attributes.Attribute) { a.Unsure = attributes.AskMe })
 	all := everywhere
 	for name, c := range map[string]struct {
 		confidence string
@@ -417,7 +420,7 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 }
 
 func TestALowReadingWaitsUntilAPersonHasSettledAllItDoubts(t *testing.T) {
-	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
+	set := change(household(), "person", func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	settled := func(keys ...string) func(string) bool { return func(k string) bool { return slices.Contains(keys, k) } }
 	for name, c := range map[string]struct {
 		fields   []string
@@ -461,7 +464,7 @@ func TestADoubtIsAskedAloneHoweverSureTheAIIsOfTheRest(t *testing.T) {
 func TestADoubtSetToLeaveItEmptyDoesSoHoweverSureTheAIIsOfTheRest(t *testing.T) {
 	set := household()
 	for _, key := range []string{"sender", "type", "person", "tag", "note"} {
-		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+		set = change(set, key, func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	}
 	for _, confidence := range []string{"high", "medium"} {
 		doubt := func(field string, names ...string) any {
@@ -511,7 +514,7 @@ func TestSettleEmptiesWhatIsNotToBeAskedOrDoesNotApply(t *testing.T) {
 func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testing.T) {
 	set := household()
 	for _, key := range []string{"person", "tag", "a14"} {
-		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+		set = change(set, key, func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	}
 	names := []string{"Sam's", "Robin", "Alex"}
 	for name, c := range map[string]struct {
@@ -562,11 +565,12 @@ func TestADoubtThatNamesSomeOfSeveralNamesIsAboutThoseAlone(t *testing.T) {
 		"one it does not hold":  {[]string{"Acme Energy"}, held, why},
 		"no part for the names": {[]string{"absent"}, held, why},
 	} {
-		for _, ask := range []bool{false, true} {
+		for _, how := range []attributes.Unsure{attributes.Leave, attributes.AskMe, attributes.Guess} {
+			ask := how != attributes.Leave
 			set := household()
 			var doubts []any
 			for _, key := range keys {
-				set = change(set, key, func(a *attributes.Attribute) { a.Ask = ask })
+				set = change(set, key, func(a *attributes.Attribute) { a.Unsure = how })
 				d := map[string]any{"field": key, "names": c.named, "why": why, "printed": "", "others": []any{map[string]any{"value": "Globex Water", "printed": ""}}}
 				if name == "no part for the names" {
 					delete(d, "names")

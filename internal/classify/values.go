@@ -352,7 +352,7 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 			if !applies(a.Key) {
 				continue
 			}
-			if !a.Ask {
+			if a.Unsure == attributes.Leave {
 				r.leaveEmpty(a, d)
 				continue
 			}

@@ -82,6 +82,7 @@ type options struct {
 	board, desk     bool
 	household, few  bool
 	locked, noPiles bool
+	guess           bool
 	copies          bool
 	many            int
 	trash           int
@@ -107,6 +108,7 @@ func main() {
 	flag.BoolVar(&o.locked, "locked", false, "with -household, add 24 payslips that open with "+heron+" and 2 bank statements that open with "+tide+", all waiting for their password")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
+	flag.BoolVar(&o.guess, "guess", false, "leave every detail on its best guess, instead of the settings the households are made with")
 	flag.IntVar(&o.many, "many", 0, "like -household with this many papers, written straight into the database")
 	flag.IntVar(&o.trash, "trash", 0, "with -household or -many, this many papers in the Trash; -household -trash 11 are those the Trash page is designed with")
 	flag.IntVar(&o.ctl, "control", 0, "control endpoint port (0 picks a free one)")
@@ -231,10 +233,13 @@ func run(o options) {
 
 	samples := filepath.Join(o.data, "samples")
 	again := creds.Made != 0
-	lib := &library{a: a, creds: creds, public: public, render: renderer{eng: a.PDF, dir: o.data}}
+	lib := &library{a: a, creds: creds, public: public, render: renderer{eng: a.PDF, dir: o.data}, guess: o.guess}
 	var users int
 	must(a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM users`).Scan(&users))
 	fresh := users == 0 && !o.empty
+	if fresh {
+		lib.unsureAs(ctx, `UPDATE attributes SET unsure = iif(builtin IN ('sender', 'type', 'person', 'account'), 'ask', 'leave')`)
+	}
 	if o.desk && !fresh { // a paper tried again after a restart
 		addDeskPapers()
 		if o.copies {

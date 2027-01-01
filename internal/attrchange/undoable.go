@@ -201,7 +201,7 @@ func (f facts) waits(c entry, gone map[int64]bool) error {
 // settings has a bit for each setting an edit changed, going by what was there before.
 func settings(old Patch) int {
 	var out int
-	for i, changed := range []bool{old.Name != nil, old.Rule != nil, old.On != nil, old.Ask != nil,
+	for i, changed := range []bool{old.Name != nil, old.Rule != nil, old.On != nil, old.Unsure != nil,
 		old.Everywhere != nil || old.Collections != nil, old.OnRows != nil} {
 		if changed {
 			out |= 1 << i

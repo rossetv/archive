@@ -252,7 +252,7 @@ type attributeOut struct {
 	Collections []int64 `json:"collection_ids,omitempty"`
 	// Also stands for the collections of it that the person cannot see.
 	Also      string `json:"also_in,omitempty"`
-	Ask       bool   `json:"ask"`
+	Unsure    string `json:"unsure"`
 	OnRows    bool   `json:"on_rows"`
 	Rule      string `json:"rule,omitempty"`
 	Documents *int   `json:"documents,omitempty"`
@@ -260,7 +260,7 @@ type attributeOut struct {
 
 func (t *tools) attributeOut(a attributes.Attribute) attributeOut {
 	out := attributeOut{Key: a.Key, Name: a.Name, Kind: string(a.Kind), On: a.On(), Everywhere: a.Everywhere,
-		Ask: a.Ask, OnRows: a.OnRows}
+		Unsure: string(a.Unsure), OnRows: a.OnRows}
 	if !a.Everywhere {
 		for _, c := range a.Collections {
 			if query.SeesCollection(t.p, c) {

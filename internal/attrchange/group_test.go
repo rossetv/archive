@@ -124,12 +124,12 @@ func TestSavesAreUndoneSettingBySettingAndTheOthersAreLeftAlone(t *testing.T) {
 		w.save(key, attrchange.Patch{OnRows: ptr(false)}),
 		w.save(key, attrchange.Patch{Name: ptr("Tint")}),
 	}
-	other := w.save(key, attrchange.Patch{Ask: ptr(true)})
+	other := w.save(key, attrchange.Patch{Unsure: ptr(attributes.AskMe)})
 	n, err := w.undoSaves(saves...)
 	if err != nil || n != 5 {
 		t.Fatalf("got %d, %v", n, err)
 	}
-	w.want(`SELECT name, rule, ask FROM attributes WHERE key = '`+key+`'`, "Hue|The hue.|1")
+	w.want(`SELECT name, rule, unsure FROM attributes WHERE key = '`+key+`'`, "Hue|The hue.|ask")
 	w.want(`SELECT key FROM attributes WHERE on_rows = 1`, "sender")
 	w.want(`SELECT undone_at IS NULL FROM attribute_changes WHERE batch = '`+other+`'`, "1")
 }

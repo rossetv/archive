@@ -141,7 +141,7 @@ func (p *Patch) takeFrom(earlier Patch) {
 	p.Name = cmp.Or(earlier.Name, p.Name)
 	p.Rule = cmp.Or(earlier.Rule, p.Rule)
 	p.On = cmp.Or(earlier.On, p.On)
-	p.Ask = cmp.Or(earlier.Ask, p.Ask)
+	p.Unsure = cmp.Or(earlier.Unsure, p.Unsure)
 	p.Everywhere = cmp.Or(earlier.Everywhere, p.Everywhere)
 	p.Collections = cmp.Or(earlier.Collections, p.Collections)
 	if earlier.OnRows != nil {

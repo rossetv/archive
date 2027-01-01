@@ -41,7 +41,7 @@ func TestADocumentWithADateThatCouldNotBeUsedWaitsUntilAPersonSaysItHasNone(t *t
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, 3)
-			e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
+			e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'tag'`)
 			e.fake.set("date", "31/02/2026")
 			e.fake.set("tags", []string{"Travel"})
 			e.fake.set("doubts", c.doubts)
@@ -241,7 +241,7 @@ func TestADateThatIsNotPrintedIsLeftEmptyWithoutAQuestion(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 1)
 	e.on(t, "due", "expires")
-	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key IN ('due', 'expires')`)
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key IN ('due', 'expires')`)
 	e.fake.set("due", "")
 	e.fake.set("expires", "")
 	e.fake.set("date", "")

@@ -27,6 +27,15 @@ const (
 	Amount  Kind = "amount" // money, with its currency
 )
 
+// Unsure is what happens to a value the AI is not sure of.
+type Unsure string
+
+const (
+	Guess Unsure = "guess" // the AI's best guess is used
+	AskMe Unsure = "ask"   // the document waits in Review
+	Leave Unsure = "leave" // the value stays empty
+)
+
 // Attribute is a row of attributes. The times are Unix seconds, 0 for never.
 type Attribute struct {
 	ID int64
@@ -39,7 +48,7 @@ type Attribute struct {
 	Rule       string
 	Line       string
 	Enabled    bool
-	Ask        bool // a doubt about it sends the document to Review
+	Unsure     Unsure
 	Everywhere bool // else only in Collections
 	OnRows     bool
 	Position   int
@@ -95,7 +104,7 @@ type Set []Attribute
 
 // Load reads the attributes.
 func Load(ctx context.Context, q db.Queryer) (Set, error) {
-	rows, err := q.QueryContext(ctx, `SELECT id, key, COALESCE(builtin, ''), name, kind, rule, line, enabled, ask, everywhere, on_rows,
+	rows, err := q.QueryContext(ctx, `SELECT id, key, COALESCE(builtin, ''), name, kind, rule, line, enabled, unsure, everywhere, on_rows,
 		position, made_at, COALESCE(deleted_at, 0), COALESCE(merged_into, 0), COALESCE(cleared_at, 0)
 		FROM attributes ORDER BY position, id`)
 	if err != nil {
@@ -106,7 +115,7 @@ func Load(ctx context.Context, q db.Queryer) (Set, error) {
 	at := map[int64]int{}
 	for rows.Next() {
 		var a Attribute
-		if err := rows.Scan(&a.ID, &a.Key, &a.Builtin, &a.Name, &a.Kind, &a.Rule, &a.Line, &a.Enabled, &a.Ask, &a.Everywhere, &a.OnRows,
+		if err := rows.Scan(&a.ID, &a.Key, &a.Builtin, &a.Name, &a.Kind, &a.Rule, &a.Line, &a.Enabled, &a.Unsure, &a.Everywhere, &a.OnRows,
 			&a.Position, &a.MadeAt, &a.DeletedAt, &a.MergedInto, &a.ClearedAt); err != nil {
 			return nil, err
 		}

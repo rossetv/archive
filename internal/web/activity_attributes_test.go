@@ -52,9 +52,14 @@ func TestActivityNamesTheSettingThatChangedAndWhatWasBroughtBack(t *testing.T) {
 	}
 	at := "/api/attributes/" + colour
 	says("PATCH", at, `{"on_rows":true}`, 200, "Put ‘Colour’ on the rows")
-	says("PATCH", at, `{"ask":true}`, 200, "Set ‘Colour’ to ask when unsure")
+	says("PATCH", at, `{"unsure":"ask"}`, 200, "Set ‘Colour’ to ask when unsure")
+	says("PATCH", "/api/attributes/"+size, `{"unsure":"leave"}`, 200, "Set ‘Size’ to leave it empty when unsure")
+	says("PATCH", "/api/attributes/sender", `{"unsure":"ask"}`, 200, "Set ‘Sender’ to ask when unsure")
+	says("PATCH", "/api/attributes/type", `{"unsure":"leave"}`, 200, "Set ‘Type’ to leave it empty when unsure")
+	says("PATCH", "/api/attributes/tag", `{"unsure":"ask"}`, 200, "Set ‘Tags’ to ask when unsure")
+	says("PATCH", "/api/attributes/note", `{"unsure":"leave"}`, 200, "Set ‘Note’ to leave it empty when unsure")
 	says("PATCH", at, fmt.Sprintf(`{"everywhere":false,"collections":[%d]}`, e.AlexCol), 200, "Changed where ‘Colour’ is used")
-	says("PATCH", at, `{"rule":"Its colour.","ask":false,"everywhere":true}`, 200, "Changed the attribute ‘Colour’")
+	says("PATCH", at, `{"rule":"Its colour.","unsure":"leave","everywhere":true}`, 200, "Changed the attribute ‘Colour’")
 	// Taking a change back is answered with what that did.
 	undone := func(want string) {
 		t.Helper()

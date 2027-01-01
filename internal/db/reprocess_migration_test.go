@@ -59,7 +59,11 @@ func everyRow(t *testing.T, path string) map[string][]string {
 				t.Fatal(err)
 			}
 			var row strings.Builder
-			for _, v := range values {
+			for i, v := range values {
+				// A later migration puts another column in its place.
+				if cols[i] == "ask" {
+					continue
+				}
 				fmt.Fprintf(&row, "%#v|", *v.(*any))
 			}
 			out = append(out, row.String())
@@ -144,8 +148,8 @@ func TestTheUpgradeForReprocessingKeepsEveryRowButTheFillsProgress(t *testing.T)
 	if id := one[int](t, d, `SELECT id FROM attributes WHERE builtin = 'origin'`); id != 301 {
 		t.Errorf("origin has id %d, want one above 300", id)
 	}
-	got := one[string](t, d, `SELECT concat_ws('|', key, name, kind, enabled, ask, everywhere, position) FROM attributes WHERE builtin = 'origin'`)
-	if got != "origin|Origin|one|0|0|1|22" {
+	got := one[string](t, d, `SELECT concat_ws('|', key, name, kind, enabled, unsure, everywhere, position) FROM attributes WHERE builtin = 'origin'`)
+	if got != "origin|Origin|one|0|leave|1|22" {
 		t.Errorf("origin is %s", got)
 	}
 	got = one[string](t, d, `SELECT group_concat(o.which || '=' || v.name, ',') FROM origin_values o JOIN attribute_values v ON v.id = o.value_id AND v.name = o.name`)

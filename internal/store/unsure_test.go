@@ -125,6 +125,24 @@ func TestAnEditUndoneLeavesAGuessOneBesideAValuePutBackInSettings(t *testing.T) 
 	}
 }
 
+func TestAnAccountFiledAlongIsNotSetByHandOnceAPersonsIsUndone(t *testing.T) {
+	s := billed(t)
+	numbered(t, s, 101, waterBill("512 340 981"))
+	numbered(t, s, 102, waterBill("836 227 104"))
+	number, other := "512 340 981", "7001 2233 4455"
+	if o := shows(t, s, boss, 101, number).FiledAlong; o == nil || o.Others != 1 {
+		t.Fatalf("filed_along = %+v", o)
+	}
+	before := marks(t, s, 102)
+	if _, err := s.Edit(context.Background(), boss, 102, api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {ID: &other}}}); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, s, 102, "account")
+	if got := marks(t, s, 102); got != before || got != "0 " {
+		t.Errorf("marks %q, want %q as before", got, before)
+	}
+}
+
 func TestSettingWhatIsUnsureForgetsTheGuessOfWhatIsEmptyOrSure(t *testing.T) {
 	s := newStore(t)
 	unsure(t, s, 1, Unsure{Guessed: []string{"title", "date", "sender"}, Empty: []string{"type"}})

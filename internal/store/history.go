@@ -565,10 +565,11 @@ func (e *editor) before(doc int64, field string, hid int64) (set, guess bool, er
 	if field == "collection" || field == fieldTrash {
 		return true, guess, nil
 	}
-	// A list change in Settings is an entry too, and so are a merge of attributes and
-	// Claude's undo, but they chose nothing for the document.
+	// A list change in Settings is an entry too, and so are a merge of attributes,
+	// Claude's undo and, with a note, what an answer about another document filed, but
+	// they chose nothing for the document.
 	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND id < ?
-		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0
+		AND undone_at IS NULL AND note IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0
 		AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = history.batch AND c.action = 'merge')
 		AND NOT EXISTS (SELECT 1 FROM history o, history u WHERE u.id = history.id AND `+undid+`))`, doc, field, hid).Scan(&set)
 	return set, guess, err

@@ -465,6 +465,22 @@ func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDateWhichStaysAG
 	}
 }
 
+func TestADateFiledAlongAsAGuessIsOneAgainOnceAPersonsIsUndone(t *testing.T) {
+	s, may := dated(t), "2022-05-06"
+	for _, id := range []int64{101, 102} {
+		stamped(t, s, id, april, stampLine,
+			`UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"`+may+`"}')) WHERE id = ?1`)
+	}
+	answer(t, s, boss, 101, february)
+	if _, err := s.Edit(context.Background(), boss, 102, api.PatchRequest{Date: &may}); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, s, 102, "date")
+	if now, got := filedNow(t, s, 102), guesses(t, s, 102); now != isFebruary || got != "date" {
+		t.Errorf("it is %q, guesses %q", now, got)
+	}
+}
+
 func TestUndoingOnePartOfAnAnswerIsEnoughToAskAgain(t *testing.T) {
 	ctx := context.Background()
 	for _, id := range []int64{101, 102} {

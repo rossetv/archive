@@ -53,7 +53,10 @@ type DocumentRow struct {
 	// keep, for who may answer; also on a paper whose status is "ready"), "doubt", "no_date", "no_sender",
 	// "no_collection", "unread_pages", "no_text", "no_key", "key_refused",
 	// "no_credit", "ai_down", "ai_refused", "too_large", "locked",
-	// "unreadable" or "failed". CanRetry is set when reading it again may help.
+	// "unreadable" or "failed". "locked" is also on a paper whose status is "ready":
+	// one filed as it is, whose file still needs a password. It waits for nothing, so
+	// its review has no cause, no count has it, and no password is tried on it.
+	// Claude is not given it there. CanRetry is set when reading it again may help.
 	Cause    string `json:"cause,omitempty"`
 	CanRetry bool   `json:"can_retry,omitempty"`
 	// Waits is set while it waits for someone else to answer a question about it.

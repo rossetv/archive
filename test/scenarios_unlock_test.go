@@ -338,6 +338,91 @@ func TestUnlockLeavesAPaperFiledAsItIsAlone(t *testing.T) {
 	wantSameFile(t, web, kept.ID, january)
 }
 
+func TestAPaperFiledAsItIsIsShownAsLockedAndWaitsForNothing(t *testing.T) {
+	t.Parallel()
+	r, _, web := lockedRig(t)
+	kept := web.add(t, "january.pdf", january).ID
+	damaged := web.add(t, "damaged.pdf", []byte("%PDF-1.7\nno more came")).ID
+	path := "/api/documents/" + itoa(kept)
+	shown := func(after, status, cause string) {
+		t.Helper()
+		if d := web.settled(t, kept); d.Status != status || d.Cause != cause {
+			t.Errorf("after %s the paper is %s (%s), want %s (%s)", after, d.Status, d.Cause, status, cause)
+		}
+	}
+	// A paper is marked just before the job that read it ends, and is not filed until then.
+	file := func(id int64) {
+		t.Helper()
+		poll(t, "the paper is filed as it is", func() bool {
+			return web.send("POST", "/api/documents/"+itoa(id)+"/confirm", nil).Code == 200
+		})
+	}
+	rerun := func(what string) {
+		t.Helper()
+		web.send("POST", path+"/rerun", api.RerunRequest{What: what}).want(t, 200)
+	}
+
+	file(damaged)
+	file(kept)
+	shown("filing it as it is", "ready", "locked")
+	for _, d := range web.documents(t, "").Documents {
+		if want := map[int64]string{kept: "locked"}[d.ID]; d.Cause != want {
+			t.Errorf("the list gives paper %d the cause %q, want %q", d.ID, d.Cause, want)
+		}
+	}
+
+	var arrivals api.ArrivalsResponse
+	web.get("/api/arrivals").want(t, 200).into(t, &arrivals)
+	var activity api.ActivityResponse
+	web.get("/api/activity").want(t, 200).into(t, &activity)
+	if arrivals.NeedsLookTotal+arrivals.ActivityCount+activity.NeedsLookTotal+len(arrivals.NeedsLook)+len(activity.NeedsLook)+
+		len(arrivals.NeedsLookCauses)+len(activity.NeedsLookCauses) != 0 {
+		t.Errorf("it is counted as waiting: %+v, %+v", arrivals, activity)
+	}
+	if got := web.lockedWaiting(t); len(got) != 0 {
+		t.Errorf("papers waiting for a password = %v", got)
+	}
+	var review api.ReviewResponse
+	web.get(path+"/review").want(t, 200).into(t, &review)
+	if review.Cause != "" || len(review.Doubts) != 0 {
+		t.Errorf("it is asked about: %+v", review)
+	}
+	web.send("POST", path+"/unlock", api.UnlockRequest{Password: "heron"}).want(t, 400)
+	claude := r.connectClaude(web)
+	toClaude := func(tool string, args map[string]any) {
+		t.Helper()
+		if said := claude.call(tool, args); said.IsError || !strings.Contains(string(said.Data), `"id":`+itoa(kept)) || strings.Contains(string(said.Data), `"cause"`) {
+			t.Errorf("Claude is told %s", said.Data)
+		}
+	}
+	toClaude("get_documents", map[string]any{"ids": []int64{kept}})
+
+	web.send("POST", path+"/trash", nil).want(t, 204)
+	shown("a move to the Trash", "ready", "locked")
+	var bin api.TrashResponse
+	web.get("/api/trash").want(t, 200).into(t, &bin)
+	if len(bin.Documents) != 1 || bin.Documents[0].Cause != "locked" {
+		t.Errorf("the Trash lists %+v", bin.Documents)
+	}
+	toClaude("list_documents", map[string]any{"trash": true})
+	web.send("POST", path+"/restore", nil).want(t, 204)
+	shown("putting it back", "ready", "locked")
+
+	// Filing it again does not open the file, so it still is a locked one.
+	rerun("classify")
+	shown("filing it again", "needs", "no_text")
+	file(kept)
+	shown("filing that as it is", "ready", "locked")
+
+	rerun("text")
+	shown("reading it again", "needs", "locked")
+	file(kept)
+	web.send("POST", "/api/history/"+itoa(latestEdit(web.document(t, kept), "confirmed").ID)+"/undo", nil).want(t, 200)
+	shown("undoing that", "needs", "locked")
+	wantUnlock(t, web.unlock(t, kept, "heron"), true, []int64{kept}, 0)
+	shown("unlocking it", "ready", "")
+}
+
 func TestUnlockOpensHeldMailFiledByAnAdminOnlyIfItsSenderWasProven(t *testing.T) {
 	t.Parallel()
 	r, alex, web := lockedRig(t)

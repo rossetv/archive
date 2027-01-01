@@ -60,3 +60,26 @@ func TestLockedPapersAreFoundWithoutReadingEveryPaper(t *testing.T) {
 		t.Errorf("plan: %s", got)
 	}
 }
+
+func TestOnlyAFileAcceptedAsLockedAndNotReadOrUnlockedSinceIsStillLocked(t *testing.T) {
+	s := newStore(t)
+	exec(t, s, `UPDATE documents SET pages = 0, status = 'ready', step = '' WHERE id IN (1, 2, 3, 4, 9)`)
+	exec(t, s, `INSERT INTO history (document_id, at, user_id, field, old) VALUES
+		(1, 50, 1, 'confirmed', '{"step":"","reason":"Password protected"}'),
+		(2, 50, 1, 'confirmed', '{"step":"","reason":"Could not be read as a PDF"}'),
+		(3, 50, 1, 'confirmed', '{"step":"","reason":"Password protected"}'),
+		(4, 50, 1, 'confirmed', '{"step":"","reason":"Password protected"}'),
+		(9, 50, 1, 'confirmed', NULL)`)
+	exec(t, s, `INSERT INTO history (document_id, at, user_id, field, old) VALUES
+		(3, 60, 1, 'reread', NULL), (3, 70, 1, 'confirmed', '{"step":"","reason":"Could not be read as a PDF"}')`)
+	exec(t, s, `INSERT INTO unlocked_papers (document_id, locked_sha, at) VALUES (4, '`+strings.Repeat("b", 64)+`', 60)`)
+	for id, want := range map[int64]string{1: "locked", 2: "", 3: "", 4: "", 9: ""} {
+		if d := get(t, s, lockedEditor, id); d.Status != "ready" || d.Cause != want {
+			t.Errorf("paper %d is %s (%s), want ready (%s)", id, d.Status, d.Cause, want)
+		}
+	}
+	pictured, err := s.queryIDs(context.Background(), "SELECT d.id FROM documents d WHERE d.id IN (1, 2) AND "+hasPicture, nil)
+	if err != nil || !slices.Equal(pictured, []int64{2}) {
+		t.Errorf("papers with a first page to show on a pile = %v, %v", pictured, err)
+	}
+}

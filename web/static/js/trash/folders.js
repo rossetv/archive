@@ -22,7 +22,7 @@ const cards = new Map();
 // A folder the reader may not see gives nothing away: not its name, colour, count or pages.
 const HIDDEN = 'Another collection';
 
-const firstPage = (d) => showFirstPage(thumb({ photo: d.photo, type: d.type }), d, 240);
+const firstPage = (d) => showFirstPage(thumb({ photo: d.photo, type: d.type, cause: d.cause }), d, 240);
 
 // One folder with what is filed in it. press: what a press does; without it the card is a picture.
 // size: '' (148px) 'big' (200) 'mid' (132) 'small' (112).

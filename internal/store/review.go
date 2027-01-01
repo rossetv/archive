@@ -45,6 +45,10 @@ const (
 // was refused.
 const blockedByAI = 1
 
+// causeLocked is the cause of a PDF that needs a password to open, also of one
+// filed as it is, which waits for nothing.
+const causeLocked = "locked"
+
 // cause names why a document needs a look, from what the pipeline stored, and
 // whether reading it again may help.
 func cause(step, reason string, blocked int, doubt, unread bool) (string, bool) {
@@ -76,7 +80,7 @@ func cause(step, reason string, blocked int, doubt, unread bool) (string, bool) 
 	case doubt:
 		name = "doubt"
 	case reason == ReasonLocked:
-		name = "locked"
+		name = causeLocked
 	case reason == "Too many pages" || strings.HasPrefix(reason, "This picture is too large"):
 		name = "too_large"
 	case reason == "Could not be read as a PDF" || reason == "This kind of image is not supported":

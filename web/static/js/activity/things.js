@@ -42,15 +42,11 @@ export function folder(collection, size = 'small') {
   return el;
 }
 
-const lock = () => svg('svg', { class: 'i l', viewBox: '0 0 24 24', 'aria-hidden': 'true' },
-  svg('path', { d: 'M6.5 11h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11z' }),
-  svg('path', { d: 'M8 11V8a4 4 0 0 1 8 0v3' }));
-
 // The page's picture, or the blank paper while there is none: plain for one still being read, else with a lock or
 // a page on it. width is how wide it is shown, in CSS pixels.
 export function sheet(doc, { width = 240 } = {}) {
   if (doc.status === 'processing') return h('span', { class: 'dk-pg dk-reading', 'aria-hidden': 'true' });
-  const el = h('span', { class: 'dk-pg', 'aria-hidden': 'true' }, doc.cause === 'locked' ? lock() : icon('document', 'l'));
+  const el = h('span', { class: 'dk-pg', 'aria-hidden': 'true' }, icon(doc.cause === 'locked' ? 'lock' : 'document', 'l'));
   return showFirstPage(el, doc, width > 240 ? 480 : 240);
 }
 

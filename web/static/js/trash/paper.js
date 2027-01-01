@@ -11,9 +11,9 @@ import * as words from './words.js';
 // A paper drawn again keeps the picture it has. One wider than a small thumbnail asks for its page instead.
 function picture(d, width) {
   const shown = width * zoomOf(document.querySelector('.td-page'));
-  const wide = shown > 120;
+  const wide = shown > 120 && d.cause !== 'locked';
   let el = st.pictures.get(d.id);
-  if (!el) st.pictures.set(d.id, el = thumb({ photo: d.photo, type: d.type }));
+  if (!el) st.pictures.set(d.id, el = thumb({ photo: d.photo, type: d.type, cause: d.cause }));
   if (wide && !el.dataset.wide) {
     el.dataset.wide = 'yes';
     const img = h('img', { alt: '', decoding: 'async', loading: 'lazy' });

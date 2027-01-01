@@ -1,5 +1,6 @@
 // Dates, processing steps and paper thumbnails, used by the document, activity and trash screens.
 import { h } from './dom.js';
+import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -57,10 +58,11 @@ export function steps(d) {
 export function thumb(d, extra) {
   const type = d.type && d.type.name;
   const kind = d.status === 'processing' ? 'processing'
+    : d.cause === 'locked' ? 'locked'
     : d.photo ? 't-photo'
       : ['Bill', 'Statement', 'Payslip'].includes(type) ? 't-bill'
         : ['ID', 'Certificate'].includes(type) ? 't-cert' : null;
-  return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' });
+  return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' }, kind === 'locked' && icon('lock'));
 }
 
 // The widths the server draws a page at; the one that covers what is shown on this screen is asked for.

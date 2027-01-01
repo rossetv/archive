@@ -2,12 +2,14 @@ package api
 
 // TrashMove says who put a document in the Trash and when it goes. On a
 // document Claude moved, MovedBy is the person it acted for. MovedByID is
-// absent for a removed user. GoesAt is when it is deleted for good: 30 days after
+// absent for a removed user and where ByArchive says that Archive chose another
+// scan of the paper itself. GoesAt is when it is deleted for good: 30 days after
 // MovedAt, or later for what Claude had moved while it still waited for a person.
 type TrashMove struct {
 	MovedBy   string `json:"moved_by"`
 	MovedByID int64  `json:"moved_by_id,omitempty"`
 	ByClaude  bool   `json:"by_claude"`
+	ByArchive bool   `json:"by_archive,omitempty"`
 	MovedAt   string `json:"moved_at"`
 	GoesAt    string `json:"goes_at"`
 }

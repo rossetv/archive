@@ -231,7 +231,9 @@ export function patch(body, key, typed, seen, words, first) {
     });
   };
   const field = kind === 'tag' ? 'tags' : kind || key;
-  return save(key, typed, send, (doc) => holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, wrote, field, words, before));
+  // A value the document already has cannot show that the server heard it, so a lost answer is not taken for a yes.
+  const again = key !== 'collection' && holds(mine.doc, key, typed, id);
+  return save(key, typed, send, (doc) => !again && holds(doc, key, typed, id), (doc) => saidSaved(mine, doc, wrote, field, words, before));
 }
 
 export function pill() {

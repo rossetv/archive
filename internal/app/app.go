@@ -26,6 +26,7 @@ import (
 	"github.com/rossetv/archive/internal/auth"
 	"github.com/rossetv/archive/internal/auth/passkey"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/authz/system"
 	"github.com/rossetv/archive/internal/cfaccess"
 	"github.com/rossetv/archive/internal/classify"
 	"github.com/rossetv/archive/internal/confirm"
@@ -209,7 +210,10 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	attrs := &attrchange.Service{DB: d, Now: a.now, Client: ruleClient(a.Settings, clients)}
 	a.Pipeline = pipeline.New(pipeline.Deps{DB: d, Settings: a.Settings, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy,
 		Queue: a.Queue, Client: clients, Health: a.Health, Now: a.now})
-	a.Copies = &copycheck.Service{DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Queue: a.Queue, Now: a.now, Ask: a.Pipeline.AskCopies}
+	a.Copies = &copycheck.Service{DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Queue: a.Queue, Now: a.now, Ask: a.Pipeline.AskCopies,
+		Keep: func(ctx context.Context, pair int64, keep string) (bool, error) {
+			return a.Store.KeepScan(ctx, system.Principal(), pair, keep)
+		}}
 	a.Pipeline.Copies = a.Copies
 	a.Store.Wake = func() {
 		a.Queue.Wake()

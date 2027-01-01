@@ -47,10 +47,11 @@ export function since(iso) {
 /* ---------- a paper ---------- */
 
 const claudeFor = (d) => (d.moved_by_id ? `Claude for ${d.moved_by}` : 'Claude');
-const person = (d) => (d.moved_by_id ? d.moved_by : 'a removed user');
+// Who moved it. Without a person's id it was Archive itself, or somebody since removed.
+export const movedBy = (d, removed = 'A removed user') => (d.moved_by_id ? d.moved_by : d.by_archive ? 'Archive' : removed);
 
 // Who it is named after: "Alex", "Claude for Sam".
-export const whom = (d) => (d.by_claude ? claudeFor(d) : person(d));
+export const whom = (d) => (d.by_claude ? claudeFor(d) : movedBy(d, 'a removed user'));
 
 export const paperName = (d) => [d.title, whom(d), daysLeft(daysTo(d.goes_at))].filter(Boolean).join(', ');
 
@@ -59,13 +60,15 @@ export const pileName = (n, left) => `${papers(n)}, ${daysLeft(left)}`;
 // The line under a title on the tray.
 export function under(d) {
   if (d.by_claude) return d.moved_by_id ? `Claude, for ${d.moved_by}` : 'Claude';
-  const name = d.moved_by_id ? d.moved_by : 'A removed user';
-  return `${name}, ${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
+  return `${movedBy(d)}, ${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
 }
 
-// "Alex threw it away", "Claude threw it away for Alex".
-export const threwAway = (d) => (d.by_claude ? `Claude threw it away${d.moved_by_id ? ` for ${d.moved_by}` : ''}`
-  : `${d.moved_by_id ? d.moved_by : 'A removed user'} threw it away`);
+// "Alex threw it away", "Claude threw it away for Alex", "Archive kept another scan". That last one only where the
+// paper names the scan: one that is gone or hidden from the reader is not told of.
+export const threwAway = (d) => {
+  if (d.by_claude) return `Claude threw it away${d.moved_by_id ? ` for ${d.moved_by}` : ''}`;
+  return d.by_archive && d.kept ? 'Archive kept another scan' : `${movedBy(d)} threw it away`;
+};
 
 export const folderName = (name, count) => `${name}, ${count === 0 ? 'Empty' : papers(count)}`;
 
@@ -92,6 +95,7 @@ export const someBack = (done, all, reason) => (done
 export const wasGone = (titles) => (titles.length === 1 ? `${quoted(titles[0])} was` : `${titles.length} were`) + ' no longer in the Trash';
 export const withGone = (message, gone) => (gone.length ? `${join(message, wasGone(gone))}.` : message);
 
+export const BOTH_BACK = 'Both scans are back, and Archive asks which to keep';
 export const thrownAway = (title, iso) => `${quoted(title)} is in the Trash until ${longDay(dayOf(iso))}`;
 export const deleted = (n) => (n == null ? 'Deleted for good' : n === 0 ? 'The Trash is empty now' : `${papers(n)} deleted for good`);
 export const NO_PAPER = 'This paper is no longer here';

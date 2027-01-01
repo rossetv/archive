@@ -11,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 // waterBill prints two numbers, of which the second is the customer's.
@@ -230,6 +231,10 @@ func TestTheAccountOfALaterPaperIsReadWhereItWasShown(t *testing.T) {
 		"twice the same there":          {text: waterBill("836 227 104") + "\nYour customer number: 836227104", want: "836 227 104"},
 		"one digit off, on one scan":    {text: waterBill("512 340 987")},
 		"one digit off, on two papers":  {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) { numbered(t, s, 105, waterBill("512 340 987")) }},
+		"one digit off, the other paper's sender a guess": {text: waterBill("512 340 987"), first: func(t *testing.T, s *Store) {
+			numbered(t, s, 105, waterBill("512 340 987"))
+			unsure(t, s, 105, Unsure{Guessed: []string{"sender"}})
+		}},
 		"one digit off, not scanned": {text: waterBill("512 340 987"), want: "512 340 987", first: func(t *testing.T, s *Store) {
 			exec(t, s, "UPDATE pages SET source = 'layer' WHERE document_id = 200")
 		}},
@@ -397,7 +402,7 @@ func TestADateIsStillSettledOnceAnAccountWasTakenBack(t *testing.T) {
 	numbered(t, s, 102, waterBill("512 340 981")+"\nRECEIVED 04/02/2022 by post\nRECEIVED 25/02/2022 by post")
 	shows(t, s, boss, 101, "512 340 981")
 	takeBack(t, s, 102, "account")
-	other, _ := swapped(april)
+	other, _ := classify.Exchanged(april)
 	exec(t, s, `UPDATE documents SET reason = 'The date reads two ways', doubts = '[{"field":"date","why":"The date reads two ways","others":[{"value":"`+other+`"}]}]' WHERE id = 102`)
 	exec(t, s, `UPDATE documents SET doubt = 1 WHERE id = 102`)
 	if now := arrives(t, s, 102); now != isFebruary {
@@ -435,5 +440,106 @@ func TestOnlyTheLatestAnswersTeach(t *testing.T) {
 	}
 	if got, _ := placedOn(t, s, 200); got != "836 227 104" {
 		t.Errorf("given %q once that answer is an old one", got)
+	}
+}
+
+func TestAGuessedSenderTeachesNoAccountPlaceAndTakesNone(t *testing.T) {
+	for name, guessed := range map[string]int64{"on the answered paper": 101, "on the other": 102} {
+		t.Run(name, func(t *testing.T) {
+			s := billed(t)
+			numbered(t, s, 101, waterBill("512 340 981"))
+			numbered(t, s, 102, waterBill("836 227 104"))
+			unsure(t, s, guessed, Unsure{Guessed: []string{"sender"}})
+			shows(t, s, boss, 101, "512 340 981")
+			if now := onAccount(t, s, 102); now != waitsForIt {
+				t.Errorf("filed along: %q", now)
+			}
+			if given, _ := placedOn(t, s, 102); given != "" {
+				t.Errorf("given %q", given)
+			}
+			exec(t, s, fmt.Sprintf(knownSender, guessed))
+			if given, _ := placedOn(t, s, 102); given != "836 227 104" {
+				t.Errorf("with the sender set, given %q", given)
+			}
+		})
+	}
+}
+
+// accountOf900 makes account 900 with these papers on it.
+func accountOf900(t *testing.T, s *Store, docs ...int64) {
+	t.Helper()
+	exec(t, s, `INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, '512340981' FROM attributes WHERE key = 'account'`)
+	for _, doc := range docs {
+		exec(t, s, fmt.Sprintf(`INSERT INTO document_values (document_id, attribute_id, value_id, one)
+			SELECT %d, id, 900, 1 FROM attributes WHERE key = 'account'`, doc))
+	}
+}
+
+// strange is whether account 900 has only the papers of other senders than doc's.
+func strange(t *testing.T, s *Store, doc int64) (yes bool) {
+	t.Helper()
+	if err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		set, err := attributes.Load(context.Background(), tx)
+		if err != nil {
+			return err
+		}
+		a, _ := set.ByKey("account")
+		yes, err = OnlyOthers(context.Background(), tx, a, doc, 900)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return yes
+}
+
+func TestAGuessedSenderNeitherVouchesForAnAccountNorIsVouchedFor(t *testing.T) {
+	s := billed(t)
+	for id := int64(101); id <= 103; id++ {
+		numbered(t, s, id, "Harbour Water")
+	}
+	exec(t, s, `UPDATE documents SET sender_id = 11 WHERE id = 101`)
+	accountOf900(t, s, 101, 102)
+	if strange(t, s, 103) {
+		t.Error("the sender's own paper did not vouch")
+	}
+	unsure(t, s, 102, Unsure{Guessed: []string{"sender"}})
+	if !strange(t, s, 103) {
+		t.Error("a guessed sender vouched")
+	}
+	exec(t, s, fmt.Sprintf(knownSender, 102))
+	unsure(t, s, 103, Unsure{Guessed: []string{"sender"}})
+	if !strange(t, s, 103) {
+		t.Error("a guessed sender was vouched for")
+	}
+}
+
+func TestAGuessedAccountNeitherVouchesForTheSenderNorSpeaksAgainstIt(t *testing.T) {
+	s := billed(t)
+	for id := int64(101); id <= 103; id++ {
+		numbered(t, s, id, "Harbour Water")
+	}
+	exec(t, s, `UPDATE documents SET sender_id = 11 WHERE id = 101`)
+	accountOf900(t, s, 101, 102)
+	unsure(t, s, 102, Unsure{Guessed: []string{"account"}})
+	if !strange(t, s, 103) {
+		t.Error("the sender's paper that is only guessed to be on the account vouched")
+	}
+	exec(t, s, `DELETE FROM document_values WHERE document_id = 102`)
+	unsure(t, s, 101, Unsure{Guessed: []string{"account"}})
+	if strange(t, s, 103) {
+		t.Error("another sender's paper that is only guessed to be on the account counted")
+	}
+}
+
+// The sender's earlier answer still holds, but this one is given on a paper that may not be the sender's.
+func TestAnAnswerOnAPaperWithAGuessedSenderFilesNoOtherByItsAccount(t *testing.T) {
+	s := billed(t)
+	numbered(t, s, 101, waterBill("512 340 981"))
+	shows(t, s, boss, 101, "512 340 981")
+	numbered(t, s, 102, waterBill("836 227 104"), guessedSender)
+	numbered(t, s, 103, waterBill("640 118 253"))
+	shows(t, s, boss, 102, "836 227 104")
+	if now := onAccount(t, s, 103); now != waitsForIt {
+		t.Errorf("filed along: %q", now)
 	}
 }

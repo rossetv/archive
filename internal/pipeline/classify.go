@@ -363,7 +363,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		// counts too. A sender's history also holds what Settings did to the list.
 		mask := classify.Field(cur.bits)
 		if mask&classify.FieldDate == 0 {
-			edited, err := dateEdited(ctx, tx, d.id)
+			edited, err := store.DateEdited(ctx, tx, d.id)
 			if err != nil {
 				return err
 			}
@@ -504,11 +504,46 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		cases = slices.DeleteFunc(cases, func(c accountCase) bool {
 			return !sent.On(c.x.Key) || !applies(c.x.Key) || byHand[c.x.Key]
 		})
+		// Read before the sender's row is written: it tells what is sure now.
+		before, err := store.ReadUnsure(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		filed := map[string]bool{} // the accounts filed without doubt
+		sure := func(key string) bool {
+			if byPerson(key) {
+				return false
+			}
+			if x, ok := have.ByKey(key); ok && x.Kind == attributes.ID {
+				return filed[key]
+			}
+			return res.Holds(key) && !res.Doubted(key)
+		}
+		// What is left empty loses what an earlier reading guessed.
+		// Before the accounts: a sender left empty no longer counts for them.
+		left, err := a.emptyDetails(have, res.Empty, before.Guessed)
+		if err != nil {
+			return err
+		}
+		// The accounts go by the sender, which teaches them nothing where it is a guess.
+		senderRow := store.Unsure{}
+		switch {
+		case slices.Contains(res.Guessed, "sender"):
+			senderRow.Guessed = []string{"sender"}
+		case slices.Contains(left, "sender"):
+			senderRow.Empty = []string{"sender"}
+		case sure("sender"):
+			senderRow.Sure = []string{"sender"}
+		}
+		if err := store.SetUnsure(ctx, tx, d.id, senderRow); err != nil {
+			return err
+		}
+		senderOn := have.On("sender") && len(senderRow.Guessed) == 0
 		// Now that the sender is known. No other number competes with one that stands
 		// where a person showed it, and no doubt about it is left.
 		placed := map[string]choice{}
 		for _, c := range cases {
-			pick, err := a.placed(c.x, have.On("sender"))
+			pick, err := a.placed(c.x, senderOn)
 			if err != nil {
 				return err
 			}
@@ -534,31 +569,35 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		// A missing sender holds a document only where it would be asked about.
 		sender, ok := have.ByKey("sender")
-		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Ask
-		// askable reports whether the document waits with nothing to answer. Beside
-		// another question an account left empty could be passed over.
+		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Unsure == attributes.AskMe
+		// askable reports whether the document has nothing else to answer over a low
+		// reading. Beside another question an account left empty could be passed over.
 		askable := func() bool {
 			step, _ := waitsOn(res, noSender)
-			return res.NeedsLook && len(res.Doubts) == 0 && step == fixRetry && !badDate && len(unread) == 0
+			return res.Low && len(res.Doubts) == 0 && step == fixRetry && !badDate && len(unread) == 0
 		}
+		var guessed, empty []string // the accounts among them
 		for _, c := range cases {
 			key := c.x.Key
 			if pick, ok := placed[key]; ok {
 				if err := a.setAccount(c.x, pick); err != nil {
 					return err
 				}
+				filed[key] = true
 				continue
 			}
 			i := slices.IndexFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == key })
 			var doubted *classify.Doubt
 			if i >= 0 {
 				doubted = &res.Doubts[i]
+			} else if j := slices.IndexFunc(res.Unasked, func(q classify.Doubt) bool { return q.Field == key }); j >= 0 {
+				doubted = &res.Unasked[j]
 			}
-			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], have.On("sender"), owner)
+			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], senderOn, owner)
 			if err != nil {
 				return err
 			}
-			if q, ok := passed[key]; ok && why == "" && c.x.Ask && askable() {
+			if q, ok := passed[key]; ok && why == "" && c.x.Unsure == attributes.AskMe && askable() {
 				if either := c.either(pick, res.Values[key].IDs, q, text); len(either) > 1 {
 					why, offers = whyWaits(res.Reason, cmp.Or(q.Why, reasonUnsure)), either
 				}
@@ -566,7 +605,19 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			switch {
 			case why == "" && pick.id != "":
 				err = a.setAccount(c.x, pick)
-			case why != "" && c.x.Ask && len(offers) > 0:
+				filed[key] = true
+			case why != "" && c.x.Unsure == attributes.Guess:
+				pick, err = a.guessAccount(c, text, res.Values[key], doubted != nil && doubted.WrongID, why, offers, senderOn, owner)
+				if err != nil {
+					return err
+				}
+				if pick.id != "" {
+					guessed = append(guessed, key)
+				} else {
+					empty = append(empty, key)
+				}
+				err = a.putAccount(c.x, pick, true)
+			case why != "" && c.x.Unsure == attributes.AskMe && len(offers) > 0:
 				// Empty while it waits, and no account is made.
 				err = a.setAccount(c.x, choice{})
 				if i >= 0 {
@@ -579,35 +630,6 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if err != nil {
 				return err
 			}
-		}
-		// Once the collection is settled: Origin may apply only in some.
-		if known {
-			if err := a.setOrigin(digital); err != nil {
-				return err
-			}
-		}
-		if fillLater {
-			for _, x := range have {
-				if isFive(x) || x.ByArchive() || !applies(x.Key) || byHand[x.Key] {
-					continue
-				}
-				// Not where a run of it has the document still to do, or has it out.
-				if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?1, ?2
-					WHERE NOT EXISTS (SELECT 1 FROM reprocess_documents x JOIN reprocess_runs r ON r.id = x.run_id
-						WHERE x.document_id = ?2 AND r.attribute_id = ?1 AND r.state <> 'ended'
-						AND (x.state IN ('sent', 'answered') OR x.state = 'waiting' AND r.state = 'running'))
-					ON CONFLICT DO UPDATE SET tries = 0, after = 0`, x.ID, d.id); err != nil {
-					return err
-				}
-			}
-		}
-		if q := res.NoDate; q != nil && q.Doubt != nil && len(q.Doubt.Others) > 0 {
-			if err := noteNoDate(ctx, tx, d.id, q, p.Now()); err != nil {
-				return err
-			}
-		}
-		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
-			return err
 		}
 		status, step, reason := "processing", stepFiling, ""
 		if res.NeedsLook {
@@ -639,10 +661,73 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		// A doubt about what was read, not a missing field or a failed reading.
 		// Set on its own: the change of status above would clear it.
-		if res.NeedsLook && step == fixRetry && len(unread) == 0 {
+		inDoubt := res.NeedsLook && step == fixRetry && len(unread) == 0
+		if inDoubt {
 			if _, err := tx.ExecContext(ctx, `UPDATE documents SET doubt = 1 WHERE id = ?`, d.id); err != nil {
 				return err
 			}
+		}
+		asked, all, err := store.AskedAbout(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(left, empty)}
+		// What the document asks about is no guess: accepted, it is confirmed.
+		for _, key := range before.Guessed {
+			switch {
+			case slices.Contains(u.Guessed, key) || slices.Contains(u.Empty, key):
+			case all || slices.Contains(asked, key) || !res.Poor() && sure(key):
+				u.Sure = append(u.Sure, key)
+			default:
+				u.Guessed = append(u.Guessed, key)
+			}
+		}
+		// A poor reading is sure of nothing it put there.
+		if res.Poor() && !all {
+			keys, err := store.Unconfirmed(ctx, tx, d.id)
+			if err != nil {
+				return err
+			}
+			for _, key := range keys {
+				if a.put[key] && !slices.Contains(asked, key) {
+					u.Guessed = append(u.Guessed, key)
+				}
+			}
+		}
+		// Before the date order is settled, which goes by these rows.
+		if err := store.SetUnsure(ctx, tx, d.id, u); err != nil {
+			return err
+		}
+		// Once the collection is settled: Origin may apply only in some.
+		if known {
+			if err := a.setOrigin(digital); err != nil {
+				return err
+			}
+		}
+		if fillLater {
+			for _, x := range have {
+				if isFive(x) || x.ByArchive() || !applies(x.Key) || byHand[x.Key] {
+					continue
+				}
+				// Not where a run of it has the document still to do, or has it out.
+				if _, err := tx.ExecContext(ctx, `INSERT INTO attribute_fills (attribute_id, document_id) SELECT ?1, ?2
+					WHERE NOT EXISTS (SELECT 1 FROM reprocess_documents x JOIN reprocess_runs r ON r.id = x.run_id
+						WHERE x.document_id = ?2 AND r.attribute_id = ?1 AND r.state <> 'ended'
+						AND (x.state IN ('sent', 'answered') OR x.state = 'waiting' AND r.state = 'running'))
+					ON CONFLICT DO UPDATE SET tries = 0, after = 0`, x.ID, d.id); err != nil {
+					return err
+				}
+			}
+		}
+		if q := res.NoDate; q != nil && q.Doubt != nil && len(q.Doubt.Others) > 0 {
+			if err := noteNoDate(ctx, tx, d.id, q, p.Now()); err != nil {
+				return err
+			}
+		}
+		if err := store.Reindex(ctx, tx, []int64{d.id}); err != nil {
+			return err
+		}
+		if inDoubt {
 			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, p.Now()); err != nil {
 				return err
 			}
@@ -656,6 +741,34 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 	}
 	return err
+}
+
+// emptyDetails takes away what the document holds for each of the details, none
+// of which is an ID, where that is among the guessed. It returns those now empty:
+// a value that Archive was sure of stays.
+func (a *applier) emptyDetails(set attributes.Set, keys, guessed []string) (empty []string, err error) {
+	for _, key := range keys {
+		x, ok := set.ByKey(key)
+		if !ok {
+			continue
+		}
+		f := filedDoc{current: map[string]any{}}
+		err := a.tx.QueryRowContext(a.ctx, `SELECT note, sender_id, type_id FROM documents WHERE id = ?`, a.id).Scan(&f.note, &f.sender, &f.typ)
+		if err != nil {
+			return nil, err
+		}
+		if f.current[key], err = filedValue(a.ctx, a.tx, f, x, a.id); err != nil {
+			return nil, err
+		}
+		if !isEmpty(f.current[key]) && !slices.Contains(guessed, key) {
+			continue
+		}
+		if err := a.empty(f, x); err != nil {
+			return nil, err
+		}
+		empty = append(empty, key)
+	}
+	return empty, nil
 }
 
 // waitsOn is the step and the reason with which a document waits on res, a
@@ -672,13 +785,6 @@ func waitsOn(res classify.Result, noSender bool) (step, reason string) {
 		step = fixSender
 	}
 	return step, cmp.Or(reason, reasonUnsure)
-}
-
-// dateEdited reports whether the history holds a person's edit of the date.
-func dateEdited(ctx context.Context, q db.Queryer, id int64) (edited bool, err error) {
-	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
-		AND (user_id IS NOT NULL OR via_claude = 1))`, id).Scan(&edited)
-	return edited, err
 }
 
 // rerunByClaude reports whether Claude was the last to ask for the document to be
@@ -727,6 +833,8 @@ type applier struct {
 	now int64
 	// batch is that of the run writing, so that it can be undone as a whole.
 	batch string
+	// put are the details written, by key.
+	put   map[string]bool
 	wrote bool
 }
 
@@ -738,6 +846,10 @@ func (a *applier) log(field string, oldJ, newJ any) error {
 		batch, wasSet = a.batch, false
 	}
 	a.wrote = true
+	if a.put == nil {
+		a.put = map[string]bool{}
+	}
+	a.put[attributes.KeyOfHistoryField(field)] = true
 	_, err := a.tx.ExecContext(a.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
 		VALUES (?, ?, NULL, 0, ?, ?, ?, ?, ?)`, a.id, a.now, field, oldJ, newJ, batch, wasSet)
 	return err

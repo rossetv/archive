@@ -202,3 +202,28 @@ func TestAWaitingPaperThatShowsItsOrderIsReleasedOnce(t *testing.T) {
 		t.Errorf("%s papers left to look at", n)
 	}
 }
+
+func TestASenderIsAskedOnceAboutDatesWithAYearOfTwoDigits(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.fake.set("confidence", "low")
+	e.fake.set("sender", "Borealis Grid")
+	file := func(date, printed string) int64 {
+		t.Helper()
+		e.fake.set("date", date)
+		unsure := unsureOf("date")
+		unsure["printed"] = printed
+		return e.doubted(t, "Received "+printed+" by post", unsure)
+	}
+	first := file("2026-04-02", "4.2.26")
+	e.status(t, first, "needs_look")
+	date := "2026-02-04"
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, first, api.PatchRequest{Date: &date, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	next := file("2026-05-03", "5.3.26")
+	e.status(t, next, "ready")
+	if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, next); got != "2026-03-05" {
+		t.Errorf("date %s", got)
+	}
+}

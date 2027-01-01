@@ -12,7 +12,7 @@ import (
 
 func TestOnlyAPaperThatWaitsForADateItDoesNotHaveIsReleased(t *testing.T) {
 	e := newEnv(t, 0)
-	e.exec(t, `UPDATE attributes SET ask = 1 WHERE builtin IN ('sender', 'tag')`)
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE builtin IN ('sender', 'tag')`)
 	e.exec(t, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy')`)
 	const (
 		missing = "The date is missing"
@@ -151,13 +151,13 @@ func TestAReleasedPaperWaitsOnlyForWhatANewReadingWouldAsk(t *testing.T) {
 		"a sender to name": {"The date is unclear.", "[" + bare + "," + sender + "]", `UPDATE documents SET sender_id = NULL`,
 			"needs_look|sender|Two firms are named.|0|[" + sender + "]", seen, ""},
 		"a page nobody can read":   {scan, "[" + bare + "]", "", "needs_look|retry|" + scan + "|1|", seen, "No issue day appears on the pages provided."},
-		"an end that is not there": {pages, "[" + bare + "," + expires + "]", `UPDATE attributes SET enabled = 1, ask = 1 WHERE key = 'expires'`, "ready|||0|", seen, ""},
+		"an end that is not there": {pages, "[" + bare + "," + expires + "]", `UPDATE attributes SET enabled = 1, unsure = 'ask' WHERE key = 'expires'`, "ready|||0|", seen, ""},
 		"a person since named":     {"Two people are named.", "[" + person + "," + bare + "]", `UPDATE documents SET set_by_person = 32`, "ready|||0|", seen, "No issue day appears on the pages provided."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := newEnv(t, 0)
-			e.exec(t, `UPDATE attributes SET ask = 1 WHERE builtin IN ('sender', 'person')`)
+			e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE builtin IN ('sender', 'person')`)
 			e.exec(t, `INSERT INTO senders (id, name) VALUES (1, 'Acme Energy')`)
 			e.exec(t, `INSERT INTO documents (id, collection_id, owner_id, sha256, source, created_at, updated_at, status, step, reason, doubts, sender_id)
 				VALUES (1, ?, ?, ?, 'upload', 1, 1, 'needs_look', 'date', ?, ?, 1)`, e.coll, e.alex.UserID, fmt.Sprintf("%064d", 1), c.reason, c.doubts)

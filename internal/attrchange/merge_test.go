@@ -1,7 +1,11 @@
 package attrchange_test
 
 import (
+	"fmt"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attrchange"
@@ -13,6 +17,8 @@ import (
 func (w *world) onDocument(key string) string {
 	w.t.Helper()
 	switch key {
+	case "note":
+		return w.rows(`SELECT id, note, set_by_person & 64 <> 0 FROM documents ORDER BY 1`)
 	case "sender":
 		return w.rows(`SELECT d.id, s.name, d.set_by_person & 4 <> 0 FROM documents d JOIN senders s ON s.id = d.sender_id ORDER BY 1`)
 	case "tag":
@@ -278,4 +284,345 @@ func TestAMergeLeavesTheTagsAPersonTookOffGone(t *testing.T) {
 	if got := w.onDocument("tag"); got != "" {
 		t.Errorf("tags hold %q", got)
 	}
+}
+
+func TestAGuessStaysAGuessThroughAMergeAndGoesWithAClearedAttribute(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.set(1, from, one("Chess"))
+	w.set(2, from, one("Golf"))
+	w.exec(`DELETE FROM document_by_hand WHERE document_id = 1`)
+	w.exec(`INSERT INTO document_guessed VALUES (1, '` + from + `'), (2, '` + from + `'), (1, 'title')`)
+	w.merge(from, into)
+	// Paper 2's value was set by hand, so it is no guess where it goes either.
+	const rows = `SELECT document_id, key FROM document_guessed WHERE key = '`
+	w.want(rows+into+`'`, "1|"+into)
+	w.want(`SELECT COUNT(*) FROM document_guessed WHERE key = '`+from+`'`, "2")
+
+	w.clock = noon.Add(30*24*time.Hour + time.Hour)
+	if n, err := w.s.Prune(ctx); err != nil || n != 1 {
+		t.Fatalf("pruned %d, %v", n, err)
+	}
+	w.want(`SELECT key FROM document_guessed ORDER BY document_id, key`, into+"; title")
+}
+
+// A detail of a paper: its values, parted by commas, and whether a person set it
+// and Archive guessed it.
+type detail struct {
+	value       string
+	hand, guess bool
+}
+
+func TestAMergeCarriesMarksAndGuessesAndEachUndoGivesBackWhatWasThere(t *testing.T) {
+	froms := []detail{
+		{value: "Chess"},
+		{value: "Chess", guess: true},
+		{value: "Chess", hand: true},
+		{value: "Chess", hand: true, guess: true},
+		{},
+	}
+	// What the kept detail is after the merge, by the first four of froms. One that
+	// gets no value, as from the last, stays as it was.
+	type want struct {
+		into detail
+		then [4]string
+	}
+	both := []want{
+		{detail{}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
+		// A guess whose value has been deleted since.
+		{detail{guess: true}, [4]string{"Chess|0|", "Chess|0|guessed", "Chess|1|", "Chess|1|"}},
+		{detail{hand: true}, [4]string{"|1|", "|1|", "Chess|1|", "Chess|1|"}},
+		// It holds the merged value already.
+		{detail{value: "Chess"}, [4]string{"Chess|0|", "Chess|0|", "Chess|1|", "Chess|1|"}},
+		{detail{value: "Chess", guess: true}, [4]string{"Chess|0|guessed", "Chess|0|guessed", "Chess|1|guessed", "Chess|1|guessed"}},
+		{detail{value: "Chess", hand: true}, [4]string{"Chess|1|", "Chess|1|", "Chess|1|", "Chess|1|"}},
+	}
+	wants := map[attributes.Kind][]want{
+		attributes.One: append([]want{
+			{detail{value: "Golf"}, [4]string{"Golf|0|", "Golf|0|", "Golf|0|", "Golf|0|"}},
+			{detail{value: "Golf", guess: true}, [4]string{"Golf|0|guessed", "Golf|0|guessed", "Golf|0|guessed", "Golf|0|guessed"}},
+			{detail{value: "Golf", hand: true}, [4]string{"Golf|1|", "Golf|1|", "Golf|1|", "Golf|1|"}},
+			{detail{value: "Golf", hand: true, guess: true}, [4]string{"Golf|1|guessed", "Golf|1|guessed", "Golf|1|guessed", "Golf|1|guessed"}},
+		}, both...),
+		attributes.Several: append([]want{
+			{detail{value: "Golf"}, [4]string{"Chess,Golf|0|", "Chess,Golf|0|guessed", "Chess,Golf|1|", "Chess,Golf|1|"}},
+			{detail{value: "Golf", guess: true}, [4]string{"Chess,Golf|0|guessed", "Chess,Golf|0|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed"}},
+			{detail{value: "Golf", hand: true}, [4]string{"Chess,Golf|1|", "Chess,Golf|1|guessed", "Chess,Golf|1|", "Chess,Golf|1|"}},
+			{detail{value: "Golf", hand: true, guess: true}, [4]string{"Chess,Golf|1|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed"}},
+			{detail{value: "Chess,Golf", guess: true}, [4]string{"Chess,Golf|0|guessed", "Chess,Golf|0|guessed", "Chess,Golf|1|guessed", "Chess,Golf|1|guessed"}},
+		}, both...),
+	}
+	undos := map[string]func(*world, string){
+		"the merge": (*world).undo,
+		"each paper's entry, then the merge": func(w *world, batch string) {
+			w.undoEntries(batch)
+			w.undo(batch)
+		},
+	}
+	for kind, wants := range wants {
+		for name, undo := range undos {
+			t.Run(string(kind)+", undoing "+name, func(t *testing.T) {
+				w := newWorld(t)
+				from, into := w.add("Club", kind), w.add("Team", kind)
+				paper := func(i, j int) int64 { return int64(100 + 10*i + j) }
+				before := map[int64]string{}
+				for i, c := range wants {
+					for j, f := range froms {
+						w.doc(paper(i, j))
+						w.detail(paper(i, j), from, f)
+						w.detail(paper(i, j), into, c.into)
+						before[paper(i, j)] = w.detailOf(paper(i, j), into)
+					}
+				}
+				check := func(when string, want func(i, j int) string) {
+					t.Helper()
+					for i, c := range wants {
+						for j, f := range froms {
+							if got := w.detailOf(paper(i, j), into); got != want(i, j) {
+								t.Errorf("%s, %+v into %+v: %q, want %q", when, f, c.into, got, want(i, j))
+							}
+						}
+					}
+				}
+				batch := w.merge(from, into)
+				changed := 0
+				check("merged", func(i, j int) string {
+					then := before[paper(i, j)]
+					if j < len(wants[i].then) {
+						then = wants[i].then[j]
+					}
+					if value, _, _ := strings.Cut(then, "|"); !strings.HasPrefix(before[paper(i, j)], value+"|") {
+						changed++
+					}
+					return then
+				})
+				// What is said to have changed is what holds another value.
+				w.want(`SELECT documents, (SELECT COUNT(*) FROM history WHERE batch = c.batch) FROM attribute_changes c WHERE batch = '`+batch+`'`,
+					fmt.Sprintf("%d|%d", changed, changed))
+				undo(w, batch)
+				check("undone", func(i, j int) string { return before[paper(i, j)] })
+			})
+		}
+	}
+}
+
+func TestAMergeMarksWhatHoldsTheSameValueOfAnyKind(t *testing.T) {
+	for name, c := range map[string]struct {
+		kind  attributes.Kind
+		value api.AttributeChange
+	}{
+		"text":   {attributes.Text, text("Chess")},
+		"date":   {attributes.Date, api.AttributeChange{Date: ptr("2027-01-04")}},
+		"amount": {attributes.Amount, amount("5")},
+		"id":     {attributes.ID, id("1234 5678")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			from, into := w.add("Club", c.kind), w.add("Team", c.kind)
+			w.set(1, from, c.value)
+			w.set(1, into, c.value)
+			w.exec(`DELETE FROM document_by_hand WHERE attribute_id = (SELECT id FROM attributes WHERE key = ?)`, into)
+			before := w.held()
+			batch := w.merge(from, into)
+			if got := w.onDocument(into); !strings.HasSuffix(got, "|1") {
+				t.Errorf("kept holds %q", got)
+			}
+			w.undo(batch)
+			if got := w.held(); got != before {
+				t.Errorf("after the undo\n%s\nwant\n%s", got, before)
+			}
+		})
+	}
+}
+
+// undoByClaude has Claude undo what the merge under batch wrote of its one paper.
+func (w *world) undoByClaude(batch string) {
+	w.t.Helper()
+	claude := admin
+	claude.ViaClaude = true
+	entry, err := strconv.ParseInt(w.rows(`SELECT id FROM history WHERE batch = '`+batch+`'`), 10, 64)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	if _, _, err := w.store.UndoAsOne(ctx, claude, entry); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func TestEachUndoOfAMergeLeavesWhatWasDoneSince(t *testing.T) {
+	golf, chess, guess := detail{value: "Golf"}, detail{value: "Chess"}, detail{value: "Chess", guess: true}
+	for name, c := range map[string]struct {
+		kind       attributes.Kind
+		from, into detail
+		since      func(w *world, into, batch string)
+		undo       func(w *world, batch string)
+		want       string
+	}{
+		"the entry undone by Claude, and that undone": {attributes.One, guess, detail{}, func(w *world, into, batch string) {
+			w.undoByClaude(batch)
+			w.undoLast(into)
+		}, func(*world, string) {}, "Chess|0|guessed"},
+		"the entry undone by Claude": {attributes.Several, guess, golf, func(w *world, _, batch string) {
+			w.undoByClaude(batch)
+		}, (*world).undo, "Golf|0|"},
+		"the same value set again": {attributes.One, chess, detail{}, func(w *world, into, _ string) {
+			w.set(1, into, one("Rowing"))
+			w.set(1, into, one("Chess"))
+		}, (*world).undo, "Chess|1|"},
+		"the same value set after the entry was undone": {attributes.One, chess, detail{}, func(w *world, into, batch string) {
+			w.undoEntries(batch)
+			w.set(1, into, one("Chess"))
+		}, (*world).undo, "Chess|1|"},
+		"confirmed, and the merge too old to undo": {attributes.Several, guess, golf, func(w *world, into, _ string) {
+			w.set(1, into, api.AttributeChange{Refs: named("Chess", "Golf")})
+			w.clock = noon.Add(31 * 24 * time.Hour)
+			if _, err := w.s.Prune(ctx); err != nil {
+				w.t.Fatal(err)
+			}
+		}, (*world).undoEntries, "Golf|1|"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			from, into := w.add("Club", c.kind), w.add("Team", c.kind)
+			w.detail(1, from, c.from)
+			w.detail(1, into, c.into)
+			batch := w.merge(from, into)
+			c.since(w, into, batch)
+			c.undo(w, batch)
+			if got := w.detailOf(1, into); got != c.want {
+				t.Errorf("%q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTheUndoOfAMergeKeepsAMarkOnWhatAnEarlierEntrysUndoBroughtBack(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.detail(1, from, detail{value: "Chess", hand: true})
+	w.detail(1, into, detail{value: "Rowing", guess: true})
+	w.set(1, into, one("Chess"))
+	// Archive filed it, not a person.
+	w.exec(`UPDATE history SET user_id = NULL WHERE field = ?`, into)
+	w.exec(`DELETE FROM document_by_hand WHERE attribute_id = (SELECT id FROM attributes WHERE key = ?)`, into)
+	batch := w.merge(from, into)
+	w.undoLast(into)
+	w.set(1, into, one("Rowing"))
+	w.undo(batch)
+	if got := w.detailOf(1, into); got != "Rowing|1|guessed" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestADetailOfAnyKindChangedSinceAMergeIsLeftAloneByItsUndo(t *testing.T) {
+	note := "Rowing"
+	set := func(c api.AttributeChange) func(string) api.PatchRequest {
+		return func(key string) api.PatchRequest {
+			return api.PatchRequest{Attributes: map[string]api.AttributeChange{key: c}}
+		}
+	}
+	as := func(p api.PatchRequest) func(string) api.PatchRequest {
+		return func(string) api.PatchRequest { return p }
+	}
+	for name, c := range map[string]struct {
+		kind attributes.Kind
+		into string
+		had  api.AttributeChange
+		edit func(key string) api.PatchRequest
+	}{
+		"note":    {attributes.Text, "note", text("Chess"), as(api.PatchRequest{Note: &note})},
+		"sender":  {attributes.One, "sender", one("Chess"), as(api.PatchRequest{Sender: &api.SetRef{Name: "Rowing"}})},
+		"tags":    {attributes.One, "tag", one("Chess"), as(api.PatchRequest{AddTags: named("Rowing")})},
+		"text":    {attributes.Text, "", text("Chess"), set(text("Rowing"))},
+		"amount":  {attributes.Amount, "", amount("5"), set(amount("6"))},
+		"account": {attributes.ID, "", id("1234 5678"), set(id("8765 4321"))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			from, into := w.add("Club", c.kind), c.into
+			if into == "" {
+				into = w.add("Team", c.kind)
+			}
+			w.set(1, from, c.had)
+			before := w.onDocument(into)
+			w.undoEntries(w.merge(from, into))
+			if got := w.onDocument(into); got != before {
+				t.Errorf("its entry undone: %q, want %q", got, before)
+			}
+			w.undo(w.last())
+			batch := w.merge(from, into)
+			merged := w.onDocument(into)
+			w.edit(1, c.edit(into))
+			edited := w.onDocument(into)
+			w.undo(batch)
+			if got := w.onDocument(into); got != edited {
+				t.Errorf("the merge undone: %q, want %q", got, edited)
+			}
+			w.undoLast(attributes.HistoryField(into))
+			if got := w.onDocument(into); got != merged {
+				t.Errorf("the edit undone: %q, want %q", got, merged)
+			}
+		})
+	}
+}
+
+// undoEntries undoes what the merge under batch wrote in the history of each paper.
+func (w *world) undoEntries(batch string) {
+	w.t.Helper()
+	w.undoEach(`SELECT COALESCE(group_concat(id), '') FROM history WHERE batch = '` + batch + `'`)
+}
+
+// undoLast undoes the newest change of a detail.
+func (w *world) undoLast(key string) {
+	w.t.Helper()
+	w.undoEach(`SELECT MAX(id) FROM history WHERE field = '` + key + `'`)
+}
+
+func (w *world) undoEach(ids string) {
+	w.t.Helper()
+	for id := range strings.SplitSeq(w.rows(ids), ",") {
+		if id == "" {
+			continue
+		}
+		hid, err := strconv.ParseInt(id, 10, 64)
+		if err != nil {
+			w.t.Fatal(err)
+		}
+		if _, err := w.store.Undo(ctx, admin, hid); err != nil {
+			w.t.Fatalf("undo entry %d: %v", hid, err)
+		}
+	}
+}
+
+// detail makes the detail key of a paper what d says.
+func (w *world) detail(doc int64, key string, d detail) {
+	w.t.Helper()
+	for value := range strings.SplitSeq(d.value, ",") {
+		if value == "" {
+			continue
+		}
+		w.exec(`INSERT OR IGNORE INTO attribute_values (attribute_id, name) SELECT id, ? FROM attributes WHERE key = ?`, value, key)
+		w.exec(`INSERT INTO document_values (value_id, document_id, attribute_id, one, printed)
+			SELECT v.id, ?, a.id, a.kind <> 'several', '' FROM attributes a JOIN attribute_values v ON v.attribute_id = a.id WHERE a.key = ? AND v.name = ?`, doc, key, value)
+	}
+	if d.hand {
+		w.exec(`INSERT INTO document_by_hand (document_id, attribute_id) SELECT ?, id FROM attributes WHERE key = ?`, doc, key)
+	}
+	if d.guess {
+		w.exec(`INSERT INTO document_guessed VALUES (?, ?)`, doc, key)
+	}
+}
+
+// detailOf is the values of a detail, whether a person set it and whether Archive guessed it.
+func (w *world) detailOf(doc int64, key string) string {
+	w.t.Helper()
+	var got string
+	if err := w.d.R.QueryRowContext(ctx, `SELECT COALESCE((SELECT group_concat(v.name, ',' ORDER BY v.name) FROM document_values u
+			JOIN attribute_values v ON v.id = u.value_id WHERE u.document_id = ?1 AND u.attribute_id = a.id), '')
+		|| '|' || EXISTS (SELECT 1 FROM document_by_hand WHERE document_id = ?1 AND attribute_id = a.id)
+		|| '|' || IIF(EXISTS (SELECT 1 FROM document_guessed WHERE document_id = ?1 AND key = a.key), 'guessed', '')
+		FROM attributes a WHERE a.key = ?2`, doc, key).Scan(&got); err != nil {
+		w.t.Fatal(err)
+	}
+	return got
 }

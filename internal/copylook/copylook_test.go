@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
@@ -103,6 +104,12 @@ func photo(t *testing.T, img image.Image) Scan {
 // typed page with a small logo.
 func scanned(t *testing.T, pages ...image.Image) Scan {
 	t.Helper()
+	return pdfOf(t, 595, 842, pages...)
+}
+
+// pdfOf is a PDF as scanned, of pages w by h points.
+func pdfOf(t *testing.T, w, h int, pages ...image.Image) Scan {
+	t.Helper()
 	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
 	kids := ""
 	stream := func(dict string, body []byte) string {
@@ -113,9 +120,9 @@ func scanned(t *testing.T, pages ...image.Image) Scan {
 		kids += fmt.Sprintf("%d 0 R ", n)
 		content := "BT /F1 18 Tf 50 700 Td (A made-up typed page) Tj ET q 80 0 0 40 450 770 cm /Im Do Q"
 		if p != nil {
-			content = "q 595 0 0 842 0 0 cm /Im Do Q"
+			content = fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im Do Q", w, h)
 		}
-		objs = append(objs, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im %d 0 R >> >> >>", n+1, n+2),
+		objs = append(objs, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im %d 0 R >> >> >>", w, h, n+1, n+2),
 			stream("", []byte(content)))
 		if p == nil {
 			p = image.NewRGBA(image.Rect(0, 0, 160, 80))
@@ -154,6 +161,7 @@ type fakeAI struct {
 	calls    atomic.Int32
 	request  atomic.Value // the last request's body
 	pictures atomic.Int32 // in the last request
+	limit    atomic.Int64 // the time the last request was given
 }
 
 func newAI(t *testing.T, status int, body string) *fakeAI {
@@ -168,7 +176,14 @@ func newAI(t *testing.T, status int, body string) *fakeAI {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(s.Close)
-	client := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	client := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL), ai.WithHTTPClient(&http.Client{
+		Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if by, ok := r.Context().Deadline(); ok {
+				f.limit.Store(int64(time.Until(by)))
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		}),
+	}))
 	f.ask = func(_ context.Context, _ int, call func(*ai.Client, string) (ai.Usage, error)) error {
 		_, err := call(client, "a-model")
 		return err
@@ -277,6 +292,30 @@ func TestAMarkIsKeptOnlyWhereThePictureBearsItOut(t *testing.T) {
 	}
 }
 
+func TestWhatOnlyOneScanHasIsKept(t *testing.T) {
+	t.Parallel()
+	l := looker(t)
+	for name, c := range map[string]struct {
+		first, second, differences string
+		wantNew, wantOld           string
+	}{
+		"nothing":                       {hasSign, hasSign, "", "[]", "[]"},
+		"a second signature":            {hasSign, hasSign, diff("signature", "second", 1, signAt, 1, signAt), "[]", "[signature]"},
+		"a signature that is not boxed": {hasSign, bare, "", "[signature]", "[]"},
+		"more on each": {lineGone, hasSign, diff("stamp", "first", 1, signAt, 1, signAt) + "," + diff("signature", "second", 1, signAt, 1, signAt),
+			"[stamp]", "[signature last_line]"},
+	} {
+		f := newAI(t, 200, said(c.first, c.second, "", c.differences))
+		got, _, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
+		if err != nil || !got.Judged {
+			t.Fatal(name, got, err)
+		}
+		if a, b := fmt.Sprint(got.New.Only), fmt.Sprint(got.Old.Only); a != c.wantNew || b != c.wantOld {
+			t.Errorf("%s: only the new one has %s, only the old one %s", name, a, b)
+		}
+	}
+}
+
 func TestACutLastLineIsMarkedButNeverKeepsBoth(t *testing.T) {
 	t.Parallel()
 	line := api.Box{X: 0.1, Y: 0.93, W: 0.5, H: 0.03}
@@ -300,15 +339,16 @@ func TestTheHigherResolutionCountsWhereTheAISeesNoDifference(t *testing.T) {
 	for name, c := range map[string]struct {
 		newer, older           string
 		newSheet               image.Image
-		photographed           bool // the newer one
+		photographed, wrapped  bool // the newer one
 		wantSuggest, wantSharp string
 	}{
-		"twice as sharp":                 {bare, bare, double, false, "new", "new"},
-		"about as sharp":                 {bare, bare, paperSheet(), false, "old", "same"},
-		"sharper but cut":                {lineGone, bare, double, false, "old", "new"},
-		"sharper but not the one signed": {bare, signed, double, false, "old", "new"},
+		"twice as sharp":                 {bare, bare, double, false, false, "new", "new"},
+		"about as sharp":                 {bare, bare, paperSheet(), false, false, "old", "same"},
+		"sharper but cut":                {lineGone, bare, double, false, false, "old", "new"},
+		"sharper but not the one signed": {bare, signed, double, false, false, "old", "new"},
 		// Its resolution only assumes that it shows a whole sheet.
-		"a photo of more pixels": {bare, bare, double, true, "old", "same"},
+		"a photo of more pixels": {bare, bare, double, true, false, "old", "same"},
+		"a photo in a PDF":       {bare, bare, double, false, true, "old", "same"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -317,6 +357,11 @@ func TestTheHigherResolutionCountsWhereTheAISeesNoDifference(t *testing.T) {
 			newer := scanned(t, c.newSheet)
 			if c.photographed {
 				newer = photo(t, c.newSheet)
+			}
+			if c.wrapped {
+				// A photo put in a PDF, its page as many points as it has pixels.
+				b := c.newSheet.Bounds()
+				newer = pdfOf(t, b.Dx(), b.Dy(), c.newSheet)
 			}
 			got, _, _, err := looker(t).Look(context.Background(), newer, scanned(t, paperSheet()), nil, f.ask)
 			if err != nil || got.Suggest != c.wantSuggest || got.Sharper != c.wantSharp {
@@ -478,23 +523,49 @@ func TestWhichPagesAreSent(t *testing.T) {
 		return out
 	}
 	digit := func(a, b int) []samepaper.Digit { return []samepaper.Digit{{A: "7", B: "1", PageA: a, PageB: b}} }
+	// both is "[1 2 … n] [1 2 … n]".
+	both := func(n int) string {
+		var all []int
+		for p := 1; p <= n; p++ {
+			all = append(all, p)
+		}
+		return fmt.Sprint(all, " ", all)
+	}
 	for name, c := range map[string]struct {
 		newer, older []image.Image
 		digits       []samepaper.Digit
 		want         string
+		whole        bool
+		limit        time.Duration
 	}{
-		"one page":     {pages(1), pages(1), nil, "[1] [1]"},
-		"four pages":   {pages(4), pages(4), nil, "[1 2 3 4] [1 2 3 4]"},
-		"thirty pages": {pages(30, 17), pages(30), digit(9, 9), "[1 9 17 30] [1 9 17 30]"},
+		"one page":                {pages(1), pages(1), nil, both(1), true, time.Minute},
+		"four pages":              {pages(4), pages(4), nil, both(4), true, time.Minute},
+		"six pages":               {pages(6), pages(6), nil, both(6), true, 80 * time.Second},
+		"twenty pages":            {pages(20), pages(20), nil, both(20), true, 220 * time.Second},
+		"twenty-one pages":        {pages(21, 7, 11), pages(21), nil, "[1 7 11 21] [1 7 11 21]", false, time.Minute},
+		"six pages and a number":  {pages(6, 5), pages(6), digit(3, 3), "[1 3 5 6] [1 3 5 6]", false, time.Minute},
+		"a page more":             {pages(6, 4), pages(5), nil, "[1 2 4 6] [1 2 4 5]", false, time.Minute},
+		"two and three are short": {pages(2), pages(3), nil, "[1 2] [1 2 3]", true, time.Minute},
 	} {
-		f := newAI(t, 500, `{}`)
-		if _, _, _, err := looker(t).Look(context.Background(), scanned(t, c.newer...), scanned(t, c.older...), c.digits, f.ask); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		first, second := pagesSent(f.asked())
-		if got := fmt.Sprint(first, second); got != c.want || int(f.pictures.Load()) != len(first)+len(second) {
-			t.Errorf("%s: sent %s, %d pictures; want %s", name, got, f.pictures.Load(), c.want)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			numbers := strings.TrimSuffix(strings.Repeat(`"misread",`, len(c.digits)), ",")
+			f := newAI(t, 200, said(bare, bare, numbers, ""))
+			got, _, _, err := looker(t).Look(context.Background(), scanned(t, c.newer...), scanned(t, c.older...), c.digits, f.ask)
+			if err != nil || !got.Judged {
+				t.Fatal(got, err)
+			}
+			first, second := pagesSent(f.asked())
+			if sent := fmt.Sprint(first, " ", second); sent != c.want || int(f.pictures.Load()) != len(first)+len(second) {
+				t.Errorf("sent %s, %d pictures; want %s", sent, f.pictures.Load(), c.want)
+			}
+			if got.Whole != c.whole {
+				t.Errorf("every page shown: %v", got.Whole)
+			}
+			if given := time.Duration(f.limit.Load()); given > c.limit || given < c.limit-8*time.Second {
+				t.Errorf("given %v, want %v", given, c.limit)
+			}
+		})
 	}
 }
 

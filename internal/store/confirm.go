@@ -150,7 +150,7 @@ func (e *editor) logKept(doc, hid int64) error {
 	if len(e.kept) == 0 {
 		return nil
 	}
-	return e.logBookkeeping(doc, marshal(keptMarks{hid, e.kept}).String, nil)
+	return e.logBookkeeping(doc, marshal(keptMarks{By: hid, Attributes: e.kept}).String, nil)
 }
 
 // remark takes off the marks that logKept noted under the entry hid, or with on
@@ -194,7 +194,6 @@ func (e *editor) remark(doc, hid int64, on bool) error {
 func (e *editor) markSince(doc int64, field string, hid int64, marked bool) (bool, error) {
 	// Claude's undo is an entry too, made as the one it took back was undone. That
 	// one still counts: undoing the undo brings its value back.
-	const undid = "o.document_id = u.document_id AND o.field = u.field AND o.id < u.id AND u.via_claude = 1 AND o.undone_at = u.at"
 	rows, err := e.tx.QueryContext(e.ctx, `SELECT u.id, instr(COALESCE(u.old, ''), '"by_list":true') > 0,
 		COALESCE((SELECT MAX(o.id) FROM history o WHERE `+undid+`), 0)
 		FROM history u WHERE u.document_id = ? AND u.field = ? AND u.id > ? AND (u.undone_at IS NULL OR EXISTS (

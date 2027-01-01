@@ -18,7 +18,12 @@ import (
 	"github.com/rossetv/archive/internal/samepaper"
 )
 
-const timeLimit = 60 * time.Second
+// The call has timeLimit for the pictures of two short scans, and longer by
+// pictureTime for each one more.
+const (
+	timeLimit   = 60 * time.Second
+	pictureTime = 5 * time.Second
+)
 
 // Scan is the file of one of the two papers.
 type Scan struct {
@@ -57,8 +62,9 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 		return look, false, used, err
 	}
 	defer b.close(ctx)
-	look.New = api.CopySeen{Pages: a.pages, DPI: a.dpi(ctx)}
-	look.Old = api.CopySeen{Pages: b.pages, DPI: b.dpi(ctx)}
+	var assumedA, assumedB bool
+	look.New, assumedA = a.measure(ctx)
+	look.Old, assumedB = b.measure(ctx)
 
 	pagesA, pagesB, err := choosePages(ctx, a, b, digits)
 	if err != nil {
@@ -89,7 +95,8 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	var raw json.RawMessage
 	err = ask(ctx, len(system)+len(question)+len(schema), func(c *ai.Client, model string) (ai.Usage, error) {
 		// The limit is the call's own: the wait for a turn does not count.
-		call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), timeLimit)
+		limit := timeLimit + time.Duration(max(0, len(pictures)-2*maxShown))*pictureTime
+		call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), limit)
 		defer cancel()
 		answer, u, err := c.Look(call, model, system, question, pictures, schema)
 		raw, used = answer, u
@@ -104,8 +111,9 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 		return look, false, used, nil
 	}
 
-	look.Judged, look.Other = true, !*seen.SameDocument
+	look.Judged, look.Other, look.Certain = true, !*seen.SameDocument, seen.CertainlySame
 	look.Sharper, look.Better = seen.Sharper.scan(), seen.Better.scan()
+	look.Whole = len(shownA.sheets) == a.pages && len(shownB.sheets) == b.pages
 	// A number on a page that was not shown cannot be called a misread.
 	switch {
 	case len(digits) == 0:
@@ -116,12 +124,13 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	}
 	seen.First.into(&look.New)
 	seen.Second.into(&look.Old)
-	// A photo's resolution only assumes that it shows a whole A4 sheet, so it
-	// cannot be held against a scan's.
-	if newer.Kind == "" && older.Kind == "" {
+	// A resolution that only assumes a whole A4 sheet, as a photo's does, cannot
+	// be held against a scan's.
+	if !assumedA && !assumedB {
 		measureSharper(&look)
 	}
 	look.Suggest = suggest(look)
+	only(&look, seen.Differences)
 	mark(&look, seen.Differences, shownA, shownB)
 	return look, look.Other || seen.says("real"), used, nil
 }
@@ -149,15 +158,17 @@ func measureSharper(l *api.CopyLook) {
 	}
 }
 
+// hasMore says whether a has a signature, a stamp or handwriting that b lacks.
+func hasMore(a, b api.CopySeen) bool {
+	return a.Signed && !b.Signed || a.Stamped && !b.Stamped || a.Written && !b.Written
+}
+
 // suggest is which scan to keep, from a judged look.
 func suggest(l api.CopyLook) string {
-	lacks := func(a, b api.CopySeen) bool {
-		return a.Signed && !b.Signed || a.Stamped && !b.Stamped || a.Written && !b.Written
-	}
 	switch {
 	case l.Other || l.Numbers == "real":
 		return "both"
-	case lacks(l.New, l.Old) && lacks(l.Old, l.New):
+	case hasMore(l.New, l.Old) && hasMore(l.Old, l.New):
 		return "both"
 	case l.New.Signed && !l.Old.Signed:
 		return "new"
@@ -197,6 +208,10 @@ func askText(a, b shown, asked []samepaper.Digit) string {
 		"differs in what it says, such as a name, a date, an amount or a reference number, not where one is only " +
 		"hard to read. Scan quality, a cut edge, a stamp, a signature, handwriting or a blank page do not make " +
 		"them different documents.\n" +
+		"- certainly_same: whether you are certain that the two are the very same document, every part filled in " +
+		"by hand included. Say false where something filled in by hand differs, such as a name, a date, a figure " +
+		"or a tick, or a box filled in on one and empty on the other, and whenever you are not certain. " +
+		"A signature or a stamp that only one has, or scan quality, does not by itself make it false.\n" +
 		"- for each scan: signed (a signature by hand), stamped, handwritten (anything else written by hand on it), " +
 		"and cut: \"last_line\" if its last line is cut off, \"edge\" if another edge cuts something off, else \"no\".\n" +
 		"- sharper: which scan is the sharper.\n" +
@@ -225,8 +240,8 @@ const seenSchema = `{"type":"object","additionalProperties":false,"required":["s
 	`"cut":{"type":"string","enum":["no","last_line","edge"]}}}`
 
 var schema = json.RawMessage(`{"type":"object","additionalProperties":false,` +
-	`"required":["same_document","first","second","sharper","better","numbers","differences"],"properties":{` +
-	`"same_document":{"type":"boolean"},"first":` + seenSchema + `,"second":` + seenSchema + `,` +
+	`"required":["same_document","certainly_same","first","second","sharper","better","numbers","differences"],"properties":{` +
+	`"same_document":{"type":"boolean"},"certainly_same":{"type":"boolean"},"first":` + seenSchema + `,"second":` + seenSchema + `,` +
 	`"sharper":{"type":"string","enum":["first","second","same"]},` +
 	`"better":{"type":"string","enum":["first","second","same"]},` +
 	`"numbers":{"type":"array","items":{"type":"string","enum":["misread","real","unsure"]}},` +
@@ -279,13 +294,15 @@ type difference struct {
 }
 
 type answer struct {
-	SameDocument *bool        `json:"same_document"`
-	First        *seenScan    `json:"first"`
-	Second       *seenScan    `json:"second"`
-	Sharper      which        `json:"sharper"`
-	Better       which        `json:"better"`
-	Numbers      []string     `json:"numbers"`
-	Differences  []difference `json:"differences"`
+	SameDocument *bool `json:"same_document"`
+	// Left out, it is a no, and the person is asked.
+	CertainlySame bool         `json:"certainly_same"`
+	First         *seenScan    `json:"first"`
+	Second        *seenScan    `json:"second"`
+	Sharper       which        `json:"sharper"`
+	Better        which        `json:"better"`
+	Numbers       []string     `json:"numbers"`
+	Differences   []difference `json:"differences"`
 }
 
 func (a answer) says(number string) bool { return slices.Contains(a.Numbers, number) }

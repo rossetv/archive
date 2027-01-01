@@ -298,7 +298,7 @@ func (p *Pipeline) lookAt(ctx context.Context, q db.Queryer, run reprocess.Run, 
 	}
 	mask := classify.Field(bits)
 	if mask&classify.FieldDate == 0 {
-		edited, err := dateEdited(ctx, q, id)
+		edited, err := store.DateEdited(ctx, q, id)
 		if err != nil {
 			return f, err
 		}

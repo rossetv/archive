@@ -19,9 +19,12 @@ import (
 func household() attributes.Set {
 	set := attributes.Ready()
 	for i := range set {
-		set[i].Enabled = true
+		set[i].Enabled, set[i].Unsure = true, attributes.Leave
+		if slices.Contains([]string{"sender", "type", "person", "account"}, set[i].Key) {
+			set[i].Unsure = attributes.AskMe
+		}
 	}
-	return append(set, attributes.Attribute{Key: "a14", Name: `The "club"`, Kind: attributes.Several, Rule: "Which clubs.", Enabled: true, Everywhere: true})
+	return append(set, attributes.Attribute{Key: "a14", Name: `The "club"`, Kind: attributes.Several, Rule: "Which clubs.", Enabled: true, Everywhere: true, Unsure: attributes.Leave})
 }
 
 func only(set attributes.Set, on ...string) attributes.Set {
@@ -67,7 +70,7 @@ func strict(t *testing.T, at string, s formSchema) {
 		}
 	case "array":
 		strict(t, at+"[]", *s.Items)
-	case "string", "integer":
+	case "string", "integer", "boolean":
 	default:
 		t.Errorf("%s: type %q", at, s.Type)
 	}
@@ -85,7 +88,7 @@ func TestTheFormRequiresEveryPropertyAndNamesNoneByTheHouseholdsWords(t *testing
 			t.Errorf("no property %q", name)
 		}
 	}
-	if len(form.Properties) != 2+12+4 {
+	if len(form.Properties) != 2+12+5 {
 		t.Errorf("%d properties: %v", len(form.Properties), form.Required)
 	}
 	if got := form.Properties["doubts"].Items.Properties["field"].Enum; !slices.Contains(got, "person") || !slices.Contains(got, "a14") || got[0] != "title" {
@@ -118,7 +121,7 @@ func TestBaseKeepsOnlyTheFiveThatAreOn(t *testing.T) {
 	if err := json.Unmarshal(Form(Base(set)), &form); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"title", "date", "sender", "type", "people", "note", "matched_collection_rules", "confidence", "reason", "doubts"}
+	want := []string{"title", "date", "sender", "type", "people", "note", "matched_collection_rules", "confidence", "reason", "doubts", "unreadable"}
 	if !slices.Equal(form.Required, want) {
 		t.Errorf("required %v", form.Required)
 	}
@@ -178,6 +181,8 @@ func empty(t *testing.T, form json.RawMessage, set map[string]any) string {
 				out[name] = zero(p)
 			}
 			return out
+		case "boolean":
+			return false
 		}
 		return ""
 	}
@@ -387,8 +392,8 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		}
 		return out
 	}
-	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
-	set = change(set, "a14", func(a *attributes.Attribute) { a.Ask = true })
+	set := change(household(), "person", func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
+	set = change(set, "a14", func(a *attributes.Attribute) { a.Unsure = attributes.AskMe })
 	all := everywhere
 	for name, c := range map[string]struct {
 		confidence string
@@ -403,10 +408,10 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 		"high on an ID":                   {"high", doubt("account"), all, true},
 		"medium on one of the home's":     {"medium", doubt("a14"), all, true},
 		"low on one of the five":          {"low", doubt("sender"), all, true},
-		"low on the title":                {"low", doubt("title"), all, true},
+		"low on the title":                {"low", doubt("title"), all, false},
 		"high on one that does not apply": {"high", doubt("sender"), func(k string) bool { return k != "sender" }, false},
 		"high on ones that never ask":     {"high", doubt("tag", "note", "person"), all, false},
-		"the date":                        {"low", doubt("date"), func(string) bool { return false }, true},
+		"the date":                        {"low", doubt("date"), func(string) bool { return false }, false},
 	} {
 		r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{"confidence": c.confidence, "doubts": c.doubts, "sender": "Acme Energy",
 			"account": map[string]any{"id": "1234 5678", "others": []string{}}})
@@ -417,7 +422,7 @@ func TestSettleAsksOnlyWhereTheAttributeAsksAndApplies(t *testing.T) {
 }
 
 func TestALowReadingWaitsUntilAPersonHasSettledAllItDoubts(t *testing.T) {
-	set := change(household(), "person", func(a *attributes.Attribute) { a.Ask = false })
+	set := change(household(), "person", func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	settled := func(keys ...string) func(string) bool { return func(k string) bool { return slices.Contains(keys, k) } }
 	for name, c := range map[string]struct {
 		fields   []string
@@ -434,7 +439,7 @@ func TestALowReadingWaitsUntilAPersonHasSettledAllItDoubts(t *testing.T) {
 		for _, f := range c.fields {
 			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": []any{}})
 		}
-		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": "Most of it is unreadable", "tags": []string{"Travel"}, "doubts": doubts})
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "unreadable": true, "reason": "Most of it is unreadable", "tags": []string{"Travel"}, "doubts": doubts})
 		got := r.Settle(func(k string) bool { return k != "sender" }, c.byPerson)
 		if got != c.waits || got != r.NeedsLook || len(r.Doubts) != 0 || r.Reason != "Most of it is unreadable" {
 			t.Errorf("%s: waits %v, %+v", name, got, r)
@@ -461,7 +466,7 @@ func TestADoubtIsAskedAloneHoweverSureTheAIIsOfTheRest(t *testing.T) {
 func TestADoubtSetToLeaveItEmptyDoesSoHoweverSureTheAIIsOfTheRest(t *testing.T) {
 	set := household()
 	for _, key := range []string{"sender", "type", "person", "tag", "note"} {
-		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+		set = change(set, key, func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	}
 	for _, confidence := range []string{"high", "medium"} {
 		doubt := func(field string, names ...string) any {
@@ -511,7 +516,7 @@ func TestSettleEmptiesWhatIsNotToBeAskedOrDoesNotApply(t *testing.T) {
 func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testing.T) {
 	set := household()
 	for _, key := range []string{"person", "tag", "a14"} {
-		set = change(set, key, func(a *attributes.Attribute) { a.Ask = false })
+		set = change(set, key, func(a *attributes.Attribute) { a.Unsure = attributes.Leave })
 	}
 	names := []string{"Sam's", "Robin", "Alex"}
 	for name, c := range map[string]struct {
@@ -529,7 +534,7 @@ func TestADoubtOfSeveralNamesNotAskedAboutTakesAwayOnlyTheNamesItGives(t *testin
 		for _, f := range []string{"person", "tag", "a14"} {
 			doubts = append(doubts, map[string]any{"field": f, "why": "w", "printed": "", "others": others})
 		}
-		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "people": names, "tags": names, "a14": names, "doubts": doubts})
+		r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "unreadable": true, "people": names, "tags": names, "a14": names, "doubts": doubts})
 		asks := r.Settle(everywhere, nobody)
 		for key, got := range map[string][]string{"person": r.People, "tag": r.Tags, "a14": r.Values["a14"].Names} {
 			if !slices.Equal(got, c.want) {
@@ -562,21 +567,23 @@ func TestADoubtThatNamesSomeOfSeveralNamesIsAboutThoseAlone(t *testing.T) {
 		"one it does not hold":  {[]string{"Acme Energy"}, held, why},
 		"no part for the names": {[]string{"absent"}, held, why},
 	} {
-		for _, ask := range []bool{false, true} {
+		for _, how := range []attributes.Unsure{attributes.Leave, attributes.AskMe, attributes.Guess} {
+			ask := how == attributes.AskMe
 			set := household()
 			var doubts []any
 			for _, key := range keys {
-				set = change(set, key, func(a *attributes.Attribute) { a.Ask = ask })
+				set = change(set, key, func(a *attributes.Attribute) { a.Unsure = how })
 				d := map[string]any{"field": key, "names": c.named, "why": why, "printed": "", "others": []any{map[string]any{"value": "Globex Water", "printed": ""}}}
 				if name == "no part for the names" {
 					delete(d, "names")
 				}
 				doubts = append(doubts, d)
 			}
-			r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "reason": why, "people": held, "tags": held, "a14": held, "doubts": doubts})
+			r := filed(t, Input{Attributes: set}, "x", map[string]any{"confidence": "low", "unreadable": true, "reason": why, "people": held, "tags": held, "a14": held, "doubts": doubts})
 			asks := r.Settle(everywhere, nobody)
+			// A guess keeps the names given.
 			want := c.left
-			if ask {
+			if how != attributes.Leave {
 				want = held
 			}
 			for key, got := range map[string][]string{"person": r.People, "tag": r.Tags, "a14": r.Values["a14"].Names} {
@@ -603,9 +610,37 @@ func TestTwoDoubtsOfOneAttributeTakeAwayTheNamesOfBoth(t *testing.T) {
 	doubt := func(name string) any {
 		return map[string]any{"field": "tag", "names": []string{name}, "why": "w", "printed": "", "others": []any{}}
 	}
-	r := filed(t, Input{}, "x", map[string]any{"confidence": "low", "tags": []string{"Home", "Water", "Tax"}, "doubts": []any{doubt("Home"), doubt("Tax")}})
+	r := filed(t, Input{}, "x", map[string]any{"confidence": "low", "unreadable": true, "tags": []string{"Home", "Water", "Tax"}, "doubts": []any{doubt("Home"), doubt("Tax")}})
 	if !r.Settle(everywhere, nobody) || len(r.Doubts) != 0 || !slices.Equal(r.Tags, []string{"Water"}) {
 		t.Errorf("%+v", r)
+	}
+}
+
+func TestASecondDoubtOfOneDetailStillSaysWhatItHasAgainstIt(t *testing.T) {
+	set := change(household(), "account", func(a *attributes.Attribute) { a.Unsure = attributes.Guess })
+	set = change(set, "person", func(a *attributes.Attribute) { a.Unsure = attributes.Guess })
+	doubt := func(field string, wrong bool, others ...any) any {
+		return map[string]any{"field": field, "why": "w", "printed": "", "wrong_id": wrong, "others": append([]any{}, others...)}
+	}
+	leo := map[string]any{"value": "Leo", "printed": "", "as_likely": true}
+	r := filed(t, Input{Attributes: set}, "Account 1234 5678", map[string]any{
+		"account": map[string]any{"id": "1234 5678", "others": []string{}}, "people": []string{"Mia"},
+		"doubts": []any{doubt("account", false), doubt("person", false), doubt("account", true), doubt("person", false, leo)},
+	})
+	r.Settle(everywhere, nobody)
+	if len(r.Unasked) != 1 || !r.Unasked[0].WrongID || !slices.Equal(r.People, []string{"Mia", "Leo"}) {
+		t.Errorf("unasked %+v, people %v", r.Unasked, r.People)
+	}
+}
+
+func TestAnUnreadablePaperWaitsOnceEveryDoubtItNamedIsSettled(t *testing.T) {
+	r := filed(t, Input{}, "Account 1234 5678", map[string]any{
+		"confidence": "low", "unreadable": true, "account": map[string]any{"id": "1234 5678", "others": []string{}},
+		"doubts": []any{map[string]any{"field": "account", "why": "w", "printed": "", "others": []any{}}},
+	})
+	r.Settle(everywhere, nobody)
+	if !r.Without(func(key string) bool { return key == "account" }, everywhere, nobody) {
+		t.Errorf("filed: %+v", r)
 	}
 }
 
@@ -623,10 +658,10 @@ func TestADoubtHasRoomForNamesOnlyWhereAnAttributeHoldsSeveral(t *testing.T) {
 
 func TestWithEveryAttributeOffADoubtfulDocumentIsStillAskedAbout(t *testing.T) {
 	for name, doubts := range map[string][]any{
-		"a doubted date": {map[string]any{"field": "date", "why": "w", "printed": "", "others": []any{}}},
-		"no doubt named": {},
+		"a date read two ways": {map[string]any{"field": "date", "why": "w", "printed": "", "others": []any{map[string]any{"value": "2026-04-02", "printed": ""}}}},
+		"no doubt named":       {},
 	} {
-		r := filed(t, Input{Attributes: only(household())}, "x", map[string]any{"confidence": "low", "doubts": doubts})
+		r := filed(t, Input{Attributes: only(household())}, "x", map[string]any{"confidence": "low", "date": "2026-02-04", "doubts": doubts})
 		if !r.Settle(everywhere, nobody) || !r.NeedsLook || len(r.Doubts) != len(doubts) {
 			t.Errorf("%s: %+v", name, r)
 		}

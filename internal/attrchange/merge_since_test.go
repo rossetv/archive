@@ -17,6 +17,8 @@ func TestTheUndoOfAMergeLeavesAMarkPutThereSince(t *testing.T) {
 		w.set(doc, club, one("Chess"))
 	}
 	w.exec(`DELETE FROM document_by_hand WHERE document_id = 4`)
+	w.exec(`INSERT INTO tags (id, name) VALUES (90, 'home')`)
+	w.exec(`INSERT INTO document_tags (tag_id, document_id) VALUES (90, 4)`)
 	batch := w.merge(club, "tag")
 	// One is edited by hand, one is confirmed as it is, and one edit is undone.
 	w.edit(1, api.PatchRequest{AddTags: named("bills")})

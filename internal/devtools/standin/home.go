@@ -364,11 +364,12 @@ func (l *library) homeFiles(ctx context.Context, o options, papers []homePaper, 
 	must(err)
 	attrs := &attrchange.Service{DB: l.a.DB}
 	l.turn(ctx, attrs, p, true, []string{"amount", "due"})
-	ask := true
-	_, err = attrs.Edit(ctx, p, "amount", attrchange.Patch{Ask: &ask})
+	ask := attributes.AskMe
+	_, err = attrs.Edit(ctx, p, "amount", attrchange.Patch{Unsure: &ask})
 	must(err)
 	when, err := attrs.Add(ctx, p, attrchange.New{Name: "Appointment", Kind: attributes.Date, Rule: "The day of an appointment the document makes"})
 	must(err)
+	l.leaveUnsure(ctx, when.Key)
 	_, err = rulecheck.CheckAttribute(ctx, l.a.DB, ai.New(ai.OpenAI, l.creds.AIKey, opts...), "gpt-5-mini",
 		rulecheck.Draft{Name: when.Name, Kind: when.Kind, Rule: when.Rule})
 	must(err)

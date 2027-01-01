@@ -66,6 +66,10 @@ type copyField struct {
 	Was    json.RawMessage `json:"was,omitempty"`
 	Became json.RawMessage `json:"became,omitempty"`
 	Mark   bool            `json:"mark,omitempty"`
+	// Guess is whether Archive had guessed the detail, nil where the answer left
+	// that alone. GuessOnly says it changed neither the value nor the mark.
+	Guess     *bool `json:"guess,omitempty"`
+	GuessOnly bool  `json:"guess_only,omitempty"`
 }
 
 // copyMoved is why the answer of the entry hid can no longer be undone, nil
@@ -143,6 +147,9 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 	if u.Dropped != 0 {
 		if _, err := e.tx.ExecContext(e.ctx, `UPDATE documents SET trashed_at = NULL, trashed_by = NULL, trashed_via_claude = 0,
 			trash_from = NULL, updated_at = ? WHERE id = ?`, e.now, u.Dropped); err != nil {
+			return 0, err
+		}
+		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM dropped_scans WHERE dropped_id = ?", u.Dropped); err != nil {
 			return 0, err
 		}
 		if err := jobs.Unpark(e.ctx, e.tx, u.Dropped); err != nil {
@@ -350,7 +357,19 @@ func (e *editor) undoField(doc int64, f copyField) error {
 	if err != nil {
 		return err
 	}
-	if !sameValue(cur, f.Became) {
+	// A value changed since keeps what is recorded of it now.
+	same := sameValue(cur, f.Became)
+	putGuess := func() error {
+		if !same || f.Guess == nil {
+			return nil
+		}
+		return SetGuessRow(e.ctx, e.tx, doc, attributes.KeyOfHistoryField(f.Field), *f.Guess)
+	}
+	// Saving the value again would take off a mark a person has made since.
+	if f.GuessOnly {
+		return putGuess()
+	}
+	if !same {
 		// A list changed since still loses what the answer added, and nothing else does.
 		if _, list, err := e.listField(f.Field); err != nil || !list {
 			return err
@@ -391,7 +410,10 @@ func (e *editor) undoField(doc int64, f copyField) error {
 			return err
 		}
 	}
-	return e.finish(d)
+	if err := e.finish(d); err != nil {
+		return err
+	}
+	return putGuess()
 }
 
 // listBefore is f for a list that was changed since the answer: what to put back is

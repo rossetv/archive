@@ -372,9 +372,25 @@ func TestAnEditIsUndoneAndShowOnRowsGoesBackToWhoHadIt(t *testing.T) {
 	_, err := w.s.Edit(ctx, admin, "tag", attrchange.Patch{OnRows: ptr(true)})
 	refused(t, err)
 
-	w.patch("about", attrchange.Patch{Name: ptr("Thing"), Ask: ptr(true), Everywhere: ptr(false), Collections: &[]int64{2}})
+	w.patch("about", attrchange.Patch{Name: ptr("Thing"), Unsure: ptr(attributes.AskMe), Everywhere: ptr(false), Collections: &[]int64{2}})
 	w.undo(w.last())
-	w.want(`SELECT name, ask, everywhere, (SELECT COUNT(*) FROM attribute_collections) FROM attributes WHERE key = 'about'`, "About|0|1|0")
+	w.want(`SELECT name, unsure, everywhere, (SELECT COUNT(*) FROM attribute_collections) FROM attributes WHERE key = 'about'`, "About|guess|1|0")
+}
+
+// The update rewrites the record of an edit made while there were two answers.
+func TestAnEditFromBeforeTheBestGuessIsUndone(t *testing.T) {
+	w := newWorld(t)
+	w.exec(`INSERT INTO attribute_changes (batch, at, user_id, via_claude, action, attribute_id, name, old, new)
+		SELECT 'before', unixepoch('2026-06-15'), 1, 0, 'edit', id, name, '{"unsure":"leave"}', '{"unsure":"guess"}' FROM attributes WHERE key = 'about'`)
+	w.undo("before")
+	w.want(`SELECT unsure FROM attributes WHERE key = 'about'`, "leave")
+}
+
+func TestAnAnswerThatIsNoneOfTheThreeIsRefused(t *testing.T) {
+	w := newWorld(t)
+	_, err := w.s.Edit(ctx, admin, "about", attrchange.Patch{Unsure: ptr(attributes.Unsure("never"))})
+	refused(t, err)
+	w.want(`SELECT unsure FROM attributes WHERE key = 'about'`, "guess")
 }
 
 func TestADeletedAttributeGivesUpItsPlaceOnRowsAndTakesItBackOnlyWhileFree(t *testing.T) {
@@ -725,7 +741,7 @@ func TestARuleCountsAsEditedOnlySinceTheAttributeWasAddedOrTurnedOn(t *testing.T
 	}
 	is(false, "nothing")
 	w.patch("due", attrchange.Patch{On: ptr(true)})
-	w.patch("due", attrchange.Patch{Ask: ptr(true)})
+	w.patch("due", attrchange.Patch{Unsure: ptr(attributes.AskMe)})
 	is(false, "a change of something else")
 	w.patch("due", attrchange.Patch{Rule: ptr("The day it must be paid.")})
 	is(true, "an edit of the rule")

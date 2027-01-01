@@ -54,7 +54,7 @@ func apiAttribute(a attributes.Attribute) api.Attribute {
 		}
 	}
 	return api.Attribute{Key: a.Key, Builtin: a.Builtin, Name: a.Name, Kind: string(a.Kind), Line: line,
-		Ask: a.Ask, Everywhere: a.Everywhere, Collections: append([]int64{}, a.Collections...), OnRows: a.OnRows}
+		Unsure: string(a.Unsure), Everywhere: a.Everywhere, Collections: append([]int64{}, a.Collections...), OnRows: a.OnRows}
 }
 
 // settingsAttribute is a as p is shown it in Settings, with no word of which
@@ -170,7 +170,7 @@ func (s *settingsAPI) editAttribute(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a, err := s.Attributes.Edit(r.Context(), p, r.PathValue("key"), attrchange.Patch{Name: req.Name, Rule: req.Rule, On: req.On,
-		Ask: req.Ask, Everywhere: req.Everywhere, Collections: req.Collections, OnRows: req.OnRows, RuleWas: req.RuleWas})
+		Unsure: (*attributes.Unsure)(req.Unsure), Everywhere: req.Everywhere, Collections: req.Collections, OnRows: req.OnRows, RuleWas: req.RuleWas})
 	// Gone meanwhile is changed meanwhile: reading the page again says so.
 	if errors.Is(err, attrchange.ErrRuleChanged) || errors.Is(err, store.ErrNotFound) && req.RuleWas != nil {
 		err = errStale

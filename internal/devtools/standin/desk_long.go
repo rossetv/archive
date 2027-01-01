@@ -26,9 +26,9 @@ var deskLong = []struct {
 		6 * time.Minute, holidayClub},
 	{kept{file: coverFile, answer: unsure(
 		filing("Boiler cover renewal", "2026-12-04", "Example Heating", "Letter", nil, ""),
-		"The paper has three dates",
-		doubtAbout("date", "The paper has three dates", "4 December 2026",
-			alternative("2027-01-12", "12 January 2027"), alternative("2026-11-20", "20 November 2026")))},
+		"It could be a letter or a contract",
+		doubtAbout("type", "It could be a letter or a contract", "Your boiler cover is due to renew",
+			alternative("Contract", "Boiler and controls")))},
 		3 * time.Minute, boilerCover},
 }
 

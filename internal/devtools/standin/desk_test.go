@@ -50,12 +50,12 @@ func TestDeskMakesTheHouseholdThatActivityIsLookedAtWith(t *testing.T) {
 		}
 		asked = append(asked, kind)
 	}
-	if want := []string{"date", "doubt", "sender", "no_date", "person", "type", "locked", "ai_down"}; act.NeedsLookTotal != 8 || !slices.Equal(asked, want) {
+	if want := []string{"type", "doubt", "sender", "no_date", "person", "type", "locked", "ai_down"}; act.NeedsLookTotal != 8 || !slices.Equal(asked, want) {
 		t.Errorf("%d wait, newest first: %v", act.NeedsLookTotal, asked)
 	}
 
-	// The cover's date, the club form's kind and its people: the page of each answer.
-	if got, want := fmt.Sprint(pages), "[[1 3 2] [1 3] [3 4]]"; got != want {
+	// The cover's kind, the club form's kind and its people: the page of each answer.
+	if got, want := fmt.Sprint(pages), "[[1 2] [1 3] [3 4]]"; got != want {
 		t.Errorf("the answers are read on pages %s, want %s", got, want)
 	}
 

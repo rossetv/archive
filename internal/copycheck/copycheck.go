@@ -1,5 +1,6 @@
 // Package copycheck finds, before a paper is filed, that it is a second scan of
-// one already here, holds it for a person's answer and has the two looked at.
+// one already here, holds it, has the two looked at and, where that leaves no
+// doubt, has one of them kept, else asks a person.
 package copycheck
 
 import (
@@ -33,7 +34,7 @@ const every = time.Minute
 // until the AI has answered.
 const looksAtOnce = 8
 
-// Service checks papers for second scans. All its fields must be set.
+// Service checks papers for second scans. All its fields but Keep must be set.
 type Service struct {
 	DB    *db.DB
 	Files *files.Store
@@ -43,6 +44,9 @@ type Service struct {
 	Now   func() time.Time
 	// Ask makes the call for a suggestion and records its use.
 	Ask copylook.Ask
+	// Keep keeps one of the two scans of an open pair, "new" or "old", and puts
+	// the other in the Trash; later says to try again. Nil: a person answers all.
+	Keep func(ctx context.Context, pair int64, keep string) (later bool, err error)
 
 	mu     sync.Mutex
 	asking map[int64]chan struct{} // the pairs being looked at, closed when done
@@ -93,6 +97,8 @@ func (s *Service) Arrived(ctx context.Context, doc int64) (held bool, err error)
 		return false, err
 	}
 	s.Queue.Wake()
+	// A pair cannot be decided here, where the paper still counts as being read.
+	s.Wake()
 	return held, nil
 }
 
@@ -265,21 +271,11 @@ func nearIDs(ctx context.Context, q db.Queryer, doc int64, print []byte) ([]int6
 // settle has the two papers of a pair looked at, once however many ask for it at
 // the same time, and opens the question unless the look told them apart.
 func (s *Service) settle(ctx context.Context, pair int64) error {
-	done, err := s.claim(ctx, pair)
+	done, err := s.turn(ctx, pair)
 	if err != nil {
 		return err
 	}
 	defer done()
-	s.mu.Lock()
-	if s.looks == nil {
-		s.looks = semaphore.NewWeighted(looksAtOnce)
-	}
-	looks := s.looks
-	s.mu.Unlock()
-	if err := looks.Acquire(ctx, 1); err != nil {
-		return err
-	}
-	defer looks.Release(1)
 
 	var older, newer, asks int64
 	err = s.DB.R.QueryRowContext(ctx, `SELECT old_id, new_id, asks_id FROM copy_pairs WHERE id = ? AND state = 'finding'`, pair).
@@ -301,34 +297,18 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 		})
 	}
 
-	a, aTexts, err := s.scan(ctx, newer)
-	if err != nil {
+	if still, err := s.writable(ctx, pair, "finding", 0); err != nil || !still {
 		return err
 	}
-	b, bTexts, err := s.scan(ctx, older)
+	look, apart, _, err := s.lookAt(ctx, older, newer, asks)
 	if err != nil {
 		return err
-	}
-	_, digits := samepaper.Same(aTexts, bTexts)
-	looker := copylook.Looker{PDF: s.PDF, Heavy: s.Heavy}
-	look, apart, _, err := looker.Look(ctx, a, b, digits, s.Ask)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		// The error may name the other paper's file, so it is not logged.
-		slog.Warn("could not draw two scans to compare them; asking without a suggestion", "document", asks)
 	}
 	state := "open"
 	if apart {
 		state = "gone"
 	}
-	// apart is stored too: a number that differs and one that cannot be told
-	// read the same in the look.
-	found, err := json.Marshal(struct {
-		api.CopyLook
-		Apart bool `json:"apart,omitempty"`
-	}{look, apart})
+	found, err := stored(look, apart)
 	if err != nil {
 		return err
 	}
@@ -338,6 +318,82 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 		_, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET state = ?, look = ? WHERE id = ? AND state = 'finding'`, state, string(found), pair)
 		return err
 	})
+}
+
+// writable is called before a look is paid for, so that none is paid for whose
+// answer cannot be saved. It says whether the pair is still in state, with
+// untried at least that, and fails where nothing can be written. SQLite writes
+// nothing for a value set to what it was, so one is changed and put back.
+func (s *Service) writable(ctx context.Context, pair int64, state string, untried int) (still bool, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET created_at = created_at + 1
+			WHERE id = ? AND state = ? AND untried >= ?`, pair, state, untried)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		still = true
+		_, err = tx.ExecContext(ctx, `UPDATE copy_pairs SET created_at = created_at - 1 WHERE id = ?`, pair)
+		return err
+	})
+	return still && err == nil, err
+}
+
+// lookAt has the AI look at the two scans. drawn is false where a file could not
+// be drawn; the error is for the database and for ctx ending.
+func (s *Service) lookAt(ctx context.Context, older, newer, asks int64) (look api.CopyLook, apart, drawn bool, err error) {
+	a, aTexts, err := s.scan(ctx, newer)
+	if err != nil {
+		return look, false, false, err
+	}
+	b, bTexts, err := s.scan(ctx, older)
+	if err != nil {
+		return look, false, false, err
+	}
+	_, digits := samepaper.Same(aTexts, bTexts)
+	looker := copylook.Looker{PDF: s.PDF, Heavy: s.Heavy}
+	look, apart, _, err = looker.Look(ctx, a, b, digits, s.Ask)
+	if err != nil {
+		if ctx.Err() != nil {
+			return look, false, false, ctx.Err()
+		}
+		// The error may name the other paper's file, so it is not logged.
+		slog.Warn("could not draw two scans to compare them; asking without a suggestion", "document", asks)
+		return look, apart, false, nil
+	}
+	return look, apart, true, nil
+}
+
+// stored is a look as it is kept with its pair. apart is stored too: a number
+// that differs and one that cannot be told read the same in the look.
+func stored(look api.CopyLook, apart bool) ([]byte, error) {
+	return json.Marshal(struct {
+		api.CopyLook
+		Apart bool `json:"apart,omitempty"`
+	}{look, apart})
+}
+
+// turn waits until the pair may be looked at: by nobody else at the time, and
+// with no more than looksAtOnce under way.
+func (s *Service) turn(ctx context.Context, pair int64) (done func(), err error) {
+	release, err := s.claim(ctx, pair)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	if s.looks == nil {
+		s.looks = semaphore.NewWeighted(looksAtOnce)
+	}
+	looks := s.looks
+	s.mu.Unlock()
+	if err := looks.Acquire(ctx, 1); err != nil {
+		release()
+		return nil, err
+	}
+	return func() { looks.Release(1); release() }, nil
 }
 
 // claim waits until nobody else is looking at the pair.
@@ -494,8 +550,8 @@ func (s *Service) woken() chan struct{} {
 	return s.wake
 }
 
-// round puts right what changed around the pairs, and looks at those that no job
-// is going to.
+// round puts right what changed around the pairs, looks at those that no job is
+// going to, and keeps a scan where there is no doubt which.
 func (s *Service) round(ctx context.Context) {
 	s.sweep(ctx)
 	pairs, err := s.ids(ctx, `SELECT id FROM copy_pairs cp WHERE state = 'finding' AND NOT EXISTS (SELECT 1 FROM jobs j
@@ -514,6 +570,130 @@ func (s *Service) round(ctx context.Context) {
 	if len(pairs) > 0 {
 		s.sweep(ctx)
 	}
+	s.choose(ctx)
+}
+
+// choose decides the open pairs that Archive has yet to decide, oldest first.
+func (s *Service) choose(ctx context.Context) {
+	if s.Keep == nil {
+		return
+	}
+	// A paper being read has half its text, so its pairs wait.
+	pairs, err := s.ids(ctx, `SELECT id FROM copy_pairs cp WHERE state = 'open' AND untried > 0 AND NOT EXISTS (
+		SELECT 1 FROM documents d WHERE d.id IN (cp.old_id, cp.new_id) AND d.status = 'processing') ORDER BY created_at, id`)
+	if err != nil {
+		if ctx.Err() == nil {
+			slog.Error("could not list the pairs to choose between", "err", err)
+		}
+		return
+	}
+	for _, pair := range pairs {
+		if err := s.decide(ctx, pair); err != nil && ctx.Err() == nil {
+			slog.Error("could not choose between two scans", "pair", pair, "err", err)
+		}
+	}
+	if len(pairs) > 0 {
+		s.sweep(ctx)
+	}
+}
+
+// decide has one scan of the pair kept, or leaves the question to a person.
+func (s *Service) decide(ctx context.Context, pair int64) error {
+	var older, newer, asks int64
+	var untried int
+	var found string
+	err := s.DB.R.QueryRowContext(ctx, `SELECT old_id, new_id, asks_id, untried, COALESCE(look, '{}') FROM copy_pairs
+		WHERE id = ? AND state = 'open' AND untried > 0`, pair).Scan(&older, &newer, &asks, &untried, &found)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var look api.CopyLook
+	// The look of a pair open since before Archive chose says too little.
+	if untried == 2 {
+		var ok bool
+		if look, ok, err = s.lookAgain(ctx, pair, older, newer, asks); err != nil || !ok {
+			return err
+		}
+	} else if err := json.Unmarshal([]byte(found), &look); err != nil {
+		return s.leave(ctx, pair)
+	}
+
+	aTexts, err := pageTexts(ctx, s.DB.R, newer)
+	if err != nil {
+		return err
+	}
+	bTexts, err := pageTexts(ctx, s.DB.R, older)
+	if err != nil {
+		return err
+	}
+	same, digits := samepaper.Same(aTexts, bTexts)
+	newFiled, err := copies.Filed(ctx, s.DB.R, newer)
+	if err != nil {
+		return err
+	}
+	oldFiled, err := copies.Filed(ctx, s.DB.R, older)
+	if err != nil {
+		return err
+	}
+	keep := copylook.Choose(look, same, len(digits), newFiled, oldFiled)
+	if keep == "" {
+		return s.leave(ctx, pair)
+	}
+	// A pair left for later is still to be decided at the next round.
+	_, err = s.Keep(ctx, pair, keep)
+	return err
+}
+
+// lookAgain is the one fresh look at a pair, saved so that it is paid for once.
+// ok is false where there is nothing to decide by.
+func (s *Service) lookAgain(ctx context.Context, pair, older, newer, asks int64) (look api.CopyLook, ok bool, err error) {
+	done, err := s.turn(ctx, pair)
+	if err != nil {
+		return look, false, err
+	}
+	defer done()
+	// One that may no longer be asked about is the sweep's, and is not paid for.
+	if may, err := copies.Eligible(ctx, s.DB.R, older, newer); err != nil || !may {
+		return look, false, err
+	}
+	if still, err := s.writable(ctx, pair, "open", 2); err != nil || !still {
+		return look, false, err
+	}
+	look, apart, drawn, err := s.lookAt(ctx, older, newer, asks)
+	if err != nil {
+		return look, false, err
+	}
+	// The question stays open even where the AI now takes them for two papers.
+	if !drawn || !look.Judged || apart {
+		return look, false, s.leave(ctx, pair)
+	}
+	found, err := stored(look, apart)
+	if err != nil {
+		return look, false, err
+	}
+	ctx = context.WithoutCancel(ctx)
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET look = ?, untried = 1 WHERE id = ? AND state = 'open' AND untried = 2`, string(found), pair)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		ok = n > 0
+		return err
+	})
+	return look, ok, err
+}
+
+// leave has Archive not try the pair again.
+func (s *Service) leave(ctx context.Context, pair int64) error {
+	ctx = context.WithoutCancel(ctx)
+	return s.DB.Write(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET untried = 0 WHERE id = ?`, pair)
+		return err
+	})
 }
 
 func (s *Service) sweep(ctx context.Context) {

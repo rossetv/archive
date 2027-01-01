@@ -304,3 +304,20 @@ func TestAnIDIsTakenBackThoughOneOfItsDocumentsMovedOnSince(t *testing.T) {
 		}
 	}
 }
+
+func TestPickingTheAccountAPaperHasAsAGuessMarksItAndLeavesSureOnesBe(t *testing.T) {
+	s := detailed(t)
+	unsure(t, s, 9, Unsure{Guessed: []string{"account"}})
+	account := "AE-20417"
+	out, err := s.Bulk(context.Background(), boss, api.BulkRequest{IDs: []int64{1, 9}, Op: "set_value", Attribute: "account",
+		Change: &api.AttributeChange{ID: &account}, Keep: true}, 0)
+	if err != nil || out.Count != 0 || len(out.Skipped) != 0 {
+		t.Fatalf("bulk %+v, %v", out, err)
+	}
+	if got := marks(t, s, 9); got != "0 account" {
+		t.Errorf("guessed: marks %q", got)
+	}
+	if got := marks(t, s, 1); got != "0 " {
+		t.Errorf("sure: marks %q", got)
+	}
+}

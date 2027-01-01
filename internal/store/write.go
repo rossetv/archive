@@ -129,6 +129,8 @@ type editor struct {
 	recorded bool
 	// recording is set while an undo that gets an entry of its own runs.
 	recording bool
+	// undid is whether what an undo that is being recorded took off was a guess.
+	undid sql.NullBool
 	// made is the account the undo at hand had to make again, as history holds it.
 	made  sql.NullString
 	set   attributes.Set // loaded by attrs on first use
@@ -332,7 +334,7 @@ func (e *editor) marked(doc int64, field string) (yes bool, err error) {
 }
 
 // log records a change before finish saves its mark, so the mark it finds is
-// the one from before. One not found is left for setBefore to work out, since
+// the one from before. One not found is left for before to work out, since
 // the mask of an old document can lag behind its history.
 func (e *editor) log(doc int64, field string, oldJSON, newJSON any) error {
 	was, err := e.marked(doc, field)
@@ -351,8 +353,8 @@ func (e *editor) logMarked(doc int64, field string, oldJSON, newJSON any, was sq
 	if e.batch != "" {
 		batch = e.batch
 	}
-	res, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch, was)
+	res, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set, was_guess)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch, was, e.undid)
 	if err != nil {
 		return err
 	}
@@ -571,7 +573,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return invalid("bad %s", field)
 		}
 		if v == cur {
-			return nil
+			return e.answer(d, field)
 		}
 		changed = true
 		if field == "title" {
@@ -591,7 +593,11 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if r.Date != nil {
 		v := strings.TrimSpace(*r.Date)
 		// A date already stored is left be, so saving other fields still works.
-		if v != d.date.String {
+		if v == d.date.String {
+			if err := e.answer(d, "date"); err != nil {
+				return false, err
+			}
+		} else {
 			if v != "" && !classify.PlausibleDate(v, time.Unix(e.now, 0)) {
 				return false, invalid("bad date: use a day from 1900 to a year from now")
 			}
@@ -633,6 +639,9 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		}
 		cur := d.ids[f.field]
 		if nv.ID == cur.Int64 {
+			if err := e.answer(d, f.field); err != nil {
+				return false, err
+			}
 			continue
 		}
 		if f.field == "sender" && nv.ID != 0 {
@@ -736,6 +745,10 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			if err := e.log(id, l.Field, listJSON(before), listJSON(after)); err != nil {
 				return false, err
 			}
+		} else if c.whole || len(c.add) > 0 {
+			if err := e.answer(d, a.Key); err != nil {
+				return false, err
+			}
 		}
 	}
 	set, err := e.attrs()
@@ -774,7 +787,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 		if d.step == "date" {
 			err = e.settleDate(d)
 		} else {
-			err = e.markReady(id)
+			err = e.corrected(id, e.p.ViaClaude)
 		}
 		if err != nil {
 			return false, err
@@ -783,7 +796,7 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			return false, err
 		}
 	} else if d.status == "needs_look" && d.doubt && !pages && len(corrected) > 0 && !e.bulk {
-		if err := e.markReady(id); err != nil {
+		if err := e.corrected(id, e.p.ViaClaude); err != nil {
 			return false, err
 		}
 		for _, field := range corrected {
@@ -800,6 +813,21 @@ func sameValues(a, b []nameRef) bool {
 	return len(a) == len(b) && !slices.ContainsFunc(a, func(x nameRef) bool {
 		return !slices.ContainsFunc(b, func(y nameRef) bool { return y.ID == x.ID })
 	})
+}
+
+// corrected files a document by the correction of one detail. Made through
+// Claude, no person saw what else the document asks about.
+func (e *editor) corrected(id int64, viaClaude bool) error {
+	if viaClaude {
+		asked, err := UnconfirmedAsked(e.ctx, e.tx, id)
+		if err != nil {
+			return err
+		}
+		if err := SetUnsure(e.ctx, e.tx, id, Unsure{Guessed: asked}); err != nil {
+			return err
+		}
+	}
+	return e.markReady(id)
 }
 
 func (e *editor) markReady(id int64) error {

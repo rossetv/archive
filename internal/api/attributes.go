@@ -4,15 +4,15 @@ package api
 // names a ready-made one, whose Key it then is, and is absent for the
 // household's own, keyed "a<id>". Kind is
 // "one", "several", "id", "text", "date" or "amount". Line says what it is.
-// Unless Everywhere, it applies in Collections (ids) only. Ask means an unsure
-// AI asks rather than leaves it empty. OnRows means its value shows on rows.
+// Unless Everywhere, it applies in Collections (ids) only. Unsure is what an
+// unsure AI does: "guess", "ask" or "leave". OnRows means its value shows on rows.
 type Attribute struct {
 	Key         string  `json:"key"`
 	Builtin     string  `json:"builtin,omitempty"`
 	Name        string  `json:"name"`
 	Kind        string  `json:"kind"`
 	Line        string  `json:"line"`
-	Ask         bool    `json:"ask"`
+	Unsure      string  `json:"unsure"`
 	Everywhere  bool    `json:"everywhere"`
 	Collections []int64 `json:"collections"`
 	OnRows      bool    `json:"on_rows"`
@@ -154,7 +154,7 @@ type AttributePatchRequest struct {
 	Rule        *string  `json:"rule,omitempty"`
 	RuleWas     *string  `json:"rule_was,omitempty"`
 	On          *bool    `json:"on,omitempty"`
-	Ask         *bool    `json:"ask,omitempty"`
+	Unsure      *string  `json:"unsure,omitempty"`
 	Everywhere  *bool    `json:"everywhere,omitempty"`
 	Collections *[]int64 `json:"collections,omitempty"`
 	OnRows      *bool    `json:"on_rows,omitempty"`

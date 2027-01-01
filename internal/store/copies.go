@@ -43,7 +43,7 @@ var (
 		"documents.collection_id", "documents.awaiting_rules", "documents.set_by_person",
 		"documents.status", "documents.step", "documents.reason", "documents.doubts", "documents.doubt",
 		"documents.ai_blocked", "documents.held",
-		"document_tags", "document_people", "document_values", "document_details", "document_by_hand",
+		"document_tags", "document_people", "document_values", "document_details", "document_by_hand", "document_guessed",
 		"attribute_fills", "held_questions",
 	}
 	// These tell of the paper's own file, arrival or work, or stay with it.
@@ -305,7 +305,7 @@ func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, a
 		if answer == "new" && reading {
 			return refusedCopyReading
 		}
-		out, err = s.newEditor(ctx, tx, p, "").answerCopy(c, answer)
+		out, err = s.newEditor(ctx, tx, p, "").answerCopy(c, answer, nil)
 		return err
 	})
 	if err != nil {
@@ -315,7 +315,9 @@ func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, a
 	return out, nil
 }
 
-func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, error) {
+// answerCopy gives the answer. marks is what a person had set on the dropped scan,
+// for the kept one to be held to where it reads the same, nil to leave that.
+func (e *editor) answerCopy(c copyPair, answer string, marks map[string]sql.NullString) (api.CopyAnswerResponse, error) {
 	var none api.CopyAnswerResponse
 	kept, dropped := c.asks, int64(0)
 	switch answer {
@@ -368,6 +370,9 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 	if err != nil {
 		return none, err
 	}
+	if err := e.takeMarks(kept, marks, docs[kept]); err != nil {
+		return none, err
+	}
 	if dropped != 0 {
 		fields, err := e.copyFields()
 		if err != nil {
@@ -378,11 +383,14 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		}
 	}
 
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", answer, e.now, c.id); err != nil {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'answered', answer = ?, answered_at = ?, untried = 0 WHERE id = ?", answer, e.now, c.id); err != nil {
 		return none, err
 	}
 	if dropped != 0 {
 		if err := e.toTrash(dropped); err != nil {
+			return none, err
+		}
+		if err := e.rememberDropped(dropped, kept); err != nil {
 			return none, err
 		}
 		if err := copies.Left(e.ctx, e.tx, dropped, now); err != nil {
@@ -426,6 +434,15 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		out.GoesAt = stamp(now.Add(limits.TrashRetention).Unix())
 	}
 	return out, nil
+}
+
+// rememberDropped keeps the files of the scan that goes, so that adding one of
+// them again leads to the kept one.
+func (e *editor) rememberDropped(dropped, kept int64) error {
+	_, err := e.tx.ExecContext(e.ctx, `INSERT OR REPLACE INTO dropped_scans (dropped_id, kept_id, sha256, stamp_sha)
+		SELECT id, ?1, sha256, IIF(stamp_sha LIKE '%:', NULL, stamp_sha) FROM documents WHERE id = ?2
+		UNION ALL SELECT document_id, ?1, locked_sha, NULL FROM unlocked_papers WHERE document_id = ?2`, kept, dropped)
+	return err
 }
 
 // copyFields are the history fields of everything a person or the AI files on a paper.
@@ -512,6 +529,7 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 		if err != nil {
 			return err
 		}
+		var guess *bool // whether it was a guess, where that was replaced
 		from, err := e.value(old, field)
 		if err != nil {
 			return err
@@ -528,7 +546,10 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 		}
 		switch {
 		case take:
-			err = e.copyValue(d, old, field)
+			// A guess goes with its value, and stays a guess.
+			if guess, err = e.takeGuess(old, neu, attributes.KeyOfHistoryField(field)); err == nil {
+				err = e.copyValue(d, old, field)
+			}
 		case mine && field == "tags":
 			err = e.joinTags(d, old)
 		case mine && field == "note":
@@ -544,8 +565,9 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 		if err != nil {
 			return err
 		}
-		if was != became || mine != mark {
-			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine})
+		changed := was != became || mine != mark
+		if changed || guess != nil {
+			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine, Guess: guess, GuessOnly: !changed})
 		}
 	}
 	if filed {
@@ -572,6 +594,20 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 	}
 	_, err = jobs.NewQueue(nil).Enqueue(e.ctx, e.tx, neu, embedKind, nil)
 	return err
+}
+
+// takeGuess gives neu what old's paper says of the detail key being a guess, and
+// returns what neu said before, nil where that is the same.
+func (e *editor) takeGuess(old, neu int64, key string) (*bool, error) {
+	theirs, err := GuessRow(e.ctx, e.tx, old, key)
+	if err != nil {
+		return nil, err
+	}
+	had, err := GuessRow(e.ctx, e.tx, neu, key)
+	if err != nil || had == theirs {
+		return nil, err
+	}
+	return &had, SetGuessRow(e.ctx, e.tx, neu, key, theirs)
 }
 
 // copyValue puts the old paper's value of a field on d.

@@ -151,11 +151,13 @@ type ArrivalsResponse struct {
 
 // UploadResult is the outcome for one uploaded file: DocumentID when it was
 // stored (or is the document it duplicates, with Duplicate set), Error when
-// it was refused.
+// it was refused. Dropped says the file is a scan that was not kept, and
+// DocumentID the one kept instead.
 type UploadResult struct {
 	Name       string `json:"name"`
 	DocumentID int64  `json:"document_id,omitempty"`
 	Duplicate  bool   `json:"duplicate,omitempty"`
+	Dropped    bool   `json:"dropped,omitempty"`
 	Error      string `json:"error,omitempty"`
 }
 

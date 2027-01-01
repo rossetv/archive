@@ -183,7 +183,7 @@ type editAttributeIn struct {
 	Name        *string  `json:"name,omitempty" jsonschema:"a new name"`
 	Rule        *string  `json:"rule,omitempty" jsonschema:"a new rule, which replaces the old one whole"`
 	On          *bool    `json:"on,omitempty" jsonschema:"false hides its values until it is on again"`
-	Ask         *bool    `json:"ask,omitempty" jsonschema:"whether an unsure AI asks in Activity rather than leave it empty"`
+	Unsure      *string  `json:"unsure,omitempty" jsonschema:"what an unsure AI does: guess (use its best guess), ask (ask in Activity) or leave (leave it empty)"`
 	OnRows      *bool    `json:"on_rows,omitempty" jsonschema:"show its value on each row of the Library; only one attribute can"`
 	Everywhere  *bool    `json:"everywhere,omitempty" jsonschema:"apply in every collection"`
 	Collections *[]int64 `json:"collection_ids,omitempty" jsonschema:"apply only in these collections, from list_filter_values"`
@@ -203,7 +203,9 @@ func differs(a attributes.Attribute, p attrchange.Patch) attrchange.Patch {
 		p.Rule = nil
 	}
 	same(a.Enabled, &p.On)
-	same(a.Ask, &p.Ask)
+	if p.Unsure != nil && *p.Unsure == a.Unsure {
+		p.Unsure = nil
+	}
 	same(a.OnRows, &p.OnRows)
 	same(a.Everywhere, &p.Everywhere)
 	if p.Collections != nil && slices.Equal(*p.Collections, a.Collections) {
@@ -279,8 +281,15 @@ func (t *tools) patchWords(ctx context.Context, set attributes.Set, a attributes
 			out = append(out, "turn it on, so that the AI follows its rule again, which in full is "+wholeRule(a.Rule))
 		}
 	}
-	if p.Ask != nil {
-		out = append(out, pick(*p.Ask, "have an unsure AI ask in Review", "have an unsure AI leave it empty rather than ask"))
+	if p.Unsure != nil {
+		switch *p.Unsure {
+		case attributes.Guess:
+			out = append(out, "have an unsure AI use its best guess")
+		case attributes.AskMe:
+			out = append(out, "have an unsure AI ask in Review")
+		case attributes.Leave:
+			out = append(out, "have an unsure AI leave it empty")
+		}
 	}
 	if p.OnRows != nil {
 		other, taken := onRows(set, a.ID)
@@ -352,7 +361,7 @@ func (t *tools) editAttribute(ctx context.Context, in editAttributeIn) (any, err
 	if err != nil {
 		return nil, err
 	}
-	patch := attrchange.Patch{On: in.On, Ask: in.Ask, OnRows: in.OnRows, Everywhere: in.Everywhere}
+	patch := attrchange.Patch{On: in.On, Unsure: (*attributes.Unsure)(in.Unsure), OnRows: in.OnRows, Everywhere: in.Everywhere}
 	if in.Name != nil {
 		name := oneLine(*in.Name)
 		if name == "" || utf8.RuneCountInString(name) > limits.AttributeNameRunes {

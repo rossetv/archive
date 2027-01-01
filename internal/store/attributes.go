@@ -559,7 +559,11 @@ func (e *editor) change(d *docState, a attributes.Attribute, c api.AttributeChan
 	}
 	if before == after && len(put.Joined) == 0 {
 		if !answered {
-			return false, after.Valid, nil
+			// Taking off what is not there says nothing about what is.
+			if len(c.Add) == 0 && len(c.Remove) > 0 {
+				return false, after.Valid, nil
+			}
+			return false, after.Valid, e.answer(d, a.Key)
 		}
 		was, err := e.marked(d.id, a.Key)
 		if err != nil || was {

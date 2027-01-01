@@ -30,6 +30,7 @@ import (
 	"github.com/rossetv/archive/internal/imaging"
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/stamps"
+	"github.com/rossetv/archive/internal/store"
 )
 
 const (
@@ -621,8 +622,14 @@ func TestAScanThatCannotBeDrawnIsStillAskedAboutAndNamesNoOtherPaper(t *testing.
 // it makes of each number that differs.
 func (w *world) sees(same bool, numbers ...string) {
 	w.t.Helper()
+	w.answers(same, false, numbers...)
+}
+
+// answers is sees, with whether the AI is certain of the two being one document.
+func (w *world) answers(same, certain bool, numbers ...string) {
+	w.t.Helper()
 	const scan = `{"signed":false,"stamped":false,"handwritten":false,"cut":"no"}`
-	said, err := json.Marshal(map[string]any{"same_document": same, "first": json.RawMessage(scan), "second": json.RawMessage(scan),
+	said, err := json.Marshal(map[string]any{"same_document": same, "certainly_same": certain, "first": json.RawMessage(scan), "second": json.RawMessage(scan),
 		"sharper": "same", "better": "same", "numbers": append([]string{}, numbers...), "differences": []any{}})
 	if err != nil {
 		w.t.Fatal(err)
@@ -739,4 +746,198 @@ func TestTwoShortDownloadsOfOnePDFFromBeforeAreAskedAbout(t *testing.T) {
 	w.exec(`UPDATE documents SET stamp_sha = ?, trashed_at = iif(id = 5, 1, NULL) WHERE id IN (5, 6)`, "1:other")
 	w.s.Upgrade(context.Background())
 	w.want("pairs", w.pairs(), "1-2:2 finding")
+}
+
+// keeps lets the service keep a scan, as the app does.
+func (w *world) keeps() {
+	st := store.New(w.s.DB)
+	archive := authz.Principal{AllCollections: true, Perms: authz.View | authz.Edit | authz.Trash}
+	w.s.Keep = func(ctx context.Context, pair int64, keep string) (bool, error) {
+		return st.KeepScan(ctx, archive, pair, keep)
+	}
+}
+
+// choice is the pair, what Archive has left to try of it, and the papers in the Trash.
+func (w *world) choice() string {
+	return w.get(`SELECT state || ' ' || COALESCE(answer, '-') || ' ' || untried || ' trashed ' ||
+		COALESCE((SELECT group_concat(id ORDER BY id) FROM documents WHERE trashed_at IS NOT NULL), '-') FROM copy_pairs`)
+}
+
+func (w *world) rounds() {
+	w.t.Helper()
+	w.s.round(context.Background())
+	w.s.round(context.Background())
+}
+
+// second is a filed paper and a second scan of it that waits.
+func (w *world) second(text string) {
+	w.t.Helper()
+	w.first(1, guarantee)
+	w.paper(2, "processing", text)
+	if !w.arrived(2) {
+		w.t.Fatal("not held")
+	}
+}
+
+func TestANewPairIsDecidedAtTheNextRound(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		certain bool
+		numbers []string
+		text    string
+		want    string
+	}{
+		"certainly the same":    {true, nil, guarantee, "answered old 0 trashed 2"},
+		"not certain":           {false, nil, guarantee, "open - 0 trashed -"},
+		"a number read wrongly": {true, []string{"misread"}, misprinted, "open - 0 trashed -"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := open(t)
+			w.keeps()
+			w.answers(true, c.certain, c.numbers...)
+			w.second(c.text)
+			w.want("before the round", w.choice(), "open - 1 trashed -")
+			w.rounds()
+			w.want("pair", w.choice(), c.want)
+			w.paid(1)
+		})
+	}
+}
+
+func TestWithoutAKeeperNoScanIsDropped(t *testing.T) {
+	t.Parallel()
+	w := open(t)
+	w.answers(true, true)
+	w.second(guarantee)
+	w.rounds()
+	w.want("pair", w.choice(), "open - 1 trashed -")
+}
+
+// openAtTheUpdate is a pair asked about before Archive chose, with no suggestion.
+func openAtTheUpdate(t *testing.T) *world {
+	t.Helper()
+	w := open(t)
+	w.second(guarantee)
+	w.exec(`UPDATE copy_pairs SET untried = 2`)
+	w.calls.Store(0)
+	w.keeps()
+	return w
+}
+
+func TestAPairOpenAtTheUpdateIsLookedAtOnceMore(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		ai     func(w *world)
+		want   string
+		judged string // of the look that is kept
+	}{
+		"it qualifies":            {func(w *world) { w.answers(true, true) }, "answered old 0 trashed 2", "1"},
+		"it does not":             {func(w *world) { w.answers(true, false) }, "open - 0 trashed -", "1"},
+		"now told to be two":      {func(w *world) { w.answers(false, true) }, "open - 0 trashed -", "0"},
+		"no AI to be had":         {func(*world) {}, "open - 0 trashed -", "0"},
+		"a file cannot be drawn":  {func(w *world) { w.exec(`UPDATE documents SET sha256 = ? WHERE id = 1`, strings.Repeat("ab", 32)) }, "open - 0 trashed -", "0"},
+		"one of them is read now": {func(w *world) { w.exec(`UPDATE documents SET status = 'processing' WHERE id = 1`) }, "open - 2 trashed -", "0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := openAtTheUpdate(t)
+			c.ai(w)
+			w.rounds()
+			w.want("pair", w.choice(), c.want)
+			w.want("look kept", w.get(`SELECT json_extract(look, '$.judged') FROM copy_pairs`), c.judged)
+			if w.calls.Load() > 1 {
+				t.Errorf("%d looks", w.calls.Load())
+			}
+		})
+	}
+}
+
+func TestAPairThatMayNoLongerBeAskedIsNotLookedAtAgain(t *testing.T) {
+	t.Parallel()
+	w := openAtTheUpdate(t)
+	w.exec(`UPDATE documents SET collection_id = 2, owner_id = ? WHERE id = 2`, kim)
+	w.exec(`UPDATE documents SET owner_id = ? WHERE id = 1`, alex)
+	w.exec(`DELETE FROM group_members`)
+	// Without the sweep of a round, which would take the pair away first.
+	w.s.choose(context.Background())
+	w.paid(0)
+	w.want("pair", w.choice(), "gone - 2 trashed -")
+}
+
+// full makes every later write to a pair fail, as a full disk would.
+func (w *world) full() {
+	w.exec(`CREATE TRIGGER full BEFORE UPDATE ON copy_pairs BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+}
+
+func TestALookThatCannotBeSavedIsNotPaidForAgain(t *testing.T) {
+	t.Parallel()
+	for name, world := range map[string]func(*testing.T) *world{
+		"a new pair":             stopped,
+		"one open at the update": openAtTheUpdate,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := world(t)
+			w.answers(true, true)
+			// The disk fills while the AI is asked.
+			w.during = sync.OnceFunc(w.full)
+			ask := w.s.Ask
+			w.s.Ask = func(ctx context.Context, n int, call func(*ai.Client, string) (ai.Usage, error)) error {
+				w.during()
+				return ask(ctx, n, call)
+			}
+			w.rounds()
+			w.rounds()
+			w.paid(1)
+		})
+	}
+}
+
+func TestAFreshLookLeavesAChoiceThatPassedToAPerson(t *testing.T) {
+	t.Parallel()
+	w := openAtTheUpdate(t)
+	w.answers(true, true)
+	ask := w.s.Ask
+	w.s.Ask = func(ctx context.Context, n int, call func(*ai.Client, string) (ai.Usage, error)) error {
+		// As when a scan goes to the Trash and comes back during the look.
+		w.exec(`UPDATE copy_pairs SET untried = 0`)
+		return ask(ctx, n, call)
+	}
+	w.rounds()
+	w.want("pair", w.choice(), "open - 0 trashed -")
+}
+
+func TestAFreshLookIsPaidForOnceThoughTheChoiceWaits(t *testing.T) {
+	t.Parallel()
+	w := openAtTheUpdate(t)
+	w.answers(true, true)
+	w.s.Keep = func(context.Context, int64, string) (bool, error) { return true, nil }
+	w.rounds()
+	w.want("pair", w.choice(), "open - 1 trashed -")
+	w.paid(1)
+}
+
+func TestAStopDuringTheFreshLookLeavesItToBeMade(t *testing.T) {
+	t.Parallel()
+	w := openAtTheUpdate(t)
+	ctx, stop := context.WithCancel(context.Background())
+	w.during = stop
+	w.s.round(ctx)
+	w.want("pair", w.choice(), "open - 2 trashed -")
+	w.paid(1)
+}
+
+func TestTwoPapersWithTooLittleTextToCompareAreNotDecided(t *testing.T) {
+	t.Parallel()
+	w := open(t)
+	w.keeps()
+	w.answers(true, true)
+	w.filed(1, "Admit one. Row C, seat 14.")
+	w.filed(2, "Admit one. Row D, seat 2.")
+	w.exec(`UPDATE documents SET stamp_sha = '1:same'`)
+	w.s.Upgrade(context.Background())
+	w.rounds()
+	w.want("pair", w.choice(), "open - 0 trashed -")
+	w.paid(1)
 }

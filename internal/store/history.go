@@ -272,7 +272,7 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	a, attribute := log.attrs.ByKey(attributes.KeyOfHistoryField(field))
 	account := attribute && a.Kind == attributes.ID
 	var left nameRef // the account the document leaves
-	e.made = sql.NullString{}
+	e.made, e.undid = sql.NullString{}, sql.NullBool{}
 	if account {
 		if left, err = e.account(doc, a); err != nil {
 			return 0, err
@@ -287,10 +287,10 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 		err = e.unconfirm(d, hid, old.String)
 	case list:
 		if old, err = e.ownList(l, doc, old, log.entries[i].new); err == nil {
-			err = e.revert(d, hid, field, old)
+			err = e.revert(d, hid, field, old, gained(log.entries[i].old, old))
 		}
 	default:
-		err = e.revert(d, hid, field, old)
+		err = e.revert(d, hid, field, old, false)
 	}
 	if err != nil {
 		return 0, err
@@ -373,6 +373,16 @@ func (e *editor) ownList(l ListField, doc int64, old, new sql.NullString) (sql.N
 	return sql.NullString{String: string(out), Valid: true}, err
 }
 
+// gained reports whether the list is has a value that was does not.
+func gained(was, is sql.NullString) bool {
+	var before, now []nameRef
+	_ = json.Unmarshal([]byte(was.String), &before)
+	_ = json.Unmarshal([]byte(is.String), &now)
+	return slices.ContainsFunc(now, func(v nameRef) bool {
+		return !slices.ContainsFunc(before, func(b nameRef) bool { return b.ID == v.ID })
+	})
+}
+
 // indexOf is where list has the value an entry recorded, or -1. Its name may have
 // changed since, and so may its id, which another value can then have.
 func (e *editor) indexOf(l ListField, list []nameRef, t notedRef) (int, error) {
@@ -415,14 +425,55 @@ func led(ctx context.Context, tx *sql.Tx, l ListField, name string, v nameRef) (
 func (l ListField) kind() string { return attributes.KeyOfHistoryField(l.Field) }
 
 // revert puts back the value a change to a field replaced, along with what
-// that change settled.
-func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString) error {
-	set, err := e.setBefore(d.id, field, hid)
+// that change settled. With more, the detail keeps a value of another change, and
+// what is on record of that.
+func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString, more bool) error {
+	set, guess, err := e.before(d.id, field, hid)
 	if err != nil {
 		return err
 	}
+	key := attributes.KeyOfHistoryField(field)
+	had, err := GuessRow(e.ctx, e.tx, d.id, key)
+	if err != nil {
+		return err
+	}
+	e.undid = sql.NullBool{Bool: had, Valid: e.recording}
+	if err := SetGuessRow(e.ctx, e.tx, d.id, key, guess || more && had); err != nil {
+		return err
+	}
+	merge, marked, err := e.merge(hid)
+	if err != nil {
+		return err
+	}
+	// A merge marks only what was marked on the merged attribute, so any other mark
+	// is from somebody confirming the value since.
+	since := merge != "" && !marked
+	if merge == "" && more {
+		// Archive marks nothing, and a later edit that Claude undid can be in force again.
+		if err := e.tx.QueryRowContext(e.ctx, `SELECT h.user_id IS NULL AND h.via_claude = 0 OR EXISTS (SELECT 1 FROM history o
+			WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND `+stands+`
+				AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = o.batch)) FROM history h WHERE h.id = ?`, hid).Scan(&since); err != nil {
+			return err
+		}
+	}
+	confirmed := false
+	if since && !set {
+		if confirmed, err = e.marked(d.id, field); err != nil {
+			return err
+		}
+	}
 	if err := e.restore(d, field, old); err != nil {
 		return err
+	}
+	if confirmed {
+		// It speaks for what is left, not for a detail left empty.
+		a, _, err := e.attr(field)
+		if err != nil {
+			return err
+		}
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT ? IN ("+carriers(a)+")", d.id).Scan(&set); err != nil { //nolint:gosec // conditions are fixed text
+			return err
+		}
 	}
 	if !set {
 		a, ok, err := e.attr(field)
@@ -438,7 +489,26 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 			return err
 		}
 	}
+	// The undo of the whole merge has nothing left to take back here, but where
+	// this undo can be undone.
+	if merge != "" && !e.recording {
+		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM attribute_moves WHERE batch = ? AND document_id = ?", merge, d.id); err != nil {
+			return err
+		}
+	}
 	return e.reopen(d.id, field, hid)
+}
+
+// merge is the batch of the merge of attributes that wrote the entry hid, "" for
+// none, and whether the merged attribute is marked on the document.
+func (e *editor) merge(hid int64) (batch string, marked bool, err error) {
+	err = e.tx.QueryRowContext(e.ctx, `SELECT h.batch, `+handMarked("h.document_id", "a.key")+` FROM history h
+		JOIN attribute_changes c ON c.batch = h.batch AND c.action = 'merge' JOIN attributes a ON a.id = c.attribute_id
+		WHERE h.id = ?`, hid).Scan(&batch, &marked)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return batch, marked, err
 }
 
 // ReasonProviderDown is why a document waits while its job retries a provider
@@ -468,31 +538,52 @@ func (e *editor) unconfirm(d *docState, hid int64, old string) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = ? WHERE id = ?", was.Doubt, d.id); err != nil {
 		return err
 	}
+	_, guess, err := e.before(d.id, "confirmed", hid)
+	if err != nil {
+		return err
+	}
+	// Only settling the order the date is printed in, which leaves a note, ended
+	// that it is a guess or made it one.
+	var settled bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT note IS NOT NULL FROM history WHERE id = ?", hid).Scan(&settled); err != nil {
+		return err
+	}
+	if guess || settled {
+		if err := SetGuessRow(e.ctx, e.tx, d.id, "date", guess); err != nil {
+			return err
+		}
+	}
 	if err := e.remark(d.id, hid, false); err != nil {
 		return err
 	}
 	return e.finish(d)
 }
 
-// setBefore reports whether field was marked as set by a person before the
-// entry, so that undoing it can leave the mark as it was: as the entry recorded
-// it, else from the entries before it. Unrecorded, the collection and the Trash
-// are reported as set: an upload can choose a collection without a
-// history entry, and the Trash has no mark.
-func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
+// before reports whether field was marked as set by a person before the entry, and
+// whether it was on record as guessed, so that undoing it can leave both as they
+// were: as the entry recorded it, else the mark from the entries before it.
+// Unrecorded, the collection and the Trash are reported as set: an upload can
+// choose a collection without a history entry, and the Trash has no mark.
+func (e *editor) before(doc int64, field string, hid int64) (set, guess bool, err error) {
 	var was sql.NullBool
-	if err := e.tx.QueryRowContext(e.ctx, "SELECT was_set FROM history WHERE id = ?", hid).Scan(&was); err != nil || was.Valid {
-		return was.Bool, err
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT was_set, was_guess IS 1 FROM history WHERE id = ?", hid).Scan(&was, &guess); err != nil || was.Valid {
+		return was.Bool, guess, err
 	}
 	if field == "collection" || field == fieldTrash {
-		return true, nil
+		return true, guess, nil
 	}
-	var set bool
-	// A list change in Settings is an entry too, but chose nothing for the document.
-	err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND id < ?
-		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0)`, doc, field, hid).Scan(&set)
-	return set, err
+	// A list change in Settings is an entry too, and so are a merge of attributes,
+	// Claude's undo and, with a note, what an answer about another document filed, but
+	// they chose nothing for the document.
+	err = e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND id < ?
+		AND undone_at IS NULL AND note IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0
+		AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = history.batch AND c.action = 'merge')
+		AND NOT EXISTS (SELECT 1 FROM history o, history u WHERE u.id = history.id AND `+undid+`))`, doc, field, hid).Scan(&set)
+	return set, guess, err
 }
+
+// undid is the SQL condition that the entry u is Claude's undo of the entry o.
+const undid = "o.document_id = u.document_id AND o.field = u.field AND o.id < u.id AND u.via_claude = 1 AND o.undone_at = u.at"
 
 // A document that has since only asked for its collection can still be
 // reopened: that question comes back once the reopened one is answered.
@@ -538,7 +629,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
-		return e.remark(doc, hid, false)
+		return e.askAgain(doc, hid)
 	}
 	var reason string
 	if err := json.Unmarshal([]byte(doubt.String), &reason); err != nil {
@@ -560,6 +651,25 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 	// Set on its own: the change of status above would clear it.
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = 1 WHERE id = ?", doc); err != nil {
 		return err
+	}
+	return e.askAgain(doc, hid)
+}
+
+// askAgain is the end of reopen: the mark that the answer hid put goes. What a
+// correction through Claude left as guesses is asked about again, so is none.
+func (e *editor) askAgain(doc, hid int64) error {
+	var viaClaude bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT via_claude FROM history WHERE id = ?", hid).Scan(&viaClaude); err != nil {
+		return err
+	}
+	if viaClaude {
+		asked, err := UnconfirmedAsked(e.ctx, e.tx, doc)
+		if err != nil {
+			return err
+		}
+		if err := SetUnsure(e.ctx, e.tx, doc, Unsure{Sure: asked}); err != nil {
+			return err
+		}
 	}
 	return e.remark(doc, hid, false)
 }
@@ -597,7 +707,13 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 			}
 		}
 	}
-	if err := e.markReady(doc); err != nil || !answer.Valid {
+	var viaClaude bool
+	if answer.Valid {
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT via_claude FROM history WHERE id = ?", answer.Int64).Scan(&viaClaude); err != nil {
+			return err
+		}
+	}
+	if err := e.corrected(doc, viaClaude); err != nil || !answer.Valid {
 		return err
 	}
 	return e.remark(doc, answer.Int64, true)
@@ -626,9 +742,11 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 			return err
 		}
 	case field == "title" || field == "note":
-		var v string
-		if err := json.Unmarshal([]byte(old.String), &v); err != nil {
-			return invalid("bad history entry")
+		var v string // a merge of attributes records an empty note as nothing
+		if old.Valid {
+			if err := json.Unmarshal([]byte(old.String), &v); err != nil {
+				return invalid("bad history entry")
+			}
 		}
 		if err := e.setColumn(d, field, v); err != nil {
 			return err

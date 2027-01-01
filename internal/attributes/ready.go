@@ -12,13 +12,13 @@ var rules embed.FS
 // in their order. None of them has an ID: that is the database's.
 func Ready() Set {
 	set := Set{
-		{Builtin: "sender", Name: "Sender", Kind: One, Line: "Who it is from, such as Acme Energy", Enabled: true, Ask: true},
-		{Builtin: "type", Name: "Type", Kind: One, Line: "What it is, such as a bill, a letter or a contract", Enabled: true, Ask: true},
-		{Builtin: "person", Name: "People", Kind: Several, Line: "Who it is about, such as Alex or Sam", Enabled: true, Ask: true},
+		{Builtin: "sender", Name: "Sender", Kind: One, Line: "Who it is from, such as Acme Energy", Enabled: true},
+		{Builtin: "type", Name: "Type", Kind: One, Line: "What it is, such as a bill, a letter or a contract", Enabled: true},
+		{Builtin: "person", Name: "People", Kind: Several, Line: "Who it is about, such as Alex or Sam", Enabled: true},
 		{Builtin: "tag", Name: "Tags", Kind: Several, Line: "Subjects to browse by, such as utilities or tax", Enabled: true},
 		{Builtin: "note", Name: "Note", Kind: Text, Line: "A line on what matters in it", Enabled: true},
 		// The spaces of the example do not break.
-		{Builtin: "account", Name: "Account", Kind: ID, Line: "Your number or ID with a provider, such as Acme\u00a0Energy\u00a0·\u00a01234\u00a05678", Ask: true},
+		{Builtin: "account", Name: "Account", Kind: ID, Line: "Your number or ID with a provider, such as Acme\u00a0Energy\u00a0·\u00a01234\u00a05678"},
 		{Builtin: "amount", Name: "Amount", Kind: Amount, Line: "What it comes to, such as €84.20", OnRows: true},
 		{Builtin: "due", Name: "Due", Kind: Date, Line: "When to pay or answer by"},
 		{Builtin: "expires", Name: "Expires", Kind: Date, Line: "When it runs out, such as a passport or a warranty"},
@@ -28,7 +28,7 @@ func Ready() Set {
 	}
 	for i := range set {
 		a := &set[i]
-		a.Key, a.Position, a.Everywhere = a.Builtin, i+1, true
+		a.Key, a.Position, a.Everywhere, a.Unsure = a.Builtin, i+1, true, Guess
 		text, err := rules.ReadFile("rules/" + a.Builtin + ".md")
 		if err != nil {
 			panic(err) // embedded files are fixed at build time

@@ -28,13 +28,13 @@ type New struct {
 
 // Patch is a change to an attribute; nil members are kept.
 type Patch struct {
-	Name        *string  `json:"name,omitempty"`
-	Rule        *string  `json:"rule,omitempty"`
-	On          *bool    `json:"on,omitempty"`
-	Ask         *bool    `json:"ask,omitempty"`
-	Everywhere  *bool    `json:"everywhere,omitempty"`
-	Collections *[]int64 `json:"collections,omitempty"`
-	OnRows      *bool    `json:"on_rows,omitempty"`
+	Name        *string            `json:"name,omitempty"`
+	Rule        *string            `json:"rule,omitempty"`
+	On          *bool              `json:"on,omitempty"`
+	Unsure      *attributes.Unsure `json:"unsure,omitempty"`
+	Everywhere  *bool              `json:"everywhere,omitempty"`
+	Collections *[]int64           `json:"collections,omitempty"`
+	OnRows      *bool              `json:"on_rows,omitempty"`
 	// RowsFrom is, in the record of an edit, the id of the attribute that lost
 	// its place on rows.
 	RowsFrom int64 `json:"rows_from,omitempty"`
@@ -114,6 +114,13 @@ func Check(set attributes.Set, a attributes.Attribute, p Patch) error {
 	}
 	if p.Rule != nil && a.ByArchive() && strings.TrimSpace(*p.Rule) != a.Rule {
 		return refuse("Archive fills “%s” in itself, so it has no rule to change.", a.Name)
+	}
+	if p.Unsure != nil {
+		switch *p.Unsure {
+		case attributes.Guess, attributes.AskMe, attributes.Leave:
+		default:
+			return refuse("When it isn’t sure, it can use its best guess, ask you or leave it empty.")
+		}
 	}
 	if p.OnRows != nil && *p.OnRows {
 		return rowable(a)
@@ -242,7 +249,9 @@ func (s *Service) difference(ctx context.Context, tx *sql.Tx, p authz.Principal,
 		}
 	}
 	flag(a.Enabled, patch.On, &old.On, &new.On)
-	flag(a.Ask, patch.Ask, &old.Ask, &new.Ask)
+	if patch.Unsure != nil && *patch.Unsure != a.Unsure {
+		old.Unsure, new.Unsure, any = &a.Unsure, patch.Unsure, true
+	}
 	flag(a.OnRows, patch.OnRows, &old.OnRows, &new.OnRows)
 	if err := Check(set, a, *new); err != nil {
 		return nil, nil, err
@@ -319,8 +328,8 @@ func (s *Service) apply(ctx context.Context, tx *sql.Tx, a attributes.Attribute,
 			return err
 		}
 	}
-	if patch.Ask != nil {
-		if err := set("ask", *patch.Ask); err != nil {
+	if patch.Unsure != nil {
+		if err := set("unsure", *patch.Unsure); err != nil {
 			return err
 		}
 	}
@@ -507,9 +516,9 @@ func (s *Service) PutBack(ctx context.Context, p authz.Principal, builtin string
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE attributes SET name = ?, rule = ?, line = ?, enabled = ?, ask = ?, everywhere = 1, on_rows = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE attributes SET name = ?, rule = ?, line = ?, enabled = ?, unsure = ?, everywhere = 1, on_rows = ?,
 			made_at = ?, deleted_at = NULL, merged_into = NULL, cleared_at = NULL WHERE id = ?`,
-			r.Name, r.Rule, r.Line, countOn(set) < limits.AttributesOn, r.Ask, rows, s.now().Unix(), a.ID); err != nil {
+			r.Name, r.Rule, r.Line, countOn(set) < limits.AttributesOn, r.Unsure, rows, s.now().Unix(), a.ID); err != nil {
 			return err
 		}
 		if err := setCollections(ctx, tx, a.ID, nil); err != nil {

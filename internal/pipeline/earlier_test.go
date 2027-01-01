@@ -116,6 +116,33 @@ func TestNoEarlierPaperIsShownThatTheOwnerMayNotSeeOrThatIsNotFiled(t *testing.T
 	}
 }
 
+func TestNoEarlierPaperWithAGuessedTitleSenderOrTypeIsShown(t *testing.T) {
+	e := newEnv(t, 0)
+	for _, key := range []string{"title", "sender", "type", "date"} {
+		e.guessed(t, e.filed(t, e.alex.UserID, "Acme Energy", "Letter "+key, "Acme Energy letter, "+key+" guessed"), key)
+	}
+
+	got := e.shownFor(t, "A letter from Acme Energy about the meter in the hall, which has to be read soon.")
+	if want := []string{"Acme Energy letter, date guessed"}; !slices.Equal(got, want) {
+		t.Errorf("shown %q, want %q", got, want)
+	}
+}
+
+func TestAPaperOnlyGuessedToBeOnTheAccountIsNotShownForIt(t *testing.T) {
+	e := newEnv(t, 0)
+	e.on(t, "account")
+	e.account(t, "1234 5678")
+	const sure, guess = "Globex Water yearly statement", "Globex Water price change"
+	e.putOn(t, e.filed(t, e.alex.UserID, "Globex Water", "Statement", sure), "1234 5678")
+	doc := e.filed(t, e.alex.UserID, "Globex Water", "Letter", guess)
+	e.putOn(t, doc, "1234 5678")
+	e.guessed(t, doc, "account")
+
+	if got := e.shownFor(t, "Statement for the customer number 1234-5678. Nothing is owed on this one."); !slices.Equal(got, []string{sure}) {
+		t.Errorf("shown %q, want %q alone", got, sure)
+	}
+}
+
 func TestATitleWithAnAccountNumberIsShownOnlyToAPaperThatPrintsIt(t *testing.T) {
 	const without = "A letter from Acme Energy about the meter in the hall, which has to be read soon."
 	for name, c := range map[string]struct {

@@ -206,11 +206,13 @@ func taught(ctx context.Context, tx *sql.Tx, a attributes.Attribute, sender, exc
 		printed string
 		text    string
 	}
+	//nolint:gosec // the condition is fixed text
 	rows, err := tx.QueryContext(ctx, `SELECT d.id, COALESCE(v.printed, '') FROM documents d
 		JOIN document_by_hand b ON b.document_id = d.id AND b.attribute_id = ?1
 		LEFT JOIN document_values v ON v.document_id = d.id AND v.attribute_id = ?1
 		WHERE d.sender_id = ?2 AND d.id <> ?3 AND NOT EXISTS (SELECT 1 FROM history h WHERE h.via_claude = 1
 			AND h.id = (SELECT MAX(id) FROM history WHERE document_id = d.id AND field = ?4 AND undone_at IS NULL))
+			AND NOT `+Guessed("d.id", "'sender'")+`
 		ORDER BY d.id DESC LIMIT ?5`, a.ID, sender, except, a.Key, taughtBy)
 	if err != nil {
 		return nil, err
@@ -268,7 +270,7 @@ func sameEnd(a, b string) bool {
 // document that a person took back.
 func PlacedAccount(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64) (id string, value int64, err error) {
 	var sender sql.NullInt64
-	if err := tx.QueryRowContext(ctx, "SELECT sender_id FROM documents WHERE id = ?", doc).Scan(&sender); err != nil || !sender.Valid {
+	if err := tx.QueryRowContext(ctx, "SELECT IIF("+Guessed("documents.id", "'sender'")+", NULL, sender_id) FROM documents WHERE id = ?", doc).Scan(&sender); err != nil || !sender.Valid {
 		return "", 0, err
 	}
 	where, err := taught(ctx, tx, a, sender.Int64, doc)
@@ -328,8 +330,9 @@ func (p places) account(ctx context.Context, tx *sql.Tx, a attributes.Attribute,
 // again reports whether another live paper of the sender prints id at the
 // places: two are not misread alike.
 func (p places) again(ctx context.Context, tx *sql.Tx, sender, doc int64, id string) (bool, error) {
+	//nolint:gosec // the condition is fixed text
 	rows, err := tx.QueryContext(ctx, `SELECT p.text FROM documents d JOIN pages p ON p.document_id = d.id
-		WHERE d.sender_id = ? AND d.id <> ? AND d.trashed_at IS NULL`, sender, doc)
+		WHERE d.sender_id = ? AND d.id <> ? AND d.trashed_at IS NULL AND NOT `+Guessed("d.id", "'sender'"), sender, doc)
 	if err != nil {
 		return false, err
 	}
@@ -349,12 +352,14 @@ func (p places) again(ctx context.Context, tx *sql.Tx, sender, doc int64, id str
 }
 
 // OnlyOthers reports whether papers are on the account and none of them is from
-// the sender of the document.
+// the sender of the document, guesses not counted.
 func OnlyOthers(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc, value int64) (yes bool, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(o.sender_id = d.sender_id) = 0, 0)
+	// A guessed sender vouches for no account, and is vouched for by none.
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(o.sender_id = d.sender_id AND NOT `+Guessed("d.id", "'sender'")+`) = 0, 0)
 		FROM documents d, document_values v JOIN documents o ON o.id = v.document_id
-		WHERE d.id = ?1 AND d.sender_id IS NOT NULL AND v.attribute_id = ?2 AND v.value_id = ?3 AND o.id <> ?1 AND o.sender_id IS NOT NULL`,
-		doc, a.ID, value).Scan(&yes)
+		WHERE d.id = ?1 AND d.sender_id IS NOT NULL AND v.attribute_id = ?2 AND v.value_id = ?3 AND o.id <> ?1 AND o.sender_id IS NOT NULL
+			AND NOT `+Guessed("o.id", "'sender'")+` AND NOT `+Guessed("o.id", "?4"),
+		doc, a.ID, value, a.Key).Scan(&yes)
 	return yes, err
 }
 
@@ -384,8 +389,9 @@ func (e *editor) learnAccounts(id int64, r api.PatchRequest) error {
 }
 
 func (e *editor) learnAccount(id int64, a attributes.Attribute) error {
-	waiting, err := column[int64](e.ctx, e.tx, `SELECT id FROM documents WHERE sender_id = (SELECT sender_id FROM documents WHERE id = ?1)
-		AND id <> ?1 AND status = 'needs_look' AND doubt = 1 AND trashed_at IS NULL ORDER BY id`, id)
+	waiting, err := column[int64](e.ctx, e.tx, `SELECT id FROM documents WHERE sender_id = (SELECT sender_id FROM documents WHERE id = ?1 AND NOT `+
+		Guessed("documents.id", "'sender'")+`)
+		AND id <> ?1 AND status = 'needs_look' AND doubt = 1 AND trashed_at IS NULL AND NOT `+Guessed("documents.id", "'sender'")+` ORDER BY id`, id)
 	if err != nil {
 		return err
 	}

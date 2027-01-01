@@ -311,6 +311,9 @@ func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 		WHERE state = 'answered' AND (answer = 'new' AND old_id = ?1 OR answer = 'old' AND new_id = ?1)`, doc); err != nil {
 		return err
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM dropped_scans WHERE dropped_id = ?`, doc); err != nil {
+		return err
+	}
 	if err := Reopen(ctx, tx, doc); err != nil {
 		return err
 	}
@@ -319,7 +322,7 @@ func Back(ctx context.Context, tx *sql.Tx, doc int64, now time.Time) error {
 
 // Reopen asks again the questions that went when the paper left, now that it is
 // back, but none that went because the two were told apart, nor one whose other
-// paper is still away.
+// paper is still away. What is asked again is a person's to answer.
 func Reopen(ctx context.Context, tx *sql.Tx, doc int64) error {
 	gone, err := column(ctx, tx, `SELECT id FROM copy_pairs WHERE state = 'gone' AND look ->> '$.apart' IS NOT 1 AND (old_id = ?1 OR new_id = ?1)`, doc)
 	if err != nil {
@@ -333,7 +336,7 @@ func Reopen(ctx context.Context, tx *sql.Tx, doc int64) error {
 		if !ok {
 			continue
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET state = CASE WHEN look IS NULL THEN 'finding' ELSE 'open' END WHERE id = ?`, id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET state = CASE WHEN look IS NULL THEN 'finding' ELSE 'open' END, untried = 0 WHERE id = ?`, id); err != nil {
 			return err
 		}
 	}
@@ -404,4 +407,47 @@ func Sweep(ctx context.Context, tx *sql.Tx, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// Viewers lists the active users who see the live paper doc.
+func Viewers(ctx context.Context, q db.Queryer, doc int64) ([]int64, error) {
+	users, err := activeUsers(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	var out []int64
+	for _, id := range users {
+		p, err := auth.PrincipalIn(ctx, q, id)
+		if err != nil {
+			return nil, err
+		}
+		if !p.Has(authz.View) {
+			continue
+		}
+		n, err := sees(ctx, q, p, doc)
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+// OwnerMayAnswer reports whether whoever added the newer paper of the pair could
+// answer it. One who is gone or disabled could not.
+func OwnerMayAnswer(ctx context.Context, q db.Queryer, pair int64) (bool, error) {
+	var owner int64
+	if err := q.QueryRowContext(ctx, `SELECT n.owner_id FROM copy_pairs cp JOIN documents n ON n.id = cp.new_id WHERE cp.id = ?`, pair).Scan(&owner); err != nil {
+		return false, err
+	}
+	p, err := auth.PrincipalIn(ctx, q, owner)
+	switch {
+	case errors.Is(err, auth.ErrDisabled) || errors.Is(err, auth.ErrNotFound):
+		return false, nil
+	case err != nil:
+		return false, err
+	}
+	return MayAnswer(ctx, q, p, pair)
 }

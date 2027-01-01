@@ -166,6 +166,10 @@ func newEnvWith(t *testing.T, maxAttempts int, opener PDFOpener) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Which details wait on a doubt: a new Archive has them all guess.
+	if _, err := d.W.ExecContext(ctx, `UPDATE attributes SET unsure = iif(builtin IN ('sender', 'type', 'person', 'account'), 'ask', 'leave')`); err != nil {
+		t.Fatal(err)
+	}
 	fake, srv := newFakeAI(t)
 	heavy := imaging.NewHeavy()
 	engine := pdf.New(pdf.WithHeavy(heavy), pdf.WithIdle(time.Hour))

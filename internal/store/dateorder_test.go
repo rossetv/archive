@@ -10,6 +10,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 const stampLine = "Letter of thanks\nRECEIVED 04/02/2022 by post"
@@ -19,7 +20,7 @@ const stampLine = "Letter of thanks\nRECEIVED 04/02/2022 by post"
 // more is run on it, with its id as ?1.
 func stamped(t *testing.T, s *Store, id int64, guess, text string, more ...string) int64 {
 	t.Helper()
-	other, _ := swapped(guess)
+	other, _ := classify.Exchanged(guess)
 	for _, q := range append([]string{
 		`INSERT INTO documents (id, collection_id, owner_id, title, doc_date, sender_id, status, step, reason, doubts, sha256, source, created_at, updated_at)
 			VALUES (?1, 1, 1, 'Letter', '` + guess + `', 10, 'needs_look', 'retry', 'The date reads two ways',
@@ -191,7 +192,7 @@ func TestAnAnswerHoldsForLaterPapersOfTheSenderPrintedInTheSameForm(t *testing.T
 		"another sender":          {stampLine, `UPDATE documents SET sender_id = 11 WHERE id = ?1`, waitsApril},
 		"no sender":               {stampLine, `UPDATE documents SET sender_id = NULL WHERE id = ?1`, waitsApril},
 		"the sender in doubt":     {stampLine, `UPDATE documents SET doubts = json_insert(doubts, '$[#]', json('{"field":"sender","why":"Two fit"}')) WHERE id = ?1`, waitsApril},
-		"a third date in doubt":   {stampLine, `UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"2022-05-05"}')) WHERE id = ?1`, waitsApril},
+		"a third date in doubt":   {stampLine, `UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"2022-05-05"}')) WHERE id = ?1`, isFebruary},
 	} {
 		more := []string{}
 		if c.more != "" {
@@ -200,6 +201,55 @@ func TestAnAnswerHoldsForLaterPapersOfTheSenderPrintedInTheSameForm(t *testing.T
 		id++
 		if now := arrives(t, s, stamped(t, s, id, april, c.text, more...)); now != c.want {
 			t.Errorf("%s: it is %q, want %q", name, now, c.want)
+		}
+	}
+}
+
+func TestAnAnswerHoldsWhetherTheYearIsPrintedInTwoDigitsOrFour(t *testing.T) {
+	for _, c := range []struct{ asked, later, want string }{
+		{"Received 4.2.26 by post", "Received 5.3.26 by post", "ready 2026-03-05"},
+		{"Received 4.2.26 by post", "Received 05.03.2026 by post", "ready 2026-03-05"},
+		{"Received 04.02.2026 by post", "Received 5.3.26 by post", "ready 2026-03-05"},
+		{"Received 4.2.26 by post", "Received 5.3.26 by post\nRECEIVED 3.25.26 by post", "ready 2026-03-05"},
+		{"Received 4.2.26 by post", "Received 5.3.26.17 by post", "needs_look 2026-05-03"},
+	} {
+		s := dated(t)
+		answer(t, s, boss, stamped(t, s, 101, "2026-04-02", c.asked), "2026-02-04")
+		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", c.later)); now != c.want {
+			t.Errorf("%q answered, %q is %q, want %q", c.asked, c.later, now, c.want)
+		}
+	}
+}
+
+func TestAReferenceBesideTheDateIsNoProofOfItsOrder(t *testing.T) {
+	for _, line := range []string{
+		"Statement date 05/03/2026 Sort code 12-20-30",
+		"Statement date 05/03/2026 Ref 11.24.10",
+		"Statement date 05/03/26 Sort code 12-20-30",
+	} {
+		s := dated(t)
+		if now := arrives(t, s, stamped(t, s, 101, "2026-05-03", line)); now != "needs_look 2026-05-03" {
+			t.Errorf("%q, unanswered, is %q", line, now)
+			continue
+		}
+		answer(t, s, boss, 101, "2026-03-05")
+		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", line)); now != "ready 2026-03-05" {
+			t.Errorf("%q, answered, is %q", line, now)
+		}
+	}
+}
+
+func TestADatePrintedInFullGoesByThatFormWhateverAStampPrintsInTwoDigits(t *testing.T) {
+	for text, want := range map[string]string{
+		"Invoice date 05/03/2026\nPrinted 05/03/26 10:33":                 "ready 2026-03-05",
+		"Printed 05/03/26 10:33\nSent 05/03/26\nInvoice date 05/03/2026":  "ready 2026-03-05",
+		"Invoice date 05/03/2026\nPrinted 03/05/26 10:33":                 "needs_look 2026-05-03",
+		"Invoice date 05/03/2026\nDue 05/03/2026\nPrinted 05/03/26 10:33": "needs_look 2026-05-03",
+	} {
+		s := dated(t)
+		answer(t, s, boss, stamped(t, s, 101, "2026-04-02", "Invoice date 04/02/2026"), "2026-02-04")
+		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", text)); now != want {
+			t.Errorf("%q is %q, want %q", text, now, want)
 		}
 	}
 }
@@ -371,6 +421,77 @@ func TestOnlyAPersonsAnswerToTheQuestionIsLearnt(t *testing.T) {
 				t.Errorf("the other is %q", now)
 			}
 		})
+	}
+}
+
+func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDateWhichStaysAGuess(t *testing.T) {
+	const may = "2022-05-06"
+	for name, c := range map[string]struct{ says, other string }{
+		"the other way":  {february, isFebruary},
+		"as it was read": {april, isApril},
+		"the third date": {may, waitsApril},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			for _, id := range []int64{101, 102} {
+				stamped(t, s, id, april, stampLine+"\nPay by 06/05/2022",
+					`UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"`+may+`"}')) WHERE id = ?1`)
+			}
+			was := everything(t, s)
+			got := answer(t, s, boss, 101, c.says)
+			if now := filedNow(t, s, 102); now != c.other {
+				t.Errorf("the other is %q, want %q", now, c.other)
+			}
+			if got.FiledAlong == nil {
+				return
+			}
+			doc, err := s.Get(context.Background(), boss, 102)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if h := doc.History; guesses(t, s, 102) != "date" || len(h) != 1 || !strings.HasSuffix(h[0].What, "as answered for this sender") {
+				t.Errorf("guesses %q, history %+v", guesses(t, s, 102), h)
+			}
+			if _, err := s.UndoBatch(context.Background(), boss, got.FiledAlong.Batch); err != nil {
+				t.Fatal(err)
+			}
+			if now := everything(t, s); now != was {
+				t.Errorf("undone it is\n%s\nwant\n%s", now, was)
+			}
+			if got := guesses(t, s, 102); got != "" {
+				t.Errorf("undone, guesses %q", got)
+			}
+		})
+	}
+}
+
+func TestADateFiledAlongAsAGuessIsOneAgainOnceAPersonsIsUndone(t *testing.T) {
+	s, may := dated(t), "2022-05-06"
+	for _, id := range []int64{101, 102} {
+		stamped(t, s, id, april, stampLine,
+			`UPDATE documents SET doubts = json_insert(doubts, '$[0].others[#]', json('{"value":"`+may+`"}')) WHERE id = ?1`)
+	}
+	answer(t, s, boss, 101, february)
+	if _, err := s.Edit(context.Background(), boss, 102, api.PatchRequest{Date: &may}); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, s, 102, "date")
+	if now, got := filedNow(t, s, 102), guesses(t, s, 102); now != isFebruary || got != "date" {
+		t.Errorf("it is %q, guesses %q", now, got)
+	}
+}
+
+func TestUndoingAnAcceptanceLeavesAGuessThatAnEarlierUndoBroughtBack(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, "A letter")
+	exec(t, s, `INSERT INTO history (document_id, at, field, old, new, was_set, was_guess) VALUES (101, 1, 'date', '"`+february+`"', '"`+april+`"', 0, 1)`)
+	if _, err := s.Edit(context.Background(), boss, 101, api.PatchRequest{Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, s, 101, "date")
+	takeBack(t, s, 101, "confirmed")
+	if now, got := filedNow(t, s, 101), guesses(t, s, 101); now != waitsFebruary || got != "date" {
+		t.Errorf("it is %q, guesses %q", now, got)
 	}
 }
 
@@ -711,4 +832,111 @@ func TestADateAcceptedAlongWithAnotherCorrectionIsUndoneWithIt(t *testing.T) {
 		t.Fatal(err)
 	}
 	accept(t, s)
+}
+
+const guessedSender = `INSERT INTO document_guessed VALUES (?1, 'sender')`
+
+// knownSender is the person saying that the sender of a paper is right.
+const knownSender = `UPDATE documents SET set_by_person = set_by_person | 4 WHERE id = %d`
+
+func TestAGuessedSenderTeachesNoDateOrderUntilAPersonSetsIt(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine, guessedSender)
+	stamped(t, s, 102, april, stampLine)
+	answer(t, s, boss, 101, february)
+	if now := filedNow(t, s, 102); now != waitsApril {
+		t.Errorf("filed along by a guess: %q", now)
+	}
+	if now := arrives(t, s, 102); now != waitsApril {
+		t.Errorf("filed on a guess: %q", now)
+	}
+	exec(t, s, fmt.Sprintf(knownSender, 101))
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("with the sender set: %q", now)
+	}
+}
+
+func TestAPaperWithAGuessedSenderSpeaksAgainstNoAnswer(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	answer(t, s, boss, 101, february)
+	stamped(t, s, 102, april, stampLine)
+	stamped(t, s, 103, april, "RECEIVED 12/25/2022 by post", guessedSender)
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("held up by a guess: %q", now)
+	}
+	stamped(t, s, 104, april, stampLine)
+	exec(t, s, fmt.Sprintf(knownSender, 103))
+	if now := arrives(t, s, 104); now != waitsApril {
+		t.Errorf("with the sender set: %q", now)
+	}
+}
+
+func TestAPaperWithAGuessedSenderTakesNoDateOrderUntilAPersonSetsIt(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	stamped(t, s, 102, april, stampLine, guessedSender)
+	answer(t, s, boss, 101, february)
+	if now := filedNow(t, s, 102); now != waitsApril {
+		t.Errorf("filed along: %q", now)
+	}
+	if now := arrives(t, s, 102); now != waitsApril {
+		t.Errorf("filed as answered: %q", now)
+	}
+	exec(t, s, fmt.Sprintf(knownSender, 102))
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("with the sender set: %q", now)
+	}
+}
+
+func TestAPaperWithAGuessedSenderThatShowsItsOrderIsFiledByIt(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	// Its other stamp can only be day first, against what was answered for the sender.
+	stamped(t, s, 102, april, stampLine+"\nRECEIVED 25/02/2022 by post", guessedSender)
+	answer(t, s, boss, 101, april)
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("not filed by what it shows: %q", now)
+	}
+}
+
+func TestAnAnswerOnAPaperWithAGuessedSenderFilesNoOtherByItsDate(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	answer(t, s, boss, 101, february)
+	stamped(t, s, 102, april, stampLine, guessedSender)
+	stamped(t, s, 103, april, stampLine)
+	answer(t, s, boss, 102, february)
+	if now := filedNow(t, s, 103); now != waitsApril {
+		t.Errorf("filed along: %q", now)
+	}
+}
+
+func TestADateSettledByItsOrderIsNoGuessUntilThatIsUndone(t *testing.T) {
+	const guessedDate = `INSERT INTO document_guessed VALUES (?1, 'date')`
+	for name, c := range map[string]struct {
+		answered, has, prints, filed, field string
+	}{
+		"as the date it had":           {april, april, stampLine, isApril, "confirmed"},
+		"with day and month exchanged": {april, february, stampLine, isApril, "date"},
+		"as the paper shows":           {"", april, stampLine + "\nRECEIVED 25/02/2022 by post", isFebruary, "date"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := dated(t)
+			if c.answered != "" {
+				answer(t, s, boss, stamped(t, s, 101, april, stampLine), c.answered)
+			}
+			stamped(t, s, 102, c.has, c.prints, guessedDate)
+			if now := arrives(t, s, 102); now != c.filed {
+				t.Fatalf("filed %q", now)
+			}
+			if got := guesses(t, s, 102); got != "" {
+				t.Errorf("filed, guessed %q", got)
+			}
+			takeBack(t, s, 102, c.field)
+			if got := guesses(t, s, 102); got != "date" {
+				t.Errorf("undone, guessed %q", got)
+			}
+		})
+	}
 }

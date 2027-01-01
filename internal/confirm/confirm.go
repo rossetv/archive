@@ -376,7 +376,8 @@ func (s *Service) drop(ctx context.Context, id int64) error {
 }
 
 // entries turns a message's files into the lines of its email, leaving out
-// documents trashed or deleted since. wait says that one is still being read.
+// documents a person trashed or deleted since. A scan Archive didn't keep leads
+// to the one it kept. wait says that one is still being read.
 func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter.File) (entries []letter.Entry, wait bool, err error) {
 	visible, args := authz.Visible(p, "d", authz.Live)
 	for _, f := range files {
@@ -387,11 +388,29 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 		}
 		var status, reason, title, date, collection string
 		var seen, held bool
-		err := s.DB.R.QueryRowContext(ctx, `SELECT d.status, d.reason, d.title, COALESCE(d.doc_date, ''), c.name, `+visible+`, `+query.Held("d")+`
-			FROM documents d JOIN collections c ON c.id = d.collection_id WHERE d.id = ? AND d.trashed_at IS NULL`,
-			append(slices.Clone(args), f.Document)...).Scan(&status, &reason, &title, &date, &collection, &seen, &held)
+		read := func(id int64) error {
+			return s.DB.R.QueryRowContext(ctx, `SELECT d.status, d.reason, d.title, COALESCE(d.doc_date, ''), c.name, `+visible+`, `+query.Held("d")+`
+				FROM documents d JOIN collections c ON c.id = d.collection_id WHERE d.id = ? AND d.trashed_at IS NULL`,
+				append(slices.Clone(args), id)...).Scan(&status, &reason, &title, &date, &collection, &seen, &held)
+		}
+		doc, dropped := f.Document, false
+		err := read(doc)
 		if errors.Is(err, sql.ErrNoRows) {
-			continue
+			var kept int64
+			if dropped, kept, err = store.DroppedByArchive(ctx, s.DB, p, doc); err != nil {
+				return nil, false, err
+			}
+			if !dropped {
+				continue
+			}
+			// Where the kept scan is not theirs to see, or is gone, nothing tells of it.
+			if kept == 0 {
+				e.What = letter.Filed
+				entries = append(entries, e)
+				continue
+			}
+			doc, e.What = kept, letter.Already
+			err = read(doc)
 		}
 		if err != nil {
 			return nil, false, err
@@ -402,6 +421,9 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 		// A paper that waits for an answer is told as filed, under the name it came
 		// with: the sender of the message learns nothing of the question.
 		if held {
+			if dropped {
+				e.What = letter.Filed
+			}
 			entries = append(entries, e)
 			continue
 		}
@@ -414,12 +436,12 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 		if seen && p.Has(authz.View) {
 			switch e.What {
 			case letter.Filed, letter.Already:
-				e.Document, e.Date, e.Collection = f.Document, date, collection
+				e.Document, e.Date, e.Collection = doc, date, collection
 				if title != "" {
 					e.Name = title
 				}
 			case letter.Locked:
-				e.Document = f.Document
+				e.Document = doc
 			}
 		}
 		entries = append(entries, e)

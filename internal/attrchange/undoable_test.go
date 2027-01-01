@@ -44,7 +44,7 @@ func TestARuleIsUndoneAfterAnotherSettingChangedButNotAfterTheRuleChangedAgain(t
 	key := w.add("Hue", attributes.Text)
 	w.patch(key, attrchange.Patch{Rule: ptr("A colour.")})
 	first := w.last()
-	w.patch(key, attrchange.Patch{Name: ptr("Tone"), Ask: ptr(true)})
+	w.patch(key, attrchange.Patch{Name: ptr("Tone"), Unsure: ptr(attributes.AskMe)})
 	renamed := w.last()
 	if got := w.undoable(first)[first]; got != "" {
 		t.Fatalf("after a rename: %q", got)
@@ -60,7 +60,7 @@ func TestARuleIsUndoneAfterAnotherSettingChangedButNotAfterTheRuleChangedAgain(t
 	w.undo(first)
 	w.want(`SELECT name, rule FROM attributes WHERE key = '`+key+`'`, "Tone|The hue.")
 	w.undo(renamed)
-	w.want(`SELECT name, rule, ask FROM attributes WHERE key = '`+key+`'`, "Hue|The hue.|0")
+	w.want(`SELECT name, rule, unsure FROM attributes WHERE key = '`+key+`'`, "Hue|The hue.|guess")
 }
 
 func TestARuleWaitsForALaterDeleteOrMergeOfItsAttribute(t *testing.T) {

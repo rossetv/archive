@@ -550,6 +550,7 @@ export function undo(entry) {
     const doc = await api.post(`/api/history/${entry.id}/undo`, undefined, opts);
     // Not why: that may tell what the other scan held.
     if (doc?.stayed) toast(`Undone. This document stays in ${doc.collection.name}.`);
+    else if (['new', 'old'].includes(entry.answer) && doc?.second_copy) toast(words.BOTH_BACK);
     if (doc) return doc;
     // No document back: the undo applied and it is no longer ours to see.
     toast('Undone');

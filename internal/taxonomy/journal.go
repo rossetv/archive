@@ -815,6 +815,8 @@ func (s *Service) undoRemoval(ctx context.Context, tx *sql.Tx, p authz.Principal
 	steps = append(steps,
 		step{`UPDATE documents SET updated_at = ? WHERE id IN (SELECT value FROM json_each(?))`, []any{now, ids}},
 		step{`UPDATE history SET undone_at = ? WHERE batch = ? AND document_id IN (SELECT value FROM json_each(?))`, []any{now, c.Batch, ids}},
+		step{`INSERT OR IGNORE INTO document_guessed (document_id, key) SELECT document_id, ? FROM history
+			WHERE batch = ? AND was_guess = 1 AND document_id IN (SELECT value FROM json_each(?))`, []any{c.Kind, c.Batch, ids}},
 		// Left as they are for good: a later run is only for documents out of reach.
 		step{`UPDATE history SET batch = NULL WHERE batch = ? AND undone_at IS NULL AND document_id IN (SELECT value FROM json_each(?))`, []any{c.Batch, string(others)}})
 	for _, st := range steps {

@@ -145,7 +145,7 @@ func TestSettingsCountsTheCollectionsItMayNotName(t *testing.T) {
 	key := e.add(t, "Colour", "text")
 	e.ok(t, 200, "PATCH", "/api/attributes/"+key, fmt.Sprintf(`{"everywhere":false,"collections":[%d,%d]}`, e.AlexCol, e.SamCol))
 	e.exec(t, `UPDATE groups SET all_collections = 0 WHERE name = 'Alex group'`)
-	got := e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"ask":true}`)
+	got := e.ok(t, 200, "PATCH", "/api/attributes/"+key, `{"unsure":"ask"}`)
 	if !strings.Contains(got, fmt.Sprintf(`"collections":[%d]`, e.AlexCol)) || !strings.Contains(got, `"other_collections":1`) {
 		t.Errorf("%s", got)
 	}
@@ -168,6 +168,9 @@ func TestSettingsRefusalsAreSaidAndRuleChecksWantAName(t *testing.T) {
 	}
 	e.ok(t, 400, "POST", "/api/attributes/check", `{"name":"","kind":"text","rule":"x"}`)
 	e.ok(t, 404, "GET", "/api/attributes/nothing/impact", "")
+	if body := e.ok(t, 400, "PATCH", "/api/attributes/sender", `{"unsure":"never"}`); !strings.Contains(body, "best guess") {
+		t.Errorf("a fourth answer: %s", body)
+	}
 	// With no AI set up there is nothing to ask.
 	e.ok(t, 409, "POST", "/api/attributes/check", `{"name":"Trip","kind":"text","rule":"The trip."}`)
 }
@@ -399,7 +402,7 @@ func TestASaveOfARuleMadeFromAnOlderOneIsRefused(t *testing.T) {
 	}
 	// Another setting or the name changing is no reason, nor is sending the rule that stands, or a request
 	// that does not say what it was made from.
-	e.ok(t, 200, "PATCH", path, `{"ask":true,"name":"Journey"}`)
+	e.ok(t, 200, "PATCH", path, `{"unsure":"ask","name":"Journey"}`)
 	e.ok(t, 200, "PATCH", path, `{"rule":" Theirs. ","rule_was":"The Trip of it."}`)
 	e.ok(t, 200, "PATCH", path, `{"rule":"Ours.","rule_was":"Theirs."}`)
 	e.ok(t, 200, "PATCH", path, `{"rule":"Anyone's."}`)

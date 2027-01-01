@@ -84,6 +84,8 @@ export function unsaved(key, what = 'Not saved') {
 }
 
 // Title and note: saved on leaving the field, put back by Escape.
+// In every editor, a value the person picks or enters is sent also where the detail has it already, which is how they
+// say a guess is right. A box only left sends what changed.
 function textField(key, el) {
   const saved = () => st.doc[key] || '';
   // The default, not only the value, so that what has been typed since can be told apart.
@@ -91,7 +93,8 @@ function textField(key, el) {
   let typed = false;
   let sent; // what this box last saved
   el.addEventListener('input', () => { typed = true; });
-  const keep = () => {
+  const keep = (e) => {
+    const entered = e?.detail === 'entered';
     typed = false;
     if (el.dataset.done) return;
     const v = key === 'title' ? el.value.trim() : el.value;
@@ -99,8 +102,8 @@ function textField(key, el) {
       st.ctx.toast('A document needs a title', { kind: 'bad' });
       el.value = saved();
       discard(key);
-    } else if (failed(key) && v === saved()) discard(key);
-    else if (v !== value(key, saved())) {
+    } else if (failed(key) && v === saved() && !entered) discard(key);
+    else if (entered || v !== value(key, saved())) {
       sent = v;
       patch({ [key]: v }, key, v);
     }
@@ -163,8 +166,9 @@ export function head() {
     title.addEventListener('keydown', (e) => {
       if (e.key !== 'Enter') return;
       e.preventDefault();
+      if (e.repeat) return;
       title.value = title.value.trim();
-      title.dispatchEvent(new Event('change'));
+      title.dispatchEvent(new CustomEvent('change', { detail: 'entered' }));
     });
   } else {
     title = h('h1', { class: 'doc-title readonly', title: d.title || d.file }, d.title || d.file);
@@ -257,13 +261,14 @@ function dateProblem(v) {
   return '';
 }
 
-function setDate(v) {
+function setDate(v, entered) {
   const saved = st.doc.date || '';
   if (failed('date') && v === saved) delete st.drafts.date;
-  if (v === value('date', saved)) return Promise.resolve(false);
+  if (v === value('date', saved) && !(entered && v)) return Promise.resolve(false);
   // The draft or the save holds it now: the box that asks for one must not bring it back after an undo.
   delete st.needsDate;
-  const problem = dateProblem(v);
+  // The server leaves a stored date be, whatever it is.
+  const problem = v !== saved && dateProblem(v);
   if (problem) {
     st.drafts.date = { value: v, failed: problem };
     return Promise.resolve(false);
@@ -272,7 +277,7 @@ function setDate(v) {
 }
 
 // Saves what a date box holds, or says why it cannot. inRow is for the box in the Date row itself.
-export function takeDate(input, inRow) {
+export function takeDate(input, inRow, entered) {
   // A day such as 31 February, or half a date, has no value to keep: the box itself is kept.
   if (input.validity.badInput) {
     input.dataset.held = 'true';
@@ -287,11 +292,11 @@ export function takeDate(input, inRow) {
     // The box that asks for a date is drawn again from this.
     if (!inRow) st.needsDate = v;
   }
-  return setDate(v);
+  return setDate(v, entered);
 }
 
 // The date box of an added attribute's row, which takes any day, past or to come, from 1900 to 2199.
-function takeAttributeDate(input, key, seen) {
+function takeAttributeDate(input, key, seen, entered) {
   const saved = textOf(st.doc, key);
   if (input.validity.badInput) {
     input.dataset.held = 'true';
@@ -303,9 +308,9 @@ function takeAttributeDate(input, key, seen) {
   const v = thisCentury(input.value);
   input.value = v;
   if (failed(key) && v === saved) delete st.drafts[key];
-  if (v === value(key, saved)) return;
+  if (v === value(key, saved) && !(entered && v)) return;
   const year = Number(v.split('-')[0]);
-  if (v && (year < 1900 || year > 2199)) st.drafts[key] = { value: v, failed: 'use a date from 1900 to 2199' };
+  if (v && v !== saved && (year < 1900 || year > 2199)) st.drafts[key] = { value: v, failed: 'use a date from 1900 to 2199' };
   else patch({ attributes: { [key]: v ? { date: v } : { clear: true } } }, key, v, seen);
 }
 
@@ -316,12 +321,12 @@ function dateEditor(f) {
   const saved = own ? textOf(st.doc, f) : st.doc.date || '';
   const seen = own && st.drafts[f] && !st.drafts[f].failed ? null : saved;
   const input = h('input', { class: 'field compact', type: 'date', value: value(f, saved), 'data-field': f, 'aria-label': labelOf(f) });
-  const take = () => (own ? takeAttributeDate(input, f, seen) : takeDate(input, true));
+  const take = (entered) => (own ? takeAttributeDate(input, f, seen, entered) : takeDate(input, true, entered));
   // A date being typed passes through years such as 0002, so only one picked from the calendar saves at once.
   let typed = false;
-  const commit = () => {
+  const commit = (entered) => {
     if (st !== mine || input.dataset.done) return;
-    take();
+    take(entered);
     close(f);
     catchFocus(f);
   };
@@ -332,9 +337,9 @@ function dateEditor(f) {
     take();
     if (own || st.drafts.date?.failed) draw();
   });
-  input.addEventListener('blur', () => setTimeout(commit, 200));
+  input.addEventListener('blur', () => setTimeout(() => commit(), 200));
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); rowButton(f)?.focus(); }
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); rowButton(f)?.focus(); }
     else if (e.key === 'Escape') {
       input.dataset.done = 'true';
       delete input.dataset.held;
@@ -374,12 +379,13 @@ function editor(f) {
   if (f === 'date') return dateEditor(f);
   if (f === 'collection') return collectionEditor();
   return namePicker(f, value(f, st.doc[f]?.name || ''), labelOf(f), {
-    pick: (name, ref, first) => {
+    pick: (name, ref, first, entered) => {
       const saved = st.doc[f]?.name || '';
+      const again = entered && name;
       if (st.editing === f) st.editing = null;
-      if (failed(f) && name === saved) discard(f);
-      else if (name === value(f, saved)) draw();
-      else saveRow(f, () => patch({ [f]: ref }, f, name, undefined, undefined, first));
+      if (failed(f) && name === saved && !again) discard(f);
+      else if (name === value(f, saved) && !again) draw();
+      else saveRow(f, () => patch({ [f]: ownRef(ref, name, st.doc[f]) }, f, name, undefined, undefined, first));
     },
     cancel: () => {
       if (st.drafts[f]?.failed) delete st.drafts[f];
@@ -397,10 +403,11 @@ function attributeEditor(a) {
   // What the box opened on, which is what the person saw.
   const seen = st.drafts[key] && !st.drafts[key].failed ? null : saved;
   const current = value(key, saved);
-  const take = (typed, change, first) => {
+  const take = (typed, change, first, entered) => {
+    const again = entered && typed;
     if (st.editing === key) st.editing = null;
-    if (failed(key) && typed === saved) discard(key);
-    else if (typed === value(key, saved)) draw();
+    if (failed(key) && typed === saved && !again) discard(key);
+    else if (typed === value(key, saved) && !again) draw();
     else {
       saveRow(key, () => patch({ attributes: { [key]: typed ? change : { clear: true } } }, key, typed, seen, undefined, first));
       draw();
@@ -414,34 +421,41 @@ function attributeEditor(a) {
     },
     entered: () => { draw(); rowButton(key)?.focus(); },
   };
-  if (kind === 'one') return namePicker(key, current, a.name, { ...hooks, pick: (name, ref, first) => take(name, { ref }, first) });
+  if (kind === 'one') {
+    const own = () => st.doc.attributes?.find((v) => v.key === key)?.refs?.[0];
+    return namePicker(key, current, a.name, { ...hooks, pick: (name, ref, first, entered) => take(name, { ref: ownRef(ref, name, own()) }, first, entered) });
+  }
   if (kind === 'id') {
     // The sender's accounts, or every one while the document names no sender.
     const mine = st;
     const of = () => mine.doc.sender?.name || '';
-    return namePicker(key, current, a.name, { ...hooks, ids: true, of, pick: (name, ref, first) => take(name, { id: name }, first) });
+    return namePicker(key, current, a.name, { ...hooks, ids: true, of, pick: (name, ref, first, entered) => take(name, { id: name }, first, entered) });
   }
   const amount = kind === 'amount';
   const input = h('input', { class: 'field compact', value: current, maxlength: amount ? '40' : '2000', inputmode: amount && 'decimal', autocomplete: 'off', 'data-field': key, 'aria-label': a.name });
-  return box(input, { ...hooks, take: (typed) => take(typed, amount ? { amount: { figure: typed, currency: '' } } : { text: typed }) });
+  return box(input, { ...hooks, take: (typed, entered) => take(typed, amount ? { amount: { figure: typed, currency: '' } } : { text: typed }, undefined, entered) });
 }
 
-// What every box of a row does: take gets what it holds, on Enter and on being left, and Escape puts it back.
+// The name a detail has is sent as the value it holds, or it could come to mean another stored name spelled alike.
+const ownRef = (ref, name, held) => (!ref.id && held?.id && name === held.name ? { id: held.id } : ref);
+
+// What every box of a row does: take gets what it holds and whether Enter was pressed, on Enter and on being left, and
+// Escape puts it back.
 function box(input, { take, cancel, entered }) {
   const mine = st;
   input.addEventListener('input', () => { delete input.dataset.done; });
-  const commit = () => {
+  const commit = (entered) => {
     if (st !== mine || input.dataset.done) return;
     input.dataset.done = 'true';
-    take(input.value.trim());
+    take(input.value.trim(), entered);
   };
   input.commit = commit;
   input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') { e.preventDefault(); commit(); entered(); }
+    if (e.key === 'Enter') { e.preventDefault(); commit(true); entered(); }
     if (e.key === 'Escape') { input.dataset.done = 'true'; cancel(); }
   });
-  input.addEventListener('change', commit);
-  input.addEventListener('blur', () => setTimeout(commit, 200));
+  input.addEventListener('change', () => commit());
+  input.addEventListener('blur', () => setTimeout(() => commit(), 200));
   return input;
 }
 
@@ -456,7 +470,7 @@ function namePicker(kind, current, label, { pick, cancel, entered, ids, of, hint
   const choose = (name, ref, typed) => {
     const key = keyFor(typed);
     if (st.drafts[key]?.near) delete st.drafts[key];
-    pick(name, ref);
+    pick(name, ref, undefined, true);
   };
   const { list, enter, lit, known } = offers(input, 'values-' + kind, {
     look,
@@ -484,9 +498,9 @@ function namePicker(kind, current, label, { pick, cancel, entered, ids, of, hint
     // A key held down is one press.
     if (!e.repeat) enter();
   });
-  box(input, { cancel, entered, take: (name) => {
+  box(input, { cancel, entered, take: (name, said) => {
     const ref = name ? known(name) : {};
-    pick(name, ref || { name }, ref || name === current ? undefined : settled(name));
+    pick(name, ref || { name }, ref || name === current ? undefined : settled(name), said);
   } });
   return h('span', { class: 'picker' }, input, list);
 }

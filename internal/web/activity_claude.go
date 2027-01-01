@@ -51,6 +51,7 @@ type claudeEntry struct {
 	attr     *attrchange.Change
 	run      *claudeChange // the row of a reprocessing, already worded
 	claude   bool          // Claude made it
+	scan     bool          // Archive chose which of two scans to keep
 	nameless bool          // who made it is left out
 }
 
@@ -211,6 +212,58 @@ func claudeScope(p authz.Principal, set attributes.Set) (string, []any) {
 		AND NOT EXISTS (SELECT 1 FROM value_changes v WHERE v.batch = h.batch)
 		AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = h.batch)
 		AND (` + strings.Join(may, " OR ") + `) AND ` + vis, append([]any{jsonList(offFields(set))}, args...)
+}
+
+// scanScope is the condition on Archive's choices between two scans that p may
+// hear of, each by its entry on the paper it kept, empty where p may hear of none.
+func scanScope(p authz.Principal) (string, []any) {
+	if !p.Has(authz.View) {
+		return "", nil
+	}
+	seen, args := store.CopyEntryVisible(p, "h")
+	vis, more := papersInReach(p)
+	// The first two terms are written out for the index of these entries to serve.
+	return `h.field = 'copy' AND h.user_id IS NULL AND h.user_gone = 0 AND h.via_claude = 0
+		AND h.new ->> '$.answer' = h.new ->> '$.this' AND ` + seen + " AND " + vis, append(args, more...)
+}
+
+// heardEntries is the condition on the entries a line of changes to documents is
+// worded from: Claude's, by claudeScope's where and args, and Archive's choices.
+func heardEntries(p authz.Principal, where string, args []any) (string, []any) {
+	choice, more := scanScope(p)
+	switch {
+	case where == "" && choice == "":
+		return "0", nil
+	case where == "":
+		return choice, more
+	case choice == "":
+		return where, args
+	}
+	return "((" + where + ") OR (" + choice + "))", slices.Concat(args, more)
+}
+
+// scanNewest are the newest limit choices of a scan that p may hear of.
+func (d *Docs) scanNewest(ctx context.Context, p authz.Principal, limit int) ([]claudeEntry, error) {
+	where, args := scanScope(p)
+	if where == "" {
+		return nil, nil
+	}
+	//nolint:gosec // fixed text and scanScope's condition, which binds its values
+	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, h.at FROM history h INDEXED BY history_copy_by_archive
+		CROSS JOIN documents d ON d.id = h.document_id WHERE `+where+` ORDER BY h.at DESC, h.id DESC LIMIT ?`, append(args, limit)...)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []claudeEntry
+	for rows.Next() {
+		c := claudeEntry{scan: true}
+		if err := rows.Scan(&c.id, &c.at); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }
 
 // papersInReach is the condition on documents d that p may hear of changes to

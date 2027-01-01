@@ -378,9 +378,11 @@ func (d *Docs) reasons(ctx context.Context, f *lineFacts, changes []claudeEntry)
 	return nil
 }
 
-// paperEntries reads the entries of these changes that claudeScope keeps.
+// paperEntries reads the entries of these changes that claudeScope or scanScope
+// keeps.
 func (d *Docs) paperEntries(ctx context.Context, f *lineFacts, where string, args []any, batches []string, singles []int64) error {
-	//nolint:gosec // fixed text, and claudeScope's condition, which binds its values
+	where, args = heardEntries(f.p, where, args)
+	//nolint:gosec // fixed text, and heardEntries' condition, which binds its values
 	rows, err := d.DB.R.QueryContext(ctx, `SELECT h.id, h.document_id, COALESCE(h.batch, 'h' || h.id), h.field, COALESCE(NULLIF(u.name, ''), u.email, ''),
 		h.old, h.new, COALESCE(NULLIF(d.title, ''), d.filename), COALESCE(d.collection_id, 0), h.was_set IS 1, h.undone_at IS NOT NULL, d.trashed_at IS NOT NULL,
 		COALESCE((SELECT MIN(o.id) FROM history o WHERE o.document_id = h.document_id AND o.field = h.field AND o.id > h.id AND o.undone_at IS NULL), 0)
@@ -507,7 +509,7 @@ func (f *lineFacts) whyNotOffered(c claudeEntry) string {
 		switch {
 		// Taking a paper out of the Trash has no undo.
 		case e.undone || e.field == "restored":
-		case e.field == "trash" && !f.p.Has(authz.Restore):
+		case e.field == "trash" && !f.p.Has(authz.Restore), e.field == "copy" && !f.p.Has(authz.Edit|authz.Trash):
 			return whyOther
 		case e.field != "trash" && e.trashed:
 			why = whyTrash
@@ -684,8 +686,8 @@ func netPatch(saves []*attrchange.Change) (was, now attrchange.Patch) {
 		if n.On != nil {
 			was.On, now.On = o.On, cmp.Or(now.On, n.On)
 		}
-		if n.Ask != nil {
-			was.Ask, now.Ask = o.Ask, cmp.Or(now.Ask, n.Ask)
+		if n.Unsure != nil {
+			was.Unsure, now.Unsure = o.Unsure, cmp.Or(now.Unsure, n.Unsure)
 		}
 		if n.OnRows != nil {
 			was.OnRows, now.OnRows = o.OnRows, cmp.Or(now.OnRows, n.OnRows)
@@ -718,7 +720,7 @@ func patched(was, now attrchange.Patch) (words []string, back bool) {
 	collections := was.Collections != nil && now.Collections != nil && slices.Equal(*was.Collections, *now.Collections)
 	add("collections", now.Everywhere != nil || now.Collections != nil,
 		(now.Everywhere == nil || equal(was.Everywhere, now.Everywhere)) && (now.Collections == nil || collections))
-	add("answer when unsure", now.Ask != nil, equal(was.Ask, now.Ask))
+	add("answer when unsure", now.Unsure != nil, equal(was.Unsure, now.Unsure))
 	add("place on rows", now.OnRows != nil, equal(was.OnRows, now.OnRows))
 	if len(words) == 0 {
 		return same, len(same) > 0
@@ -755,8 +757,11 @@ func editUnit(saves []*attrchange.Change) unit {
 		case "collections":
 			u.group = "edit.where"
 		case "answer when unsure":
-			u.group, u.other = "edit.ask", "not to ask"
-			if now.Ask != nil && *now.Ask {
+			u.group, u.other = "edit.ask", "to leave it empty"
+			switch *now.Unsure {
+			case attributes.Guess:
+				u.other = "to use its best guess"
+			case attributes.AskMe:
 				u.other = "to ask"
 			}
 		default:
@@ -1185,6 +1190,8 @@ func (f *lineFacts) paperUnits(changes []claudeEntry) []unit {
 		single := len(p.fields) == 1
 		back := !slices.ContainsFunc(p.fields, func(field string) bool { return !p.net[field].same() })
 		switch {
+		case p.net["copy"] != nil:
+			u.group = "scan"
 		case trashed:
 			u.group, u.weight = "trash", weightTrash
 		case restored:
@@ -1243,6 +1250,8 @@ func (f *lineFacts) sayPapers(units []unit) string {
 		besides = " and changed " + their + " " + details
 	}
 	switch group, detail, _ := strings.Cut(u.group, ":"); group {
+	case "scan":
+		return "Kept one of two scans of " + them
 	case "trash":
 		return "Moved " + them + " to Trash" + besides
 	case "restored":
@@ -1441,6 +1450,9 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 	if len(l.changes) > 1 {
 		return out, nil
 	}
+	if e := f.papers[newest.row()]; newest.scan && len(e) > 0 {
+		out.Scan = e[0].doc
+	}
 	address, why, err := d.undoAddress(ctx, f, newest)
 	out.Undo = address
 	// Its sheet says why, and a sentence in full that a note cuts short.
@@ -1450,6 +1462,8 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 
 func (f *lineFacts) who(c claudeEntry) string {
 	switch {
+	case c.scan:
+		return "Archive"
 	case c.list != nil:
 		return c.list.Who
 	case c.attr != nil:
@@ -1716,8 +1730,12 @@ func (d *Docs) thingPage(ctx context.Context, f *lineFacts, changes []claudeEntr
 			out.Next = strconv.FormatInt(out.Documents[thingPapers-1].ID, 10)
 			break
 		}
-		doc := api.ReprocessedDocument{ID: p.doc, Title: p.title}
+		doc := api.ReprocessedDocument{ID: p.doc, Title: p.title, Changes: []api.ReprocessedChange{}}
 		for _, field := range p.fields {
+			// A choice of a scan changed no detail to show.
+			if field == "copy" {
+				continue
+			}
 			doc.Changes = append(doc.Changes, f.detail(p, field))
 		}
 		out.Documents = append(out.Documents, doc)
@@ -2011,9 +2029,6 @@ func (d *Docs) thingAt(ctx context.Context, p authz.Principal, set attributes.Se
 	c := claudeEntry{batch: id}
 	if n, err := strconv.ParseInt(strings.TrimPrefix(id, "h"), 10, 64); err == nil && strings.HasPrefix(id, "h") {
 		c = claudeEntry{id: n}
-	}
-	if where == "" {
-		return nil, nil, store.ErrNotFound
 	}
 	f, err := d.lineFacts(ctx, p, set, where, args, []*changeLine{{changes: []claudeEntry{c}}})
 	if err != nil {

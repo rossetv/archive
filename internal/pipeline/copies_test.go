@@ -600,3 +600,126 @@ func TestCopyARunPassesAPaperThatWaitsAndPaysNothingForIt(t *testing.T) {
 		t.Errorf("changed while it waits:\n%s\n%s", before, after)
 	}
 }
+
+// chooses lets the check keep a scan itself, and has it go round.
+func (c *copyEnv) chooses(t *testing.T) {
+	t.Helper()
+	st := store.New(c.db)
+	st.Wake = c.p.Queue.Wake
+	archive := authz.Principal{AllCollections: true, Perms: authz.View | authz.Edit | authz.Trash}
+	check := c.p.Copies
+	check.Keep = func(ctx context.Context, pair int64, keep string) (bool, error) {
+		return st.KeepScan(ctx, archive, pair, keep)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); check.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+}
+
+const (
+	unmarked = `{"signed":false,"stamped":false,"handwritten":false,"cut":"no"}`
+	signed   = `{"signed":true,"stamped":false,"handwritten":false,"cut":"no"}`
+)
+
+// looked is the answer to a look. The newer scan is its first, and numbers has
+// what is said of each digit that differs.
+func looked(certain bool, better, newer, older, numbers string) string {
+	return `{"same_document":true,"certainly_same":` + strconv.FormatBool(certain) + `,"first":` + newer + `,"second":` + older +
+		`,"sharper":"same","better":"` + better + `","numbers":[` + numbers + `],"differences":[]}`
+}
+
+// decided waits until Archive has nothing left to try, and gives the question
+// and which of the two scans is in the Trash.
+func (c *copyEnv) decided(t *testing.T, first, second int64) string {
+	t.Helper()
+	c.until(t, `SELECT COUNT(*) || ' ' || SUM(untried) FROM copy_pairs`, nil, "1 0")
+	c.jobsIdle(t)
+	return c.str(t, `SELECT state || ' ' || COALESCE(answer, '-') || ' ' ||
+		(SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?) || (SELECT trashed_at IS NOT NULL FROM documents WHERE id = ?)
+		FROM copy_pairs`, first, second)
+}
+
+func TestCopyABetterScanReplacesTheOneFiledAndUndoBringsItBack(t *testing.T) {
+	t.Parallel()
+	c := newCopyEnv(t)
+	c.seen = looked(true, "first", unmarked, unmarked, "")
+	c.chooses(t)
+	first := c.upload(t, "photo.pdf", scan())
+	c.status(t, first, "ready")
+	second := c.upload(t, "scan.pdf", scan("Again."))
+	if got := c.decided(t, first, second); got != "answered new 10" {
+		t.Fatalf("%s", got)
+	}
+	c.status(t, second, "ready")
+	if got := c.str(t, `SELECT COUNT(*) FROM history WHERE field = 'copy' AND user_id IS NULL AND via_claude = 0`); got != "2" {
+		t.Errorf("%s entries by Archive", got)
+	}
+
+	// The dropped file, added again, leads to the scan that was kept.
+	if res, err := c.ing.Ingest(context.Background(), c.alex, ingest.Input{Reader: bytes.NewReader(scan()), Filename: "again.pdf", Source: "upload"}); err != nil ||
+		!res.Duplicate || res.DocumentID != second {
+		t.Errorf("added again: %+v, %v", res, err)
+	}
+
+	st, p := c.answerer()
+	p.Perms |= authz.View | authz.Edit
+	entry, err := strconv.ParseInt(c.str(t, `SELECT id FROM history WHERE field = 'copy' AND document_id = ?`, second), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Undo(context.Background(), p, entry); err != nil {
+		t.Fatal(err)
+	}
+	// Another arrival sends the check round again.
+	c.p.Copies.Wake()
+	c.jobsIdle(t)
+	if got := c.decided(t, first, second); got != "open - 00" || c.looks.Load() != 1 {
+		t.Errorf("after Undo: %s, %d looks", got, c.looks.Load())
+	}
+}
+
+func TestCopyWhichScanIsDroppedUnasked(t *testing.T) {
+	t.Parallel()
+	plain := scan()
+	halves := []string{guarantee[0] + " " + guarantee[1], guarantee[2] + " " + guarantee[3]}
+	for name, tc := range map[string]struct {
+		first, second []byte
+		seen, want    string
+	}{
+		"equal scans keep the one filed":    {plain, scan("Again."), looked(true, "same", unmarked, unmarked, ""), "answered old 01"},
+		"the sharper one lacks a signature": {plain, scan("Again."), looked(true, "first", unmarked, signed, ""), "open - 00"},
+		"the AI is not certain":             {plain, scan("Again."), looked(false, "same", unmarked, unmarked, ""), "open - 00"},
+		// Both are short enough to be seen whole, so only their lengths can stop it.
+		"one has a page more": {pdfOf(halves...), pdfOf(append(slices.Clone(halves), "")...),
+			looked(true, "same", unmarked, unmarked, ""), "open - 00"},
+		"a total differs": {plain, bytes.Replace(scan(), []byte("1480.00"), []byte("1430.00"), 1),
+			looked(true, "same", unmarked, unmarked, `"misread"`), "open - 00"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			c := newCopyEnv(t)
+			c.seen = tc.seen
+			c.chooses(t)
+			first := c.upload(t, "first.pdf", tc.first)
+			c.status(t, first, "ready")
+			second := c.upload(t, "second.pdf", tc.second)
+			if got := c.decided(t, first, second); got != tc.want || c.looks.Load() != 1 {
+				t.Errorf("%s after %d looks, want %s", got, c.looks.Load(), tc.want)
+			}
+		})
+	}
+}
+
+func TestCopyWithNoAISetUpBothScansAreAsked(t *testing.T) {
+	t.Parallel()
+	c := newCopyEnv(t)
+	c.noKey.Store(true)
+	c.chooses(t)
+	first := c.upload(t, "first.pdf", scan())
+	c.status(t, first, "needs_look")
+	second := c.upload(t, "second.pdf", scan("Again."))
+	if got := c.decided(t, first, second); got != "open - 00" || c.looks.Load() != 0 {
+		t.Errorf("%s after %d looks", got, c.looks.Load())
+	}
+}

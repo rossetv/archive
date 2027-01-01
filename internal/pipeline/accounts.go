@@ -81,11 +81,22 @@ type idBook struct {
 	owner map[string]int64  // the account, by idmatch.Norm
 	shown map[string]string // as the ID is written, by idmatch.Norm
 	ids   []string
+	// known are the accounts a person or a sure reading stands behind. One that
+	// only guesses put there still takes its number, but counts for nothing.
+	known map[int64]bool
 }
 
 func readIDs(ctx context.Context, q db.Queryer, x attributes.Attribute) (idBook, error) {
-	b := idBook{owner: map[string]int64{}, shown: map[string]string{}}
-	rows, err := q.QueryContext(ctx, `SELECT norm, value_id, shown FROM attribute_ids WHERE attribute_id = ? ORDER BY value_id, norm`, x.ID)
+	b := idBook{owner: map[string]int64{}, shown: map[string]string{}, known: map[int64]bool{}}
+	//nolint:gosec // the condition is fixed text
+	rows, err := q.QueryContext(ctx, `SELECT i.norm, i.value_id, i.shown, i.by_hand OR v.own_name <> ''
+			OR NOT EXISTS (SELECT 1 FROM attribute_ids n WHERE n.attribute_id = v.attribute_id AND n.value_id = v.id AND v.name = n.shown)
+			OR EXISTS (SELECT 1 FROM attribute_aliases l WHERE l.attribute_id = v.attribute_id AND l.value_id = v.id)
+			OR EXISTS (SELECT 1 FROM document_values j WHERE j.attribute_id = v.attribute_id AND j.value_id = v.id AND NOT `+
+		store.Guessed("j.document_id", "?2")+`)
+			-- Last, as it reads the whole of the table.
+			OR EXISTS (SELECT 1 FROM value_changes c WHERE c.kind = ?2 AND (c.old_id = v.id OR c.new_id = v.id))
+		FROM attribute_ids i JOIN attribute_values v ON v.id = i.value_id WHERE i.attribute_id = ?1 ORDER BY i.value_id, i.norm`, x.ID, x.Key)
 	if err != nil {
 		return b, err
 	}
@@ -93,11 +104,13 @@ func readIDs(ctx context.Context, q db.Queryer, x attributes.Attribute) (idBook,
 	for rows.Next() {
 		var norm, shown string
 		var value int64
-		if err := rows.Scan(&norm, &value, &shown); err != nil {
+		var known bool
+		if err := rows.Scan(&norm, &value, &shown, &known); err != nil {
 			return b, err
 		}
 		b.owner[norm], b.shown[norm] = value, shown
 		b.ids = append(b.ids, shown)
+		b.known[value] = b.known[value] || known
 	}
 	return b, rows.Err()
 }
@@ -142,7 +155,8 @@ func accountCases(ctx context.Context, q db.Queryer, set attributes.Set, text do
 		// The end of an IBAN is no account that has another IBAN.
 		banked := book.banked()
 		ids := slices.DeleteFunc(idmatch.Find(text.all, book.ids), func(id string) bool {
-			return !isIBAN(bare(id)) && banked[book.owner[idmatch.Norm(id)]] && !idmatch.PrintedApart(text.all, id)
+			account := book.owner[idmatch.Norm(id)]
+			return !book.known[account] || !isIBAN(bare(id)) && banked[account] && !idmatch.PrintedApart(text.all, id)
 		})
 		if len(ids) > 0 {
 			found[x.Key] = ids
@@ -162,7 +176,7 @@ func (c accountCase) elsewhere(ids []string) bool {
 		return false
 	}
 	fit := c.book.fits(ids[0])
-	return len(fit) == 1 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
+	return len(fit) == 1 && c.book.known[fit[0].value] && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
 }
 
 // placed is the account the document prints where a person showed it on another
@@ -213,7 +227,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 
 	// One that the paper prints in another writing counts beside those it prints.
 	if _, exact := c.book.owner[idmatch.Norm(main)]; !exact && len(c.known) > 0 && idmatch.Printed(text.all, main) {
-		if m := of(main); m.value != 0 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == m.value }) {
+		if m := of(main); c.book.known[m.value] && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == m.value }) {
 			c.known = append(slices.Clip(c.known), m)
 		}
 	}
@@ -233,7 +247,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		}
 	case main != "":
 		pick = of(main)
-		if pick.value != 0 {
+		if c.book.known[pick.value] {
 			break
 		}
 		near, err := a.near(c, text, main, owner)
@@ -241,7 +255,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 			return choice{}, "", nil, err
 		}
 		fit := c.book.fits(main)
-		otherKnown := slices.ContainsFunc(v.IDs[1:], func(id string) bool { return of(id).value != 0 })
+		otherKnown := slices.ContainsFunc(v.IDs[1:], func(id string) bool { return c.book.known[of(id).value] })
 		switch {
 		case len(fit) > 1:
 			why = whyFits
@@ -351,15 +365,14 @@ func whyWaits(reason, why string) string {
 // read from a picture. The known account is returned only where whoever can see
 // this document can see that ID too; else the choice has no value.
 func (a *applier) near(c accountCase, text docText, id string, owner authz.Principal) (choice, error) {
-	i := slices.IndexFunc(c.book.ids, func(known string) bool { return idmatch.Near(id, known) })
-	if i < 0 || !text.scanned(id) {
+	near := slices.DeleteFunc(slices.Clone(c.book.ids), func(known string) bool {
+		return !c.book.known[c.book.owner[idmatch.Norm(known)]] || !idmatch.Near(id, known)
+	})
+	if len(near) == 0 || !text.scanned(id) {
 		return choice{}, nil
 	}
 	vis, args := authz.Visible(owner, "d", authz.Live)
-	for _, known := range c.book.ids[i:] {
-		if !idmatch.Near(id, known) {
-			continue
-		}
+	for _, known := range near {
 		value := c.book.owner[idmatch.Norm(known)]
 		//nolint:gosec // vis is a condition with placeholders
 		rows, err := a.tx.QueryContext(a.ctx, `SELECT v.printed FROM document_values v JOIN documents d ON d.id = v.document_id
@@ -386,6 +399,78 @@ func (a *applier) near(c accountCase, text docText, id string, owner authz.Princ
 		}
 	}
 	return choice{id: id}, nil
+}
+
+// guessAccount is the account to file on, without asking, where account() would
+// ask for why. The zero choice leaves it empty: a number that may be misread or
+// somebody else's is worse than none.
+func (a *applier) guessAccount(c accountCase, text docText, v classify.Value, wrongID bool, why string, offers []choice, senderOn bool, owner authz.Principal) (choice, error) {
+	switch {
+	case wrongID, why == whyMisread, why == whyNear, why == whyDigits, why == whySender:
+		return choice{}, nil
+	}
+	var main string
+	if len(v.IDs) > 0 {
+		main = v.IDs[0]
+	}
+	// A number that ends several accounts is one of theirs, whatever else the
+	// paper prints, and no further one.
+	if _, exact := c.book.owner[idmatch.Norm(main)]; !exact && len(c.book.fits(main)) > 1 {
+		return a.sendersFit(c, main, senderOn)
+	}
+	var pick choice
+	switch {
+	case main != "" && idmatch.Printed(text.all, main):
+		pick = choice{c.book.owner[idmatch.Norm(main)], main}
+		if fit := c.book.fits(main); pick.value == 0 && len(fit) == 1 {
+			pick.value = fit[0].value
+		}
+	case len(offers) > 0:
+		pick = offers[0]
+	default:
+		return choice{}, nil
+	}
+	if !c.book.known[pick.value] {
+		near, err := a.near(c, text, pick.id, owner)
+		if err != nil || near != (choice{}) || idmatch.BadIBAN(pick.id) {
+			return choice{}, err
+		}
+	}
+	if pick.value != 0 && senderOn {
+		strange, err := store.OnlyOthers(a.ctx, a.tx, c.x, a.id, pick.value)
+		if err != nil || strange {
+			return choice{}, err
+		}
+	}
+	return pick, nil
+}
+
+// sendersFit is the one account, of those id is another writing of, that the
+// sender's other papers are on, guesses not counted.
+func (a *applier) sendersFit(c accountCase, id string, senderOn bool) (choice, error) {
+	if !senderOn {
+		return choice{}, nil
+	}
+	var out []choice
+	for _, fit := range c.book.fits(id) {
+		var theirs bool
+		//nolint:gosec // the conditions are fixed text
+		err := a.tx.QueryRowContext(a.ctx, `SELECT EXISTS (SELECT 1 FROM documents d JOIN documents o ON o.sender_id = d.sender_id AND o.id <> d.id
+			JOIN document_values v ON v.document_id = o.id
+			WHERE d.id = ?1 AND v.attribute_id = ?2 AND v.value_id = ?3 AND NOT `+store.Guessed("d.id", "'sender'")+`
+				AND NOT `+store.Guessed("o.id", "'sender'")+` AND NOT `+store.Guessed("o.id", "?4")+`)`,
+			a.id, c.x.ID, fit.value, c.x.Key).Scan(&theirs)
+		if err != nil {
+			return choice{}, err
+		}
+		if theirs {
+			out = append(out, choice{fit.value, id})
+		}
+	}
+	if len(out) != 1 {
+		return choice{}, nil
+	}
+	return out[0], nil
 }
 
 // accountDoubt is the question a person is asked about the offers.
@@ -446,6 +531,12 @@ func (a *applier) addID(x attributes.Attribute, c choice) (bool, error) {
 // setAccount puts the document on the chosen account, making it when new; the
 // zero choice takes the document off any.
 func (a *applier) setAccount(x attributes.Attribute, c choice) error {
+	return a.putAccount(x, c, false)
+}
+
+// putAccount is setAccount; with guess, the choice is not sure, so no account
+// there already is changes by it.
+func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error {
 	old, value, printed, err := a.accountState(x)
 	if err != nil {
 		return err
@@ -454,6 +545,14 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 		return nil
 	}
 	known := c.value != 0
+	// A guess that names an account by its name or another name adds no ID to it.
+	if guess && c.id != "" && !known {
+		found, err := attributes.Find(a.ctx, a.tx, x, c.id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		c.value, known = found, err == nil
+	}
 	if c.id != "" && !known {
 		if c.value, err = attributes.Upsert(a.ctx, a.tx, x, c.id); err != nil {
 			return err
@@ -462,13 +561,14 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 			return err
 		}
 	}
-	if old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id) {
-		return nil
+	same := old != nil && value == c.value && idmatch.Norm(printed) == idmatch.Norm(c.id)
+	if same {
+		c.id = printed // as the entry that put it there has it
 	}
 	// A known account learns the IBAN a paper gives it, so that no other IBAN
 	// ending in the same number joins it.
 	var joined []string
-	if known && isIBAN(bare(c.id)) {
+	if known && !guess && isIBAN(bare(c.id)) {
 		added, err := a.addID(x, c)
 		if err != nil {
 			return err
@@ -476,6 +576,12 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 		if added {
 			joined = []string{c.id}
 		}
+	}
+	if same {
+		if joined != nil {
+			return a.taughtBy(x, c)
+		}
+		return nil
 	}
 	if _, err := a.tx.ExecContext(a.ctx, `DELETE FROM document_values WHERE document_id = ? AND attribute_id = ?`, a.id, x.ID); err != nil {
 		return err
@@ -491,4 +597,15 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 		}
 	}
 	return a.log(x.Key, old, next)
+}
+
+// taughtBy notes that the account learnt the ID c from the document, which was
+// on it already, under the entry that put it there, so that undoing that takes
+// the ID back. An entry that left the document the ID it had, as a merge does,
+// is none: with the note it would read otherwise.
+func (a *applier) taughtBy(x attributes.Attribute, c choice) error {
+	_, err := a.tx.ExecContext(a.ctx, `UPDATE history SET new = json_set(new, '$.joined', json_array(?))
+		WHERE id = (SELECT MAX(id) FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL)
+			AND new ->> 'id' = ? AND old ->> 'name' IS NOT new ->> 'name'`, c.id, a.id, x.Key, c.value)
+	return err
 }

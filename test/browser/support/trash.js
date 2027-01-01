@@ -58,8 +58,11 @@ const sheet = (page) => page.locator('.sheet-layer [role="dialog"]');
 
 // Grows a paper and returns it.
 async function grow(page, { id, title }) {
-  // Near its left edge: a paper beside it may lie over its middle.
-  await paper(page, id).locator('[data-role="name"]').click({ position: { x: 20, y: 50 } });
+  // Near its left edge, as a paper beside it may lie over its middle, and above Put back, which stands high on a
+  // small paper.
+  const face = paper(page, id).locator('[data-role="name"]');
+  const y = await face.evaluate((el) => Math.min(50, (el.parentElement.querySelector('.td-back')?.offsetTop ?? 58) - 8));
+  await face.click({ position: { x: 20, y } });
   const view = page.getByRole('dialog', { name: title });
   await expect(view).toBeVisible();
   return view;
@@ -98,6 +101,7 @@ function rows(state, count) {
     };
     if (is('last-day') && i >= 9) Object.assign(d, { goes_at: at(i === 10 ? 0 : 1), moved_at: at(i === 10 ? -30 : -29) });
     if (is('removed') && i === 8) { d.moved_by = 'a removed user'; delete d.moved_by_id; }
+    if (is('archive') && i === 8) { Object.assign(d, { moved_by: 'Archive', by_archive: true }); delete d.moved_by_id; }
     if (is('long') && i === 0) d.title = 'Service receipt and list of parts for the blue estate car, with the notes the garage left about the brakes and the tyres, January 2023';
     if (is('one-folder') || is('two-folders')) d.folder = !is('one-folder') && folder === 'Car' ? 'Car' : 'Household';
     if (is('many-folders') && (i === 1 || i === 2)) d.folder = i === 1 ? 'Guarantees' : 'Tax and work';
@@ -189,12 +193,12 @@ async function trashAs(page, state = '', { count = 11 } = {}) {
     if (rest.startsWith('/pages')) return route.fulfill(real.page);
     if (!d) return json(route, { error: 'not found' }, 404);
     const response = await route.fetch({ url: url.href.replace(`/documents/${id}`, `/documents/${real.id}`) });
-    const { moved_by, moved_by_id, by_claude, moved_at, goes_at } = d;
+    const { moved_by, moved_by_id, by_claude, by_archive, moved_at, goes_at } = d;
     return route.fulfill({
       response,
       json: {
         ...await response.json(), id: d.id, title: d.title, in_trash: true,
-        trash: { moved_by, moved_by_id, by_claude, moved_at, goes_at },
+        trash: { moved_by, moved_by_id, by_claude, by_archive, moved_at, goes_at },
       },
     });
   });

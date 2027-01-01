@@ -108,7 +108,7 @@ const BUILD = {
   // The server keeps what is left out, and has a version for the rule alone: the rule the new one was made from.
   attribute(copy, was) {
     const body = {};
-    for (const k of ['name', 'rule', 'on', 'ask', 'everywhere', 'on_rows']) if (copy[k] !== was[k]) body[k] = copy[k];
+    for (const k of ['name', 'rule', 'on', 'unsure', 'everywhere', 'on_rows']) if (copy[k] !== was[k]) body[k] = copy[k];
     if ('rule' in body) body.rule_was = was.rule;
     const ids = (x) => JSON.stringify([...(x.collections || [])].sort((a, b) => a - b));
     if (!copy.everywhere && ('everywhere' in body || ids(copy) !== ids(was))) Object.assign(body, { everywhere: false, collections: copy.collections || [] });

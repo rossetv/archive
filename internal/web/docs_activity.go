@@ -174,6 +174,8 @@ func (d *Docs) newest(ctx context.Context, p authz.Principal, show string, count
 		}
 	}
 	all.came = append(all.came, documents[:min(len(documents), cameCount)]...)
+	// A choice of a scan is a change also to who may hear of no other.
+	out.Changes = out.Changes || len(desk) > 0
 
 	f, err := d.lineFacts(ctx, p, set, where, args, slices.Concat(merged.shown, desk))
 	if err != nil {
@@ -314,7 +316,8 @@ func (d *Docs) newestDocuments(ctx context.Context, p authz.Principal, limit int
 }
 
 // newestChanges are every change p may hear of, newest first, at least limit of
-// them where there are that many. where and args are claudeScope's.
+// them where there are that many. where and args are claudeScope's; Archive's
+// choices of a scan are read beside them.
 func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where string, args []any, limit int, several *sql.NullBool) ([]claudeEntry, error) {
 	var claude []claudeEntry
 	var err error
@@ -348,8 +351,12 @@ func (d *Docs) newestChanges(ctx context.Context, p authz.Principal, where strin
 	for i := range claude {
 		claude[i].claude = true
 	}
+	scans, err := d.scanNewest(ctx, p, limit)
+	if err != nil {
+		return nil, err
+	}
 	// First among those of one second: a run is started after what it is about.
-	out := slices.Concat(runs, claude, people)
+	out := slices.Concat(runs, claude, scans, people)
 	// Names tell the people who use Claude apart, so they show only where there
 	// is more than one.
 	var ran []int64

@@ -235,7 +235,7 @@ export async function detailPage(side, p, key, { changed, openLine }) {
   const addAgain = async () => {
     const typed = { name: name.value.trim(), ...(!a.by_archive && { rule: oneLine(rule.value) }) };
     const settings = {
-      ...(!a.by_archive && { ask: a.ask }),
+      ...(!a.by_archive && { unsure: a.unsure }),
       ...(!NO_ROWS.includes(a.builtin) && { on_rows: a.on_rows }),
       ...(a.everywhere || !a.collections.length ? { everywhere: true } : { everywhere: false, collections: a.collections }),
     };
@@ -386,9 +386,10 @@ export async function detailPage(side, p, key, { changed, openLine }) {
 
   /* ---------- the settings under it ---------- */
 
-  const unsure = !a.by_archive && choice('When it isn’t sure', [['ask', 'Ask me'], ['leave', 'Leave it empty']], a.ask ? 'ask' : 'leave', (v) => {
-    const show = () => unsure.set(a.ask ? 'ask' : 'leave');
-    choose({ ask: v === 'ask' }, (copy) => { copy.ask = v === 'ask'; }, { at: unsure, undo: show, show, done: changed });
+  const whenUnsure = [['guess', 'Use its best guess'], ['ask', 'Ask me'], ['leave', 'Leave it empty']];
+  const unsure = !a.by_archive && choice('When it isn’t sure', whenUnsure, a.unsure, (v) => {
+    const show = () => unsure.set(a.unsure);
+    choose({ unsure: v }, (copy) => { copy.unsure = v; }, { at: unsure, undo: show, show, done: changed });
   });
 
   // Sends what is chosen, as a change to the newest list. Those the reader cannot see are the server's to keep.

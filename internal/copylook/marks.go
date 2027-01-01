@@ -3,6 +3,7 @@ package copylook
 import (
 	"bytes"
 	"image/jpeg"
+	"slices"
 
 	"github.com/rossetv/archive/internal/api"
 )
@@ -41,6 +42,23 @@ func mark(look *api.CopyLook, differences []difference, a, b shown) {
 		missing, ok := inkAt(out, d.PageMissing, d.BoxMissing)
 		if ok && present-missing >= minLessInk && missing <= maxLeftInk*present && len(lacks.Marks) < maxMarks {
 			lacks.Marks = append(lacks.Marks, api.CopyMark{Page: d.PageMissing, Box: d.BoxMissing})
+		}
+	}
+}
+
+// only notes for each scan what it alone has, by what the AI says of each or by
+// its list of differences: of two signatures that one scan lacks the second of,
+// only the list tells.
+func only(look *api.CopyLook, differences []difference) {
+	for _, what := range []string{"signature", "stamp", "handwriting", "last_line"} {
+		listed := func(in string) bool {
+			return slices.ContainsFunc(differences, func(d difference) bool { return d.What == what && d.In == in })
+		}
+		if listed("first") || onlyOne(what, look.New, look.Old) {
+			look.New.Only = append(look.New.Only, what)
+		}
+		if listed("second") || onlyOne(what, look.Old, look.New) {
+			look.Old.Only = append(look.Old.Only, what)
 		}
 	}
 }

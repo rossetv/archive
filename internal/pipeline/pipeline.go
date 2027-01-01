@@ -677,6 +677,15 @@ func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step
 			return err
 		}
 	}
+	// What the document waits to have confirmed is a guess from here on, as the
+	// question about it goes.
+	asked, err := store.UnconfirmedAsked(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if err := store.SetUnsure(ctx, tx, id, store.Unsure{Guessed: asked}); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE documents SET status = 'processing', step = ?, reason = '', ai_blocked = 0, updated_at = ? WHERE id = ?`, step, now, id); err != nil {
 		return err
 	}

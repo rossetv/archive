@@ -114,6 +114,25 @@ func TestNoAttributeIsChangedInAnAppThatCannotAsk(t *testing.T) {
 	}
 }
 
+func TestWhenAnAIIsUnsureIsOneOfThreeAndThePersonReadsWhich(t *testing.T) {
+	f := owner(t)
+	who := &person{action: "accept"}
+	cs := dial(t, f.serve(t), "alex-token", who.options())
+	if text, isErr := call(t, cs, "edit_attribute", m{"attribute": "Sender", "unsure": "never"}); !isErr || !strings.Contains(text, "best guess") {
+		t.Errorf("a fourth answer: %v %q", isErr, text)
+	}
+	if len(who.asked) != 0 {
+		t.Errorf("asked about it: %v", who.asked)
+	}
+	call(t, cs, "edit_attribute", m{"attribute": "Sender", "unsure": "leave"})
+	if len(who.asked) != 1 || !strings.Contains(who.asked[0], "leave it empty") {
+		t.Errorf("asked: %v", who.asked)
+	}
+	if text, _ := call(t, cs, "list_attributes", m{}); !strings.Contains(text, `"unsure":"leave"`) {
+		t.Errorf("listed: %s", text)
+	}
+}
+
 func TestAddingAndEditingAnAttributeShowsTheWholeRuleThatIsKept(t *testing.T) {
 	f := owner(t)
 	who := &person{action: "accept"}

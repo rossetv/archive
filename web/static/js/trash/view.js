@@ -108,6 +108,18 @@ function fillFolder(d) {
   });
 }
 
+// The list doesn't say which scan Archive kept in place of a paper, or that the reader may see it: the paper itself does.
+function askKept(d) {
+  const mine = view;
+  if (!d.by_archive || !may('view') || mine.kept.has(d.id)) return;
+  mine.kept.set(d.id, 0);
+  st.ctx.api.get(`/api/documents/${d.id}`).then(({ kept }) => {
+    if (!kept) return;
+    mine.kept.set(d.id, kept);
+    if (view === mine && mine.id === d.id) mine.side.querySelector('.td-view-goes').replaceChildren(goes({ ...d, kept }));
+  }, () => {});
+}
+
 function words(d, ids) {
   const busy = restoring(d.id) ? 'true' : null;
   const back = may('restore');
@@ -118,7 +130,7 @@ function words(d, ids) {
       h('button', { type: 'button', class: 'icon-btn', 'aria-label': 'Close', 'data-key': 'view-close', onclick: stepBack }, icon('close'))),
     h('h2', { title: d.title }, d.title),
     h('p', { class: 'td-known' }, known || 'No sender, type or date'),
-    h('div', { class: 'td-view-goes' }, goes(d)),
+    h('div', { class: 'td-view-goes' }, goes({ ...d, kept: view.kept.get(d.id) })),
     view.home,
     h('div', { class: 'td-do' },
       back && h('button', {
@@ -152,7 +164,7 @@ function build() {
     const y = e.changedTouches[0].clientY - from.clientY;
     if (Math.abs(x) > SWEEP && Math.abs(x) > Math.abs(y)) turn(x < 0 ? 1 : -1);
   }, { passive: true });
-  return { layer, prev, next, full, side, said, home: h('div', { class: 'td-home' }), id: null, ids: [], way: 0 };
+  return { layer, prev, next, full, side, said, home: h('div', { class: 'td-home' }), id: null, ids: [], way: 0, kept: new Map() };
 }
 
 export function showPaper(id, { from, still: atOnce = false } = {}) {
@@ -184,6 +196,7 @@ export function showPaper(id, { from, still: atOnce = false } = {}) {
   }
   fillFolder(d);
   side.replaceChildren(...words(d, ids).filter(Boolean));
+  askKept(d);
   view.prev.setAttribute('aria-disabled', String(ids.indexOf(id) <= 0));
   view.next.setAttribute('aria-disabled', String(ids.indexOf(id) >= ids.length - 1));
   const first = () => layer.querySelector('[data-role="first"], [data-key="view-open"]') || layer;

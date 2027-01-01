@@ -97,6 +97,21 @@ type library struct {
 	public string
 	render renderer
 	cols   []int64
+	guess  bool
+}
+
+// unsureAs sets, with no line in Activity, what the AI does where it is unsure:
+// which papers of a household wait depends on it. -guess leaves it alone.
+func (l *library) unsureAs(ctx context.Context, query string, args ...any) {
+	if l.guess {
+		return
+	}
+	_, err := l.a.DB.W.ExecContext(ctx, query, args...)
+	must(err)
+}
+
+func (l *library) leaveUnsure(ctx context.Context, key string) {
+	l.unsureAs(ctx, `UPDATE attributes SET unsure = 'leave' WHERE key = ?`, key)
 }
 
 func (l *library) userIDs(ctx context.Context) map[string]int64 {

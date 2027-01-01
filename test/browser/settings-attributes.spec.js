@@ -461,7 +461,7 @@ test.describe('a detail’s page on a slow line', () => {
     await page.getByRole('button', { name: 'Open Team' }).click();
     await page.getByRole('button', { name: 'Ask me' }).click();
     await page.getByRole('button', { name: 'Try again' }).click();
-    await expect.poll(async () => (await stored(page, 'Team')).ask).toBe(true);
+    await expect.poll(async () => (await stored(page, 'Team')).unsure).toBe('ask');
     await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

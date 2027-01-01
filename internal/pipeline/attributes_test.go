@@ -43,7 +43,7 @@ func (e *env) on(t *testing.T, keys ...string) {
 // own adds an attribute of the household's own and returns its key.
 func (e *env) own(t *testing.T, name, kind string, ask bool) string {
 	t.Helper()
-	e.exec(t, `INSERT INTO attributes (key, name, kind, rule, ask, position, made_at) VALUES ('new', ?, ?, 'The one it concerns.', ?, 20, 1)`, name, kind, ask)
+	e.exec(t, `INSERT INTO attributes (key, name, kind, rule, unsure, position, made_at) VALUES ('new', ?, ?, 'The one it concerns.', iif(?, 'ask', 'leave'), 20, 1)`, name, kind, ask)
 	e.exec(t, `UPDATE attributes SET key = 'a' || id WHERE key = 'new'`)
 	key := e.str(t, `SELECT key FROM attributes WHERE name = ?`, name)
 	e.on(t, key)
@@ -78,8 +78,9 @@ func (e *env) account(t *testing.T, ids ...string) {
 	t.Helper()
 	e.exec(t, `INSERT INTO attribute_values (attribute_id, name) SELECT id, ? FROM attributes WHERE key = 'account'`, ids[0])
 	for _, id := range ids {
-		e.exec(t, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown)
-			SELECT attribute_id, ?, id, ? FROM attribute_values WHERE name = ?`, idmatch.Norm(id), id, ids[0])
+		// By hand, or an account no paper is on would count for nothing.
+		e.exec(t, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown, by_hand)
+			SELECT attribute_id, ?, id, ?, 1 FROM attribute_values WHERE name = ?`, idmatch.Norm(id), id, ids[0])
 	}
 }
 
@@ -301,8 +302,9 @@ func TestAPaperThatWaitsOverItsKnownAccountIsAskedAboutBothNumbers(t *testing.T)
 		"the known is likelier":   {"512340981", "836227104", "low", which, []string{"512340981", "836227104"}, which, which, ""},
 		"it gives no reason":      {"836227104", "512340981", "low", "", []string{"836227104", "512340981"}, which, which, ""},
 		"something else is wrong": {"836227104", "512340981", "low", dim, []string{"836227104", "512340981"}, dim + ". " + which, dim, ""},
-		"the other is not there":  {"512340981", "700122339", "low", which, nil, "", which, "512340981"},
-		"the reading is sure":     {"836227104", "512340981", "high", "", nil, "", "", "512340981"},
+		// With one number to choose, there is nothing to ask and nothing to wait for.
+		"the other is not there": {"512340981", "700122339", "low", which, nil, "", "", "512340981"},
+		"the reading is sure":    {"836227104", "512340981", "high", "", nil, "", "", "512340981"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -342,7 +344,8 @@ func TestAPaperThatWaitsForSomethingElseKeepsItsKnownAccount(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(*testing.T, *env, int64){
 		"the account is left empty": func(t *testing.T, e *env, _ int64) {
-			e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'account'`)
+			e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'account'`)
+			e.fake.set("unreadable", true)
 		},
 		"no sender":          func(_ *testing.T, e *env, _ int64) { e.fake.set("sender", "") },
 		"an impossible date": func(_ *testing.T, e *env, _ int64) { e.fake.set("date", "2062-01-01") },
@@ -548,7 +551,7 @@ func TestOfTwoKnownAccountsPrintedTheModelPicks(t *testing.T) {
 		t.Errorf("account with no pick = %q", got)
 	}
 	// Set to leave it empty, nobody is asked.
-	e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'account'`)
+	e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'account'`)
 	left := e.file(t, "Once more 1234 5678 and AE-20417")
 	e.status(t, left, "ready")
 	if got := e.held(t, left, "account"); got != "" {
@@ -652,6 +655,7 @@ func TestAnUnreadableDocumentWaitsThoughAllItDoubtsIsLeftEmpty(t *testing.T) {
 	e.fake.set(quiet, "Kitchen")
 	e.fake.set("confidence", "low")
 	e.fake.set("reason", "Most of the page is unreadable")
+	e.fake.set("unreadable", true)
 	for field, text := range map[string]string{quiet: "A faint letter", "account": "A faint bill for account 1234 5678"} {
 		e.fake.set("doubts", []any{anID{"field": field, "why": "Unclear", "printed": "", "others": []any{}}})
 		id := e.file(t, text)
@@ -668,7 +672,7 @@ func TestAnUnreadableDocumentWaitsThoughAllItDoubtsIsLeftEmpty(t *testing.T) {
 func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t, 2)
-	e.exec(t, `UPDATE attributes SET ask = 1 WHERE key = 'tag'`)
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'tag'`)
 	// Left out without a doubt: a sure document is filed without it.
 	e.fake.set("sender", "")
 	e.fake.set("tags", []string{"Home", "Water", "Travel"})
@@ -680,7 +684,7 @@ func TestASureDocumentWithOneDoubtedTagWaitsWithThatQuestionOnly(t *testing.T) {
 		t.Errorf("review = %+v", r)
 	}
 
-	e.exec(t, `UPDATE attributes SET ask = 0 WHERE key = 'tag'`)
+	e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'tag'`)
 	left := e.file(t, "Another letter about the house")
 	e.status(t, left, "ready")
 	if got := e.str(t, `SELECT group_concat(t.name, ',') FROM document_tags d JOIN tags t ON t.id = d.tag_id WHERE d.document_id = ?`, left); got != "Home,Water" {
@@ -705,8 +709,8 @@ func TestAMissingSenderHoldsADocumentOnlyWhereSenderIsAsked(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change, step string
 	}{
-		"asked":     {change: `UPDATE attributes SET ask = 1 WHERE key = 'sender'`, step: fixSender},
-		"not asked": {change: `UPDATE attributes SET ask = 0 WHERE key = 'sender'`, step: fixRetry},
+		"asked":     {change: `UPDATE attributes SET unsure = 'ask' WHERE key = 'sender'`, step: fixSender},
+		"not asked": {change: `UPDATE attributes SET unsure = 'leave' WHERE key = 'sender'`, step: fixRetry},
 		"off":       {change: `UPDATE attributes SET enabled = 0 WHERE key = 'sender'`, step: fixRetry},
 	} {
 		t.Run(name, func(t *testing.T) {

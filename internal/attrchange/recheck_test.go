@@ -45,8 +45,8 @@ func TestAChangeOfWhatIsOnMakesTheRulesThatDidNotWorkDue(t *testing.T) {
 	due("broken")
 
 	judged()
-	ask := false
-	if _, err := w.s.Edit(ctx, admin, a.Key, attrchange.Patch{Ask: &ask}); err != nil {
+	how := attributes.Leave
+	if _, err := w.s.Edit(ctx, admin, a.Key, attrchange.Patch{Unsure: &how}); err != nil {
 		t.Fatal(err)
 	}
 	due("")

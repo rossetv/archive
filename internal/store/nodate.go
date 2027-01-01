@@ -216,7 +216,7 @@ func (e *editor) settleDate(d *docState) error {
 		AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = h.document_id AND r.field IN ('reread', 'reclassify') AND r.at >= h.undone_at)
 		ORDER BY h.id DESC LIMIT 1`, d.id).Scan(&hid, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return e.markReady(d.id)
+		return e.corrected(d.id, e.p.ViaClaude)
 	}
 	if err != nil {
 		return err
@@ -228,7 +228,7 @@ func (e *editor) settleDate(d *docState) error {
 	if open, err := e.stillOpen(d, was); err != nil {
 		return err
 	} else if !open {
-		return e.markReady(d.id)
+		return e.corrected(d.id, e.p.ViaClaude)
 	}
 	_, err = e.unaskDate(d.id, hid)
 	return err

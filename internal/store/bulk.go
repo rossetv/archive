@@ -362,6 +362,14 @@ func (s *Store) bulk(ctx context.Context, p authz.Principal, req api.BulkRequest
 					return err
 				}
 				if cur.ID == kept {
+					// Picking it again still says that a guess of it is right.
+					d, err := e.load(id, authz.Live)
+					if err != nil {
+						return err
+					}
+					if err := e.answer(d, filled.Key); err != nil {
+						return err
+					}
 					continue
 				}
 			}

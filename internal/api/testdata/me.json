@@ -11,6 +11,6 @@
   "needs_method": true,
   "trash_days": 30,
   "attributes": [
-    {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "ask": true, "everywhere": true, "collections": [], "on_rows": false}
+    {"key": "sender", "builtin": "sender", "name": "Sender", "kind": "one", "line": "Who it is from, such as Acme Energy", "unsure": "ask", "everywhere": true, "collections": [], "on_rows": false}
   ]
 }

@@ -8,6 +8,8 @@ import (
 	"database/sql"
 	"fmt"
 	"hash/fnv"
+	"image"
+	"image/jpeg"
 	"math"
 	"os"
 	"path/filepath"
@@ -30,11 +32,15 @@ const boiler = "Annual service report for the gas boiler at the cottage in Alder
 	"Pressure showed 1.3 bar and the next visit is due before 2 October 2025, job number 90446."
 
 // stampedPDF differs between two made on other days only in its stamps.
-func stampedPDF(day string) []byte {
+func stampedPDF(day string) []byte { return blankPDF(day, 0) }
+
+// blankPDF is stampedPDF with pages that show no picture.
+func blankPDF(day string, pages int) []byte {
 	objs := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [] /Count 0 >>",
+		fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Repeat("4 0 R ", pages), pages),
 		"<< /Title (Windowpane) /CreationDate (D:202403" + day + "000000Z) >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
 	}
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n")
@@ -79,7 +85,7 @@ func archive(t *testing.T) (dbPath, root string, put func([]byte) string, add fu
 	exec(`CREATE TABLE documents (id INTEGER PRIMARY KEY, title TEXT, filename TEXT, mime TEXT, sha256 TEXT, created_at INTEGER, trashed_at INTEGER)`)
 	exec(`CREATE TABLE pages (document_id INTEGER, page INTEGER, text TEXT)`)
 	add = func(id int, mime, sha, text string, trashed any) {
-		exec(`INSERT INTO documents VALUES (?, 'Windowpane', 'windowpane.pdf', ?, ?, ?, ?)`, id, mime, sha, id, trashed)
+		exec(`INSERT INTO documents (id, title, filename, mime, sha256, created_at, trashed_at) VALUES (?, 'Windowpane', 'windowpane.pdf', ?, ?, ?, ?)`, id, mime, sha, id, trashed)
 		exec(`INSERT INTO pages VALUES (?, 1, ?)`, id, text)
 	}
 	return dbPath, root, put, add
@@ -119,7 +125,9 @@ func secrets(t *testing.T, output string) {
 	said := strings.ToLower(output)
 	words := strings.FieldsFunc(strings.ToLower(guarantee+" "+boiler+" windowpane"), func(r rune) bool { return r < 'a' || r > 'z' })
 	// The words the report itself is made of.
-	ours := map[string]bool{"a": true, "and": true, "the": true, "for": true, "number": true, "without": true}
+	ours := map[string]bool{"a": true, "and": true, "the": true, "for": true, "number": true, "without": true,
+		"ask": true, "before": true, "both": true, "from": true, "is": true,
+		"keep": true, "was": true}
 	for _, w := range words {
 		if !ours[w] && strings.Contains(" "+strings.ReplaceAll(said, "\n", " ")+" ", " "+w+" ") {
 			t.Errorf("the output says %q:\n%s", w, output)
@@ -241,4 +249,217 @@ func TestAnErrorQuotesNothing(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, "missing.db")); err == nil {
 		t.Error("a missing database was made")
 	}
+}
+
+// photo is a picture of 620 by 877 pixels, 75 to the inch of an A4 sheet; each
+// shade is another file.
+func photo(t *testing.T, shade uint8) []byte {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, 620, 877))
+	img.Pix[0] = shade
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// answeredPairs is a backup with one answered pair for each thing the replay
+// tells apart. Pair n is of the papers 2n-1, the older, and 2n.
+func answeredPairs(t *testing.T) (dbPath, root string) {
+	t.Helper()
+	dbPath, root, put, add := archive(t)
+	d, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := d.Exec(q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`ALTER TABLE documents ADD COLUMN held INTEGER NOT NULL DEFAULT 0`)
+	exec(`CREATE TABLE copy_pairs (id INTEGER PRIMARY KEY, old_id INTEGER, new_id INTEGER, state TEXT, look TEXT, answer TEXT, answered_at INTEGER, undo TEXT)`)
+	exec(`CREATE TABLE unlocked_papers (document_id INTEGER, locked_sha TEXT)`)
+
+	shade := uint8(0)
+	picture := func(id int, text string) string {
+		shade += 10
+		sha := put(photo(t, shade))
+		add(id, "image/jpeg", sha, text, nil)
+		return sha
+	}
+	same := func(ids ...int) {
+		for _, id := range ids {
+			picture(id, guarantee)
+		}
+	}
+	look := func(better string, dpi int) string {
+		return fmt.Sprintf(`{"suggest":"","judged":true,"better":%q,"new":{"pages":1,"dpi":%d},"old":{"pages":1,"dpi":%d}}`, better, dpi, dpi)
+	}
+	pair := func(id int, answer, look string, undo any) {
+		exec(`INSERT INTO copy_pairs VALUES (?, ?, ?, 'answered', NULLIF(?, ''), ?, ?, ?)`, id, 2*id-1, 2*id, look, answer, 2*id, undo)
+	}
+
+	picture(1, guarantee)
+	dropped := picture(2, guarantee)
+	exec(`UPDATE documents SET trashed_at = 3 WHERE id = 2`)
+	pair(1, "old", look("old", 75), nil)
+
+	same(3, 4)
+	pair(2, "new", look("same", 75), nil)
+
+	same(5, 6)
+	pair(3, "new", look("same", 75), `{"docs":[{"doc":5,"before":{"held":true}},{"doc":6,"before":{"held":false}}]}`)
+
+	same(7, 8)
+	pair(4, "old", look("old", 300), nil)
+
+	picture(9, guarantee)
+	picture(10, strings.Replace(guarantee, "March", "April", 1))
+	pair(5, "both", look("old", 75), nil)
+
+	same(11)
+	add(12, "image/jpeg", dropped, guarantee, 3)
+	pair(6, "old", look("old", 75), nil)
+
+	add(13, "application/pdf", put(stampedPDF("01")), guarantee, 3)
+	same(14)
+	pair(7, "new", "", nil)
+
+	same(15)
+	add(16, "application/pdf", put(stampedPDF("02")), guarantee, 3)
+	pair(8, "old", look("old", 75), nil)
+
+	same(17)
+	exec(`INSERT INTO unlocked_papers VALUES (2, ?)`, picture(18, guarantee))
+	pair(9, "old", look("old", 75), nil)
+
+	// Added while pair 1 still waited, so nothing would have refused it.
+	same(19)
+	add(20, "image/jpeg", dropped, guarantee, 3)
+	exec(`UPDATE documents SET created_at = 1 WHERE id = 20`)
+	pair(10, "old", look("old", 75), nil)
+
+	same(21, 22)
+	exec(`INSERT INTO copy_pairs (id, old_id, new_id, state) VALUES (11, 21, 22, 'open')`)
+	// Its newer paper is gone for good.
+	same(23)
+	pair(12, "old", look("old", 75), nil)
+
+	same(25)
+	add(26, "application/pdf", strings.Repeat("ab", 32), guarantee, nil)
+	pair(13, "old", look("old", 75), nil)
+	return dbPath, root
+}
+
+func TestLaterPagesAreMeasuredWhereALookDoesNotTellOfThem(t *testing.T) {
+	t.Parallel()
+	dbPath, root, put, add := archive(t)
+	d, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	add(1, "application/pdf", put(blankPDF("01", 2)), guarantee, nil)
+	add(2, "application/pdf", put(blankPDF("02", 2)), guarantee, nil)
+	const look = `{"judged":true,"certain":true,"whole":true,"better":"new","new":{"pages":2,"typed":true},"old":{"pages":2,"typed":true}}`
+	for _, q := range []string{
+		`ALTER TABLE documents ADD COLUMN held INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE unlocked_papers (document_id INTEGER, locked_sha TEXT)`,
+		`CREATE TABLE copy_pairs (id INTEGER PRIMARY KEY, old_id INTEGER, new_id INTEGER, state TEXT, look TEXT, answer TEXT, answered_at INTEGER, undo TEXT)`,
+		`INSERT INTO copy_pairs VALUES (1, 1, 2, 'answered', '` + look + `', 'new', 3, NULL)`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looks := filepath.Join(t.TempDir(), "looks.json")
+	if err := os.WriteFile(looks, []byte(`{"1":`+look+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, more := range map[string][]string{"stored": nil, "from a file": {"-looks", looks}} {
+		got := replayed(t, append([]string{"-db", dbPath, "-files", root, "-choices"}, more...)...)
+		if !strings.Contains(got, "pair 1 answered new: would keep new\n") {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
+}
+
+func replayed(t *testing.T, args ...string) string {
+	t.Helper()
+	var out, errs bytes.Buffer
+	if code := run(args, &out, &errs); code != 0 {
+		t.Fatalf("exit %d: %s", code, errs.String())
+	}
+	secrets(t, out.String()+errs.String())
+	return out.String()
+}
+
+func TestTheAnsweredPairsAreReplayed(t *testing.T) {
+	t.Parallel()
+	dbPath, root := answeredPairs(t)
+	before, err := os.ReadFile(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `the stored looks do not say whether the AI is certain: taken as yes
+pair 1 answered old: would keep old
+pair 2 answered new: would keep old
+pair 3 answered new: would keep new
+pair 4 answered old: would ask, the resolution now measured differs from the stored one
+pair 5 answered both: would ask, the texts differ
+pair 6 answered old: refused, that file was dropped before
+pair 7 answered new: would ask, there is no look
+pair 8 answered old: refused, that file was dropped before
+pair 9 answered old: refused, that file was dropped before
+pair 10 answered old: would keep old
+pair 13 answered old: would ask, a file cannot be measured
+answered pairs: 11
+refused: 3
+kept as answered: 3
+kept otherwise: 1
+asked: 4
+`
+	if got := replayed(t, "-db", dbPath, "-files", root, "-choices"); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if after, err := os.ReadFile(dbPath); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the database changed: %v", err)
+	}
+}
+
+func TestLooksFromAFileReplaceTheStoredOnes(t *testing.T) {
+	t.Parallel()
+	dbPath, root := answeredPairs(t)
+	looks := filepath.Join(t.TempDir(), "looks.json")
+	const one = `"new":{"pages":1,"dpi":300,"pixels":877},"old":{"pages":1,"dpi":300,"pixels":877}`
+	if err := os.WriteFile(looks, []byte(`{"1":{"judged":true,"better":"old",`+one+`},"4":{"judged":true,"certain":true,"whole":true,"better":"old",`+one+`},"10":{"judged":true,"certain":true,"better":"old",`+one+`}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := replayed(t, "-db", dbPath, "-files", root, "-choices", "-looks", looks)
+	for _, want := range []string{
+		"pair 1 answered old: would ask, the AI is not certain\n",
+		"pair 2 answered new: would ask, there is no look\n",
+		"pair 4 answered old: would keep old\n",
+		"pair 10 answered old: would ask, the AI was not shown every page\n",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "stored looks") {
+		t.Errorf("the output speaks of the stored looks:\n%s", got)
+	}
+
+	if err := os.WriteFile(looks, []byte(guarantee), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errs bytes.Buffer
+	if code := run([]string{"-db", dbPath, "-files", root, "-choices", "-looks", looks}, &out, &errs); code != 1 {
+		t.Errorf("exit %d, want 1", code)
+	}
+	secrets(t, out.String()+errs.String())
 }

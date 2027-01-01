@@ -164,7 +164,7 @@ func TestAPaperThatWasFiledIsToldFromOneThatNeverWas(t *testing.T) {
 		a.exec(`UPDATE documents SET status = 'processing' WHERE id = ?`, id)
 		a.exec(`INSERT INTO history (document_id, at, field, user_id, via_claude, undone_at) VALUES (?, 1, `+history+`)`, id)
 	}
-	a.paper(7, 1, alex)
+	a.paper(13, 1, alex)
 	for id, set := range map[int]string{
 		8:  `step = 'date'`,
 		9:  `step = 'retry', doubt = 1`,
@@ -175,7 +175,7 @@ func TestAPaperThatWasFiledIsToldFromOneThatNeverWas(t *testing.T) {
 		a.exec(`UPDATE documents SET status = 'needs_look' WHERE id = ?`, id)
 		a.exec(`UPDATE documents SET `+set+` WHERE id = ?`, id)
 	}
-	for id, want := range map[int64]bool{1: false, 2: true, 3: true, 4: false, 5: false, 6: false, 7: true, 8: true, 9: true, 10: false, 11: false} {
+	for id, want := range map[int64]bool{1: false, 2: true, 3: true, 4: false, 5: false, 6: false, 13: true, 8: true, 9: true, 10: false, 11: false} {
 		got, err := Filed(context.Background(), a.d.R, id)
 		if err != nil || got != want {
 			t.Errorf("paper %d: %v (%v), want %v", id, got, err, want)

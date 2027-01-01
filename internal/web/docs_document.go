@@ -18,6 +18,7 @@ import (
 
 func (d *Docs) document(r *Registry) {
 	r.Handle("GET", "/api/documents/{id}", authz.View, d.get)
+	r.Handle("GET", "/api/documents/{id}/kept", authz.View, d.kept)
 	r.Handle("GET", "/api/documents/{id}/text", authz.View, d.text)
 	r.Handle("GET", "/api/documents/{id}/pages/{n}", authz.View, d.pageImage)
 	r.Handle("GET", "/api/documents/{id}/sizes", authz.View, d.pageSizes)
@@ -53,6 +54,20 @@ func (d *Docs) get(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	JSON(w, http.StatusOK, doc)
+}
+
+func (d *Docs) kept(w http.ResponseWriter, r *http.Request) {
+	id, ok := docsID(r, "id")
+	if !ok {
+		docsNotFound(w)
+		return
+	}
+	out, err := d.Store.DroppedScan(r.Context(), docsPrincipal(r), id)
+	if err != nil {
+		docsFail(w, err)
+		return
+	}
+	JSON(w, http.StatusOK, out)
 }
 
 func (d *Docs) text(w http.ResponseWriter, r *http.Request) {

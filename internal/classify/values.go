@@ -54,6 +54,10 @@ func (a *answer) readAdded(raw []byte, in Input) error {
 	}
 	_, required := makeForm(in.Attributes, in.Only)
 	for _, name := range required {
+		// An answer without it says the text can be read.
+		if name == "unreadable" {
+			continue
+		}
 		if v, ok := props[name]; !ok || string(v) == "null" {
 			return fmt.Errorf("no %s", name)
 		}
@@ -212,8 +216,8 @@ func (r reading) several(a attributes.Attribute, list []string, most int) (names
 	return names, whole
 }
 
-// other judges one of a doubt's alternatives, returning "" for one to drop.
-func (r reading) other(a attributes.Attribute, s, currency string) string {
+// other judges one of a doubt's alternatives.
+func (r reading) other(a attributes.Attribute, s, currency string) (Value, bool) {
 	g := given{s: s, ID: s}
 	switch a.Kind {
 	case attributes.Several:
@@ -225,11 +229,7 @@ func (r reading) other(a attributes.Attribute, s, currency string) string {
 		}
 		g.Figure = s
 	}
-	v, ok := r.value(a, g)
-	if !ok {
-		return ""
-	}
-	return v.word()
+	return r.value(a, g)
 }
 
 // word is a value written as a doubt holds it; several names have none.
@@ -308,14 +308,15 @@ func (r reading) printsFigure(thousandths int64, code string) bool {
 }
 
 // Settle is told which attributes apply in the collection chosen. It drops what
-// does not apply, and what the model doubted of an attribute that is not to be
-// asked about, and reports whether a person has to look. byPerson says which
-// fields a person has set, so that a doubt about one is answered.
+// does not apply, uses the best guess for a doubt that is not to be asked about
+// or leaves the detail empty, and reports whether a person has to look. byPerson
+// says which fields a person has set, so that a doubt about one is answered.
 func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	if r.asked == nil {
 		return r.NeedsLook
 	}
 	r.heard = heard{r.Low, r.Reason, slices.Clone(r.Doubts)}
+	r.Guessed, r.Empty, r.Unasked = nil, nil, nil
 	for _, a := range r.asked {
 		if !applies(a.Key) {
 			r.drop(a)
@@ -342,9 +343,10 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 			}
 			continue
 		}
-		// The title and the date have no setting of their own, so a slight doubt
-		// about one is let go, but not what may be the date of a document without one.
-		if !r.Low && (d.Field == "title" || d.Field == "date" && !r.Undated) {
+		// A question already put is let go where it is slight and about the title,
+		// or a date that is there.
+		slight := !r.Low && (d.Field == "title" || d.Field == "date" && !r.Undated)
+		if r.stored && slight {
 			continue
 		}
 		a, ok := r.asked.ByKey(d.Field)
@@ -352,10 +354,28 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 			if !applies(a.Key) {
 				continue
 			}
-			if !a.Ask {
+			if a.Unsure == attributes.Leave {
 				r.leaveEmpty(a, d)
 				continue
 			}
+		}
+		if !r.stored {
+			switch {
+			case ok && a.Unsure == attributes.AskMe:
+			// A date that cannot be used is never guessed at.
+			case d.Field == "date" && r.BadDate:
+				if slight {
+					continue
+				}
+			case d.Field == "date" && r.Low && r.readsTwoWays(d):
+			default:
+				r.guess(a, ok, d)
+				if r.Reason == d.Why {
+					r.Reason = ""
+				}
+				continue
+			}
+			d.Others = d.Others[:min(len(d.Others), maxAlternatives)]
 		}
 		why := r.naming(a, d)
 		if r.Reason == d.Why {
@@ -365,6 +385,12 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
+	// There is nothing to ask of these, but what an earlier reading guessed of them goes.
+	for _, d := range r.silent {
+		if a, ok := r.asked.ByKey(d.Field); ok && a.Unsure == attributes.Guess && applies(a.Key) && !byPerson(a.Key) {
+			r.guess(a, true, d)
+		}
+	}
 	overDate := undated && aboutDate(r.Reason, date)
 	if date != nil || overDate {
 		r.NoDate = &DateQuestion{Doubt: date}
@@ -376,14 +402,162 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 	case len(kept) > 0 && undated:
 		// The questions left speak for themselves.
 		r.Reason = ""
-	case len(kept) == 0 && (overDate || r.lowOverNothing(undated, byPerson)):
+	case len(kept) == 0 && !r.unreadable && (overDate || r.lowOverNothing(undated, byPerson)):
 		r.Low, r.Reason = false, ""
+	case !r.stored && r.heard.low && !r.unreadable && len(kept) == 1 && kept[0].Field == "date":
+		// The date's question is all it waits for, which filing by the sender's
+		// answer has to see.
+		r.Reason = kept[0].Why
 	}
-	// A low reading waits even where nothing of it is asked about, unless a
-	// person has answered every doubt it named.
+	// An answer about the date's order must not file a paper that can't be read,
+	// so its reason does not speak of the date. Other questions speak for themselves.
+	if r.unreadable && !r.stored && (len(kept) == 0 || slices.ContainsFunc(kept, func(d Doubt) bool { return d.Field == "date" })) {
+		var date Doubt
+		if i := slices.IndexFunc(r.whys, func(d Doubt) bool { return d.Field == "date" }); i >= 0 {
+			date = r.whys[i]
+		}
+		if aboutDate(r.Reason, &date) {
+			r.Reason = cantBeRead
+		}
+	}
+	// A low reading that names no doubt waits, as nothing tells which detail is
+	// poor. One that names some waits for pages that can't be read or a sender
+	// that is to be asked for, unless a person has answered every doubt it named.
 	answered := len(r.named) > 0 && !slices.ContainsFunc(r.named, func(key string) bool { return !byPerson(key) })
-	r.NeedsLook = len(kept) > 0 || r.Low && !answered
+	low := r.Low && !answered
+	if !r.stored && len(r.named) > 0 {
+		sender, ok := r.asked.ByKey("sender")
+		noSender := r.Sender == "" && !byPerson("sender") && ok && applies("sender") && sender.Unsure == attributes.AskMe
+		low = !answered && (r.heard.low && r.unreadable || r.Low && noSender)
+	}
+	r.NeedsLook = len(kept) > 0 || low
 	return r.NeedsLook
+}
+
+// readsTwoWays reports whether the other values of d hold the date read with its
+// day and month exchanged.
+func (r *Result) readsTwoWays(d Doubt) bool {
+	other, ok := Exchanged(r.Date)
+	return ok && d.offers(other)
+}
+
+func (d Doubt) offers(value string) bool {
+	return slices.ContainsFunc(d.Others, func(o Alternative) bool { return o.Value == value })
+}
+
+// otherReading is what date would be with its day and month exchanged, where the
+// words of the document it comes from print it in figures that read both ways.
+func otherReading(date, printed string) (string, bool) {
+	other, ok := Exchanged(date)
+	if !ok || !PlausibleDate(other, time.Now()) {
+		return "", false
+	}
+	return other, len(FigureDates(printed, func(f FigureDate) bool { return f.Prints(date, other) })) > 0
+}
+
+// guess settles a doubt that is not to be asked about with the best value there
+// is, and records what became of the detail. An ID is left to the caller.
+func (r *Result) guess(a attributes.Attribute, isAttribute bool, d Doubt) {
+	if !isAttribute {
+		// A date is never taken from what it might also be: the paper keeps the
+		// one it has filed, or has none.
+		if d.Field == "title" && r.Title == "" && len(d.Others) > 0 {
+			r.Title, r.Fields = d.Others[0].Value, r.Fields|FieldTitle
+		}
+		if r.Holds(d.Field) {
+			r.Guessed = append(r.Guessed, d.Field)
+		}
+		return
+	}
+	switch a.Kind {
+	case attributes.ID:
+		r.Unasked = append(r.Unasked, d)
+		return
+	case attributes.Several:
+		names := r.names(a)
+		none := len(names) == 0
+		for i, o := range d.Others {
+			if !o.AsLikely && (!none || i != 0) || len(names) >= mostNames(a) {
+				continue
+			}
+			if n := o.Value; !slices.ContainsFunc(names, func(m string) bool { return sameName(m, n) }) {
+				names = append(names, n)
+			}
+		}
+		if len(names) > 0 {
+			r.put(a, Value{Names: names})
+		}
+	default:
+		if v, ok := r.first[a.Key]; ok && !r.Holds(a.Key) {
+			r.put(a, v)
+		}
+	}
+	if r.Holds(a.Key) {
+		r.Guessed = append(r.Guessed, a.Key)
+	} else {
+		r.Empty = append(r.Empty, a.Key)
+	}
+}
+
+// Holds reports whether the reading has a value for the detail key.
+func (r *Result) Holds(key string) bool {
+	switch key {
+	case "title":
+		return r.Title != ""
+	case "date":
+		return r.Date != ""
+	case "sender":
+		return r.Sender != ""
+	case "type":
+		return r.Type != ""
+	case "person":
+		return len(r.People) > 0
+	case "tag":
+		return len(r.Tags) > 0
+	case "note":
+		return r.Note != ""
+	}
+	_, ok := r.Values[key]
+	return ok
+}
+
+// Poor reports whether nothing the reading holds is sure: most of the text can't
+// be read, or the model called it poor without naming the detail it doubts.
+func (r *Result) Poor() bool { return r.unreadable || r.Low && len(r.named) == 0 }
+
+// Doubted reports whether the model was unsure of the detail key.
+func (r *Result) Doubted(key string) bool { return slices.Contains(r.named, key) }
+
+// names are those the reading holds for a, which holds several.
+func (r *Result) names(a attributes.Attribute) []string {
+	switch a.Builtin {
+	case "person":
+		return r.People
+	case "tag":
+		return r.Tags
+	}
+	return r.Values[a.Key].Names
+}
+
+// put gives a the value v, in the place the reading keeps it.
+func (r *Result) put(a attributes.Attribute, v Value) {
+	switch a.Builtin {
+	case "sender":
+		r.Sender, r.Fields = v.Names[0], r.Fields|FieldSender
+	case "type":
+		r.Type, r.Fields = v.Names[0], r.Fields|FieldType
+	case "person":
+		r.People, r.Fields = v.Names, r.Fields|FieldPerson
+	case "tag":
+		r.Tags, r.Fields = v.Names, r.Fields|FieldTags
+	case "note":
+		r.Note, r.Fields = v.Text, r.Fields|FieldNote
+	default:
+		if r.Values == nil {
+			r.Values = map[string]Value{}
+		}
+		r.Values[a.Key] = v
+	}
 }
 
 // Without judges the reading again, once Settle has, as if the model had not
@@ -400,7 +574,7 @@ func (r *Result) Without(settled, applies, byPerson func(key string) bool) bool 
 	}
 	r.Doubts = slices.DeleteFunc(slices.Clone(r.heard.doubts), func(d Doubt) bool { return settled(d.Field) })
 	r.named = slices.DeleteFunc(r.named, settled)
-	if len(r.named) == 0 && r.Reason == "" {
+	if len(r.named) == 0 && r.Reason == "" && !r.unreadable {
 		r.Low = false
 	}
 	return r.Settle(applies, byPerson)
@@ -408,6 +582,10 @@ func (r *Result) Without(settled, applies, byPerson func(key string) bool) bool 
 
 // DateMissing is why a document without a date waits where nothing else was said.
 const DateMissing = "The date is missing"
+
+// cantBeRead is why an unreadable paper waits where what was said of it would
+// not keep it waiting.
+const cantBeRead = "Most of the text can’t be read"
 
 var dateWord = regexp.MustCompile(`(?i)\b(dates?|dated|undated)\b`)
 
@@ -439,7 +617,7 @@ func (r *Result) lowOverNothing(undated bool, byPerson func(key string) bool) bo
 // Stored is the reading that a filed document without a date waits on, for Settle
 // to judge as it would a new one.
 func Stored(set attributes.Set, reason string, doubts []Doubt) Result {
-	r := Result{Low: true, Undated: true, Reason: reason, asked: asked(set, "")}
+	r := Result{Low: true, Undated: true, Reason: reason, asked: asked(set, ""), stored: true}
 	for _, d := range doubts {
 		r.named = append(r.named, d.Field)
 		a, ok := r.asked.ByKey(d.Field)
@@ -459,13 +637,7 @@ const NotSureAbout = "Not sure about "
 // naming is why d is asked, saying which names it is about where that is only
 // some of those a holds.
 func (r *Result) naming(a attributes.Attribute, d Doubt) string {
-	held := r.Values[a.Key].Names
-	switch a.Builtin {
-	case "person":
-		held = r.People
-	case "tag":
-		held = r.Tags
-	}
+	held := r.names(a)
 	if len(d.Names) == 0 || len(d.Names) >= len(held) {
 		return d.Why
 	}
@@ -532,8 +704,10 @@ var fieldOf = map[string]Field{
 }
 
 // cleanDoubts keeps one doubt for each field that is still open, bounded like
-// the values themselves. It returns apart those with nothing to ask about.
-func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, silent []Doubt) {
+// the values themselves. It returns apart those with nothing to ask about, and
+// for each attribute's doubt the first of its other values.
+func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, silent []Doubt, first map[string]Value) {
+	first = map[string]Value{}
 	open := map[string]bool{"title": true, "date": true}
 	for _, x := range list {
 		open[x.Key] = !slices.Contains(in.ByHand, x.Key)
@@ -543,17 +717,17 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, sile
 		delete(open, "tag")
 		delete(open, "note")
 	}
-	for _, d := range a.Doubts {
-		field := strings.ToLower(d.Field)
+	for _, d := range oneEachField(a.Doubts) {
+		field := d.Field
 		if !open[field] || in.SetByPerson&fieldOf[field] != 0 {
 			continue
 		}
-		open[field] = false
-		clipped := Doubt{Field: field, Why: sentence(d.Why), Printed: clean(d.Printed, maxNameRunes)}
+		clipped := Doubt{Field: field, Why: sentence(d.Why), Printed: clean(d.Printed, maxNameRunes), WrongID: d.WrongID}
 		x, isAttribute := list.ByKey(field)
 		g := a.given(x)
 		for _, o := range d.Others {
 			var v string
+			var judged Value
 			switch {
 			case field == "title":
 				v = cleantext.Line(o.Value, maxTitleRunes)
@@ -562,12 +736,26 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, sile
 					v = ""
 				}
 			case isAttribute:
-				v = r.other(x, o.Value, g.Currency)
+				if j, ok := r.other(x, o.Value, g.Currency); ok {
+					v, judged = j.word(), j
+				}
 			}
-			if v == "" || len(clipped.Others) == maxAlternatives {
+			// Of several names all that are as likely are added, however many.
+			extra := o.AsLikely && isAttribute && x.Kind == attributes.Several
+			if v == "" || len(clipped.Others) >= maxAlternatives && !extra {
 				continue
 			}
-			clipped.Others = append(clipped.Others, Alternative{Value: v, Printed: clean(o.Printed, maxNameRunes)})
+			if isAttribute && len(clipped.Others) == 0 {
+				first[field] = judged
+			}
+			clipped.Others = append(clipped.Others, Alternative{Value: v, Printed: clean(o.Printed, maxNameRunes), AsLikely: o.AsLikely})
+		}
+		if field == "date" {
+			// The model may leave out the other way to read the figures.
+			if other, ok := otherReading(strings.TrimSpace(a.Date), d.Printed); ok && !clipped.offers(other) {
+				rest := clipped.Others[:min(len(clipped.Others), maxAlternatives-1)]
+				clipped.Others = append([]Alternative{{Value: other, Printed: clipped.Printed}}, rest...)
+			}
 		}
 		if isAttribute && in.Attributes != nil {
 			v, ok := r.value(x, g)
@@ -583,7 +771,29 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, sile
 		}
 		out = append(out, clipped)
 	}
-	return out, silent
+	return out, silent, first
+}
+
+// oneEachField is the first doubt of each field, with what a later one says
+// against it: that the ID is wrong, and the names that are as likely.
+func oneEachField(doubts []Doubt) (out []Doubt) {
+	at := map[string]int{}
+	for _, d := range doubts {
+		d.Field = strings.ToLower(d.Field)
+		i, ok := at[d.Field]
+		if !ok {
+			at[d.Field] = len(out)
+			out = append(out, d)
+			continue
+		}
+		out[i].WrongID = out[i].WrongID || d.WrongID
+		for _, o := range d.Others {
+			if o.AsLikely {
+				out[i].Others = append(slices.Clip(out[i].Others), o)
+			}
+		}
+	}
+	return out
 }
 
 // doubtedNames are those of the names held for x that any of its doubts gives.

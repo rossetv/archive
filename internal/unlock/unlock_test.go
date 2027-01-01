@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -584,9 +585,11 @@ func TestALongTryIsAskedForAgain(t *testing.T) {
 	e.s.answerWait = time.Millisecond
 	mine := e.paper(alex.UserID, pdftest.Locked("heron", "payslip"))
 	theirs := e.paper(sam.UserID, pdftest.Locked("tide", "statement"))
-	release := make(chan struct{})
+	held := make(chan struct{})
+	release := sync.OnceFunc(func() { close(held) })
+	t.Cleanup(release)
 	e.s.engine = fake{Engine: engineOfAll, unlock: func(ctx context.Context, path, password string, w io.Writer) (int, error) {
-		<-release
+		<-held
 		return engineOfAll.Unlock(ctx, path, password, w)
 	}}
 
@@ -601,7 +604,7 @@ func TestALongTryIsAskedForAgain(t *testing.T) {
 	if _, err := e.s.Outcome(ctx, sam, first.Try); !errors.Is(err, store.ErrNotFound) {
 		t.Errorf("another's try: %v", err)
 	}
-	close(release)
+	release()
 	e.s.Wait()
 	for p, key := range map[*authz.Principal]string{&alex: first.Try, &sam: second.Try} {
 		if r, err := e.s.Outcome(ctx, *p, key); err != nil || !r.Unlocked || r.Try != "" {

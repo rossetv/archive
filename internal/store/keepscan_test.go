@@ -252,3 +252,70 @@ func TestAQuestionThatAReturnReopensIsNotChosen(t *testing.T) {
 		t.Errorf("pair %s", got)
 	}
 }
+
+// apartScan files the new scan where only its editors see it, and the old one
+// where Mia reads too.
+func apartScan(t *testing.T, s *Store) {
+	t.Helper()
+	member(t, s, 2, authz.View, 1)
+	exec(t, s, "UPDATE documents SET collection_id = 2 WHERE id = 30")
+}
+
+func TestKeepScanNeverShowsWhatWasTypedToSomebodyNew(t *testing.T) {
+	t.Parallel()
+	for name, typed := range map[string]func(t *testing.T, s *Store){
+		"a note":  func(t *testing.T, s *Store) { do(t, s, newScan, api.PatchRequest{Note: str("ask Sam")}) },
+		"a title": func(t *testing.T, s *Store) { do(t, s, newScan, api.PatchRequest{Title: str("for Leo")}) },
+		"a title taken back": func(t *testing.T, s *Store) {
+			do(t, s, newScan, api.PatchRequest{Title: str("for Leo")})
+			if _, err := s.Undo(context.Background(), boss, int64(one[int](t, s, "SELECT MAX(id) FROM history"))); err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := copyStore(t)
+			apartScan(t, s)
+			typed(t, s)
+			leftToAPerson(t, s, name, 7, "new", oldScan, newScan)
+		})
+	}
+}
+
+func TestKeepScanShowsWhatArchiveReadToSomebodyNew(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	apartScan(t, s)
+	keepScan(t, s, 7, "new")
+	if got := one[string](t, s, "SELECT concat_ws('|', state, answer, collection_id) FROM copy_pairs, documents d WHERE d.id = 30"); got != "answered|new|1" {
+		t.Errorf("%s", got)
+	}
+}
+
+func TestKeepScanTouchesNoPairThatIsNotItsToDecide(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		setup   string
+		untried int
+	}{
+		"already tried":      {"UPDATE copy_pairs SET untried = 0", 0},
+		"no longer eligible": {"UPDATE documents SET trashed_at = 1 WHERE id = 1", 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := copyStore(t)
+			exec(t, s, c.setup)
+			before := bothPapers(t, s, 7, oldScan, newScan)
+			if keepScan(t, s, 7, "new") {
+				t.Error("later")
+			}
+			if got := bothPapers(t, s, 7, oldScan, newScan); got != before {
+				t.Errorf("changed from\n%s\nto\n%s", before, got)
+			}
+			if n := one[int](t, s, "SELECT untried FROM copy_pairs"); n != c.untried {
+				t.Errorf("untried %d", n)
+			}
+		})
+	}
+}

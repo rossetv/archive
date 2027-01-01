@@ -59,8 +59,9 @@ func (s *Store) KeepScan(ctx context.Context, p authz.Principal, pair int64, kee
 }
 
 // chooseCopy answers as a person would, and gives errLeftToPerson where that
-// would take the paper from somebody, drop a scan a person stood by, or change
-// or leave behind anything a person set.
+// would take the paper from somebody, show somebody what a person typed on the
+// kept scan, drop a scan a person stood by, or change or leave behind anything a
+// person set.
 func (e *editor) chooseCopy(c copyPair, keep string) error {
 	kept, dropped := c.neu, c.old
 	if keep == "old" {
@@ -82,13 +83,16 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 		return errLeftToPerson
 	}
 
-	var readers []int64
+	var readers, before []int64 // of either scan, and of the kept one
 	for _, id := range []int64{c.old, c.neu} {
 		more, err := copies.Viewers(e.ctx, e.tx, id)
 		if err != nil {
 			return err
 		}
 		readers = append(readers, more...)
+		if id == kept {
+			before = more
+		}
 	}
 	fields, err := e.copyFields()
 	if err != nil {
@@ -107,6 +111,13 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 		}
 		byHand[f] = v
 	}
+	// What was typed and since taken back is still read in the history.
+	var typed bool
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?
+		AND (user_id IS NOT NULL OR user_gone = 1 OR via_claude = 1) AND field IN (SELECT value FROM json_each(?)))`,
+		kept, marshal(fields).String).Scan(&typed); err != nil {
+		return err
+	}
 
 	out, err := e.answerCopy(c, keep)
 	if err != nil {
@@ -120,6 +131,9 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 		return err
 	}
 	if slices.ContainsFunc(readers, func(u int64) bool { return !slices.Contains(now, u) }) {
+		return errLeftToPerson
+	}
+	if (typed || len(byHand) > 0) && slices.ContainsFunc(now, func(u int64) bool { return !slices.Contains(before, u) }) {
 		return errLeftToPerson
 	}
 	// The rules have yet to place a paper that waits for them, maybe out of sight of

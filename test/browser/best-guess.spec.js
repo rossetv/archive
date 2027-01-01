@@ -55,8 +55,10 @@ test('a doubted paper is filed and its History says so, while an unreadable one 
   await page.goto(`/#/doc/${guessed.id}`);
   const details = await openDetails(page);
   await details.getByRole('button', { name: 'History' }).click();
-  await page.getByRole('button', { name: /Filed by Archive/ }).click();
+  // Said without unfolding what Archive filed, and not counted among it.
   await expect(page.getByText('Wasn’t sure of sender, so used its best guess')).toBeVisible();
+  const filing = guessed.history.filter((e) => e.who === 'Archive' && e.field !== 'unsure').length;
+  await expect(page.getByRole('button', { name: /Filed by Archive/ })).toContainText(`${filing} details`);
 
   const unread = await add('unreadable');
   expect(unread.status).toBe('needs');

@@ -85,17 +85,14 @@ addEventListener('archive:signout', () => another.clear());
 export const isAnother = (id) => another.has(id);
 export const markAnother = (ids) => ids.forEach((id) => another.add(id));
 
-// Firefox takes no notice of what autocomplete says: it fills a saved password in by itself, and offers to save what is
-// typed as the address changes and as the field goes.
+// Firefox lists the saved Archive password on a password field that takes the focus, fills it in by itself unless the
+// field is for a new one, and offers to save what is typed as the address changes.
 const isFirefox = () => CSS.supports('-moz-orient', 'inline');
 
 function keepFirefoxOut(input) {
-  // It fills in no password longer than the field takes, and none fits this one until something is typed. The limit goes
-  // before that is put in.
-  const shut = () => { if (!input.value) input.maxLength = 0; };
-  shut();
-  input.addEventListener('beforeinput', () => input.removeAttribute('maxlength'));
-  input.addEventListener('input', shut);
+  // It looks before the page hears of the focus, and finds a text field. A screen reader says aloud what is typed in one,
+  // so this is a password before the first key.
+  input.addEventListener('focusin', () => Object.assign(input, { autocomplete: 'new-password', type: 'password' }), { once: true });
   // Empty while the router rewrites the address, and as it was again where the screen stays.
   const hide = () => {
     const { value, selectionStart, selectionEnd } = input;
@@ -115,11 +112,12 @@ function keepFirefoxOut(input) {
 // The dots are the browser's own: a text field that is only drawn as dots is read out as it was typed. With any other
 // autocomplete Chromium offers to save what is typed over the person's Archive password.
 export function passwordField(attrs) {
+  const firefox = isFirefox();
   const input = h('input', {
-    ...attrs, type: 'password', autocomplete: 'one-time-code', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false',
+    ...attrs, type: firefox ? 'text' : 'password', autocomplete: firefox ? 'off' : 'one-time-code', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false',
     'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true,
   });
-  const done = isFirefox() && keepFirefoxOut(input);
+  const done = firefox && keepFirefoxOut(input);
   // Emptied once it has left the page. Drawn anew, it is back by the time this is asked.
   const gone = new MutationObserver(() => {
     if (input.isConnected) return;

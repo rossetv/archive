@@ -171,6 +171,23 @@ test.describe('the field', () => {
     await expect.poll(() => page.evaluate(() => window.stopped)).toBe(true);
   });
 
+  test('is no password field as Firefox looks for one to fill in, and is one before a key can reach it', async ({ page }) => {
+    const kinds = await page.evaluate(async () => {
+      const { passwordField } = await window.appModule('review/unlock.js');
+      const supports = CSS.supports.bind(CSS);
+      CSS.supports = (...asked) => asked[0] === '-moz-orient' || supports(...asked);
+      const input = passwordField({});
+      const kind = () => [input.type, input.autocomplete];
+      const seen = [];
+      // Where Firefox looks: ahead of everything on the page.
+      addEventListener('focusin', () => seen.push(kind()), { capture: true, once: true });
+      document.body.append(input);
+      input.focus();
+      return [...seen, kind()];
+    });
+    expect(kinds).toEqual([['text', 'off'], ['password', 'new-password']]);
+  });
+
   test('keeps what it holds as it is drawn anew, and nothing once it has left the page', async ({ page }) => {
     await field(page).fill('heron');
     const input = await field(page).elementHandle();

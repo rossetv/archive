@@ -465,8 +465,12 @@ function whyOf(step, asks) {
 }
 
 function paint(step) {
+  const was = lock;
   const typing = lock && document.activeElement === lock.input;
   const { title, why: asks, opts, form, hard } = content(step);
+  if (!isLocked(step)) lock = null;
+  // Firefox offers to save what a field holds as it goes.
+  if (was && was !== lock) was.input.value = '';
   const why = whyOf(step, asks);
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
@@ -477,8 +481,7 @@ function paint(step) {
     h('div', { class: 'l-note-opts' }, opts),
     refused && !isLocked(step) && refusal(refused));
   box.replaceChildren(paper);
-  if (!isLocked(step)) lock = null;
-  else if (typing) lock.input.focus({ preventScroll: true });
+  if (lock && typing) lock.input.focus({ preventScroll: true });
 }
 
 function content(step) {

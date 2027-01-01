@@ -176,6 +176,8 @@ test('no change of size and no drawing takes what is typed out of the page, and 
   await expect(grown(page)).toHaveCount(0);
   await expect(page.locator('.dk-pile')).toHaveCount(1);
   await holds('on the card again');
+  // A press on a question only just shown is ignored.
+  await pastMoment(page);
   // A refusal has the question drawn anew around the field.
   await field(page).press('Enter');
   await expect(bar(page).getByRole('alert')).toHaveText('It opens none of them.');

@@ -78,8 +78,9 @@ func (e *env) account(t *testing.T, ids ...string) {
 	t.Helper()
 	e.exec(t, `INSERT INTO attribute_values (attribute_id, name) SELECT id, ? FROM attributes WHERE key = 'account'`, ids[0])
 	for _, id := range ids {
-		e.exec(t, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown)
-			SELECT attribute_id, ?, id, ? FROM attribute_values WHERE name = ?`, idmatch.Norm(id), id, ids[0])
+		// By hand, or an account no paper is on would count for nothing.
+		e.exec(t, `INSERT INTO attribute_ids (attribute_id, norm, value_id, shown, by_hand)
+			SELECT attribute_id, ?, id, ?, 1 FROM attribute_values WHERE name = ?`, idmatch.Norm(id), id, ids[0])
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/rossetv/archive/internal/db"
 	"github.com/rossetv/archive/internal/idmatch"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/store"
 )
 
 // How many papers the model is shown to title a new one alike: in all, and of
@@ -81,6 +82,10 @@ func (p *Pipeline) earlier(ctx context.Context, pr authz.Principal, d document, 
 	accountList, _ := json.Marshal(accounts)
 
 	vis, args := authz.Visible(pr, "d", authz.Live)
+	// The model is told to copy these, which must not copy a guess.
+	for _, key := range []string{"'title'", "'sender'", "'type'"} {
+		vis += " AND NOT " + store.Guessed("d.id", key)
+	}
 	//nolint:gosec // the conditions are fixed text and numbers
 	rows, err := p.DB.R.QueryContext(ctx, `WITH own AS (SELECT document_id AS id FROM document_values WHERE value_id IN (SELECT value FROM json_each(?)))
 		SELECT d.sender_id, d.type_id, `+alike.Function+`(d.title), d.title, s.name, t.name, d.id IN own

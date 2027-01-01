@@ -116,6 +116,18 @@ func TestNoEarlierPaperIsShownThatTheOwnerMayNotSeeOrThatIsNotFiled(t *testing.T
 	}
 }
 
+func TestNoEarlierPaperWithAGuessedTitleSenderOrTypeIsShown(t *testing.T) {
+	e := newEnv(t, 0)
+	for _, key := range []string{"title", "sender", "type", "date"} {
+		e.guessed(t, e.filed(t, e.alex.UserID, "Acme Energy", "Letter "+key, "Acme Energy letter, "+key+" guessed"), key)
+	}
+
+	got := e.shownFor(t, "A letter from Acme Energy about the meter in the hall, which has to be read soon.")
+	if want := []string{"Acme Energy letter, date guessed"}; !slices.Equal(got, want) {
+		t.Errorf("shown %q, want %q", got, want)
+	}
+}
+
 func TestATitleWithAnAccountNumberIsShownOnlyToAPaperThatPrintsIt(t *testing.T) {
 	const without = "A letter from Acme Energy about the meter in the hall, which has to be read soon."
 	for name, c := range map[string]struct {

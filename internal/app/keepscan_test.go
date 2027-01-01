@@ -41,7 +41,7 @@ func TestKeepScanIsMadeByArchiveAndTheDroppedFileIsRefused(t *testing.T) {
 	second := f.upload(t, "second.pdf", dropped)
 	// The fake AI's answer to a look says nothing, so the question is left open.
 	until("SELECT state || ' ' || untried FROM copy_pairs", "open 0")
-	exec(`UPDATE copy_pairs SET untried = 1, look = '{"judged":true,"certain":true,"better":"same",
+	exec(`UPDATE copy_pairs SET untried = 1, look = '{"judged":true,"certain":true,"whole":true,"better":"same",
 		"new":{"pages":1,"typed":true},"old":{"pages":1,"typed":true}}'`)
 	f.app.Copies.Wake()
 

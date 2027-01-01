@@ -241,6 +241,27 @@ test('a locked paper picked with its pile has its padlock in the hand, and its p
   await expect(hand.locator('svg')).toHaveCount(0);
 });
 
+test('a tag just added to a pile the list has not loaded can be taken off it again', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60&sort=newest')).json();
+  const tags = (await (await page.request.get('/api/values/tag?q=')).json()).values;
+  const far = documents.slice(3).find((d) => tags.some((t) => !d.tags?.some((has) => has.id === t.id)));
+  const tag = tags.find((t) => !far.tags?.some((has) => has.id === t.id));
+  await moreToLoad(page, 900);
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: [far.id], total: 1 } }));
+  await open(page);
+  const told = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/documents/${far.id}`);
+  await run(page, 'pickPile', { key: 'far' });
+  await (await told).finished();
+  await button(page, 'Tag').click();
+  await menu(page).getByRole('searchbox').fill(tag.name);
+  await item(page, tag.name).first().click();
+  await expect.poll(() => sent[0]?.op).toBe('add_tag');
+  await button(page, 'More').click();
+  await item(page, 'Remove a tag…').click();
+  const taking = menu(page).filter({ hasText: 'Take a tag off 1 paper' });
+  await expect(taking.getByRole('menuitem', { name: tag.name }).first()).toBeVisible();
+});
+
 test('All lays the list out again where a match has come among those drawn and another gone', async ({ page }) => {
   const [a, b, c, newcomer] = (await (await page.request.get('/api/documents?limit=60')).json()).documents.map((d) => d.id);
   await moreToLoad(page, 900);

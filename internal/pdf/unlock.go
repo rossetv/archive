@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"log/slog"
 	"os"
 
 	"github.com/klippa-app/go-pdfium/enums"
@@ -83,13 +84,17 @@ func (e *Engine) Unlock(ctx context.Context, path, password string, w io.Writer)
 }
 
 // copyUnlocked takes the copy from r to w, which gets no more than
-// limits.MaxUnlockedBytes of it.
+// limits.MaxUnlockedBytes of it, without the old lock.
 func copyUnlocked(w io.Writer, r io.Reader) error {
-	if _, err := io.Copy(w, io.LimitReader(r, limits.MaxUnlockedBytes)); err != nil {
+	odd, err := clearLock(w, io.LimitReader(r, limits.MaxUnlockedBytes))
+	if err != nil {
 		return fmt.Errorf("pdf: write the unlocked copy: %w", err)
 	}
 	if n, _ := r.Read(make([]byte, 1)); n > 0 {
 		return fmt.Errorf("%w: the copy is too large", ErrLockStays)
+	}
+	if odd {
+		slog.Warn("pdf: an unlocked copy may keep what its old password can be guessed from")
 	}
 	return nil
 }

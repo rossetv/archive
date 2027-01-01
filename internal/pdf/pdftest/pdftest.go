@@ -23,9 +23,21 @@ type Cipher int
 
 // The ciphers a PDF is locked with.
 const (
-	RC4    Cipher = iota // 128 bits, version 2 revision 3
-	AES128               // version 4 revision 4
-	AES256               // version 5 revision 6
+	RC4      Cipher = iota // 128 bits, version 2 revision 3
+	AES128                 // version 4 revision 4
+	AES256                 // version 5 revision 6
+	RC4Short               // 40 bits, version 1 revision 2
+)
+
+// Layout is how a PDF lists its objects, and where it keeps its lock.
+type Layout int
+
+// The layouts a PDF is locked in.
+const (
+	Table         Layout = iota // a table, the lock an object of its own
+	TableInline                 // a table, the lock written into the trailer
+	Streams                     // object and cross-reference streams, the lock an object of its own
+	StreamsInline               // the same, the lock written into the cross-reference stream
 )
 
 // Locked is a PDF locked with password, by RC4 of 128 bits, with one line of
@@ -60,33 +72,80 @@ var literal = regexp.MustCompile(`\(([^()\\]*)\)`)
 // catalog) and locks it. The strings of its dictionaries may hold no bracket or
 // backslash.
 func Lock(c Cipher, password string, objs []string) []byte {
+	return LockAs(Table, c, password, objs)
+}
+
+// LockAs is Lock in another layout.
+func LockAs(l Layout, c Cipher, password string, objs []string) []byte {
 	id := md5.Sum([]byte("pdftest")) // #nosec G401
-	key, dict := standard(c, password, id[:])
+	key, lock := standard(c, password, id[:])
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.7\n")
-	offs := make([]int, 0, len(objs)+1)
-	object := func(body string) {
-		offs = append(offs, b.Len())
-		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", len(offs), body)
-	}
-	for i, o := range objs {
-		enc := func(plain string) []byte { return encrypt(c, key, i+1, []byte(plain)) }
-		head, body, isStream := strings.Cut(o, "\nstream\n")
-		head = literal.ReplaceAllStringFunc(head, func(s string) string { return fmt.Sprintf("<%x>", enc(s[1:len(s)-1])) })
-		if isStream {
-			sealed := enc(strings.TrimSuffix(body, "\nendstream"))
-			head = regexp.MustCompile(`/Length \d+`).ReplaceAllString(head, fmt.Sprintf("/Length %d", len(sealed)))
-			head += "\nstream\n" + string(sealed) + "\nendstream"
+	// Where each object is: a place in the file, or one in an object stream.
+	type entry struct{ kind, at, index int }
+	entries := make([]entry, len(objs)+1)
+	object := func(n int, body string) {
+		for len(entries) <= n {
+			entries = append(entries, entry{})
 		}
-		object(head)
+		entries[n] = entry{1, b.Len(), 0}
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", n, body)
 	}
-	object(dict)
+	sealed := func(n int, head, body string) string {
+		body = string(encrypt(c, key, n, []byte(body)))
+		return fmt.Sprintf("%s\nstream\n%s\nendstream", regexp.MustCompile(`/Length \d+`).
+			ReplaceAllString(head, fmt.Sprintf("/Length %d", len(body))), body)
+	}
+	streams := l == Streams || l == StreamsInline
+	packed, index, count := "", "", 0
+	for i, o := range objs {
+		n := i + 1
+		head, body, isStream := strings.Cut(o, "\nstream\n")
+		if streams && !isStream {
+			entries[n] = entry{2, len(objs) + 1, count}
+			index += fmt.Sprintf("%d %d ", n, len(packed))
+			packed += o + " "
+			count++
+			continue
+		}
+		head = literal.ReplaceAllStringFunc(head, func(s string) string {
+			return fmt.Sprintf("<%x>", encrypt(c, key, n, []byte(s[1:len(s)-1])))
+		})
+		if isStream {
+			head = sealed(n, head, strings.TrimSuffix(body, "\nendstream"))
+		}
+		object(n, head)
+	}
+	if streams {
+		n := len(entries)
+		object(n, sealed(n, fmt.Sprintf("<< /Type /ObjStm /N %d /First %d /Length 0 >>", count, len(index)), index+packed))
+	}
+	if l == Table || l == Streams {
+		n := len(entries)
+		object(n, lock)
+		lock = fmt.Sprintf("%d 0 R", n)
+	}
 	x := b.Len()
-	fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(offs)+1)
-	for _, o := range offs {
-		fmt.Fprintf(&b, "%010d 00000 n \n", o)
+	trailer := fmt.Sprintf("/Root 1 0 R /Encrypt %s /ID [<%x><%x>]", lock, id, id)
+	if streams {
+		n := len(entries)
+		entries = append(entries, entry{1, x, 0})
+		var rows []byte
+		for _, e := range entries {
+			rows = append(rows, byte(e.kind))
+			rows = binary.BigEndian.AppendUint32(rows, uint32(e.at)) // #nosec G115 -- a test file is small
+			rows = append(rows, byte(e.index))
+		}
+		fmt.Fprintf(&b, "%d 0 obj\n%s\nendobj\n", n,
+			Stream(fmt.Sprintf("/Type /XRef /Size %d /W [1 4 1] %s", n+1, trailer), string(rows)))
+	} else {
+		fmt.Fprintf(&b, "xref\n0 %d\n0000000000 65535 f \n", len(entries))
+		for _, e := range entries[1:] {
+			fmt.Fprintf(&b, "%010d 00000 n \n", e.at)
+		}
+		fmt.Fprintf(&b, "trailer\n<< /Size %d %s >>\n", len(entries), trailer)
 	}
-	fmt.Fprintf(&b, "trailer\n<< /Size %d /Root 1 0 R /Encrypt %d 0 R /ID [<%x><%x>] >>\nstartxref\n%d\n%%%%EOF\n", len(offs)+1, len(offs), id, id, x)
+	fmt.Fprintf(&b, "startxref\n%d\n%%%%EOF\n", x)
 	return b.Bytes()
 }
 
@@ -112,6 +171,13 @@ func standard(c Cipher, password string, id []byte) (key []byte, dict string) {
 		block.Encrypt(sealed, slices.Concat(p, []byte("\xff\xff\xff\xffTadb0000")))
 		return key, fmt.Sprintf("<< /Filter /Standard /V 5 /R 6 /Length 256 /P -4 /O <%x> /U <%x> /OE <%x> /UE <%x> /Perms <%x> "+
 			"/CF << /StdCF << /CFM /AESV3 /Length 32 >> >> /StmF /StdCF /StrF /StdCF >>", o, u, oe, ue, sealed)
+	}
+	if c == RC4Short {
+		sum := md5.Sum(pad(owner)) // #nosec G401
+		o := rc4ed(sum[:5], pad(password))
+		sum = md5.Sum(slices.Concat(pad(password), o, p, id)) // #nosec G401
+		key = sum[:5]
+		return key, fmt.Sprintf("<< /Filter /Standard /V 1 /R 2 /P -4 /O <%x> /U <%x> >>", o, rc4ed(key, pad("")))
 	}
 	o := turns(stretch(pad(owner)), pad(password))
 	key = stretch(slices.Concat(pad(password), o, p, id))
@@ -150,8 +216,14 @@ func turns(key, in []byte) []byte {
 		for j := range k {
 			k[j] ^= byte(i)
 		}
-		must(rc4.NewCipher(k)).XORKeyStream(out, out) // #nosec G405
+		out = rc4ed(k, out)
 	}
+	return out
+}
+
+func rc4ed(key, in []byte) []byte {
+	out := make([]byte, len(in))
+	must(rc4.NewCipher(key)).XORKeyStream(out, in) // #nosec G405
 	return out
 }
 
@@ -190,12 +262,10 @@ func encrypt(c Cipher, key []byte, n int, plain []byte) []byte {
 			salt = "sAlT"
 		}
 		sum := md5.Sum(slices.Concat(key, []byte{byte(n), byte(n >> 8), byte(n >> 16), 0, 0}, []byte(salt))) // #nosec G401
-		key = sum[:]
+		key = sum[:min(len(key)+5, 16)]
 	}
-	if c == RC4 {
-		out := make([]byte, len(plain))
-		must(rc4.NewCipher(key)).XORKeyStream(out, plain) // #nosec G405
-		return out
+	if c == RC4 || c == RC4Short {
+		return rc4ed(key, plain)
 	}
 	iv := []byte("made-up vector!!")
 	fill := aes.BlockSize - len(plain)%aes.BlockSize

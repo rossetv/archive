@@ -322,6 +322,10 @@ func replay(out io.Writer, d *sql.DB, papers []*paper, store *files.Store, looks
 				why = measureAgain(looker, store, &look, newer, older)
 				ok = why == ""
 			}
+		} else if ok && (len(look.New.Later) < look.New.Pages-1 || len(look.Old.Later) < look.Old.Pages-1) {
+			// A saved look may tell of the first pages alone.
+			why = measureAgain(looker, store, &look, newer, older)
+			ok = why == ""
 		}
 		if ok {
 			same, digits := samepaper.Same(newer.pages, older.pages)
@@ -439,7 +443,7 @@ func measureAgain(looker copylook.Looker, store *files.Store, look *api.CopyLook
 		into *api.CopySeen
 		from api.CopySeen
 	}{{&look.New, x}, {&look.Old, y}} {
-		side.into.Pages, side.into.Pixels, side.into.Typed = side.from.Pages, side.from.Pixels, side.from.Typed
+		side.into.Pages, side.into.Pixels, side.into.Typed, side.into.Later = side.from.Pages, side.from.Pixels, side.from.Typed, side.from.Later
 	}
 	return ""
 }

@@ -16,26 +16,41 @@ func TestChooseAsksWheneverAnythingIsUnclear(t *testing.T) {
 		digits             int
 		newFiled, oldFiled bool
 	}
+	pages := func(p *pair, n int) {
+		for _, s := range []*api.CopySeen{&p.look.New, &p.look.Old} {
+			s.Pages = n
+			for range n - 1 {
+				s.Later = append(s.Later, api.CopySheet{Pixels: 3000})
+			}
+		}
+	}
 	for name, c := range map[string]struct {
 		change func(*pair)
 		want   string
 	}{
-		"a clear case":                   {func(*pair) {}, "new"},
-		"not judged":                     {func(p *pair) { p.look.Judged = false }, ""},
-		"another document":               {func(p *pair) { p.look.Other = true }, ""},
-		"not certain":                    {func(p *pair) { p.look.Certain = false }, ""},
-		"texts not the same":             {func(p *pair) { p.same = false }, ""},
-		"a number reads differently":     {func(p *pair) { p.digits = 1 }, ""},
-		"another page count":             {func(p *pair) { p.look.Old.Pages = 2 }, ""},
-		"not every page shown":           {func(p *pair) { p.look.Whole = false }, ""},
-		"five pages":                     {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 5, 5 }, "new"},
-		"twenty pages":                   {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 20, 20 }, "new"},
-		"no word on which is better":     {func(p *pair) { p.look.Better = "" }, ""},
-		"the better one cut":             {func(p *pair) { p.look.New.Cut = "edge" }, ""},
-		"the other one cut":              {func(p *pair) { p.look.Old.Cut = "edge" }, "new"},
-		"it lacks a signature":           {func(p *pair) { p.look.Old.Signed = true }, ""},
-		"it lacks a stamp":               {func(p *pair) { p.look.Old.Stamped = true }, ""},
-		"it lacks handwriting":           {func(p *pair) { p.look.Old.Written = true }, ""},
+		"a clear case":                {func(*pair) {}, "new"},
+		"not judged":                  {func(p *pair) { p.look.Judged = false }, ""},
+		"another document":            {func(p *pair) { p.look.Other = true }, ""},
+		"not certain":                 {func(p *pair) { p.look.Certain = false }, ""},
+		"texts not the same":          {func(p *pair) { p.same = false }, ""},
+		"a number reads differently":  {func(p *pair) { p.digits = 1 }, ""},
+		"another page count":          {func(p *pair) { p.look.Old.Pages = 2 }, ""},
+		"not every page shown":        {func(p *pair) { p.look.Whole = false }, ""},
+		"twenty pages":                {func(p *pair) { pages(p, 20) }, "new"},
+		"a later page much smaller":   {func(p *pair) { pages(p, 3); p.look.New.Later[1].Pixels = 1999 }, ""},
+		"a later page unknown":        {func(p *pair) { pages(p, 3); p.look.New.Later[1].Pixels = 0 }, ""},
+		"a later page typed":          {func(p *pair) { pages(p, 3); p.look.New.Later[1] = api.CopySheet{Typed: true} }, "new"},
+		"only the other's page typed": {func(p *pair) { pages(p, 3); p.look.Old.Later[1] = api.CopySheet{Typed: true} }, ""},
+		"later pages not measured":    {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 2, 2 }, ""},
+		"no word on which is better":  {func(p *pair) { p.look.Better = "" }, ""},
+		"the better one cut":          {func(p *pair) { p.look.New.Cut = "edge" }, ""},
+		"the other one cut":           {func(p *pair) { p.look.Old.Cut = "edge" }, "new"},
+		"it lacks a signature":        {func(p *pair) { p.look.Old.Signed = true }, ""},
+		"it lacks a stamp":            {func(p *pair) { p.look.Old.Stamped = true }, ""},
+		"it lacks handwriting":        {func(p *pair) { p.look.Old.Written = true }, ""},
+		"it lacks a second signature": {func(p *pair) {
+			p.look.New.Signed, p.look.Old.Signed, p.look.Old.Only = true, true, []string{"signature"}
+		}, ""},
 		"it alone is signed":             {func(p *pair) { p.look.New.Signed = true }, "new"},
 		"two thirds of the pixels":       {func(p *pair) { p.look.New.Pixels = 2000 }, "new"},
 		"under two thirds of the pixels": {func(p *pair) { p.look.New.Pixels = 1999 }, ""},

@@ -130,6 +130,7 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 		measureSharper(&look)
 	}
 	look.Suggest = suggest(look)
+	only(&look, seen.Differences)
 	mark(&look, seen.Differences, shownA, shownB)
 	return look, look.Other || seen.says("real"), used, nil
 }

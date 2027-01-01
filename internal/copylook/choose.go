@@ -33,13 +33,24 @@ func Choose(l api.CopyLook, same bool, digits int, newFiled, oldFiled bool) stri
 	default:
 		return ""
 	}
-	if keep.Cut != "" || hasMore(drop, keep) {
+	if keep.Cut != "" || hasMore(drop, keep) || len(drop.Only) > 0 {
 		return ""
 	}
-	// A typed page loses nothing to its size.
-	if !keep.Typed && (drop.Typed || keep.Pixels == 0 || drop.Pixels == 0 ||
-		float64(keep.Pixels) < leastPixelShare*float64(drop.Pixels)) {
+	kept, dropped := sheets(keep), sheets(drop)
+	if len(kept) != keep.Pages || len(dropped) != drop.Pages {
 		return ""
+	}
+	for i, k := range kept {
+		d := dropped[i]
+		// A typed page loses nothing to its size.
+		if !k.Typed && (d.Typed || k.Pixels == 0 || d.Pixels == 0 || float64(k.Pixels) < leastPixelShare*float64(d.Pixels)) {
+			return ""
+		}
 	}
 	return better
+}
+
+// sheets is what was measured of each page of a scan.
+func sheets(s api.CopySeen) []api.CopySheet {
+	return append([]api.CopySheet{{Pixels: s.Pixels, Typed: s.Typed}}, s.Later...)
 }

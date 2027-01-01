@@ -32,11 +32,15 @@ const boiler = "Annual service report for the gas boiler at the cottage in Alder
 	"Pressure showed 1.3 bar and the next visit is due before 2 October 2025, job number 90446."
 
 // stampedPDF differs between two made on other days only in its stamps.
-func stampedPDF(day string) []byte {
+func stampedPDF(day string) []byte { return blankPDF(day, 0) }
+
+// blankPDF is stampedPDF with pages that show no picture.
+func blankPDF(day string, pages int) []byte {
 	objs := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
-		"<< /Type /Pages /Kids [] /Count 0 >>",
+		fmt.Sprintf("<< /Type /Pages /Kids [%s] /Count %d >>", strings.Repeat("4 0 R ", pages), pages),
 		"<< /Title (Windowpane) /CreationDate (D:202403" + day + "000000Z) >>",
+		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] >>",
 	}
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n")
@@ -349,6 +353,39 @@ func answeredPairs(t *testing.T) (dbPath, root string) {
 	add(26, "application/pdf", strings.Repeat("ab", 32), guarantee, nil)
 	pair(13, "old", look("old", 75), nil)
 	return dbPath, root
+}
+
+func TestLaterPagesAreMeasuredWhereALookDoesNotTellOfThem(t *testing.T) {
+	t.Parallel()
+	dbPath, root, put, add := archive(t)
+	d, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	add(1, "application/pdf", put(blankPDF("01", 2)), guarantee, nil)
+	add(2, "application/pdf", put(blankPDF("02", 2)), guarantee, nil)
+	const look = `{"judged":true,"certain":true,"whole":true,"better":"new","new":{"pages":2,"typed":true},"old":{"pages":2,"typed":true}}`
+	for _, q := range []string{
+		`ALTER TABLE documents ADD COLUMN held INTEGER NOT NULL DEFAULT 0`,
+		`CREATE TABLE unlocked_papers (document_id INTEGER, locked_sha TEXT)`,
+		`CREATE TABLE copy_pairs (id INTEGER PRIMARY KEY, old_id INTEGER, new_id INTEGER, state TEXT, look TEXT, answer TEXT, answered_at INTEGER, undo TEXT)`,
+		`INSERT INTO copy_pairs VALUES (1, 1, 2, 'answered', '` + look + `', 'new', 3, NULL)`,
+	} {
+		if _, err := d.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	looks := filepath.Join(t.TempDir(), "looks.json")
+	if err := os.WriteFile(looks, []byte(`{"1":`+look+`}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, more := range map[string][]string{"stored": nil, "from a file": {"-looks", looks}} {
+		got := replayed(t, append([]string{"-db", dbPath, "-files", root, "-choices"}, more...)...)
+		if !strings.Contains(got, "pair 1 answered new: would keep new\n") {
+			t.Errorf("%s:\n%s", name, got)
+		}
+	}
 }
 
 func replayed(t *testing.T, args ...string) string {

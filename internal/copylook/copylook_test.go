@@ -292,6 +292,30 @@ func TestAMarkIsKeptOnlyWhereThePictureBearsItOut(t *testing.T) {
 	}
 }
 
+func TestWhatOnlyOneScanHasIsKept(t *testing.T) {
+	t.Parallel()
+	l := looker(t)
+	for name, c := range map[string]struct {
+		first, second, differences string
+		wantNew, wantOld           string
+	}{
+		"nothing":                       {hasSign, hasSign, "", "[]", "[]"},
+		"a second signature":            {hasSign, hasSign, diff("signature", "second", 1, signAt, 1, signAt), "[]", "[signature]"},
+		"a signature that is not boxed": {hasSign, bare, "", "[signature]", "[]"},
+		"more on each": {lineGone, hasSign, diff("stamp", "first", 1, signAt, 1, signAt) + "," + diff("signature", "second", 1, signAt, 1, signAt),
+			"[stamp]", "[signature last_line]"},
+	} {
+		f := newAI(t, 200, said(c.first, c.second, "", c.differences))
+		got, _, _, err := l.Look(context.Background(), photo(t, paperSheet()), photo(t, paperSheet()), nil, f.ask)
+		if err != nil || !got.Judged {
+			t.Fatal(name, got, err)
+		}
+		if a, b := fmt.Sprint(got.New.Only), fmt.Sprint(got.Old.Only); a != c.wantNew || b != c.wantOld {
+			t.Errorf("%s: only the new one has %s, only the old one %s", name, a, b)
+		}
+	}
+}
+
 func TestACutLastLineIsMarkedButNeverKeepsBoth(t *testing.T) {
 	t.Parallel()
 	line := api.Box{X: 0.1, Y: 0.93, W: 0.5, H: 0.03}

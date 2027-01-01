@@ -16,16 +16,28 @@ type CopyLook struct {
 
 // CopySeen is what was seen of one of the two scans.
 type CopySeen struct {
-	Pages   int        `json:"pages"`
-	DPI     int        `json:"dpi,omitempty"`    // 0: not a scan, or unknown
-	Pixels  int        `json:"pixels,omitempty"` // long side of the first page's picture; 0: unknown
-	Typed   bool       `json:"typed,omitempty"`  // the first page is no picture
-	Colour  *bool      `json:"colour,omitempty"` // nil: unknown
-	Cut     string     `json:"cut,omitempty"`    // "last_line" or "edge"
-	Signed  bool       `json:"signed,omitempty"`
-	Stamped bool       `json:"stamped,omitempty"`
-	Written bool       `json:"written,omitempty"`
-	Marks   []CopyMark `json:"marks,omitempty"`
+	Pages  int  `json:"pages"`
+	DPI    int  `json:"dpi,omitempty"`    // 0: not a scan, or unknown
+	Pixels int  `json:"pixels,omitempty"` // long side of the first page's picture; 0: unknown
+	Typed  bool `json:"typed,omitempty"`  // the first page is no picture
+	// Later is Pixels and Typed of each page after the first, of a scan short
+	// enough to be shown whole.
+	Later   []CopySheet `json:"later,omitempty"`
+	Colour  *bool       `json:"colour,omitempty"` // nil: unknown
+	Cut     string      `json:"cut,omitempty"`    // "last_line" or "edge"
+	Signed  bool        `json:"signed,omitempty"`
+	Stamped bool        `json:"stamped,omitempty"`
+	Written bool        `json:"written,omitempty"`
+	// Only is what the AI says this scan has and the other has not: "signature",
+	// "stamp", "handwriting", "last_line". A second signature counts.
+	Only  []string   `json:"only,omitempty"`
+	Marks []CopyMark `json:"marks,omitempty"`
+}
+
+// CopySheet is what was measured of one page.
+type CopySheet struct {
+	Pixels int  `json:"pixels,omitempty"`
+	Typed  bool `json:"typed,omitempty"`
 }
 
 // CopyMark is a place on a page that is on one scan only.

@@ -9,9 +9,9 @@ import (
 	"github.com/rossetv/archive/internal/authz"
 )
 
-// DroppedScan reports whether id is a paper of p's own that Archive put in the
-// Trash keeping another scan, and then that scan, 0 where p may not see it. It
-// serves whoever added the paper and can't see the Trash.
+// DroppedScan names the scan Archive kept in place of id, a paper of p's own that
+// it put in the Trash, and nothing where there is none that p may see. It serves
+// whoever added the paper and can't see the Trash.
 func (s *Store) DroppedScan(ctx context.Context, p authz.Principal, id int64) (api.KeptScan, error) {
 	var none api.KeptScan
 	if !p.Has(authz.View) {
@@ -27,5 +27,5 @@ func (s *Store) DroppedScan(ctx context.Context, p authz.Principal, id int64) (a
 		return none, err
 	}
 	kept, err := s.keptScan(ctx, p, id)
-	return api.KeptScan{Dropped: true, Kept: kept}, err
+	return api.KeptScan{Kept: kept}, err
 }

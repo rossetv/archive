@@ -63,10 +63,11 @@ export function under(d) {
   return `${movedBy(d)}, ${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
 }
 
-// "Alex threw it away", "Claude threw it away for Alex", "Archive kept another scan".
+// "Alex threw it away", "Claude threw it away for Alex", "Archive kept another scan". That last one only where the
+// paper names the scan: one that is gone or hidden from the reader is not told of.
 export const threwAway = (d) => {
   if (d.by_claude) return `Claude threw it away${d.moved_by_id ? ` for ${d.moved_by}` : ''}`;
-  return d.by_archive ? 'Archive kept another scan' : `${movedBy(d)} threw it away`;
+  return d.by_archive && d.kept ? 'Archive kept another scan' : `${movedBy(d)} threw it away`;
 };
 
 export const folderName = (name, count) => `${name}, ${count === 0 ? 'Empty' : papers(count)}`;

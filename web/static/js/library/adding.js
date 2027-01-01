@@ -283,7 +283,7 @@ function sayProblems() {
   const over = same && !many;
   const text = many || same ? words(bad) : `${one.name}: ${one.reason}`;
   const action = many ? { label: 'Show', fn: openTray }
-    : same ? one.id && { label: 'Look', fn: () => openPaper(one.id) }
+    : same ? { label: 'Look', fn: () => openPaper(one.id) }
       : one.retry ? { label: 'Try again', fn: retryUploads }
         : one.lost && can('upload') ? { label: 'Add again', fn: openPicker }
           : null;

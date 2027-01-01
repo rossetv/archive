@@ -26,13 +26,12 @@ type HistoryEntry struct {
 	Left   bool   `json:"left,omitempty"`
 }
 
-// KeptScan answers GET /api/documents/{id}/kept (perm view). Dropped is set for
-// a paper of the caller's own that Archive dropped, keeping another scan, and
-// Kept is that scan, absent where the caller may not see it. Every other paper,
-// and an id no paper has, is answered with neither.
+// KeptScan answers GET /api/documents/{id}/kept (perm view). Kept is set for a
+// paper of the caller's own that Archive dropped: the scan kept instead. It is
+// absent for every other paper, for an id no paper has, and where the kept scan
+// is gone or the caller may not see it, so that nothing tells of that one.
 type KeptScan struct {
-	Dropped bool  `json:"dropped,omitempty"`
-	Kept    int64 `json:"kept,omitempty"`
+	Kept int64 `json:"kept,omitempty"`
 }
 
 // DocumentResponse answers GET /api/documents/{id} (perm view), and is also

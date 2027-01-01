@@ -46,3 +46,35 @@ test('the scan Archive dropped is in the Trash in its name, is refused when adde
   await page.goto(`/#/review/${kept.id}`);
   await asks(page);
 });
+
+const inTrash = { id: 9001, status: 'ready', in_trash: true, trash: { moved_by: 'Archive', by_archive: true } };
+for (const [what, paper, kept, told] of [
+  ['leads to the scan kept', { json: { ...inTrash, kept: 7 } }, null, true],
+  ['leads whoever can’t see the Trash to the scan kept', { status: 404, json: { error: 'not found' } }, { kept: 7 }, true],
+  ['goes as any trashed paper where no other scan is named', { json: inTrash }, null, false],
+]) {
+  test(`a file dropped once it was read ${what}`, async ({ page, expectError }) => {
+    if (paper.status) expectError(paper.status, '/api/documents/9001');
+    await page.route('**/api/documents', (route) => (route.request().method() === 'POST'
+      ? route.fulfill({ json: { results: [{ name: 'a.pdf', document_id: 9001 }] } }) : route.fallback()));
+    let release;
+    const read = new Promise((resolve) => { release = resolve; });
+    await page.route('**/api/documents/9001', async (route) => {
+      await read;
+      await route.fulfill(paper);
+    });
+    await page.route('**/api/documents/9001/kept', (route) => route.fulfill({ json: kept }));
+    await page.goto('/#/trash');
+    await ready(page);
+    await page.evaluate(async () => {
+      const { uploadFiles } = await window.appModule('upload.js');
+      uploadFiles([new File(['%PDF a'], 'a.pdf', { type: 'application/pdf' })]);
+    });
+    const tray = page.getByRole('region', { name: 'Files being added' });
+    await expect(tray).toContainText('Reading a.pdf…');
+    release();
+    if (!told) return expect(tray).toHaveCount(0);
+    await expect(tray).toContainText('a.pdf wasn’t kept, you already have this paper');
+    await expect(tray.getByRole('link', { name: 'Open the scan you have' })).toHaveAttribute('href', '#/doc/7');
+  });
+}

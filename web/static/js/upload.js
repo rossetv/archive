@@ -136,7 +136,7 @@ function act(r) {
   if (canRetry(r)) return { label: 'Retry', name: `Retry ${r.name}`, fn: () => retry([r]) };
   if (r.lost && can('upload')) return { label: 'Add again', name: `Add ${r.name} again`, fn: openPicker };
   if (r.state === 'needs' && review(r)) return { label: 'Review', name: `Review ${r.title}`, href: `#/review/${r.id}`, fn: () => openReview(navigate, r.id) };
-  if (['filed', 'needs', 'same'].includes(r.state) && r.id && can('view')) return { label: 'Open', name: r.dropped ? 'Open the scan you have' : `Open ${r.title || r.name}`, href: `#/doc/${r.id}` };
+  if (['filed', 'needs', 'same'].includes(r.state) && can('view')) return { label: 'Open', name: r.dropped ? 'Open the scan you have' : `Open ${r.title || r.name}`, href: `#/doc/${r.id}` };
   return null;
 }
 
@@ -227,13 +227,15 @@ const LIST_WAIT = 3000;
 const NEWEST = 100;
 const ALONE = 5;
 
-// Somebody who can't see the Trash is not shown a paper Archive dropped, only, of their own, which scan it kept.
+// Somebody who can't see the Trash is not shown a paper Archive dropped, only, of their own, which scan it kept. That
+// one is then told of as it is to whoever can see the Trash.
 const one = (id) => api.get(`/api/documents/${id}`).catch(async (e) => {
   if (e.status !== 404) throw e;
-  const { dropped, kept } = await api.get(`/api/documents/${id}/kept`);
-  return dropped ? { id, dropped, kept } : { id, unseen: true };
+  const { kept } = await api.get(`/api/documents/${id}/kept`);
+  return kept ? { id, kept, in_trash: true, trash: { by_archive: true } } : { id, unseen: true };
 });
-const droppedByArchive = (d) => d.dropped || d.trash?.by_archive;
+// Without a scan to name, which may be gone or hidden from this person, it is a trashed paper like any other.
+const droppedByArchive = (d) => d.trash?.by_archive && d.kept;
 
 const stateOf = (d) => (d.status === 'processing' ? 'read' : d.status === 'needs' ? 'needs' : 'filed');
 // Answered here or elsewhere: an Undo can put its question back.
@@ -265,7 +267,7 @@ async function ask(answered) {
     const found = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([, d]) => d);
     // Turned from waiting its turn to waiting for someone else, or back, with nothing else changed.
     const held = ([r, d]) => Boolean(d.waits) !== Boolean(r.waits);
-    const news = found.filter(([r, d]) => d.in_trash || d.unseen || d.dropped || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued) || held([r, d]));
+    const news = found.filter(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued) || held([r, d]));
     // Said on the first answer too: a list may have been read while the paper still waited.
     const turned = found.filter(([r, d]) => d.status === 'processing' && r.queued !== Boolean(d.queued));
     for (const [r, d] of turned) r.queued = Boolean(d.queued);

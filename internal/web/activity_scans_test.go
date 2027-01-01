@@ -203,16 +203,25 @@ func TestAScanArchiveDroppedLeadsWhoeverAddedItToTheKeptOneOnlyWhereTheySeeIt(t 
 		}
 		return decodeInto[api.KeptScan](t, rec)
 	}
-	if got := ask(old); got != (api.KeptScan{Dropped: true, Kept: neu}) {
+	if got := ask(old); got != (api.KeptScan{Kept: neu}) {
 		t.Fatalf("own dropped scan: %+v", got)
 	}
 	if got := ask(neu); got != (api.KeptScan{}) {
 		t.Errorf("a paper that was not dropped: %+v", got)
 	}
 	e.exec(t, `UPDATE documents SET owner_id = ?, collection_id = ? WHERE id = ?`, e.Sam, e.SamCol, neu)
-	if got := ask(old); got != (api.KeptScan{Dropped: true}) {
+	if got := ask(old); got != (api.KeptScan{}) {
 		t.Errorf("kept scan out of sight: %+v", got)
 	}
+	e.exec(t, `UPDATE documents SET owner_id = ?, collection_id = ? WHERE id = ?`, e.Alex, e.AlexCol, neu)
+	if got := ask(old); got.Kept != neu {
+		t.Fatalf("kept scan back in sight: %+v", got)
+	}
+	e.trashDoc(t, neu)
+	if got := ask(old); got != (api.KeptScan{}) {
+		t.Errorf("kept scan in the Trash: %+v", got)
+	}
+	e.exec(t, `UPDATE documents SET trashed_at = NULL WHERE id = ?`, neu)
 	e.exec(t, `UPDATE documents SET owner_id = ? WHERE id = ?`, e.Alex, old)
 	if got := ask(old); got != (api.KeptScan{}) {
 		t.Errorf("somebody else's dropped scan: %+v", got)

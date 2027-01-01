@@ -515,11 +515,13 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   const ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
   V.due = 0;
   // A locked file is answered by typing. A finger would be given its keyboard with the field, unasked.
-  const main = !matchMedia('(pointer: coarse)').matches && V.chips.querySelector('.rv-unlock input') || V.chips.querySelector('[data-main]');
+  const password = !byFinger() && V.chips.querySelector('.rv-unlock input');
+  const main = password || V.chips.querySelector('[data-main]');
   if (field) opened(field, had && ready);
   if (stays) at.focus({ preventScroll: true });
   else if (key) key.querySelector('input').focus({ preventScroll: true });
-  else if (had && !(ready && (field || main))) toQuestion();
+  // An Enter meant for what was there before sends nothing from an empty password field.
+  else if (had && !password && !(ready && (field || main))) toQuestion();
   // Only an answer takes Enter. The bare page is where the keyboard lands once the person has pressed something else.
   else if (had && !field) putOn(main);
 }
@@ -558,6 +560,8 @@ function sendPassword(e) {
   else if (S.unlock(V.on, input.value, e)) {
     button.setAttribute('aria-busy', 'true');
     button.prepend(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
+    // Safari gives a button that is pressed no keyboard, and the next question is to have it.
+    if (!byFinger() && !V.box.contains(document.activeElement)) input.focus({ preventScroll: true });
   }
 }
 
@@ -592,6 +596,8 @@ export function putOn(el) {
   el.focus({ preventScroll: true });
   V.putting = false;
 }
+
+const byFinger = () => matchMedia('(pointer: coarse)').matches;
 
 // On the question itself Enter answers nothing, and the next Tab leads to the answers.
 function toQuestion() {

@@ -176,12 +176,32 @@ test('a password that opens it moves on, and says how many it unlocked', async (
   await expect(page.locator('.rv-stage .rv-page.blank svg')).toBeVisible();
 });
 
-test('unlocking by Enter on the card leaves the keyboard on the next question', async ({ page }) => {
-  await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
+for (const [at, where] of [['/#/activity', 'the card'], ['/#/review/902', 'Review']]) {
+  for (const way of ['Enter', 'the mouse']) {
+    test(`unlocking by ${way} in ${where} puts the keyboard in the next locked file’s field`, async ({ page, isMobile }) => {
+      const server = await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
+      await open(page, at);
+      await field(page).fill('heron');
+      if (way === 'Enter') await field(page).press('Enter');
+      else await button(bar(page), 'Unlock').click();
+      await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+      // A finger would be given the on-screen keyboard with the field.
+      if (isMobile) return expect(field(page)).not.toBeFocused();
+      await expect(field(page)).toBeFocused();
+      await page.keyboard.press('Enter');
+      await page.keyboard.type('tide');
+      await expect(field(page)).toHaveValue('tide');
+      return expect(server.sent).toEqual(['heron']);
+    });
+  }
+}
+
+test('unlocking leaves the keyboard on a next question that is no locked file', async ({ page }) => {
+  await serve(page, () => answer({ unlocked: true, opened: [902], left: 0 }), [paper(902), paper(901, { cause: 'doubt' })]);
   await open(page, '/#/activity');
   await field(page).fill('heron');
   await field(page).press('Enter');
-  await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+  await expect(bar(page)).toContainText('Does it look right?');
   await expect(bar(page).locator('.rv-q')).toBeFocused();
 });
 

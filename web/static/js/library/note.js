@@ -8,7 +8,7 @@ import { askLeave } from '../settings/ui.js';
 import { askOf, boxLabels, choices, valueOf } from '../review/answers.js';
 import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
-import { isAnother, passwordField, refused as stillLocked, whyNote } from '../review/unlock.js';
+import { isAnother, passwordField, passwordForm, refused as stillLocked, whyNote } from '../review/unlock.js';
 import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, unpaidTitle, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
 import { reason } from '../review/pair.js';
@@ -40,8 +40,8 @@ let on = null;
 // What the person pressed, and for which step: the server's words about it stand on the note.
 let pressed = null;
 let refused = '';
-// The password field of the locked paper in front, {id, input, wrong}. It is kept through every redraw, as what is typed
-// in it is held nowhere else.
+// The password field of the locked paper in front, {id, input, form, wrong}. It is kept through every redraw, as what
+// is typed in it is held nowhere else.
 let lock = null;
 let answeringAll = false;
 // A save is on its way. The sitting may say more than once that it has ended.
@@ -441,7 +441,7 @@ function lockOf(step) {
       mark();
     },
   });
-  lock = { id, input, wrong: false };
+  lock = { id, input, form: passwordForm({ class: 'l-note-unlock' }, input), wrong: false };
   return lock;
 }
 
@@ -517,7 +517,7 @@ function hardNote(step, q) {
   const note = (title, why, ...opts) => ({ title, why, opts: opts.filter(Boolean), hard: true });
   if (cause === 'locked') {
     const two = h('div', { class: 'l-note-two' }, fill('plain'), trash(step));
-    return note('This file is locked', lockedWhy(step), lockOf(step).input, button('Unlock', unlock, 'go l-note-save'), two);
+    return note('This file is locked', lockedWhy(step), lockOf(step).form, button('Unlock', unlock, 'go l-note-save'), two);
   }
   if (cause === 'no_credit') {
     const title = unpaidTitle(review.reason);

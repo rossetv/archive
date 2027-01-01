@@ -123,28 +123,61 @@ test.describe('the field', () => {
   // WebKit takes a picture with a stylesheet of the runner's own, which the page's policy would refuse.
   test.use({ bypassCSP: true });
 
+  const field = (page) => page.locator('input[aria-label="Password of this file"]');
+
+  test.beforeEach(({ page }) => page.evaluate(async () => {
+    const { passwordField, passwordForm } = await window.appModule('review/unlock.js');
+    const input = passwordField({ class: 'field', 'aria-label': 'Password of this file' });
+    // Over everything, so that the picture is of the field alone, and with no ring still fading after a blur.
+    Object.assign(input.style, { position: 'fixed', top: '0', left: '0', width: '240px', zIndex: '999999', transition: 'none' });
+    document.body.append(passwordForm({}, input));
+  }));
+
   test('shows dots, whatever is typed in it', async ({ page }) => {
-    await page.evaluate(async () => {
-      const { passwordField } = await window.appModule('review/unlock.js');
-      const input = passwordField({ class: 'field', 'aria-label': 'Password of this file' });
-      // Over everything, so that the picture is of the field alone, and with no ring still fading after a blur.
-      Object.assign(input.style, { position: 'fixed', top: '0', left: '0', width: '240px', zIndex: '999999', transition: 'none' });
-      document.body.append(input);
-    });
-    const field = page.locator('input[aria-label="Password of this file"]');
     const picture = async (text) => {
-      await field.fill(text);
-      await field.blur();
-      return page.screenshot({ clip: await field.boundingBox() });
+      await field(page).fill(text);
+      await field(page).blur();
+      return page.screenshot({ clip: await field(page).boundingBox() });
     };
     const first = await picture('heron');
     expect((await picture('tides')).equals(first)).toBe(true);
     // Not a field that draws nothing at all.
     expect((await picture('tide')).equals(first)).toBe(false);
-    await expect(field).toHaveAttribute('autocomplete', 'off');
-    // A browser or password manager that took it for a sign-in would save it over the person's Archive password.
-    await expect(field).toHaveAttribute('type', 'text');
-    for (const name of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) await expect(field).toHaveAttribute(name);
+    // With any other word Chromium would offer to save it over the person's Archive password.
+    await expect(field(page)).toHaveAttribute('autocomplete', 'one-time-code');
+    for (const name of ['data-1p-ignore', 'data-lpignore', 'data-bwignore']) await expect(field(page)).toHaveAttribute(name);
+  });
+
+  test('gives a screen reader none of what is typed', async ({ page, browserName }) => {
+    await field(page).fill('heron');
+    // WebKit's own tree can't be asked for here. It holds the typed letters of a field of any other type or with a role.
+    await expect(field(page)).toHaveAttribute('type', 'password');
+    await expect(field(page)).not.toHaveAttribute('role');
+    if (browserName !== 'chromium') return;
+    const cdp = await page.context().newCDPSession(page);
+    const { nodes } = await cdp.send('Accessibility.getFullAXTree');
+    const tree = JSON.stringify(nodes);
+    expect(tree).toContain('Password of this file');
+    expect(tree).not.toContain('heron');
+  });
+
+  test('takes what is typed or put in whole, and Enter leaves the page where it is', async ({ page }) => {
+    await field(page).focus();
+    await page.keyboard.insertText('heron');
+    await page.keyboard.type(' tide');
+    await expect(field(page)).toHaveValue('heron tide');
+    await page.evaluate(() => document.addEventListener('submit', (e) => { window.stopped = e.defaultPrevented; }));
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.stopped)).toBe(true);
+  });
+
+  test('keeps what it holds as it is drawn anew, and nothing once it has left the page', async ({ page }) => {
+    await field(page).fill('heron');
+    const input = await field(page).elementHandle();
+    await input.evaluate((el) => { const { form } = el; form.remove(); document.body.append(form); });
+    await expect(field(page)).toHaveValue('heron');
+    await input.evaluate((el) => el.form.remove());
+    expect(await input.evaluate((el) => el.value)).toBe('');
   });
 });
 
@@ -169,8 +202,7 @@ test.describe('in a sitting', () => {
         return route.fulfill({ json: reply });
       }
       const doc = docs.get(Number(id));
-      const locked = [...docs.values()].filter((d) => d.status === 'needs').length;
-      return route.fulfill({ json: part === 'review' ? { cause: 'locked', can_retry: false, reason: doc.reason, doubts: [], locked_others: locked - 1 } : doc });
+      return route.fulfill({ json: part === 'review' ? { cause: 'locked', can_retry: false, reason: doc.reason, doubts: [] } : doc });
     });
     await page.evaluate(async () => {
       const { api } = await window.appModule('api.js');

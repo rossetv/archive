@@ -3,12 +3,11 @@
 // The password is a secret, never an answer to a question. A view reads it from the field and hands it to S.unlock
 // (sitting.js), and keeps it nowhere else: the field is in neither view.field() nor view.fields(), whose values are
 // kept, offered again and quoted on leaving. While it holds something view.started() says yes, and view.busy() makes
-// it read-only. A press on an empty field sends nothing.
+// it read-only. A press on an empty field sends nothing, and a field that has left the page is empty.
 //
 // S.unlock says the message of a paper that opened, so a view's unlocked(step, result) only moves. Where the paper stays
 // locked, the view's refused(step, result) shows refused(result); a view without one has it said in a message. step is
-// the sitting's step, and result what the server answered. The number of other locked papers is
-// step.data.review.locked_others.
+// the sitting's step, and result what the server answered. The number of other locked papers is S.lockedOthers.
 import { ApiError } from '../api.js';
 import { h } from '../dom.js';
 import { late } from './pile.js';
@@ -86,11 +85,51 @@ addEventListener('archive:signout', () => another.clear());
 export const isAnother = (id) => another.has(id);
 export const markAnother = (ids) => ids.forEach((id) => another.add(id));
 
-// Not type="password": browsers ignore autocomplete="off" there, and would offer the person's Archive password in it,
-// then offer to save the PDF's over that. Only a browser that cannot mask a text field gets one.
-export function passwordField(attrs) {
-  return h('input', {
-    ...attrs, type: CSS.supports('-webkit-text-security', 'disc') ? 'text' : 'password', class: [attrs.class, 'masked'].flat(),
-    autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', 'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true,
-  });
+// Firefox takes no notice of what autocomplete says: it fills a saved password in by itself, and offers to save what is
+// typed as the address changes and as the field goes.
+const isFirefox = () => CSS.supports('-moz-orient', 'inline');
+
+function keepFirefoxOut(input) {
+  // It fills in no password longer than the field takes, and none fits this one until something is typed. The limit goes
+  // before that is put in.
+  const shut = () => { if (!input.value) input.maxLength = 0; };
+  shut();
+  input.addEventListener('beforeinput', () => input.removeAttribute('maxlength'));
+  input.addEventListener('input', shut);
+  // Empty while the router rewrites the address, and as it was again where the screen stays.
+  const hide = () => {
+    const { value, selectionStart, selectionEnd } = input;
+    if (!value) return;
+    input.value = '';
+    setTimeout(() => {
+      if (!input.isConnected) return;
+      input.value = value;
+      input.setSelectionRange(selectionStart, selectionEnd);
+    });
+  };
+  const moves = ['popstate', 'hashchange'];
+  for (const move of moves) addEventListener(move, hide, true);
+  return () => { for (const move of moves) removeEventListener(move, hide, true); };
 }
+
+// The dots are the browser's own: a text field that is only drawn as dots is read out as it was typed. With any other
+// autocomplete Chromium offers to save what is typed over the person's Archive password.
+export function passwordField(attrs) {
+  const input = h('input', {
+    ...attrs, type: 'password', autocomplete: 'one-time-code', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false',
+    'data-1p-ignore': true, 'data-lpignore': 'true', 'data-bwignore': true,
+  });
+  const done = isFirefox() && keepFirefoxOut(input);
+  // Emptied once it has left the page. Drawn anew, it is back by the time this is asked.
+  const gone = new MutationObserver(() => {
+    if (input.isConnected) return;
+    input.value = '';
+    gone.disconnect();
+    if (done) done();
+  });
+  gone.observe(document, { childList: true, subtree: true });
+  return input;
+}
+
+// Alone in a form, Firefox takes no other field of the page for its username. Enter is the screen's own to answer.
+export const passwordForm = (attrs, ...children) => h('form', { ...attrs, onsubmit: (e) => e.preventDefault() }, ...children);

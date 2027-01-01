@@ -58,6 +58,7 @@
 }
 
 /* A locked file: its password, and under it two ways on without one. */
+.l-note-unlock { display: contents; }
 .l-note .l-note-password { min-height: 40px; padding: 0 10px; font-size: var(--font-size-body); }
 .l-note .l-note-password::placeholder { color: color-mix(in srgb, var(--note-ink) 62%, transparent); }
 .l-note .l-note-password[readonly] { color: color-mix(in srgb, var(--note-ink) 62%, transparent); }

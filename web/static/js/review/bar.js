@@ -9,7 +9,7 @@ import { answerButtons, askOf, labelOf, likeliest, notPrinted, placeOfValue, unp
 import { ANSWER, KEPT, outcome, reason, smallPrint, warning, WENT } from './pair.js';
 import { dayOf, longDay } from '../trash/words.js';
 import { attributeOf, current, isAdded, labelFor, othersBack, plural, said, saidWithOthers, shown, unpaidTitle } from './step.js';
-import { isAnother, passwordField, whyReview } from './unlock.js';
+import { isAnother, passwordField, passwordForm, whyReview } from './unlock.js';
 
 // Why nothing could be asked about one field: of a single paper, and of several.
 const HEADLINE = {
@@ -61,7 +61,7 @@ const nameOf = (d) => d.title || d.file;
 export const lockedWhy = (step, lockedOthers) => whyReview(lockedOthers, isAnother(step.docs[0].id));
 
 // A locked file's password and the button that sends it. press gets the event.
-export const unlockBox = (press) => h('div', { class: 'rv-unlock' },
+export const unlockBox = (press) => passwordForm({ class: 'rv-unlock' },
   passwordField({ class: 'field', placeholder: 'Password', 'aria-label': 'Password of this file' }), primary('Unlock', press));
 
 // What is asked: title (of the paper), label, ask, why, given (answered already), now (what is saved already), field,

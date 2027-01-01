@@ -317,7 +317,8 @@ func (e *editor) answers(sender int64, form string) (o orders, asked bool, err e
 
 // learnt is the order in which a sender's dates in a form are printed, as people
 // answered. There is none where one answer, or any document of the sender, those
-// out of the person's sight included, speaks against another.
+// out of the person's sight included, speaks against another. One whose sender is
+// a guess does not.
 func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, err error) {
 	set, err := e.attrs()
 	if err != nil || !sender.Valid || form == "" || !set.On("sender") {
@@ -330,7 +331,9 @@ func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, e
 	if dayFirst, ok = given.one(); !ok || !asked {
 		return false, false, nil
 	}
-	rows, err := e.tx.QueryContext(e.ctx, "SELECT p.text FROM documents d JOIN pages p ON p.document_id = d.id WHERE d.sender_id = ?", sender.Int64)
+	//nolint:gosec // the condition is fixed text
+	rows, err := e.tx.QueryContext(e.ctx, `SELECT p.text FROM documents d JOIN pages p ON p.document_id = d.id
+		WHERE d.sender_id = ? AND NOT `+Guessed("d.id", "'sender'"), sender.Int64)
 	if err != nil {
 		return false, false, err
 	}

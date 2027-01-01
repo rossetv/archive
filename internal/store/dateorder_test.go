@@ -735,6 +735,22 @@ func TestAGuessedSenderTeachesNoDateOrderUntilAPersonSetsIt(t *testing.T) {
 	}
 }
 
+func TestAPaperWithAGuessedSenderSpeaksAgainstNoAnswer(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, stampLine)
+	answer(t, s, boss, 101, february)
+	stamped(t, s, 102, april, stampLine)
+	stamped(t, s, 103, april, "RECEIVED 12/25/2022 by post", guessedSender)
+	if now := arrives(t, s, 102); now != isFebruary {
+		t.Errorf("held up by a guess: %q", now)
+	}
+	stamped(t, s, 104, april, stampLine)
+	exec(t, s, fmt.Sprintf(knownSender, 103))
+	if now := arrives(t, s, 104); now != waitsApril {
+		t.Errorf("with the sender set: %q", now)
+	}
+}
+
 func TestAPaperWithAGuessedSenderTakesNoDateOrderUntilAPersonSetsIt(t *testing.T) {
 	s := dated(t)
 	stamped(t, s, 101, april, stampLine)

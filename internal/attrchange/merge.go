@@ -17,7 +17,7 @@ import (
 
 // The kinds of attribute_moves: what the undo of a merge has to take back.
 const (
-	moveValue  = "value"  // a document got a value of a list, or, with no value, how its detail was
+	moveValue  = "value"  // a document got a value of a list, or, with no value, a mark alone
 	moveDetail = "detail" // a document got a text, date or amount
 	moveMade   = "made"   // the merge made a name or account
 	moveID     = "id"     // an ID was added to an account that existed
@@ -31,13 +31,7 @@ type moved struct {
 	Currency string  `json:"currency,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Norm     string  `json:"norm,omitempty"`
-
-	// How the kept detail of a document was, once for each document.
-	Mark bool `json:"mark,omitempty"` // set by hand before the merge
-	// Whether it was on record as guessed after the merge and before it.
-	Wrote  bool `json:"wrote,omitempty"`
-	Before bool `json:"before,omitempty"`
-	// Where the merge changed the mark alone: the entry in force then, 0 for none.
+	// Where the merge changed the mark of a document alone: the entry in force then, 0 for none.
 	Last *int64 `json:"last,omitempty"`
 }
 
@@ -451,20 +445,16 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	if err != nil {
 		return false, err
 	}
-	// One guess among the values makes the detail a guess, unless a person set it. What
-	// was one before stays on record under the mark, as through an edit by hand.
-	wrote := had && (source || !empty) || theirs && !source && !mark
-	if err := store.SetGuessRow(m.ctx, m.tx, doc, m.to.Key, wrote); err != nil {
-		return false, err
-	}
-	if err := m.move(moveValue, doc, 0, &moved{Mark: mark, Wrote: wrote, Before: had}); err != nil {
-		return false, err
-	}
 	after, err := state(m.ctx, m.tx, m.to, doc)
 	if err != nil {
 		return false, err
 	}
-	return true, m.log(doc, mark, before, after)
+	if err := m.log(doc, mark, before, after); err != nil {
+		return false, err
+	}
+	// One guess among the values makes the detail a guess. Under a person's mark that
+	// counts only once an undo takes the mark off.
+	return true, store.SetGuessRow(m.ctx, m.tx, doc, m.to.Key, had && !empty || theirs && !source)
 }
 
 // same reports whether the one value a document holds is the one c would bring.
@@ -691,10 +681,8 @@ type move struct {
 // unmerge takes back what the merge of from under batch added to the kept
 // attribute, where it still stands.
 func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string) ([]int64, error) {
-	// How a detail was comes before its values. Merges of earlier releases have it
-	// with each value instead.
 	rows, err := tx.QueryContext(ctx, `SELECT what, COALESCE(document_id, 0), COALESCE(value_id, 0), COALESCE(was, '{}') FROM attribute_moves WHERE batch = ?
-		ORDER BY document_id IS NULL, document_id, CASE what WHEN 'value' THEN value_id IS NOT NULL WHEN 'made' THEN 2 ELSE 1 END`, batch)
+		ORDER BY document_id IS NULL, document_id, what = 'made'`, batch)
 	if err != nil {
 		return nil, err
 	}
@@ -743,11 +731,11 @@ func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, bat
 	return docs, nil
 }
 
-// takeBack undoes the merge under batch on the document of moves, whose first says
-// how the detail was. A detail changed since is left alone whole.
+// takeBack undoes the merge under batch on the document of moves. A detail changed
+// since is left alone whole.
 func takeBack(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string, moves []move) error {
-	doc, was := moves[0].doc, moves[0].was
-	if changed, err := changedSince(ctx, tx, to, batch, doc, was.Last); err != nil || changed {
+	doc := moves[0].doc
+	if changed, err := changedSince(ctx, tx, to, batch, doc, moves[0].was.Last); err != nil || changed {
 		return err
 	}
 	for _, m := range moves {
@@ -761,15 +749,41 @@ func takeBack(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, ba
 			return err
 		}
 	}
-	if err := store.Unguess(ctx, tx, batch, doc, to.Key, was.Wrote, was.Before); err != nil || was.Mark {
-		return err
-	}
-	// The merge marked only what was marked on the merged attribute, so any other
-	// mark is from somebody confirming the value since, and speaks for what is left.
 	var left bool
 	if err := tx.QueryRowContext(ctx, "SELECT ? IN ("+carriers(to)+")", doc).Scan(&left); err != nil { //nolint:gosec // conditions are fixed text
 		return err
 	}
+	var set, guess bool
+	var old sql.NullString
+	err := tx.QueryRowContext(ctx, `SELECT was_set IS 1, was_guess IS 1, old FROM history WHERE batch = ? AND document_id = ?`, batch, doc).Scan(&set, &guess, &old)
+	if err == nil {
+		// A value that was not there before the merge keeps what is on record of it.
+		more := left
+		if links := to.Source().Links; links != "" {
+			if err := tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM "+links+" WHERE document_id = ? AND value_id NOT IN (SELECT value ->> 'id' FROM json_each(COALESCE(?, '[]'))))", //nolint:gosec // tables are fixed
+				doc, old).Scan(&more); err != nil {
+				return err
+			}
+		}
+		// So does one a person had set, once the undo of an earlier entry took the mark.
+		if set && !more {
+			still, err := marked(ctx, tx, to, doc)
+			if err != nil {
+				return err
+			}
+			more = !still
+		}
+		if guess || !more {
+			err = store.SetGuessRow(ctx, tx, doc, to.Key, guess)
+		}
+	} else if errors.Is(err, sql.ErrNoRows) { // it only marked the detail
+		err = nil
+	}
+	if err != nil || set {
+		return err
+	}
+	// The merge marked only what was marked on the merged attribute, so any other
+	// mark is from somebody confirming the value since, and speaks for what is left.
 	if left {
 		merged, err := marked(ctx, tx, from, doc)
 		if err != nil || !merged {

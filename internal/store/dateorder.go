@@ -351,7 +351,7 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 			return err
 		}
 	}
-	if err := e.settleGuess(d.id, field); err != nil {
+	if err := SetGuessRow(e.ctx, e.tx, d.id, "date", false); err != nil {
 		return err
 	}
 	note := readMonthFirst
@@ -363,23 +363,6 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 		return err
 	}
 	return e.finish(d)
-}
-
-// settleGuess takes the date, now filed in a known order, off what is on record
-// as guessed, and notes that under the entry of field for its undo.
-func (e *editor) settleGuess(doc int64, field string) error {
-	guessed, err := GuessRow(e.ctx, e.tx, doc, "date")
-	if err != nil || !guessed {
-		return err
-	}
-	if err := SetGuessRow(e.ctx, e.tx, doc, "date", false); err != nil {
-		return err
-	}
-	var hid int64
-	if err := e.tx.QueryRowContext(e.ctx, "SELECT MAX(id) FROM history WHERE document_id = ? AND field = ?", doc, field).Scan(&hid); err != nil {
-		return err
-	}
-	return e.logBookkeeping(doc, marshal(keptMarks{By: hid, DateGuessed: true}).String, nil)
 }
 
 const (

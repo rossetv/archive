@@ -62,22 +62,66 @@ func TestAGuessLastsUntilAPersonsMarkAndReturnsWhenThatIsUndone(t *testing.T) {
 	}
 }
 
-func TestUndoingWhatArchiveFiledLeavesTheDetailAGuess(t *testing.T) {
-	for name, old := range map[string]any{"to nothing": nil, "to another sender": `{"id":11,"name":"Sam Only Ltd"}`} {
+func TestAGuessedAccountSavedAsItIsTeachesOnlyFromThePerson(t *testing.T) {
+	claude := boss
+	claude.ViaClaude = true
+	for name, c := range map[string]struct {
+		p     authz.Principal
+		given string
+	}{"the person": {boss, "836 227 104"}, "the connector": {claude, ""}} {
 		t.Run(name, func(t *testing.T) {
-			s := newStore(t)
-			unsure(t, s, 2, Unsure{Guessed: []string{"sender"}})
-			if _, err := s.db.W.Exec(`INSERT INTO history (id, document_id, at, field, old, new, was_set)
-				VALUES (50, 2, 50, 'sender', ?, '{"id":10,"name":"Acme Energy"}', 0)`, old); err != nil {
+			s := billed(t)
+			numbered(t, s, 101, waterBill("512 340 981"))
+			numbered(t, s, 102, waterBill("836 227 104"))
+			number := "512 340 981"
+			r := api.PatchRequest{Attributes: map[string]api.AttributeChange{"account": {ID: &number}}}
+			if _, err := s.Edit(context.Background(), boss, 101, r); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := s.Undo(context.Background(), boss, 50); err != nil {
+			// Archive filed it so, not a person.
+			exec(t, s, `DELETE FROM history WHERE document_id = 101`)
+			exec(t, s, `DELETE FROM document_by_hand WHERE document_id = 101`)
+			unsure(t, s, 101, Unsure{Guessed: []string{"account"}})
+
+			if _, err := s.Edit(context.Background(), c.p, 101, r); err != nil {
 				t.Fatal(err)
 			}
-			if got := guesses(t, s, 2); got != "sender" {
-				t.Errorf("guessed %q", got)
+			if given, _ := placedOn(t, s, 102); given != c.given {
+				t.Errorf("the next paper is given %q, want %q", given, c.given)
 			}
 		})
+	}
+}
+
+func TestADateSettledByItsOrderIsAGuessAgainWhenUndoneAfterAnotherFiling(t *testing.T) {
+	s := dated(t)
+	answer(t, s, boss, stamped(t, s, 101, april, stampLine), april)
+	stamped(t, s, 102, february, stampLine, `INSERT INTO document_guessed VALUES (?1, 'date')`)
+	if now := arrives(t, s, 102); now != isApril {
+		t.Fatalf("filed %q", now)
+	}
+	exec(t, s, `INSERT INTO history (document_id, at, field) VALUES (102, 1, 'reclassify')`)
+	takeBack(t, s, 102, "date")
+	if now, got := filedNow(t, s, 102), guesses(t, s, 102); now != isFebruary || got != "date" {
+		t.Errorf("undone, %q and guessed %q", now, got)
+	}
+}
+
+func TestAnEditUndoneLeavesAGuessOneBesideAValuePutBackInSettings(t *testing.T) {
+	s := detailed(t)
+	unsure(t, s, 9, Unsure{Guessed: []string{"tag"}})
+	doc, err := s.Edit(context.Background(), boss, 9, api.PatchRequest{AddTags: []api.SetRef{{Name: "school"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The undo of a deleted tag writes no entry.
+	exec(t, s, `INSERT INTO tags (id, name) VALUES (29, 'garden')`)
+	exec(t, s, `INSERT INTO document_tags (document_id, tag_id) VALUES (9, 29)`)
+	if _, err := s.Undo(context.Background(), boss, doc.Wrote[0]); err != nil {
+		t.Fatal(err)
+	}
+	if got := guesses(t, s, 9); got != "tag" {
+		t.Errorf("guessed %q", got)
 	}
 }
 

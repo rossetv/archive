@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -417,6 +418,40 @@ func TestAGuessFiledAgainStaysOneUntilTheModelIsSure(t *testing.T) {
 	e.fileAgain(t, id)
 	if got := e.said(t, id); got != note("", "", "sender type") || e.guesses(t, id) != "" {
 		t.Errorf("without it: %s, guesses %q", got, e.guesses(t, id))
+	}
+}
+
+func TestUndoingALaterFilingBringsAGuessBackAsAGuess(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		sender string
+		doubts []anID
+	}{
+		"filed surely as another": {"Borealis Grid", nil},
+		"filed as another guess":  {"Borealis Grid", []anID{unsureOf("sender")}},
+		"left empty":              {"", []anID{unsureOf("sender")}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := guessing(t)
+			id := e.doubted(t, "Acme Energy and Borealis Grid", unsureOf("sender"))
+			e.fake.set("sender", c.sender)
+			e.fake.set("doubts", append([]anID{}, c.doubts...))
+			e.fileAgain(t, id)
+			if got := e.senderOf(t, id); got != c.sender {
+				t.Fatalf("filed again with %q", got)
+			}
+			entry, err := strconv.ParseInt(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'sender'`, id), 10, 64)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.New(e.db).Undo(context.Background(), e.alex, entry); err != nil {
+				t.Fatal(err)
+			}
+			if got := e.senderOf(t, id); got != "Acme Energy" || e.guesses(t, id) != "sender" {
+				t.Errorf("sender %q, guesses %q", got, e.guesses(t, id))
+			}
+		})
 	}
 }
 

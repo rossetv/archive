@@ -74,21 +74,6 @@ func SetGuessRow(ctx context.Context, tx *sql.Tx, doc int64, key string, guessed
 	return err
 }
 
-// Unguess puts the guess of a detail back as it was before the merge of attributes
-// under batch, which left it as wrote says. A paper filed since has its own say in
-// what is a guess.
-func Unguess(ctx context.Context, tx *sql.Tx, batch string, doc int64, key string, wrote, before bool) error {
-	var filed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field IN ('reread', 'reclassify', 'unsure')
-		AND id > (SELECT MIN(id) FROM history WHERE batch = ?2 AND document_id = ?1))`, doc, batch).Scan(&filed); err != nil || filed {
-		return err
-	}
-	if guessed, err := GuessRow(ctx, tx, doc, key); err != nil || guessed != wrote {
-		return err
-	}
-	return SetGuessRow(ctx, tx, doc, key, before)
-}
-
 // ReadUnsure is what is guessed on a paper, by key, without what a person has set.
 func ReadUnsure(ctx context.Context, q db.Queryer, doc int64) (u Unsure, err error) {
 	rows, err := q.QueryContext(ctx, `SELECT gg.key FROM document_guessed gg WHERE gg.document_id = ? AND NOT `+ //nolint:gosec // the condition is fixed text
@@ -159,8 +144,11 @@ func (e *editor) guessed(doc int64, key string) (yes bool, err error) {
 }
 
 // answer marks a detail saved with the value it has where that value is a guess,
-// as the person has now said it is right.
+// as the person has now said it is right. Claude saying so confirms nothing.
 func (e *editor) answer(d *docState, key string) error {
+	if e.p.ViaClaude {
+		return nil
+	}
 	if yes, err := e.guessed(d.id, key); err != nil || !yes {
 		return err
 	}

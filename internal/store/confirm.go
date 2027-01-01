@@ -143,8 +143,6 @@ func (s *Store) confirm(e *editor, d *docState) error {
 type keptMarks struct {
 	By         int64   `json:"by"`
 	Attributes []int64 `json:"attributes"`
-	// DateGuessed says that the answer took the date off what is guessed.
-	DateGuessed bool `json:"date_guessed,omitempty"`
 }
 
 // logKept notes under the entry hid the attributes the last edit kept as they were.
@@ -171,11 +169,6 @@ func (e *editor) remark(doc, hid int64, on bool) error {
 	if err := json.Unmarshal([]byte(raw), &kept); err != nil {
 		return err
 	}
-	if kept.DateGuessed {
-		if err := SetGuessRow(e.ctx, e.tx, doc, "date", !on); err != nil {
-			return err
-		}
-	}
 	set, err := e.attrs()
 	if err != nil {
 		return err
@@ -201,7 +194,6 @@ func (e *editor) remark(doc, hid int64, on bool) error {
 func (e *editor) markSince(doc int64, field string, hid int64, marked bool) (bool, error) {
 	// Claude's undo is an entry too, made as the one it took back was undone. That
 	// one still counts: undoing the undo brings its value back.
-	const undid = "o.document_id = u.document_id AND o.field = u.field AND o.id < u.id AND u.via_claude = 1 AND o.undone_at = u.at"
 	rows, err := e.tx.QueryContext(e.ctx, `SELECT u.id, instr(COALESCE(u.old, ''), '"by_list":true') > 0,
 		COALESCE((SELECT MAX(o.id) FROM history o WHERE `+undid+`), 0)
 		FROM history u WHERE u.document_id = ? AND u.field = ? AND u.id > ? AND (u.undone_at IS NULL OR EXISTS (

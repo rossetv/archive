@@ -129,6 +129,8 @@ type editor struct {
 	recorded bool
 	// recording is set while an undo that gets an entry of its own runs.
 	recording bool
+	// undid is whether what an undo that is being recorded took off was a guess.
+	undid sql.NullBool
 	// made is the account the undo at hand had to make again, as history holds it.
 	made  sql.NullString
 	set   attributes.Set // loaded by attrs on first use
@@ -332,7 +334,7 @@ func (e *editor) marked(doc int64, field string) (yes bool, err error) {
 }
 
 // log records a change before finish saves its mark, so the mark it finds is
-// the one from before. One not found is left for setBefore to work out, since
+// the one from before. One not found is left for before to work out, since
 // the mask of an old document can lag behind its history.
 func (e *editor) log(doc int64, field string, oldJSON, newJSON any) error {
 	was, err := e.marked(doc, field)
@@ -351,8 +353,8 @@ func (e *editor) logMarked(doc int64, field string, oldJSON, newJSON any, was sq
 	if e.batch != "" {
 		batch = e.batch
 	}
-	res, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch, was)
+	res, err := e.tx.ExecContext(e.ctx, `INSERT INTO history (document_id, at, user_id, via_claude, field, old, new, batch, was_set, was_guess)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, doc, e.now, user, e.p.ViaClaude, field, oldJSON, newJSON, batch, was, e.undid)
 	if err != nil {
 		return err
 	}

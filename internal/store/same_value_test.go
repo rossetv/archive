@@ -37,7 +37,7 @@ func marks(t *testing.T, s *Store, doc int64) string {
 		FROM document_by_hand h JOIN attributes a ON a.id = h.attribute_id WHERE h.document_id = d.id) FROM documents d WHERE id = ?`, doc)
 }
 
-func TestSavingTheValueAGuessHasMarksItAndChangesNothingElse(t *testing.T) {
+func TestSavingTheValueAGuessHasMarksItForThePersonAndChangesNothingElse(t *testing.T) {
 	ctx := context.Background()
 	claude := boss
 	claude.ViaClaude = true
@@ -88,11 +88,15 @@ func TestSavingTheValueAGuessHasMarksItAndChangesNothingElse(t *testing.T) {
 					}
 				}
 				save(9)
-				if got := marks(t, s, 9); got != c.marked {
-					t.Errorf("guessed: marks %q, want %q", got, c.marked)
+				marked, guessed := c.marked, ""
+				if how == "the connector" { // it confirms nothing
+					marked, guessed = "0 ", c.key
 				}
-				if got := guesses(t, s, 9); got != "" {
-					t.Errorf("still guessed %q", got)
+				if got := marks(t, s, 9); got != marked {
+					t.Errorf("guessed: marks %q, want %q", got, marked)
+				}
+				if got := guesses(t, s, 9); got != guessed {
+					t.Errorf("guessed %q, want %q", got, guessed)
 				}
 				if now := one[string](t, s, "SELECT status || step || reason || doubt || updated_at FROM documents WHERE id = 9"); now != before {
 					t.Errorf("the paper went from %q to %q", before, now)

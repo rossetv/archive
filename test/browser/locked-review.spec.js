@@ -150,9 +150,9 @@ test('no change of size and no drawing takes what is typed out of the page, and 
   await field(page).pressSequentially('heron');
   await field(page).evaluate((el) => el.setSelectionRange(1, 3));
   const holds = async (what) => {
-    await expect(field(page), what).toHaveValue('heron');
-    await expect(field(page), what).toBeFocused();
-    expect(await field(page).evaluate((el) => [el.selectionStart, el.selectionEnd]), what).toEqual([1, 3]);
+    // In one reading: a changing address empties the field for a moment, which may fall between two.
+    await expect.poll(() => field(page).evaluate((el) => [el.value, el.selectionStart, el.selectionEnd, el === document.activeElement]), what)
+      .toEqual(['heron', 1, 3, true]);
     expect(await page.evaluate(() => window.taken.filter(Boolean)), what).toEqual([]);
   };
   const turned = async (what) => {

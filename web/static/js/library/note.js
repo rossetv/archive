@@ -100,6 +100,12 @@ export function note(d, { at = 'desk', settled: done = false } = {}) {
   return box;
 }
 
+// Puts the note in el, with what is typed in it. Moving it, even to where it is, would take the keyboard from whoever is
+// typing in it.
+export function put(el) {
+  if (box.parentNode !== el) drawAround(lock?.input, () => el.append(box));
+}
+
 // The paper beside which the note stands is the one to ask about.
 function turnTo(d) {
   if (!sit) return start(undefined, d.id);

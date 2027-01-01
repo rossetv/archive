@@ -10,7 +10,7 @@ import { session } from '../api.js';
 import { tray, leaf, bigFolder, face, others } from '../art.js';
 import { T, M, S, fmtN, fmtDate, title, pageOf, layer, open } from './state.js';
 import { openPaper } from './view.js';
-import { note, asking, awaited, feed } from './note.js';
+import { note, asking, awaited, feed, put } from './note.js';
 import { slot, arriving } from './adding.js';
 import { zoomOf } from './fly.js';
 
@@ -407,7 +407,7 @@ function trayParts(dates) {
   // Moving the box from under a large paper, or out of the layer that has it, is not the desk's to do.
   if (layer() === 'desk' && !S.paper) {
     const box = note(front?.paper ?? null, { at: 'desk', settled: mode === 'done' });
-    if (box.parentNode !== ui.noteWrap) ui.noteWrap.append(box);
+    put(ui.noteWrap);
     // The note has come, or none does: its place is as tall as what is in it.
     if (!front || !box.hidden) {
       ui.noteWrap.style.minHeight = '';

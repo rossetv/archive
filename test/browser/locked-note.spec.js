@@ -191,6 +191,32 @@ test('another paper unlocked and back with a question between two reads is no lo
   await expect(note(page)).toContainText('Archive takes it off, and keeps it');
 });
 
+test('the field is empty as the note goes to the large paper and back, and holds again what was typed', async ({ page, standin }) => {
+  await lockedWait(page, standin, 1);
+  await open(page);
+  // What a browser that offers to save it would read as the note is taken out.
+  await page.evaluate(() => {
+    window.read = [];
+    const real = Element.prototype.append;
+    Element.prototype.append = function (...args) {
+      const input = args.find((el) => el.isConnected && el.matches?.('.l-note'))?.querySelector('.l-note-password');
+      if (input) window.read.push(input.value);
+      return real.apply(this, args);
+    };
+  });
+  await field(page).fill('heron');
+  const [{ id }] = await locked(page);
+  for (const at of ['view', 'desk']) {
+    if (at === 'view') await page.evaluate((n) => { location.hash = `#/library?paper=${n}`; }, id);
+    else await page.keyboard.press('Escape');
+    await expect(page.locator('.l-note')).toHaveAttribute('data-at', at);
+    await expect(field(page)).toHaveValue('heron');
+    // Opening and closing say where the keyboard goes.
+    await expect(field(page)).not.toBeFocused();
+  }
+  expect(await page.evaluate(() => window.read)).toEqual(['', '']);
+});
+
 test('beside the large paper the field keeps the keyboard, and the paper stays up once it opens', async ({ page, standin }) => {
   await lockedWait(page, standin, 1);
   const [paper] = await locked(page);

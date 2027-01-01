@@ -12,7 +12,7 @@ import { closeDocs } from './meaning.js';
 import { load, placed } from './data.js';
 import { placeOf, redrawDesk } from './desk.js';
 import { reveal } from './spread.js';
-import { note, asking } from './note.js';
+import { note, asking, put } from './note.js';
 
 const EASE_BACK = MOTION.back.ease;
 const READ_AGAIN = 3000;
@@ -663,8 +663,7 @@ function fill() {
   // The question of one that needs a look stands here too.
   if (v.doc && v.doc.status === 'needs' && can('edit')) {
     const box = note(v.doc, { at: 'view' });
-    // Moving it, even to where it is, would take the keyboard from whoever is typing in it.
-    if (box.parentNode !== v.ask) v.ask.append(box);
+    put(v.ask);
     v.watch.observe(box, { childList: true });
     if (!v.first.has(v.id)) follow(v);
   } else homeNote(v);
@@ -682,8 +681,8 @@ function failed(v, d) {
 
 // The note is the Library's one box: what borrows it puts it back where it was.
 function homeNote(v) {
-  const box = v.ask.firstElementChild;
-  if (!box) return;
+  if (!v.ask.firstElementChild) return;
   note(asking()?.paper ?? null, { at: 'desk' });
-  T.deskEl?.querySelector('.l-desk-note')?.append(box);
+  const place = T.deskEl?.querySelector('.l-desk-note');
+  if (place) put(place);
 }

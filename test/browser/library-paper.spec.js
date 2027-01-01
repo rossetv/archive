@@ -267,6 +267,8 @@ test('closing a paper over the desk puts the question that came meanwhile on the
       export const asking = () => front;
       export const awaited = () => !front;
       export const note = () => box;
+      export const put = (el) => el.append(box);
+      export const takeOff = (el) => el.remove();
       export const feed = () => {};
       export const leaving = () => true;
     `,
@@ -484,7 +486,10 @@ test('once its question is answered the paper on show is read again, the focus k
       window.answered = answered;
       export const asking = () => null;
       export const awaited = () => false;
-      export const note = () => document.createElement('div');
+      const box = document.createElement('div');
+      export const note = () => box;
+      export const put = (el) => el.append(box);
+      export const takeOff = (el) => el.remove();
       export const feed = () => {};
       export const leaving = () => true;
     `,

@@ -421,6 +421,17 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 	if err != nil {
 		return err
 	}
+	did, merged, err := e.merge(hid)
+	if err != nil {
+		return err
+	}
+	// A merge marks only what was marked on the merged attribute, so any other mark
+	// is from somebody confirming the value since.
+	if merged && !set && !did.marked {
+		if set, err = e.marked(d.id, field); err != nil {
+			return err
+		}
+	}
 	if err := e.restore(d, field, old); err != nil {
 		return err
 	}
@@ -438,7 +449,34 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 			return err
 		}
 	}
+	// An undo that is itself recorded can bring the guess back, so that stays one.
+	if merged && !e.recording {
+		if err := Unguess(e.ctx, e.tx, did.batch, d.id, attributes.KeyOfHistoryField(field), did.wrote, did.before); err != nil {
+			return err
+		}
+	}
 	return e.reopen(d.id, field, hid)
+}
+
+// mergeOf is what a merge of attributes did to a detail besides its value:
+// whether it marked it as set by a person, and whether it was on record as
+// guessed after the merge and before it.
+type mergeOf struct {
+	batch                 string
+	marked, wrote, before bool
+}
+
+// merge is what the entry hid did, if it is of a merge that can still be undone.
+func (e *editor) merge(hid int64) (m mergeOf, ok bool, err error) {
+	// Merges of earlier releases have it with each value.
+	err = e.tx.QueryRowContext(e.ctx, `SELECT h.batch, `+handMarked("h.document_id", "a.key")+`, COALESCE(v.was ->> 'wrote', 0), COALESCE(v.was ->> 'before', 0)
+		FROM history h JOIN attribute_moves v ON v.batch = h.batch AND v.document_id = h.document_id
+		JOIN attribute_changes c ON c.batch = h.batch JOIN attributes a ON a.id = c.attribute_id
+		WHERE h.id = ? ORDER BY v.what = 'value' AND v.value_id IS NULL DESC LIMIT 1`, hid).Scan(&m.batch, &m.marked, &m.wrote, &m.before)
+	if errors.Is(err, sql.ErrNoRows) {
+		return m, false, nil
+	}
+	return m, err == nil, err
 }
 
 // ReasonProviderDown is why a document waits while its job retries a provider

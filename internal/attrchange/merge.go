@@ -17,7 +17,7 @@ import (
 
 // The kinds of attribute_moves: what the undo of a merge has to take back.
 const (
-	moveValue  = "value"  // a document got a value of a list
+	moveValue  = "value"  // a document got a value of a list, or, with no value, how its detail was
 	moveDetail = "detail" // a document got a text, date or amount
 	moveMade   = "made"   // the merge made a name or account
 	moveID     = "id"     // an ID was added to an account that existed
@@ -26,15 +26,19 @@ const (
 
 // moved is attribute_moves.was.
 type moved struct {
-	Mark     bool    `json:"mark,omitempty"` // set by hand before the merge
 	Text     *string `json:"text,omitempty"`
 	Amount   *int64  `json:"amount,omitempty"`
 	Currency string  `json:"currency,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Norm     string  `json:"norm,omitempty"`
-	// Whether the kept attribute was on record as guessed after the merge and before it.
+
+	// How the kept detail of a document was, once for each document.
+	Mark bool `json:"mark,omitempty"` // set by hand before the merge
+	// Whether it was on record as guessed after the merge and before it.
 	Wrote  bool `json:"wrote,omitempty"`
 	Before bool `json:"before,omitempty"`
+	// Where the merge changed the mark alone: the entry in force then, 0 for none.
+	Last *int64 `json:"last,omitempty"`
 }
 
 // mergeable is the pair of a merge, or why it cannot be made.
@@ -362,14 +366,12 @@ func (m *merger) landing(c carried, values map[int64]int64) (int64, error) {
 }
 
 // copy puts what a document held of the merged attribute on the kept one, where
-// there is room for it, and records it for both kinds of undo.
+// there is room for it, and the hand mark of a value that is there already. It
+// records both for both kinds of undo, and reports whether a value was added.
 func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, error) {
 	before, err := state(m.ctx, m.tx, m.to, doc)
 	if err != nil {
 		return false, err
-	}
-	if m.to.Kind != attributes.Several && before != nil {
-		return false, nil
 	}
 	mark, err := marked(m.ctx, m.tx, m.to, doc)
 	if err != nil {
@@ -379,22 +381,18 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	if err != nil {
 		return false, err
 	}
-	// A person emptied it, and only a value a person set may fill it again.
 	list, ok := before.([]ref)
 	empty := before == nil || ok && len(list) == 0
+	// A person emptied it, and only a value a person set may fill it again.
 	if mark && !source && empty {
 		return false, nil
 	}
-	had, err := store.GuessRow(m.ctx, m.tx, doc, m.to.Key)
-	if err != nil {
-		return false, err
+	if m.to.Kind != attributes.Several && !empty {
+		if same, err := m.same(before, held[0], values); err != nil || !same {
+			return false, err
+		}
+		held = nil
 	}
-	theirs, err := store.GuessRow(m.ctx, m.tx, doc, m.from.Key)
-	if err != nil {
-		return false, err
-	}
-	// One guess among the values makes the detail a guess, unless a person set it.
-	wrote := had && !empty || theirs && !source && !mark
 	got := false
 	for _, c := range held {
 		if m.to.Source() != (attributes.Source{}) {
@@ -409,15 +407,14 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 			if !added {
 				continue
 			}
-			err = m.move(moveValue, doc, value, &moved{Mark: mark, Wrote: wrote, Before: had})
-			if err != nil {
+			if err := m.move(moveValue, doc, value, nil); err != nil {
 				return false, err
 			}
 		} else {
 			if err := setDetail(m.ctx, m.tx, m.to, c); err != nil {
 				return false, err
 			}
-			was := &moved{Mark: mark, Currency: c.currency, Wrote: wrote, Before: had}
+			was := &moved{Currency: c.currency}
 			if c.text.Valid {
 				was.Text = &c.text.String
 			}
@@ -430,15 +427,36 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 		}
 		got = true
 	}
-	if !got {
-		return false, nil
-	}
 	if source && !mark {
 		if err := setMark(m.ctx, m.tx, m.to, doc, true); err != nil {
 			return false, err
 		}
 	}
+	if !got {
+		if mark || !source {
+			return false, nil
+		}
+		// Like a value confirmed on the document, a mark alone is no entry of its history.
+		last, err := inForce(m.ctx, m.tx, m.to, doc)
+		if err != nil {
+			return false, err
+		}
+		return false, m.move(moveValue, doc, 0, &moved{Last: &last})
+	}
+	had, err := store.GuessRow(m.ctx, m.tx, doc, m.to.Key)
+	if err != nil {
+		return false, err
+	}
+	theirs, err := store.GuessRow(m.ctx, m.tx, doc, m.from.Key)
+	if err != nil {
+		return false, err
+	}
+	// One guess among the values makes the detail a guess, unless a person set it.
+	wrote := had && !empty || theirs && !source && !mark
 	if err := store.SetGuessRow(m.ctx, m.tx, doc, m.to.Key, wrote); err != nil {
+		return false, err
+	}
+	if err := m.move(moveValue, doc, 0, &moved{Mark: mark, Wrote: wrote, Before: had}); err != nil {
 		return false, err
 	}
 	after, err := state(m.ctx, m.tx, m.to, doc)
@@ -448,18 +466,24 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	return true, m.log(doc, mark, before, after)
 }
 
-// unguess puts the guess row of a back as it was before the merge. A
-// paper filed since has its own say in what is a guess.
-func unguess(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch string, doc int64, was moved) error {
-	var filed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field IN ('reread', 'reclassify')
-		AND id > (SELECT MIN(id) FROM history WHERE batch = ?2 AND document_id = ?1))`, doc, batch).Scan(&filed); err != nil || filed {
-		return err
+// same reports whether the one value a document holds is the one c would bring.
+func (m *merger) same(holds any, c carried, values map[int64]int64) (bool, error) {
+	switch holds := holds.(type) {
+	case ref:
+		value, err := m.landing(c, values)
+		return holds.ID == value, err
+	case money:
+		return holds == money{c.amount.Int64, c.currency}, nil
 	}
-	if guessed, err := store.GuessRow(ctx, tx, doc, a.Key); err != nil || guessed != was.Wrote {
-		return err
-	}
-	return store.SetGuessRow(ctx, tx, doc, a.Key, was.Before)
+	return holds == c.text.String, nil
+}
+
+// inForce is the newest entry of a document's history for a that is not undone,
+// 0 for none.
+func inForce(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc int64) (id int64, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL`,
+		doc, attributes.HistoryField(a.Key)).Scan(&id)
+	return id, err
 }
 
 // log writes the history entry of the kept attribute on a document, so that the
@@ -686,11 +710,28 @@ func unmark(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batc
 	return setMark(ctx, tx, to, doc, was)
 }
 
+// givenSince reports whether a change since the merge under batch gave the
+// document the value it holds of a: for a list of several, the one with the id.
+func givenSince(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch string, doc, value int64) (yes bool, err error) {
+	key := ""
+	if a.Kind == attributes.Several {
+		// How history begins a reference to it.
+		key = fmt.Sprintf(`"id":%d,`, value)
+	}
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field = ?2 AND undone_at IS NULL
+		AND id > (SELECT MAX(id) FROM history WHERE batch = ?3 AND document_id = ?1) AND instr(COALESCE(old, ''), '"by_list":true') = 0
+		AND (?4 = '' OR instr(new, ?4) > 0 AND instr(COALESCE(old, ''), ?4) = 0))`,
+		doc, attributes.HistoryField(a.Key), batch, key).Scan(&yes)
+	return yes, err
+}
+
 // unmerge takes back what the merge of from under batch added to the kept
 // attribute, where it still stands.
 func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, batch string) ([]int64, error) {
+	// How a detail was comes before its values. Merges of earlier releases have it
+	// with each value instead.
 	rows, err := tx.QueryContext(ctx, `SELECT what, COALESCE(document_id, 0), COALESCE(value_id, 0), COALESCE(was, '{}') FROM attribute_moves WHERE batch = ?
-		ORDER BY CASE what WHEN 'value' THEN 0 WHEN 'detail' THEN 0 WHEN 'id' THEN 1 WHEN 'alias' THEN 1 ELSE 2 END`, batch)
+		ORDER BY CASE what WHEN 'value' THEN value_id IS NOT NULL WHEN 'detail' THEN 1 WHEN 'id' THEN 2 WHEN 'alias' THEN 2 ELSE 3 END`, batch)
 	if err != nil {
 		return nil, err
 	}
@@ -701,28 +742,42 @@ func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, bat
 		was        moved
 	}
 	var moves []move
+	was := map[int64]moved{}
 	for rows.Next() {
 		var m move
-		var was string
-		if err := rows.Scan(&m.what, &m.doc, &m.value, &was); err != nil {
+		var stored string
+		if err := rows.Scan(&m.what, &m.doc, &m.value, &stored); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(was), &m.was); err != nil {
+		if err := json.Unmarshal([]byte(stored), &m.was); err != nil {
 			return nil, err
+		}
+		if _, ok := was[m.doc]; !ok && m.doc != 0 {
+			was[m.doc] = m.was
+		}
+		if m.what == moveValue && m.value == 0 {
+			continue
 		}
 		moves = append(moves, m)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
 	}
-	var docs []int64
+	taken := map[int64]bool{}
 	for _, m := range moves {
-		var taken bool
+		if m.doc != 0 {
+			if given, err := givenSince(ctx, tx, to, batch, m.doc, m.value); err != nil {
+				return nil, err
+			} else if given {
+				continue
+			}
+		}
+		var off bool
 		switch m.what {
 		case moveValue:
-			taken, err = unlink(ctx, tx, to, m.doc, m.value)
+			off, err = unlink(ctx, tx, to, m.doc, m.value)
 		case moveDetail:
-			taken, err = removeDetail(ctx, tx, to, m.doc, m.was)
+			off, err = removeDetail(ctx, tx, to, m.doc, m.was)
 		case moveID:
 			err = dropID(ctx, tx, to, m.value, m.was.Norm)
 		case moveAlias:
@@ -731,15 +786,33 @@ func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, bat
 		case moveMade:
 			err = dropValue(ctx, tx, from, to, batch, m.value)
 		}
-		if err == nil && taken {
-			docs = append(docs, m.doc)
-			err = unmark(ctx, tx, from, to, batch, m.doc, m.was.Mark)
-			if err == nil {
-				err = unguess(ctx, tx, to, batch, m.doc, m.was)
-			}
-		}
 		if err != nil {
 			return nil, err
+		}
+		taken[m.doc] = taken[m.doc] || off
+	}
+	var docs []int64
+	for doc, was := range was {
+		switch {
+		case was.Last != nil:
+			last, err := inForce(ctx, tx, to, doc)
+			if err != nil {
+				return nil, err
+			}
+			if last == *was.Last {
+				err = setMark(ctx, tx, to, doc, false)
+			}
+			if err != nil {
+				return nil, err
+			}
+		case taken[doc]:
+			docs = append(docs, doc)
+			if err := unmark(ctx, tx, from, to, batch, doc, was.Mark); err != nil {
+				return nil, err
+			}
+			if err := store.Unguess(ctx, tx, batch, doc, to.Key, was.Wrote, was.Before); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM attribute_moves WHERE batch = ?`, batch); err != nil {

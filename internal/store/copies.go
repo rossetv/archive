@@ -21,6 +21,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
+	"github.com/rossetv/archive/internal/stamps"
 )
 
 // fieldCopy is the history of an answer to which of two scans to keep.
@@ -378,11 +379,14 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		}
 	}
 
-	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'answered', answer = ?, answered_at = ? WHERE id = ?", answer, e.now, c.id); err != nil {
+	if _, err := e.tx.ExecContext(e.ctx, "UPDATE copy_pairs SET state = 'answered', answer = ?, answered_at = ?, untried = 0 WHERE id = ?", answer, e.now, c.id); err != nil {
 		return none, err
 	}
 	if dropped != 0 {
 		if err := e.toTrash(dropped); err != nil {
+			return none, err
+		}
+		if err := e.rememberDropped(dropped, kept); err != nil {
 			return none, err
 		}
 		if err := copies.Left(e.ctx, e.tx, dropped, now); err != nil {
@@ -426,6 +430,15 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		out.GoesAt = stamp(now.Add(limits.TrashRetention).Unix())
 	}
 	return out, nil
+}
+
+// rememberDropped keeps the files of the scan that goes, so that adding one of
+// them again leads to the kept one.
+func (e *editor) rememberDropped(dropped, kept int64) error {
+	_, err := e.tx.ExecContext(e.ctx, `INSERT OR REPLACE INTO dropped_scans (dropped_id, kept_id, sha256, stamp_sha)
+		SELECT id, ?1, sha256, NULLIF(stamp_sha, ?2) FROM documents WHERE id = ?3
+		UNION ALL SELECT document_id, ?1, locked_sha, NULL FROM unlocked_papers WHERE document_id = ?3`, kept, stamps.None, dropped)
+	return err
 }
 
 // copyFields are the history fields of everything a person or the AI files on a paper.

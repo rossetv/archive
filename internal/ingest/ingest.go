@@ -291,6 +291,20 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 		}
 	}
 
+	// A scan that was not kept leads to the one that was, while that is here.
+	var printed any
+	if stamp != "" && stamp != stamps.None {
+		printed = stamp
+	}
+	var kept int64
+	err := tx.QueryRowContext(ctx, keptScan+` AND `+vis+` ORDER BY d.id LIMIT 1`, append([]any{sha, printed}, args...)...).Scan(&kept)
+	if err == nil {
+		return Result{DocumentID: kept, Duplicate: true}, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return Result{}, err
+	}
+
 	coll, setByPerson, awaiting := in.CollectionID, classify.FieldCollection, false
 	if coll == 0 {
 		// Reading outside tx is safe: writes are serialised, so no rule changes meanwhile.
@@ -329,6 +343,14 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 
 // CROSS JOIN keeps SQLite, which has no statistics here, from walking every live document to find the few.
 const byLockedSHA = `SELECT d.id FROM unlocked_papers u CROSS JOIN documents d ON d.id = u.document_id WHERE u.locked_sha = ?`
+
+// keptScan follows a dropped file to the scan kept instead of it, and on from
+// there where that one was dropped in its turn.
+const keptScan = `WITH RECURSIVE chain(id, steps) AS (
+		SELECT kept_id, 1 FROM dropped_scans WHERE sha256 = ? OR stamp_sha = ?
+		UNION SELECT s.kept_id, c.steps + 1 FROM chain c JOIN dropped_scans s ON s.dropped_id = c.id WHERE c.steps < 50)
+	SELECT d.id FROM chain c CROSS JOIN documents d ON d.id = c.id
+	WHERE NOT EXISTS (SELECT 1 FROM dropped_scans s WHERE s.dropped_id = c.id)`
 
 // byKey returns the owner's document stored under key, or 0 when there is none,
 // and whether its file is or was the one with sha.

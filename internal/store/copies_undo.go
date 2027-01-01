@@ -145,6 +145,9 @@ func (e *editor) undoCopy(hid, doc int64) (int64, error) {
 			trash_from = NULL, updated_at = ? WHERE id = ?`, e.now, u.Dropped); err != nil {
 			return 0, err
 		}
+		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM dropped_scans WHERE dropped_id = ?", u.Dropped); err != nil {
+			return 0, err
+		}
 		if err := jobs.Unpark(e.ctx, e.tx, u.Dropped); err != nil {
 			return 0, err
 		}

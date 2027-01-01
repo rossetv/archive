@@ -271,25 +271,32 @@ func (s *Store) EmptyTrash(ctx context.Context, p authz.Principal, seen string, 
 // trashColumns are what trashMarks reads, of documents d joined by trashJoins.
 const (
 	trashColumns = `d.trashed_at, d.trashed_by, d.trashed_via_claude, COALESCE(NULLIF(u.name, ''), u.email, ''),
-		COALESCE(d.trash_from, d.trashed_at)`
+		COALESCE(d.trash_from, d.trashed_at),
+		EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.field = '` + fieldCopy + `' AND h.at = d.trashed_at AND h.undone_at IS NULL
+			AND h.user_id IS NULL AND h.user_gone = 0 AND h.via_claude = 0 AND h.new ->> '$.answer' <> h.new ->> '$.this')`
 	trashJoins = ` LEFT JOIN users u ON u.id = d.trashed_by`
 )
 
 type trashMarks struct {
 	trashed, by, from sql.NullInt64
 	viaClaude         bool
+	byArchive         bool // Archive itself chose the other scan
 	movedBy           string
 }
 
 func (m *trashMarks) dest() []any {
-	return []any{&m.trashed, &m.by, &m.viaClaude, &m.movedBy, &m.from}
+	return []any{&m.trashed, &m.by, &m.viaClaude, &m.movedBy, &m.from, &m.byArchive}
 }
 
 // move says what the marks of a trashed document tell, and when it goes.
 func (m *trashMarks) move() (api.TrashMove, time.Time) {
 	goes := time.Unix(m.from.Int64, 0).Add(limits.TrashRetention)
 	out := api.TrashMove{MovedBy: m.movedBy, MovedByID: m.by.Int64, ByClaude: m.viaClaude, MovedAt: stamp(m.trashed.Int64), GoesAt: stamp(goes.Unix())}
-	if out.MovedBy == "" && !m.viaClaude {
+	switch {
+	case out.MovedBy != "" || m.viaClaude:
+	case m.byArchive:
+		out.MovedBy, out.ByArchive = "Archive", true
+	default:
 		out.MovedBy = "a removed user"
 	}
 	return out, goes

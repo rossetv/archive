@@ -1,0 +1,168 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"slices"
+
+	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/copies"
+)
+
+// errLeftToPerson rolls back a choice of scan that is a person's to make.
+var errLeftToPerson = errors.New("store: which scan to keep is left to a person")
+
+// KeepScan is Archive's own answer to which of two scans to keep, "new" or
+// "old", given with the system principal. It changes nothing unless the pair is
+// open and still to be decided; where the choice would not be safe it leaves the
+// question open for a person, for good. later reports that one of the two is
+// still being read, so that it is worth another try.
+func (s *Store) KeepScan(ctx context.Context, p authz.Principal, pair int64, keep string) (later bool, err error) {
+	if keep != "new" && keep != "old" {
+		return false, invalid(`keep "new" or "old"`)
+	}
+	answered := false
+	err = s.db.Write(ctx, func(tx *sql.Tx) error {
+		later, answered = false, false
+		c := copyPair{id: pair}
+		var reading bool
+		err := tx.QueryRowContext(ctx, `SELECT cp.old_id, cp.new_id, cp.asks_id, o.status = 'processing' OR n.status = 'processing'
+			FROM copy_pairs cp JOIN documents o ON o.id = cp.old_id JOIN documents n ON n.id = cp.new_id
+			WHERE cp.id = ? AND cp.state = 'open' AND cp.untried > 0`, pair).Scan(&c.old, &c.neu, &c.asks, &reading)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if ok, err := copies.EligiblePair(ctx, tx, pair); err != nil || !ok {
+			return err
+		}
+		if reading {
+			later = true
+			return nil
+		}
+		answered = true
+		return s.newEditor(ctx, tx, p, "").chooseCopy(c, keep)
+	})
+	if errors.Is(err, errLeftToPerson) {
+		return false, s.db.Write(ctx, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, "UPDATE copy_pairs SET untried = 0 WHERE id = ?", pair)
+			return err
+		})
+	}
+	if err == nil && answered {
+		s.wake()
+	}
+	return later, err
+}
+
+// chooseCopy answers as a person would, and gives errLeftToPerson where that
+// would take the paper from somebody, drop a scan a person stood by, or change
+// or leave behind anything a person set.
+func (e *editor) chooseCopy(c copyPair, keep string) error {
+	kept, dropped := c.neu, c.old
+	if keep == "old" {
+		kept, dropped = c.old, c.neu
+	}
+	if may, err := copies.OwnerMayAnswer(e.ctx, e.tx, c.id); err != nil {
+		return err
+	} else if !may {
+		return errLeftToPerson
+	}
+	var stoodBy bool
+	// An answer undone, "keep both", or a scan that was dropped and is live again.
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h WHERE h.document_id = ? AND (
+		h.field = ? AND (h.undone_at IS NOT NULL OR h.new ->> '$.answer' = 'both' OR h.new ->> '$.answer' <> h.new ->> '$.this')
+		OR h.field = ? AND h.undone_at IS NOT NULL))`, dropped, fieldCopy, fieldTrash).Scan(&stoodBy); err != nil {
+		return err
+	}
+	if stoodBy {
+		return errLeftToPerson
+	}
+
+	var readers []int64
+	for _, id := range []int64{c.old, c.neu} {
+		more, err := copies.Viewers(e.ctx, e.tx, id)
+		if err != nil {
+			return err
+		}
+		readers = append(readers, more...)
+	}
+	fields, err := e.copyFields()
+	if err != nil {
+		return err
+	}
+	byHand := map[string]sql.NullString{} // what a person had set on the kept scan
+	for _, f := range fields {
+		if set, err := e.marked(kept, f); err != nil {
+			return err
+		} else if !set {
+			continue
+		}
+		v, err := e.value(kept, f)
+		if err != nil {
+			return err
+		}
+		byHand[f] = v
+	}
+
+	out, err := e.answerCopy(c, keep)
+	if err != nil {
+		return err
+	}
+	if out.Left {
+		return errLeftToPerson
+	}
+	now, err := copies.Viewers(e.ctx, e.tx, kept)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(readers, func(u int64) bool { return !slices.Contains(now, u) }) {
+		return errLeftToPerson
+	}
+	// The rules have yet to place a paper that waits for them, maybe out of sight of
+	// those who read the other.
+	var opens bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT k.awaiting_rules > d.awaiting_rules FROM documents k, documents d WHERE k.id = ? AND d.id = ?",
+		kept, dropped).Scan(&opens); err != nil {
+		return err
+	}
+	if opens {
+		return errLeftToPerson
+	}
+	return e.stillByHand(kept, byHand)
+}
+
+// stillByHand holds the kept scan to what a person had set on it.
+func (e *editor) stillByHand(kept int64, byHand map[string]sql.NullString) error {
+	for f, was := range byHand {
+		v, err := e.value(kept, f)
+		if err != nil {
+			return err
+		}
+		if !sameValue(v, raw(was)) {
+			return errLeftToPerson
+		}
+		set, err := e.marked(kept, f)
+		if err != nil {
+			return err
+		}
+		if set {
+			continue
+		}
+		// The same value taken from the other scan loses the mark that a person chose it.
+		d, err := e.load(kept, authz.Live)
+		if err != nil {
+			return err
+		}
+		if err := e.mark(d, f, true); err != nil {
+			return err
+		}
+		if err := e.finish(d); err != nil {
+			return err
+		}
+	}
+	return nil
+}

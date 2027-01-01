@@ -541,11 +541,18 @@ func TestATryCutOffTellsWhatItOpened(t *testing.T) {
 // stopsOnceOpened is a life that ends as soon as a paper is saved unlocked.
 type stopsOnceOpened struct {
 	context.Context
-	e *env
+	e      *env
+	mu     sync.Mutex
+	opened bool
 }
 
-func (c stopsOnceOpened) Err() error {
-	if c.e.str(`SELECT COUNT(*) FROM unlocked_papers`) != "0" {
+// database/sql asks this also from goroutines nothing waits for, so once a
+// paper is seen saved it must not read the database again.
+func (c *stopsOnceOpened) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opened = c.opened || c.e.str(`SELECT COUNT(*) FROM unlocked_papers`) != "0"
+	if c.opened {
 		return context.Canceled
 	}
 	return nil
@@ -554,10 +561,15 @@ func (c stopsOnceOpened) Err() error {
 func TestAPaperSavedAsTheProgramStopsIsToldAsOpened(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)
-	e.s.Life = stopsOnceOpened{context.Background(), e}
+	life := &stopsOnceOpened{Context: context.Background(), e: e}
+	e.s.Life = life
 	id := e.paper(alex.UserID, pdftest.Locked("heron", "payslip"))
 	if r := e.try(alex, id, "heron"); !r.Unlocked || r.Left != 0 {
 		t.Errorf("answer %+v", r)
+	}
+	// Asked here, while the database is open, whether or not anything else did.
+	if life.Err() == nil {
+		t.Error("the life has not ended")
 	}
 }
 

@@ -9,7 +9,10 @@ import (
 )
 
 // FigureDate is a date printed in figures alone, such as 04/02/2022 or 4.2.22.
-type FigureDate struct{ First, Second, Year int }
+type FigureDate struct {
+	First, Second, Year int
+	Short               bool // its year is printed in two digits
+}
 
 // Read is the date taken with its day, or else its month, printed first.
 func (f FigureDate) Read(dayFirst bool) string {
@@ -80,6 +83,7 @@ func figuresAt(line string, i int) (f FigureDate, printed string, ok bool) {
 		if joined(line, start, end) {
 			return f, "", false
 		}
+		f.Short = true
 		// As Go reads a year of two digits.
 		if f.Year += 1900; f.Year < 1969 {
 			f.Year += 100

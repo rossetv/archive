@@ -161,7 +161,8 @@ func englishMonth(word string) (time.Month, bool) {
 
 // readQuestion finds how the date of d is printed. It is nil where that does not
 // read two ways, or the document prints both. Only a date whose every place is on
-// lines of one form has a form.
+// lines of one form has a form; where it is printed in full, those with a year of
+// two digits do not count.
 func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 	other, ok := classify.Exchanged(d.date.String)
 	if !ok {
@@ -185,6 +186,10 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 			q = &dateQuestion{date: d.date.String, print: f}
 		case q.print.First != f.First:
 			return nil, nil
+		case q.print.Short && !f.Short:
+			q.print = f
+		case f.Short && !q.print.Short:
+			// Such as the stamp of a printer, beside the date in full.
 		case q.print.form != f.form:
 			q.print.form = ""
 		}

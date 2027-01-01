@@ -6,14 +6,14 @@ import (
 )
 
 func TestDatesInFiguresAreToldFromOtherNumbers(t *testing.T) {
-	feb := []FigureDate{{4, 2, 2026}}
+	full, short := []FigureDate{{4, 2, 2026, false}}, []FigureDate{{4, 2, 2026, true}}
 	for line, want := range map[string][]FigureDate{
-		"Received 04/02/2026 by post":    feb,
-		"Received on 4.2.26.":            feb,
-		"Date:4.2.26":                    feb,
-		"Lisbon (04-02-26), by post":     feb,
-		"From 4.2.26, 10:30 to 28.02.26": {{4, 2, 2026}, {28, 2, 2026}},
-		"Born 4.2.69":                    {{4, 2, 1969}},
+		"Received 04/02/2026 by post":    full,
+		"Received on 4.2.26.":            short,
+		"Date:4.2.26":                    short,
+		"Lisbon (04-02-26), by post":     short,
+		"From 4.2.26, 10:30 to 28.02.26": {{4, 2, 2026, true}, {28, 2, 2026, true}},
+		"Born 4.2.69":                    {{4, 2, 1969, true}},
 		"Call 10.4.2.26":                 nil,
 		"Call 4.2.26.33":                 nil,
 		"Call 01-04-02-26":               nil,

@@ -221,6 +221,21 @@ func TestAnAnswerHoldsWhetherTheYearIsPrintedInTwoDigitsOrFour(t *testing.T) {
 	}
 }
 
+func TestADatePrintedInFullGoesByThatFormWhateverAStampPrintsInTwoDigits(t *testing.T) {
+	for text, want := range map[string]string{
+		"Invoice date 05/03/2026\nPrinted 05/03/26 10:33":                 "ready 2026-03-05",
+		"Printed 05/03/26 10:33\nSent 05/03/26\nInvoice date 05/03/2026":  "ready 2026-03-05",
+		"Invoice date 05/03/2026\nPrinted 03/05/26 10:33":                 "needs_look 2026-05-03",
+		"Invoice date 05/03/2026\nDue 05/03/2026\nPrinted 05/03/26 10:33": "needs_look 2026-05-03",
+	} {
+		s := dated(t)
+		answer(t, s, boss, stamped(t, s, 101, "2026-04-02", "Invoice date 04/02/2026"), "2026-02-04")
+		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", text)); now != want {
+			t.Errorf("%q is %q, want %q", text, now, want)
+		}
+	}
+}
+
 func TestADateFiledByAnEarlierAnswerIsAskedAboutOnceThatIsUndone(t *testing.T) {
 	ctx := context.Background()
 	for name, guess := range map[string]string{"as it was read": february, "the other way": april} {

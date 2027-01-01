@@ -104,14 +104,6 @@ func (s *Store) Review(ctx context.Context, p authz.Principal, id int64) (api.Re
 		return out, nil
 	}
 	out.Cause, out.CanRetry, out.Reason = r.Cause, r.CanRetry, r.Reason
-	if r.Cause == "locked" && p.Has(authz.Edit) {
-		ids, err := s.LockedPapers(ctx, p)
-		if err != nil {
-			return out, err
-		}
-		others := len(slices.DeleteFunc(ids, func(other int64) bool { return other == id }))
-		out.LockedOthers = &others
-	}
 	own := r.Cause
 	if r.Cause == "copy" {
 		own = r.under

@@ -31,7 +31,7 @@ import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
 import { markAnother, refused, tryPassword, unlocked } from './unlock.js';
 import { dayOf, longDay } from '../trash/words.js';
-import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read as readPaper, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
+import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -368,13 +368,6 @@ function stillShown() {
   const mine = R;
   const { seq } = mine;
   return () => R === mine && mine.seq === seq;
-}
-
-// Without the server's count of the other locked papers: it grows old, and a paper read again would look changed by it.
-async function read(id, ctx) {
-  const data = await readPaper(id, ctx);
-  if (data) delete data.review.locked_others;
-  return data;
 }
 
 async function visit(step, how) {

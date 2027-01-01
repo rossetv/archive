@@ -39,23 +39,6 @@ func TestLockedPapersAreTheLivePDFsThePersonMayEditOldestFirst(t *testing.T) {
 	}
 }
 
-func TestReviewCountsTheOtherLockedPapersOnlyForAnEditor(t *testing.T) {
-	ctx := context.Background()
-	s := lockedPapers(t)
-	r, err := s.Review(ctx, lockedEditor, 9)
-	if err != nil || r.Cause != "locked" || r.LockedOthers == nil || *r.LockedOthers != 2 {
-		t.Fatalf("review = %+v, %v", r, err)
-	}
-	if r, err := s.Review(ctx, lockedViewer, 9); err != nil || r.LockedOthers != nil {
-		t.Errorf("a viewer: %+v, %v", r, err)
-	}
-	// A document that waits for something else.
-	exec(t, s, `UPDATE documents SET reason = 'unsure' WHERE id = 9`)
-	if r, err := s.Review(ctx, lockedEditor, 9); err != nil || r.LockedOthers != nil {
-		t.Errorf("not locked: %+v, %v", r, err)
-	}
-}
-
 func TestLockedPapersAreFoundWithoutReadingEveryPaper(t *testing.T) {
 	s := newStore(t)
 	vis, args := authz.Visible(lockedEditor, "d", authz.Live)

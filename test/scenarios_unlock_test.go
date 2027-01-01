@@ -102,11 +102,17 @@ func (c *client) passwords(t *testing.T) []api.PDFPassword {
 	return out.Passwords
 }
 
-func (c *client) lockedOthers(t *testing.T, id int64) *int {
+// lockedWaiting are the papers that need a look for their password, oldest first.
+func (c *client) lockedWaiting(t *testing.T) []int64 {
 	t.Helper()
-	var out api.ReviewResponse
-	c.get("/api/documents/"+itoa(id)+"/review").want(t, 200).into(t, &out)
-	return out.LockedOthers
+	ids := []int64{}
+	for _, d := range c.documents(t, "?status=needs").Documents {
+		if d.Cause == "locked" {
+			ids = append(ids, d.ID)
+		}
+	}
+	slices.Sort(ids)
+	return ids
 }
 
 func (c *client) download(t *testing.T, id int64) []byte {
@@ -131,16 +137,16 @@ func TestUnlockTwoPasswordsClearAPileOfPapers(t *testing.T) {
 		wantLocked(t, d)
 		ids = append(ids, d.ID)
 	}
-	if others := web.lockedOthers(t, ids[0]); others == nil || *others != 4 {
-		t.Errorf("other locked papers = %v, want 4", others)
+	if got := web.lockedWaiting(t); !slices.Equal(got, ids) {
+		t.Errorf("locked papers waiting = %v, want %v", got, ids)
 	}
 
 	wantUnlock(t, web.unlock(t, ids[0], "heron"), true, ids[:3], 2)
 	for _, id := range ids[:3] {
 		wantFiled(t, web.settled(t, id))
 	}
-	if others := web.lockedOthers(t, ids[3]); others == nil || *others != 1 {
-		t.Errorf("other locked papers beside a statement = %v, want 1", others)
+	if got := web.lockedWaiting(t); !slices.Equal(got, ids[3:]) {
+		t.Errorf("locked papers still waiting = %v, want %v", got, ids[3:])
 	}
 	wantUnlock(t, web.unlock(t, ids[3], "tide"), true, ids[3:], 0)
 	for _, id := range ids[3:] {
@@ -231,9 +237,6 @@ func TestUnlockedPasswordLeavesAPaperWithAnotherPasswordLocked(t *testing.T) {
 	d := web.add(t, "current.pdf", current)
 	wantLocked(t, d)
 	wantSameFile(t, web, d.ID, current)
-	if others := web.lockedOthers(t, d.ID); others == nil {
-		t.Error("the new locked paper offers no field")
-	}
 }
 
 func TestUnlockPasswordOfOnePersonOpensNothingAnotherAdds(t *testing.T) {
@@ -262,16 +265,16 @@ func TestUnlockIsForThoseWhoMayEditAndOnlyOnWhatTheySee(t *testing.T) {
 
 	seen := robin.add(t, "current.pdf", current)
 	wantLocked(t, seen)
-	if others := robin.lockedOthers(t, seen.ID); others != nil || slices.Contains(seen.Actions, "edit") {
-		t.Errorf("Robin is offered the field: others %v, actions %v", others, seen.Actions)
+	if slices.Contains(seen.Actions, "edit") {
+		t.Errorf("Robin is offered the field: actions %v", seen.Actions)
 	}
 	robin.send("POST", "/api/documents/"+itoa(seen.ID)+"/unlock", api.UnlockRequest{Password: "tide"}).want(t, 403)
 	wantSameFile(t, robin, seen.ID, current)
 
 	own := sam.add(t, "february.pdf", february)
 	// Robin's is in the folder Sam sees, and Alex's is not.
-	if others := sam.lockedOthers(t, own.ID); others == nil || *others != 1 {
-		t.Errorf("Sam is told of %v other locked papers, want 1", others)
+	if got, want := sam.lockedWaiting(t), []int64{seen.ID, own.ID}; !slices.Equal(got, want) {
+		t.Errorf("Sam has %v waiting locked, want %v", got, want)
 	}
 	sam.send("POST", "/api/documents/"+itoa(hidden.ID)+"/unlock", api.UnlockRequest{Password: "heron"}).want(t, 404)
 	wantUnlock(t, sam.unlock(t, own.ID, "heron"), true, []int64{own.ID}, 1)

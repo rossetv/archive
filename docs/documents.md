@@ -63,7 +63,7 @@ A PDF that needs a password to open waits for it. Type the password on its note 
 
 The file Archive keeps, and **Download** gives, is the unlocked one, so a digital signature in it is no longer valid. The locked file is set aside in `orphans/`, as a deleted document's is, and goes after about 30 days.
 
-Nobody knows the password? **File it as it is**, in **Activity**, keeps the file locked and unread, and passwords typed later are not tried on it. If you learn it, put the paper in the Trash and add the file again.
+Nobody knows the password? **File it as it is**, in **Activity**, keeps the file locked and unread, and passwords typed later are not tried on it. If you learn it, open the paper and, under **History**, press **Undo** beside **Marked as looking right**: it waits for the password again.
 
 ### Two scans of one paper
 

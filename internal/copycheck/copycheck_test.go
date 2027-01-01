@@ -837,11 +837,6 @@ func TestAPairOpenAtTheUpdateIsLookedAtOnceMore(t *testing.T) {
 		"now told to be two":     {func(w *world) { w.answers(false, true) }, "open - 0 trashed -", "0"},
 		"no AI to be had":        {func(*world) {}, "open - 0 trashed -", "0"},
 		"a file cannot be drawn": {func(w *world) { w.exec(`UPDATE documents SET sha256 = ? WHERE id = 1`, strings.Repeat("ab", 32)) }, "open - 0 trashed -", "0"},
-		"may no longer be asked": {func(w *world) {
-			w.exec(`UPDATE documents SET collection_id = 2, owner_id = ? WHERE id = 2`, kim)
-			w.exec(`UPDATE documents SET owner_id = ? WHERE id = 1`, alex)
-			w.exec(`DELETE FROM group_members`)
-		}, "gone - 2 trashed -", "0"},
 		"one of them is read now": {func(w *world) { w.exec(`UPDATE documents SET status = 'processing' WHERE id = 1`) }, "open - 2 trashed -", "0"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -856,6 +851,61 @@ func TestAPairOpenAtTheUpdateIsLookedAtOnceMore(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestAPairThatMayNoLongerBeAskedIsNotLookedAtAgain(t *testing.T) {
+	t.Parallel()
+	w := openAtTheUpdate(t)
+	w.exec(`UPDATE documents SET collection_id = 2, owner_id = ? WHERE id = 2`, kim)
+	w.exec(`UPDATE documents SET owner_id = ? WHERE id = 1`, alex)
+	w.exec(`DELETE FROM group_members`)
+	// Without the sweep of a round, which would take the pair away first.
+	w.s.choose(context.Background())
+	w.paid(0)
+	w.want("pair", w.choice(), "gone - 2 trashed -")
+}
+
+// full makes every later write to a pair fail, as a full disk would.
+func (w *world) full() {
+	w.exec(`CREATE TRIGGER full BEFORE UPDATE ON copy_pairs BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
+}
+
+func TestALookThatCannotBeSavedIsNotPaidForAgain(t *testing.T) {
+	t.Parallel()
+	for name, world := range map[string]func(*testing.T) *world{
+		"a new pair":              stopped,
+		"one open at the update": openAtTheUpdate,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			w := world(t)
+			w.answers(true, true)
+			// The disk fills while the AI is asked.
+			w.during = sync.OnceFunc(w.full)
+			ask := w.s.Ask
+			w.s.Ask = func(ctx context.Context, n int, call func(*ai.Client, string) (ai.Usage, error)) error {
+				w.during()
+				return ask(ctx, n, call)
+			}
+			w.rounds()
+			w.rounds()
+			w.paid(1)
+		})
+	}
+}
+
+func TestAFreshLookLeavesAChoiceThatPassedToAPerson(t *testing.T) {
+	t.Parallel()
+	w := openAtTheUpdate(t)
+	w.answers(true, true)
+	ask := w.s.Ask
+	w.s.Ask = func(ctx context.Context, n int, call func(*ai.Client, string) (ai.Usage, error)) error {
+		// As when a scan goes to the Trash and comes back during the look.
+		w.exec(`UPDATE copy_pairs SET untried = 0`)
+		return ask(ctx, n, call)
+	}
+	w.rounds()
+	w.want("pair", w.choice(), "open - 0 trashed -")
 }
 
 func TestAFreshLookIsPaidForOnceThoughTheChoiceWaits(t *testing.T) {

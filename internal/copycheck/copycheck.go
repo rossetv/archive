@@ -297,6 +297,9 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 		})
 	}
 
+	if still, err := s.writable(ctx, pair, "finding", 0); err != nil || !still {
+		return err
+	}
 	look, apart, _, err := s.lookAt(ctx, older, newer, asks)
 	if err != nil {
 		return err
@@ -315,6 +318,28 @@ func (s *Service) settle(ctx context.Context, pair int64) error {
 		_, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET state = ?, look = ? WHERE id = ? AND state = 'finding'`, state, string(found), pair)
 		return err
 	})
+}
+
+// writable is called before a look is paid for, so that none is paid for whose
+// answer cannot be saved. It says whether the pair is still in state, with
+// untried at least that, and fails where nothing can be written. SQLite writes
+// nothing for a value set to what it was, so one is changed and put back.
+func (s *Service) writable(ctx context.Context, pair int64, state string, untried int) (still bool, err error) {
+	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET created_at = created_at + 1
+			WHERE id = ? AND state = ? AND untried >= ?`, pair, state, untried)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		if err != nil || n == 0 {
+			return err
+		}
+		still = true
+		_, err = tx.ExecContext(ctx, `UPDATE copy_pairs SET created_at = created_at - 1 WHERE id = ?`, pair)
+		return err
+	})
+	return still && err == nil, err
 }
 
 // lookAt has the AI look at the two scans. drawn is false where a file could not
@@ -634,6 +659,9 @@ func (s *Service) lookAgain(ctx context.Context, pair, older, newer, asks int64)
 	if may, err := copies.Eligible(ctx, s.DB.R, older, newer); err != nil || !may {
 		return look, false, err
 	}
+	if still, err := s.writable(ctx, pair, "open", 2); err != nil || !still {
+		return look, false, err
+	}
 	look, apart, drawn, err := s.lookAt(ctx, older, newer, asks)
 	if err != nil {
 		return look, false, err
@@ -648,7 +676,7 @@ func (s *Service) lookAgain(ctx context.Context, pair, older, newer, asks int64)
 	}
 	ctx = context.WithoutCancel(ctx)
 	err = s.DB.Write(ctx, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET look = ?, untried = 1 WHERE id = ? AND state = 'open'`, string(found), pair)
+		res, err := tx.ExecContext(ctx, `UPDATE copy_pairs SET look = ?, untried = 1 WHERE id = ? AND state = 'open' AND untried = 2`, string(found), pair)
 		if err != nil {
 			return err
 		}

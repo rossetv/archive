@@ -682,6 +682,7 @@ func TestCopyABetterScanReplacesTheOneFiledAndUndoBringsItBack(t *testing.T) {
 func TestCopyWhichScanIsDroppedUnasked(t *testing.T) {
 	t.Parallel()
 	plain := scan()
+	halves := []string{guarantee[0] + " " + guarantee[1], guarantee[2] + " " + guarantee[3]}
 	for name, tc := range map[string]struct {
 		first, second []byte
 		seen, want    string
@@ -689,7 +690,8 @@ func TestCopyWhichScanIsDroppedUnasked(t *testing.T) {
 		"equal scans keep the one filed":    {plain, scan("Again."), looked(true, "same", unmarked, unmarked, ""), "answered old 01"},
 		"the sharper one lacks a signature": {plain, scan("Again."), looked(true, "first", unmarked, signed, ""), "open - 00"},
 		"the AI is not certain":             {plain, scan("Again."), looked(false, "same", unmarked, unmarked, ""), "open - 00"},
-		"one has a page more": {pdfOf(guarantee...), pdfOf(append(slices.Clone(guarantee[:3]), guarantee[3], "")...),
+		// Both are short enough to be seen whole, so only their lengths can stop it.
+		"one has a page more": {pdfOf(halves...), pdfOf(append(slices.Clone(halves), "")...),
 			looked(true, "same", unmarked, unmarked, ""), "open - 00"},
 		"a total differs": {plain, bytes.Replace(scan(), []byte("1480.00"), []byte("1430.00"), 1),
 			looked(true, "same", unmarked, unmarked, `"misread"`), "open - 00"},

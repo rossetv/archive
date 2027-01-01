@@ -21,6 +21,31 @@ test('a locked paper says so and leads to Review, with no password field', async
   await expect(page).toHaveURL(new RegExp(`#/review.*\\b${id}\\b`));
 });
 
+const sheet = (page) => page.locator('.reader .paper.none');
+const lock = (page) => page.evaluate(async () => (await window.appModule('icons.js')).icon('lock').innerHTML);
+
+test('where its pages would be it has a padlock, its words and the way to Review', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?status=needs')).json();
+  const { id } = documents.find((d) => d.reason === 'Password protected');
+  await page.goto(`/#/doc/${id}`);
+  await expect(sheet(page)).toContainText('This file is locked with a password');
+  expect(await sheet(page).locator('svg').innerHTML()).toBe(await lock(page));
+  await sheet(page).getByRole('button', { name: 'Unlock it' }).click();
+  await expect(page).toHaveURL(new RegExp(`#/review.*\\b${id}\\b`));
+});
+
+test('a damaged file has no padlock and keeps its own words', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?status=needs')).json();
+  const { id } = documents.find((d) => d.reason === 'Password protected');
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), cause: 'unreadable', reason: 'Could not be read as a PDF' } });
+  });
+  await page.goto(`/#/doc/${id}`);
+  await expect(sheet(page)).toContainText('This file has no pages to show');
+  await expect(sheet(page).locator('button, svg')).toHaveCount(0);
+});
+
 test.describe('for someone who may only view', () => {
   test.use({ user: 'robin' });
 
@@ -28,5 +53,7 @@ test.describe('for someone who may only view', () => {
     const { callout } = await openLocked(page);
     await expect(callout).toContainText('Password protected');
     await expect(callout.locator('input, button')).toHaveCount(0);
+    await expect(sheet(page)).toContainText('This file is locked with a password');
+    await expect(sheet(page).getByRole('button')).toHaveCount(0);
   });
 });

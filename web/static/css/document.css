@@ -5,6 +5,7 @@
 .page-wait { pointer-events: none; animation: fade-in var(--duration-standard) var(--easing-out) var(--delay-reveal) both; }
 /* No page to keep the shape of, and the reason for that is under it. */
 .paper.waiting.none { aspect-ratio: auto; padding-block: var(--space-28); }
+.paper.waiting.none .i.xl { color: var(--colour-text-secondary); }
 /* The details beside the paper offer Download. */
 @media (width >= 1060px) and (height >= 500px) { .paper.waiting .get { display: none; } }
 .reader { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }

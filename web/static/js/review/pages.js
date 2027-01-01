@@ -122,9 +122,10 @@ export function doubtPage(q) {
 export function pagesOf(doc, doubts) {
   // Such as a locked PDF: there is no page to ask for.
   if (!doc.pages) {
+    const locked = doc.cause === 'locked';
     return h('div', { class: 'rv-pages' }, h('figure', { class: 'paper rv-page blank', 'data-page': 1, 'data-big': '' },
-      icon(doc.cause === 'locked' ? 'lock' : 'document', 'xl'),
-      h('p', { class: 'vh' }, 'This file has no pages to show')));
+      icon(locked ? 'lock' : 'document', 'xl'),
+      h('p', { class: 'vh' }, locked ? 'This file is locked with a password' : 'This file has no pages to show')));
   }
   const target = Math.min(doubtPage(doubts[0]), doc.pages);
   const figures = Array.from({ length: doc.pages }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target));

@@ -160,10 +160,11 @@ func TestANumberGuessedAgainIsTheSameAccount(t *testing.T) {
 		has, prints string
 		also        func(*env, *testing.T)
 	}{
-		"as before":              {"512340981", "512340981", nil},
+		// Spaced otherwise than the name, so that only the number can match.
+		"as before":              {"512340981", "5123 40981", nil},
 		"by the end of its IBAN": {testIBAN, "12345678", nil},
 		// Renamed, it counts: the name is the person's.
-		"after a rename": {"512340981", "512340981", func(e *env, t *testing.T) {
+		"after a rename": {"512340981", "5123 40981", func(e *env, t *testing.T) {
 			e.exec(t, `UPDATE attribute_values SET own_name = 'The flat' WHERE name = ?`, "512340981")
 		}},
 	} {
@@ -270,6 +271,8 @@ func TestTheGuessedAccount(t *testing.T) {
 		"only others' papers are on it": {why: whyTwo, ids: []string{number}, before: others},
 		"others' papers, Sender off":    {why: whyTwo, ids: []string{number}, before: others, senderOff: true, want: number, on: number},
 		"the end of two, one the sender's": {why: whyFits, ids: []string{"12345678"}, want: "12345678", on: testIBAN,
+			before: func(e *env, t *testing.T) { twoFit(e, t); theirs(e, t, testIBAN) }},
+		"the end of two, beside two other numbers": {why: whyTwo, ids: []string{"12345678"}, want: "12345678", on: testIBAN,
 			before: func(e *env, t *testing.T) { twoFit(e, t); theirs(e, t, testIBAN) }},
 		"the end of two, neither the sender's": {why: whyFits, ids: []string{"12345678"}, before: twoFit},
 		"the end of two, both the sender's": {why: whyFits, ids: []string{"12345678"},

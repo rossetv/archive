@@ -92,9 +92,10 @@ func readIDs(ctx context.Context, q db.Queryer, x attributes.Attribute) (idBook,
 	rows, err := q.QueryContext(ctx, `SELECT i.norm, i.value_id, i.shown, i.by_hand OR v.own_name <> ''
 			OR NOT EXISTS (SELECT 1 FROM attribute_ids n WHERE n.attribute_id = v.attribute_id AND n.value_id = v.id AND v.name = n.shown)
 			OR EXISTS (SELECT 1 FROM attribute_aliases l WHERE l.attribute_id = v.attribute_id AND l.value_id = v.id)
-			OR EXISTS (SELECT 1 FROM value_changes c WHERE c.kind = ?2 AND (c.old_id = v.id OR c.new_id = v.id))
 			OR EXISTS (SELECT 1 FROM document_values j WHERE j.attribute_id = v.attribute_id AND j.value_id = v.id AND NOT `+
 		store.Guessed("j.document_id", "?2")+`)
+			-- Last, as it reads the whole of the table.
+			OR EXISTS (SELECT 1 FROM value_changes c WHERE c.kind = ?2 AND (c.old_id = v.id OR c.new_id = v.id))
 		FROM attribute_ids i JOIN attribute_values v ON v.id = i.value_id WHERE i.attribute_id = ?1 ORDER BY i.value_id, i.norm`, x.ID, x.Key)
 	if err != nil {
 		return b, err
@@ -412,7 +413,9 @@ func (a *applier) guessAccount(c accountCase, text docText, v classify.Value, wr
 	if len(v.IDs) > 0 {
 		main = v.IDs[0]
 	}
-	if why == whyFits {
+	// A number that ends several accounts is one of theirs, whatever else the
+	// paper prints, and no further one.
+	if _, exact := c.book.owner[idmatch.Norm(main)]; !exact && len(c.book.fits(main)) > 1 {
 		return a.sendersFit(c, main, senderOn)
 	}
 	var pick choice

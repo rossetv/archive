@@ -7,24 +7,27 @@
 // A press on an empty field sends nothing, and a field that has left the page is empty.
 //
 // S.unlock says the message of a paper that opened, so a view's unlocked(step, result) only moves. Where the paper stays
-// locked, the view's refused(step, result) shows refused(result); a view without one has it said in a message. step is
-// the sitting's step, and result what the server answered. The number of other locked papers is S.lockedOthers.
+// locked, the view's refused(step, result) shows refused(result) and answers true; else a message says it, with the
+// paper's name. step is the sitting's step, and result what the server answered. The number of other locked papers is
+// S.lockedOthers.
 import { ApiError } from '../api.js';
 import { h } from '../dom.js';
 import { late } from './pile.js';
 import { plural } from './step.js';
 
+// The server answers within 20 seconds, be it only that it is still at work.
+const LIMIT = { timeout: 30_000 };
 const APART = 2000;
 const TRIES = 3;
 
 // Sends the password, once, and answers how it went. A pile takes longer than one request may, so the server may answer
 // that it is still at work, and is then asked until it is done.
 export async function tryPassword(api, id, password) {
-  let result = await api.post(`/api/documents/${id}/unlock`, { password });
+  let result = await api.post(`/api/documents/${id}/unlock`, { password }, LIMIT);
   let lost = 0;
   while (result.try) {
     try {
-      result = await api.get(`/api/unlocks/${result.try}`);
+      result = await api.get(`/api/unlocks/${result.try}`, LIMIT);
       lost = 0;
     } catch (e) {
       // Forgotten by the server, which says nothing of the paper.

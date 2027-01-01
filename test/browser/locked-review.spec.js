@@ -18,7 +18,7 @@ const paper = (id, more) => ({
 // The page hears of these papers and no others. reply answers each password: the answer, or a promise of it.
 // listed is how many of those being read the server names, as it counts the rest without naming them.
 async function serve(page, reply = () => answer(), papers = [paper(902), paper(901)]) {
-  const server = { papers, came: [], sent: [], saved: [], listed: 50 };
+  const server = { papers, came: [], sent: [], saved: [], listed: 50, desk: null };
   const waiting = () => server.papers.filter((d) => d.status === 'needs');
   const reading = () => server.papers.filter((d) => d.status === 'processing').map((d) => ({ ...d, step: 1 }));
   await page.context().route('**/api/documents/*/thumb*', (route) => route.fulfill({ status: 204 }));
@@ -26,6 +26,7 @@ async function serve(page, reply = () => answer(), papers = [paper(902), paper(9
   await page.route(/\/api\/activity(\?|$)/, async (route) => {
     try {
       const json = await (await route.fetch()).json();
+      await server.desk;
       await route.fulfill({ json: { ...json, processing: reading().slice(0, server.listed), processing_total: reading().length, came: server.came, held: [], rules_need: [], warnings: [], needs_look: waiting(), needs_look_total: waiting().length } });
     } catch (e) {
       if (!/disposed|closed|Test ended/.test(e.message)) throw e;
@@ -274,6 +275,82 @@ test('a paper that a password being tried has opened since the list was read is 
   await expect(page.locator('.toast')).toHaveCount(0);
   reply.release(answer({ unlocked: true, opened: [902], left: 1 }));
   await expect(page.locator('.toast')).toHaveText(['Unlocked. The other one has another password.']);
+});
+
+// Every message from here on.
+const messages = async (page) => {
+  await page.evaluate(() => {
+    window.messages = [];
+    new MutationObserver((list) => { for (const el of list.flatMap((m) => [...m.addedNodes])) window.messages.push(el.textContent); })
+      .observe(document.querySelector('.toasts + [role="status"]'), { childList: true });
+  });
+  return () => page.evaluate(() => window.messages);
+};
+
+test('a paper opened by its address whose password ends before the list comes is not called sorted out', async ({ page }) => {
+  const reply = held();
+  const desk = held();
+  const server = await serve(page, () => reply.promise, [paper(902), paper(901), paper(900)]);
+  await open(page, '/#/activity');
+  const said = await messages(page);
+  await field(page).fill('heron');
+  await field(page).press('Enter');
+  await expect.poll(() => server.sent.length).toBe(1);
+  await toLibrary(page);
+
+  server.desk = desk.promise;
+  await page.evaluate(() => { location.hash = '#/review/902'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toHaveCount(0);
+  reply.release(answer({ unlocked: true, opened: [902], left: 2 }));
+  await expect.poll(said).toHaveLength(1);
+  desk.release();
+  await expect(bar(page)).toContainText('Payslip 901');
+  // The desk is read once more for a paper that the pile does not have.
+  await page.evaluate(async () => {
+    const { A } = await window.appModule('activity/ui.js');
+    while (A.st?.loading) await new Promise((done) => setTimeout(done, 20));
+  });
+  await expect(field(page)).toBeVisible();
+  expect(await said()).toEqual(['Unlocked. The other 2 have another password.']);
+});
+
+test('another paper can be turned to while a password is being tried, whose end is told by the name of its own', async ({ page }) => {
+  const reply = held();
+  const server = await serve(page, () => reply.promise, [paper(903, { cause: 'doubt' }), paper(902), paper(901)]);
+  await open(page);
+  const said = await messages(page);
+  await field(page).fill('heron');
+  await field(page).press('Enter');
+  await expect.poll(() => server.sent.length).toBe(1);
+  await page.evaluate(() => { location.hash = '#/review/903'; });
+  await expect(bar(page)).toContainText('Payslip 903');
+  await expect(bar(page)).not.toHaveAttribute('aria-busy');
+  expect(await page.evaluate(() => location.hash)).toBe('#/review/903');
+  await page.evaluate(() => { location.hash = '#/review/901'; });
+  await expect(bar(page)).toContainText('Payslip 901');
+  await expect(field(page)).toHaveAttribute('readonly', '');
+  await expect(field(page)).toHaveValue('');
+  expect(await said()).toEqual([]);
+  reply.release(answer());
+  await expect.poll(said).toEqual(['“Payslip 902”: It opens none of them.']);
+  await expect(field(page)).not.toHaveAttribute('readonly');
+});
+
+test('a link to the paper whose password is being tried says nothing of it once it has left the pile', async ({ page }) => {
+  const reply = held();
+  const server = await serve(page, () => reply.promise, [paper(903, { cause: 'doubt' }), paper(902), paper(901)]);
+  await open(page);
+  const said = await messages(page);
+  await field(page).fill('heron');
+  await field(page).press('Enter');
+  await expect.poll(() => server.sent.length).toBe(1);
+  await page.evaluate(() => { location.hash = '#/review/903'; });
+  await expect(bar(page)).toContainText('Payslip 903');
+  await turn(page, server, [[902, 'processing']]);
+  await expect(bar(page).locator('.rv-left')).toHaveText('2 left');
+  await page.evaluate(() => { location.hash = '#/review/902'; });
+  await expect.poll(() => page.evaluate(() => location.hash)).toBe('#/review/903');
+  expect(await said()).toEqual([]);
 });
 
 // So many newer papers that what is read now lands out of sight, where it would be told of in a message.

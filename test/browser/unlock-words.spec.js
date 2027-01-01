@@ -92,6 +92,7 @@ test.describe('sending a password', () => {
     await page.route('**/api/unlocks/abc', (route) => {
       const next = polls[seen.polled++];
       if (next === 'lost') return route.abort();
+      if (next === 'stalls') return undefined;
       return next === 'forgotten' ? route.fulfill({ status: 404, json: { error: 'not found' } }) : route.fulfill({ json: next });
     });
     return seen;
@@ -110,6 +111,45 @@ test.describe('sending a password', () => {
     const seen = await serve(page, 'lost', 'lost', 'lost', 'lost');
     expect(await send(page)).toMatchObject({ unanswered: true });
     expect(seen.polled).toBe(4);
+  });
+
+  test.describe('over a connection that stalls', () => {
+    // The browser's own time limit does not follow the test's clock.
+    test.beforeEach(({ page }) => page.evaluate(() => {
+      AbortSignal.timeout = (ms) => {
+        const c = new AbortController();
+        setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+        return c.signal;
+      };
+    }));
+
+    test('it ends, not knowing how it went', async ({ page, expectError }) => {
+      expectError(0, '/api/documents/7/unlock');
+      await page.route('**/api/documents/7/unlock', () => {});
+      expect(await send(page)).toMatchObject({ unanswered: true });
+    });
+
+    test('the server is asked again how it went', async ({ page, expectError }) => {
+      expectError(0, '/api/unlocks/abc');
+      const done = answer({ unlocked: true, opened: [7], left: 0 });
+      await serve(page, 'stalls', done);
+      expect(await send(page)).toEqual({ result: done });
+    });
+
+    test('an answer held back as long as the server may is waited for', async ({ page }) => {
+      const done = answer({ unlocked: true, opened: [7], left: 0 });
+      let reply;
+      await page.route('**/api/documents/7/unlock', (route) => { reply = () => route.fulfill({ json: done }); });
+      await page.evaluate(async () => {
+        const { api } = await window.appModule('api.js');
+        const { tryPassword } = await window.appModule('review/unlock.js');
+        window.over = tryPassword(api, 7, 'heron').catch((e) => e.message);
+      });
+      await expect.poll(() => Boolean(reply)).toBe(true);
+      await page.clock.runFor(20_000);
+      await reply();
+      expect(await page.evaluate(() => window.over)).toEqual(done);
+    });
   });
 
   test('that the server has forgotten is not taken for a paper that is gone', async ({ page, expectError }) => {
@@ -317,6 +357,27 @@ test.describe('in a sitting', () => {
     await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('wrong No answer came back, so it may or may not be unlocked.');
     expect(await page.evaluate(() => [w.s.step.docs[0].id, w.s.again(w.s.on, { timeStamp: Infinity })])).toEqual([2, false]);
     expect(await kept(page)).not.toContain('heron');
+  });
+
+  for (const [what, reply, said] of [
+    ['opened none', answer({ left: 2 }), 'It opens none of them.'],
+    ['opened others', answer({ opened: [1], left: 2 }), 'Not this one’s, but it opened 1 other.'],
+    ['could not be taken off', answer({ left: 2, stuck: 1, this_stuck: true }), 'The password is right, but Archive couldn’t take it off. The paper stays as it was.'],
+    ['was not answered', null, 'No answer came back, so it may or may not be unlocked.'],
+  ]) {
+    test(`a password that ${what} is told of by the name of its paper where another is on show`, async ({ page, expectError }) => {
+      if (!reply) expectError(0, '/api/documents/3/unlock');
+      await sitting(page, [1, 2, 3], { tide: reply });
+      expect(await page.evaluate(() => [w.unlock('tide'), w.s.visit(2)])).toEqual([true, true]);
+      await expect.poll(() => page.evaluate(() => w.said)).toEqual([['bad', `“Paper 3”: ${said}`]]);
+      expect(await page.evaluate(() => [w.s.step.docs[0].id, w.log.filter((l) => /^(refused|wrong)/.test(l))])).toEqual([2, []]);
+    });
+  }
+
+  test('a password left out of sight by its own screen is told of in a message, by the name of its paper', async ({ page }) => {
+    await sitting(page, [1, 2], { tide: answer({ left: 2 }) });
+    await page.evaluate(() => { w.s.view.refused = () => false; w.unlock('tide'); });
+    await expect.poll(() => page.evaluate(() => w.said)).toEqual([['bad', '“Paper 2”: It opens none of them.']]);
   });
 
   test('a password that surely never went out, or that the server refused, is not unlocked, with the reason', async ({ page, expectError }) => {

@@ -252,16 +252,16 @@ const seen = {
     pressed = null;
   },
   refused(step, result) {
-    if (!box || box.hidden || !box.checkVisibility() || lock?.id !== paperOf(step).id) return M.ctx.toast(stillLocked(result), { kind: 'bad' });
+    if (!box || box.hidden || !box.checkVisibility() || lock?.id !== paperOf(step).id) return false;
     refused = stillLocked(result);
     lock.wrong = true;
     render();
     refocus = null;
     const now = document.activeElement;
-    if (now && now !== document.body && !box.contains(now)) return undefined;
+    if (now && now !== document.body && !box.contains(now)) return true;
     lock.input.focus({ preventScroll: true });
     lock.input.select();
-    return undefined;
+    return true;
   },
   ask(text) {
     const words = h('span', null, text);

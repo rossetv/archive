@@ -184,8 +184,8 @@ export function move({ id }) {
   if (!S) return;
   found();
   // The pile stays on its paper until the answer is in; the address goes back to it.
-  if (!S.ended && S.saving && id && Number(id) !== S.step.docs[0].id) S.ctx.toast('Your answer is still being saved');
-  if (S.ended || (id && !S.visit(id) && !S.saving)) find(id);
+  if (!S.ended && S.sending && id && Number(id) !== S.step.docs[0].id) S.ctx.toast('Your answer is still being saved');
+  if (S.ended || (id && !S.visit(id) && !S.sending)) find(id);
   else address();
 }
 
@@ -208,7 +208,7 @@ async function find(id) {
     else shut();
     return;
   }
-  if (id && !S.visit(id) && !S.saving && !unread) S.ctx.toast('That one was already sorted out');
+  if (id && !S.visit(id) && !S.sending && !unread && !sitting.isTold(Number(id))) S.ctx.toast('That one was already sorted out');
   address();
   if (S.step?.data) settle();
 }
@@ -356,6 +356,7 @@ function draw(how) {
   } else if (S.problem) {
     swap(V.stage, pagesOf({ pages: 0 }, []));
     fill(unread(step, S.problem));
+    drawTrying();
   } else {
     if (step.skips && how === 'next' && !V.round) {
       V.round = true;
@@ -566,11 +567,12 @@ function sendPassword(e) {
 
 // What a password being tried looks like, whichever screen sent it.
 function drawTrying() {
+  if (S.saving) V.bar.setAttribute('aria-busy', 'true');
+  else V.bar.removeAttribute('aria-busy');
   if (!V.lock) return;
   const { input, button } = V.lock;
   const is = S.trying;
   input.readOnly = S.saving;
-  if (is) V.bar.setAttribute('aria-busy', 'true');
   if (is === button.hasAttribute('aria-busy')) return;
   if (is) {
     button.setAttribute('aria-busy', 'true');
@@ -590,12 +592,13 @@ function unlocked() {
 function refused(step, result) {
   // The line that says why, and the count, may have changed.
   question();
-  if (!wrong(refusedWords(result))) V.ctx.toast(refusedWords(result), { kind: 'bad' });
+  const shown = wrong(refusedWords(result));
   const at = document.activeElement;
   V.lock.input.setAttribute('aria-invalid', 'true');
-  if (at !== document.body && !V.box.contains(at)) return;
+  if (at !== document.body && !V.box.contains(at)) return shown;
   V.lock.input.focus({ preventScroll: true });
   V.lock.input.select();
+  return shown;
 }
 
 /* ---------- where the keyboard is ---------- */
@@ -1219,10 +1222,7 @@ function onlyLooked({ rows, total }, needKey) {
 /* ---------- what the sitting tells ---------- */
 
 function busy(on) {
-  if (on) {
-    unsay();
-    V.bar.setAttribute('aria-busy', 'true');
-  } else V.bar.removeAttribute('aria-busy');
+  if (on) unsay();
   drawTrying();
 }
 

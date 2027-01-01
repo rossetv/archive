@@ -359,6 +359,17 @@ test.describe('while a password is being tried', () => {
     expect(await said()).toEqual(['Unlocked 2 papers. The other one has another password.']);
   });
 
+  test('beside another locked paper opened large, a wrong one is told of by the name of its own', async ({ page, standin }) => {
+    const { ids: [first, second], release, said } = await start(page, standin, 2, 'Library', () => ({}));
+    const { title, file } = await get(page, `/api/documents/${first}`);
+    await page.evaluate((id) => { location.hash = `#/library?paper=${id}`; }, second);
+    await expect(page.locator('.l-note')).toHaveAttribute('data-at', 'view');
+    await tried(page, 'Library');
+    release();
+    await expect.poll(said).toEqual([`“${title || file}”: It opens none of them.`]);
+    await expect(refusal(page)).toHaveCount(0);
+  });
+
   test('the note keeps its spinner on its way from the large paper to the desk', async ({ page, standin }) => {
     await lockedWait(page, standin, 1);
     const [paper] = await locked(page);

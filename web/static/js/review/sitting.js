@@ -20,8 +20,8 @@
 // view.needs(input)   the open box is empty, or holds what is no answer. It may do without it.
 // view.ask(text)      asks before typed text is lost: { answer, leave, words }, words being the element with the text
 // view.unlocked(step, result)  a password opened the paper, before the next one is asked about; it may do without it
-// view.refused(step, result)   a password left the paper locked; it may do without it. unlock.js says what result holds
-//                     and where a password must never be.
+// view.refused(step, result)   a password left the paper locked: true where the view says so itself. It may do without
+//                     it. unlock.js says what result holds and where a password must never be.
 import { toast } from '../toast.js';
 import { onceSeen } from '../dom.js';
 import { composed, joinable, pressed, settles } from './answers.js';
@@ -29,17 +29,20 @@ import { fetchAhead } from './pages.js';
 import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
-import { markAnother, refused, tryPassword, unlocked } from './unlock.js';
+import { markAnother, opened, refused, tryPassword, unlocked } from './unlock.js';
 import { dayOf, longDay } from '../trash/words.js';
 import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
-// The password being tried: of which paper, and nothing else of it. It outlasts the sitting it was typed in. The server
-// takes one at a time and tries it on every locked paper, so whichever of them is asked about meanwhile waits for it.
+// The password being tried: of which paper, by id and name, and nothing else of it. It outlasts the sitting it was typed
+// in. The server takes one at a time and tries it on every locked paper, so whichever of them is asked about meanwhile
+// waits for it.
 let trying = null;
 addEventListener('archive:signout', () => { trying = null; });
 const isTried = (step) => !!trying && step?.docs[0]?.cause === 'locked';
+// Whether the message of how a password went tells of the paper id, or will once it has been tried on the rest.
+export const isTold = (id) => id === trying?.id || opened.has(id);
 // The message of this sitting now showing: a new one takes its place.
 let message;
 // What leaving would lose, or may not have been kept.
@@ -270,8 +273,7 @@ async function start(mine, { rows, total, asked } = {}) {
   const { wanted } = mine;
   // One left with some of its questions answered comes first.
   const first = wanted ? pull(wanted) : R.steps.find((s) => !s.group && !s.key && !s.others && halves.has(s.docs[0].id));
-  // That a password has just opened it is said once it has been tried on the rest.
-  if (wanted && !first && wanted !== trying?.id) mine.ctx.toast('That one was already sorted out');
+  if (wanted && !first && !isTold(wanted)) mine.ctx.toast('That one was already sorted out');
   await visit(first || R.steps[0]);
 }
 
@@ -632,13 +634,14 @@ function stow() {
   }
 }
 
-// Turns to a step, or to the document of an id, whatever is on show. False where it is not here, or a save is on its way.
+// Turns to a step, or to the document of an id, whatever is on show. False where it is not here, or a save is on its way;
+// a password being tried holds nobody.
 function turnTo(which) {
   if (!R.ready) {
     R.wanted = which;
     return true;
   }
-  const step = !R.saving && (R.steps.includes(which) ? which : pull(which));
+  const step = !R.sending && (R.steps.includes(which) ? which : pull(which));
   if (!step) return false;
   if (step === cur() && !R.ended && !R.problem && (step.data || unopened(step) || step.done)) return true;
   keepTyped();
@@ -1207,7 +1210,7 @@ function tryAgain() {
 async function unlock(password) {
   const { ctx } = R;
   const { id } = cur().docs[0];
-  const mine = trying = { id };
+  const mine = trying = { id, name: calledOf(cur()) };
   R.tried = null;
   R.view.busy(true);
   let result, problem;
@@ -1218,22 +1221,22 @@ async function unlock(password) {
   const step = R?.trying && !R.loading ? cur() : null;
   trying = null;
   R?.view.busy(R.saving);
-  if (result) takeUnlock(id, step, result, R?.ctx ?? ctx);
-  else notUnlocked(step?.docs[0].id === id ? step : null, problem, R?.ctx ?? ctx);
+  if (result) takeUnlock(mine, step, result, R?.ctx ?? ctx);
+  else notUnlocked(mine, step?.docs[0].id === id ? step : null, problem, R?.ctx ?? ctx);
 }
 
-// step is the paper it was typed for, where that is on show.
-function notUnlocked(step, e, ctx) {
+// name is that of the paper it was typed for, and step that paper where it is on show.
+function notUnlocked({ name }, step, e, ctx) {
   if (step && e.status === 404) return passOver(step, true);
   // Whether it opened anything is for the next list to say.
   const text = e.unanswered ? 'No answer came back, so it may or may not be unlocked.' : `Not unlocked: ${e.message || 'something went wrong'}`;
-  if (!step || !R.view.wrong?.(text)) ctx.toast(text, { kind: 'bad' });
+  if (!step || !R.view.wrong?.(text)) ctx.toast(`${name}: ${text}`, { kind: 'bad' });
   return undefined;
 }
 
-// Takes in what the password typed for the paper id did: the papers it opened go, the one on show last, and those still
-// locked have been tried. step is the locked paper on show, if any, which need not be that one.
-function takeUnlock(id, step, result, ctx) {
+// Takes in what the password typed for the paper of this id and name did: the papers it opened go, the one on show last,
+// and those still locked have been tried. step is the locked paper on show, if any, which need not be that one.
+function takeUnlock({ id, name }, step, result, ctx) {
   const opened = new Set(result.opened);
   const front = R && cur()?.docs[0]?.id;
   if (R) {
@@ -1257,11 +1260,8 @@ function takeUnlock(id, step, result, ctx) {
     ctx.refreshMe();
   }
   if (step && opened.has(front)) R.view.unlocked?.(step, result);
-  const here = step && front === id;
-  // Without that paper in sight, only what was opened can be told of.
-  if (result.unlocked || !here && opened.size) ctx.toast(unlocked(result), { kind: 'ok' });
-  else if (here && R.view.refused) R.view.refused(step, result);
-  else ctx.toast(refused(result), { kind: 'bad' });
+  if (result.unlocked) ctx.toast(unlocked(result), { kind: 'ok' });
+  else if (!(step && front === id && R.view.refused?.(step, result))) ctx.toast(`${name}: ${refused(result)}`, { kind: 'bad' });
   if (opened.has(front)) remove(front);
 }
 

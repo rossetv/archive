@@ -783,6 +783,12 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	var asked []string
+	if e.p.ViaClaude {
+		if asked, err = UnconfirmedAsked(e.ctx, e.tx, id); err != nil {
+			return false, err
+		}
+	}
 	if d.status == "needs_look" && (d.step == "date" && gaveDate || d.step == "sender" && gaveSender || d.step == "collection" && gaveCollection) {
 		if d.step == "date" {
 			err = e.settleDate(d)
@@ -805,7 +811,14 @@ func (e *editor) edit(id int64, r api.PatchRequest) (bool, error) {
 			}
 		}
 	}
-	return true, e.finish(d)
+	if err := e.finish(d); err != nil || len(asked) == 0 {
+		return true, err
+	}
+	// Claude answered for one detail, and no person saw the rest.
+	if still, all, err := AskedAbout(e.ctx, e.tx, id); err != nil || all || len(still) > 0 {
+		return true, err
+	}
+	return true, SetUnsure(e.ctx, e.tx, id, Unsure{Guessed: asked})
 }
 
 // sameValues reports whether two lists, neither with a value twice, hold the same ones.

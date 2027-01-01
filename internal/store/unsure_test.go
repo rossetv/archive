@@ -62,6 +62,89 @@ func TestAGuessLastsUntilAPersonsMarkAndReturnsWhenThatIsUndone(t *testing.T) {
 	}
 }
 
+func TestOnlyAPersonsCorrectionConfirmsWhatElseAPaperAsksAbout(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	claude := boss
+	claude.ViaClaude = true
+	title, day := "Gas bill", "1970-02-03"
+	const poor = `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'The print is faint' WHERE id = 1`
+	const sender = `UPDATE documents SET doubts = '[{"field":"title","why":"A"},{"field":"sender","why":"B"}]' WHERE id = 1`
+	const date = `UPDATE documents SET status = 'needs_look', step = 'date', reason = 'The date is missing', doc_date = NULL WHERE id = 1`
+	for name, c := range map[string]struct {
+		p     authz.Principal
+		waits []string
+		edit  api.PatchRequest
+		want  string
+	}{
+		"Claude, all of it":               {claude, []string{poor}, api.PatchRequest{Title: &title}, "date sender tag"},
+		"Claude, two details":             {claude, []string{poor, sender}, api.PatchRequest{Title: &title}, "sender"},
+		"Claude, the date and the sender": {claude, []string{sender, date}, api.PatchRequest{Date: &day}, "sender title"},
+		"a person, all of it":             {boss, []string{poor}, api.PatchRequest{Title: &title}, ""},
+		"a person, two details":           {boss, []string{poor, sender}, api.PatchRequest{Title: &title}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			for _, q := range c.waits {
+				exec(t, s, q)
+			}
+			exec(t, s, `UPDATE documents SET doubt = step = 'retry' WHERE id = 1`)
+			doc, err := s.Edit(ctx, c.p, 1, c.edit)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := guesses(t, s, 1); doc.Status != "ready" || got != c.want {
+				t.Errorf("%s, guesses %q, want %q", doc.Status, got, c.want)
+			}
+		})
+	}
+}
+
+func TestWhatAPaperStillAsksAboutAfterClaudesCorrectionIsNoGuess(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := undated(t)
+	exec(t, s, `UPDATE documents SET sender_id = (SELECT MIN(id) FROM senders) WHERE id = 1`)
+	claude := boss
+	claude.ViaClaude = true
+	if _, _, err := s.UndoAsOne(ctx, claude, 900); err != nil {
+		t.Fatal(err)
+	}
+	day := "1970-02-03"
+	doc, err := s.Edit(ctx, claude, 1, api.PatchRequest{Date: &day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := guesses(t, s, 1); doc.Status != "needs" || got != "" {
+		t.Errorf("%s, guesses %q", doc.Status, got)
+	}
+}
+
+func TestAcceptingWhatClaudesUndoneCorrectionLeftConfirmsIt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := newStore(t)
+	exec(t, s, `UPDATE documents SET status = 'needs_look', step = 'retry', reason = 'The print is faint' WHERE id = 1`)
+	exec(t, s, `UPDATE documents SET doubt = 1 WHERE id = 1`)
+	claude := boss
+	claude.ViaClaude = true
+	title := "Gas bill"
+	doc, err := s.Edit(ctx, claude, 1, api.PatchRequest{Title: &title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Undo(ctx, boss, doc.Wrote[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Confirm(ctx, boss, 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := guesses(t, s, 1); got != "" {
+		t.Errorf("accepted, guesses %q", got)
+	}
+}
+
 func TestAGuessedAccountSavedAsItIsTeachesOnlyFromThePerson(t *testing.T) {
 	claude := boss
 	claude.ViaClaude = true

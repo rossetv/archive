@@ -629,7 +629,7 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 		if n, err := res.RowsAffected(); err != nil || n == 0 {
 			return err
 		}
-		return e.remark(doc, hid, false)
+		return e.askAgain(doc, hid)
 	}
 	var reason string
 	if err := json.Unmarshal([]byte(doubt.String), &reason); err != nil {
@@ -651,6 +651,25 @@ func (e *editor) reopen(doc int64, field string, hid int64) error {
 	// Set on its own: the change of status above would clear it.
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET doubt = 1 WHERE id = ?", doc); err != nil {
 		return err
+	}
+	return e.askAgain(doc, hid)
+}
+
+// askAgain is the end of reopen: the mark that the answer hid put goes. What a
+// correction through Claude left as guesses is asked about again, so is none.
+func (e *editor) askAgain(doc, hid int64) error {
+	var viaClaude bool
+	if err := e.tx.QueryRowContext(e.ctx, "SELECT via_claude FROM history WHERE id = ?", hid).Scan(&viaClaude); err != nil {
+		return err
+	}
+	if viaClaude {
+		asked, err := UnconfirmedAsked(e.ctx, e.tx, doc)
+		if err != nil {
+			return err
+		}
+		if err := SetUnsure(e.ctx, e.tx, doc, Unsure{Sure: asked}); err != nil {
+			return err
+		}
 	}
 	return e.remark(doc, hid, false)
 }

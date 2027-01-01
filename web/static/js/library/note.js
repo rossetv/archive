@@ -360,10 +360,10 @@ function render() {
     paint(step);
     if (onKey) box.querySelector('.l-note-go')?.focus({ preventScroll: true });
   }
+  drawTrying();
   // A locked file's refusal, and how many others are locked, are put in without a drawing.
   if (locked) {
     mark();
-    drawTrying();
     const why = whyOf(step, lockedWhy(step));
     const line = box.querySelector('.l-note-why');
     if (line.textContent !== why) line.textContent = why;

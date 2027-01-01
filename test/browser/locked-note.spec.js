@@ -488,4 +488,17 @@ test.describe('while a password is being tried', () => {
     await expect(refusal(page)).toBeVisible();
     for (const name of ['Fill it in', 'Trash', 'Not now']) expect(await dim(button(page, name)), name).toBe(false);
   });
+
+  test('another paper opened large has its answers undimmed, and so has the desk after it', async ({ page, standin }) => {
+    await start(page, standin, 1, 'Library', () => ({}));
+    const { documents } = await get(page, '/api/documents?status=needs');
+    const { id } = documents.find((d) => d.cause !== 'locked');
+    await page.evaluate((n) => { location.hash = `#/library?paper=${n}`; }, id);
+    for (const at of ['view', 'desk']) {
+      if (at === 'desk') await page.keyboard.press('Escape');
+      await expect(page.locator('.l-note')).toHaveAttribute('data-at', at);
+      await expect(field(page)).toHaveCount(0);
+      await expect(note(page).locator('.l-note-opt').first()).toHaveCSS('opacity', '1');
+    }
+  });
 });

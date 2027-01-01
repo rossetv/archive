@@ -14,7 +14,7 @@ import { advice, noteSaved, tellCount } from './advice.js';
 const KINDS = [['ai', 'Anything about'], ['sender', 'Post from'], ['recipient', 'Post sent to'], ['uploader', 'Added by']];
 const EXAMPLE = { ai: 'Payslips and pension letters', sender: 'school@example.com, or *@example.com', recipient: 'car@example.com' };
 const GUIDE = {
-  sender: 'It counts only when your mail server has verified the sender. Mail filed before Archive kept that proof never matches, even if filed again with AI.',
+  sender: 'It counts only when your mail server has verified the sender. While Turn away forged senders is off in Email, that takes Amazon SES, iCloud, Gmail, Fastmail or a server you named there. Mail filed before Archive kept that proof never matches, even if filed again with AI.',
   recipient: 'One whole address that mail arrives at. Nothing matches it until it is listed in Email.',
 };
 const PARTIAL = 'There may be files you cannot see, so only someone who sees every collection can change what is here.';

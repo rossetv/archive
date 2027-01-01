@@ -42,6 +42,21 @@ func TestAMailIsSurelyProvenOnlyByTheInboxsOwnProvider(t *testing.T) {
 		if got := surelyProven(cfg, m); got != tc.want {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+		// With the check off, collection rules by sender believe no other verdict either.
+		cfg.RequireAuthenticated = false
+		if got := senderProven(cfg, m) != ""; got != tc.want {
+			t.Errorf("%s, unchecked: a rule by sender sees it %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+func TestWhileSendersAreCheckedARuleBelievesAServerNobodyNamed(t *testing.T) {
+	m, err := readEntity(msg("alex@example.org", acceptAddr, "p1@example.org", goodAuth, pdfAtt("a.pdf", "a")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := senderProven(settings.Mail{Host: "imap.example.com", RequireAuthenticated: true}, m); got != "alex@example.org" {
+		t.Errorf("a rule by sender sees %q", got)
 	}
 }
 
@@ -114,6 +129,41 @@ func TestHeldMailKeepsTheAnswerOfTheServerItCameFrom(t *testing.T) {
 				t.Errorf("papers: %s", got)
 			}
 		})
+	}
+}
+
+func TestHeldMailKeepsTheSenderRulesMayActOnAsItCame(t *testing.T) {
+	e := newEnv(t)
+	set := func(checked bool, server string) {
+		e.save(func(c *settings.Mail) { c.RequireAuthenticated, c.TrustedAuthservID = checked, server })
+	}
+	hold := func(file string) {
+		e.deliver(msg("robin@example.net", acceptAddr, file+"@example.net", netAuth, pdfAtt(file, file)))
+		e.poll()
+	}
+	file := func(names ...string) {
+		for _, name := range names {
+			id := e.n(`SELECT id FROM held_mail WHERE attachments LIKE '%' || ? || '%'`, name)
+			if _, _, err := e.svc.AcceptHeld(context.Background(), int64(id), 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	set(false, "")
+	hold("unproven.pdf")
+	set(true, "")
+	hold("proven.pdf")
+	hold("before.pdf")
+	if _, err := e.d.W.Exec(`UPDATE held_mail SET verified_from = NULL WHERE attachments LIKE '%before.pdf%'`); err != nil {
+		t.Fatal(err)
+	}
+	set(false, "mx.example.com")
+	file("unproven.pdf", "before.pdf")
+	set(false, "")
+	file("proven.pdf")
+	const want = "before.pdf robin@example.net, proven.pdf robin@example.net, unproven.pdf "
+	if got := e.text(`SELECT group_concat(filename || ' ' || verified_from, ', ') FROM (SELECT * FROM documents ORDER BY filename)`); got != want {
+		t.Errorf("papers: %q, want %q", got, want)
 	}
 }
 

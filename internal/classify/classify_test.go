@@ -80,6 +80,7 @@ func TestClassifyDropsUnofferedRulesAndBadDate(t *testing.T) {
 // sent is the object DocumentPrompt puts to the model.
 type sent struct {
 	Names       map[string][]string `json:"existing_names"`
+	Earlier     []Earlier           `json:"earlier_papers"`
 	Collections []struct {
 		ID      int64  `json:"id"`
 		Matches string `json:"matches"`
@@ -124,7 +125,11 @@ func TestPromptCarriesTheDocumentAsOneJSONObject(t *testing.T) {
 		Pages:      []Page{{1, "line one\r\nsay \"two\"\fthree <&>"}},
 		Taxonomy:   Taxonomy{Senders: []Name{{"Acme\nEnergy\u200b", 2}}, Tags: []Name{{"bills", 1}}},
 		Candidates: []collections.Candidate{{RuleID: 5, Text: "passports\nto Alex"}},
+		Earlier:    []Earlier{{Sender: "Acme\nEnergy", Type: "Bill", Title: "Acme Energy\u202e bill\nMay 2026"}},
 	}))
+	if want := []Earlier{{"Acme Energy", "Bill", "Acme Energy bill May 2026"}}; !slices.Equal(got.Earlier, want) {
+		t.Errorf("earlier papers = %q", got.Earlier)
+	}
 	if got.File != "a b.pdf" || got.Pages[0].Text != "line one\nsay \"two\"\nthree <&>" {
 		t.Errorf("file %q, text %q", got.File, got.Pages[0].Text)
 	}

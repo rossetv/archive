@@ -61,6 +61,20 @@ func PrintedApart(text, id string) bool {
 	return len(t.scan(text, true)) > 0
 }
 
+// Matcher is Find for many texts, and for IDs too short to be Searchable.
+type Matcher struct{ t trie }
+
+func NewMatcher(ids []string) *Matcher {
+	var m Matcher
+	for _, id := range ids {
+		m.t.add(id)
+	}
+	return &m
+}
+
+// Find returns the IDs that text prints, each once, spelled as it first does.
+func (m *Matcher) Find(text string) []string { return m.t.scan(text, false) }
+
 // Near reports whether one character put in, left out or changed, or two
 // neighbours swapped, turns a into b. Short IDs are never near each other.
 func Near(a, b string) bool {

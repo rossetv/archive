@@ -1,5 +1,6 @@
 // The paper close up: the same scroll of all the pages over the whole window, only larger.
 const { test, expect } = require('./support/fixtures');
+const { tabKey } = require('./support/helpers');
 
 test.use({ standinFlags: ['-pages'] });
 test.describe.configure({ mode: 'parallel' });
@@ -269,11 +270,11 @@ test('a press on the paper closes it, though a sharper picture comes before it i
 });
 
 test('the focus stays inside it', async ({ page, samples, hasTouch }) => {
-  test.skip(hasTouch, 'no Tab key, and WebKit does not tab to buttons');
+  test.skip(hasTouch, 'no Tab key');
   await bill(page, samples);
   await press(page, leaf(page, 2, 3));
   for (let i = 0; i < 8; i += 1) {
-    await page.keyboard.press('Tab');
+    await page.keyboard.press(tabKey(page));
     expect(await page.evaluate(() => Boolean(document.activeElement.closest('[aria-label="Close up"]')))).toBe(true);
   }
 });

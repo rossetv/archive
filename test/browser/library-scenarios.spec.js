@@ -2,6 +2,7 @@
 // reduced motion.
 const { test, expect } = require('./support/fixtures');
 const { newPDF } = require('./support/documents');
+const { tabKey } = require('./support/helpers');
 
 test.use({ standinFlags: ['-household'] });
 test.describe.configure({ mode: 'parallel' });
@@ -77,7 +78,7 @@ test('a folder, a pile, a year, a paper and a pick, by keys alone, the focus alw
   const tabTo = async (target) => {
     for (let i = 0; i < 60; i++) {
       if (await target.evaluate((el) => el === document.activeElement).catch(() => false)) break;
-      await page.keyboard.press('Tab');
+      await page.keyboard.press(tabKey(page));
     }
     await expect(target).toBeFocused();
     expect(await target.evaluate((el) => el.matches(':focus-visible'))).toBe(true);

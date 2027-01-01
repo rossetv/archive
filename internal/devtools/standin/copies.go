@@ -272,6 +272,8 @@ type secondScan struct {
 	cut bool
 	// realNumber is the new scan's amount where it differs by a digit.
 	realNumber string
+	// sure: under -keeps the AI is certain that the two are one paper.
+	sure bool
 	// down: the AI gives no answer about the two.
 	down bool
 	// filedBoth: both were here before there was a check.
@@ -312,6 +314,8 @@ func secondScans() []secondScan {
 	signed := windows("back-door", "Back door", "EW-2222-3333", "£1,260.00", "5 February 2024", "5 February 2034", "2024-02-06")
 	signed.newSigned = false
 	usual := windows("window", "Window", "EW-0000-1111", "£3,480.00", "11 March 2024", "11 March 2034", "2024-03-12")
+
+	usual.sure = fake.keeps
 
 	all := []secondScan{archived, lesson, hidden, digit, none, both, signed, usual}
 	for i := range all {
@@ -365,7 +369,12 @@ func (l *library) copyLife(ctx context.Context, ids map[string]int64) {
 			}
 			newer, older = []*canvas{g.page(s.newSigned, s.newStamped)}, []*canvas{s.g.page(s.oldSigned, s.oldStamped)}
 		}
-		first := add(l.scanned(ctx, older, true, s.cut, width(i)), oldFile, l.cols[s.oldCol])
+		data := l.scanned(ctx, older, true, s.cut, width(i))
+		if s.sure {
+			// To be added again once Archive has dropped it.
+			must(os.WriteFile(filepath.Join(l.render.dir, "samples", oldFile), data, 0o600))
+		}
+		first := add(data, oldFile, l.cols[s.oldCol])
 		l.wait(ctx, 2*time.Minute)
 		came(first, s.old)
 		if s.filedBoth {
@@ -382,14 +391,18 @@ func (l *library) copyLife(ctx context.Context, ids map[string]int64) {
 			l.a.Copies.Upgrade(ctx)
 			l.a.Copies.Wake()
 		}
+		state := "open"
+		if s.sure {
+			state = "answered"
+		}
 		for deadline := time.Now().Add(time.Minute); ; time.Sleep(100 * time.Millisecond) {
-			var asked int
-			must(l.a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM copy_pairs WHERE state = 'open' AND new_id = ? AND old_id = ?`, second, first).Scan(&asked))
-			if asked == 1 {
+			var found int
+			must(l.a.DB.R.QueryRowContext(ctx, `SELECT COUNT(*) FROM copy_pairs WHERE state = ? AND new_id = ? AND old_id = ?`, state, second, first).Scan(&found))
+			if found == 1 {
 				break
 			}
 			if time.Now().After(deadline) {
-				must(fmt.Errorf("no question about %s", newFile))
+				must(fmt.Errorf("the pair of %s is not %s", newFile, state))
 			}
 		}
 		log.Printf("second scan %s: %d over %d", s.slug, second, first)
@@ -462,6 +475,6 @@ func (s secondScan) look() map[string]any {
 	if s.realNumber != "" {
 		numbers = append(numbers, "unsure")
 	}
-	return map[string]any{"same_document": true, "first": seen(s.newSigned, s.newStamped, false), "second": seen(s.oldSigned, s.oldStamped, s.cut),
+	return map[string]any{"same_document": true, "certainly_same": s.sure, "first": seen(s.newSigned, s.newStamped, false), "second": seen(s.oldSigned, s.oldStamped, s.cut),
 		"sharper": "first", "better": "first", "numbers": numbers, "differences": differences}
 }

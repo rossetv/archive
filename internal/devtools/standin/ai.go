@@ -32,6 +32,7 @@ type aiState struct {
 	delay   time.Duration
 	offer   ruleai.Offer  // how the fake AI settles the clash about amounts
 	changed chan struct{} // closed on every change, releasing waiting requests
+	keeps   bool          // set by -keeps before anything is asked
 }
 
 var fake = &aiState{mode: "ok", offer: ruleai.Change, changed: make(chan struct{})}
@@ -312,15 +313,20 @@ func reply(w http.ResponseWriter, anthropic bool, mode string, raw []byte) {
 	if f, ok := answer.(map[string]any); ok && len(pics) == 0 {
 		fillForm(f, formOf(raw), printedLines(content))
 	}
-	if f, ok := answer.(map[string]any); ok && mode == "doubt" && len(pics) == 0 && !ours {
+	if f, ok := answer.(map[string]any); ok && (mode == "doubt" || mode == "unreadable") && len(pics) == 0 && !ours {
 		field, why, others := "sender", "Someone else may have sent it", []any{}
 		// Several people named: the doubt is about them, so that Review can offer each.
 		if people, _ := f["people"].([]string); len(people) > 1 {
 			field, why = "person", "It may be about someone else"
-			others = append(others, map[string]any{"value": "Tamsin Verrin", "printed": ""})
+			others = append(others, map[string]any{"value": "Tamsin Verrin", "printed": "", "as_likely": false})
 		}
 		f["confidence"], f["reason"] = "low", why
-		f["doubts"] = []map[string]any{{"field": field, "why": why, "printed": "", "others": others}}
+		f["doubts"] = []map[string]any{{"field": field, "why": why, "printed": "", "others": others, "wrong_id": false}}
+		f["unreadable"] = false
+		// The same doubt, on a page that cannot be read: then it waits all the same.
+		if mode == "unreadable" {
+			f["reason"], f["unreadable"] = "Most of the page can’t be read", true
+		}
 	}
 	text, _ := json.Marshal(answer)
 	// Roughly a token to a few bytes, so that costs worked out from real use come near the estimates.

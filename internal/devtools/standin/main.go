@@ -83,7 +83,7 @@ type options struct {
 	household, few  bool
 	locked, noPiles bool
 	guess           bool
-	copies          bool
+	copies, keeps   bool
 	many            int
 	trash           int
 }
@@ -104,6 +104,7 @@ func main() {
 	flag.BoolVar(&o.board, "board", false, "make the household that Settings is looked at with, instead of the usual one: Alex, Sam, Robin and someone invited, collections, groups, instructions, emails and what Claude did")
 	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with eight papers that wait for an answer (two of several pages), three held emails and changes of the last few days")
 	flag.BoolVar(&o.copies, "copies", false, "like -desk, with papers that are each here twice and wait to be asked about, one of them already filed twice")
+	flag.BoolVar(&o.keeps, "keeps", false, "like -copies, but the AI is certain that the two window scans are one paper, so Archive keeps the better one itself")
 	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
 	flag.BoolVar(&o.locked, "locked", false, "with -household, add 24 payslips that open with "+heron+" and 2 bank statements that open with "+tide+", all waiting for their password")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
@@ -126,6 +127,7 @@ func main() {
 	if o.rules != "" && o.attributes != "" {
 		log.Fatal("-rules and -attributes do not go together")
 	}
+	o.copies = o.copies || o.keeps
 	o.desk = o.desk || o.copies
 	o.board = o.board || o.desk
 	if o.board && (o.empty || o.attributes != "" || o.rules != "" || o.madeHome()) {
@@ -194,6 +196,7 @@ func run(o options) {
 		public = fmt.Sprintf("https://localhost:%d", o.port+1)
 	}
 
+	fake.keeps = o.keeps
 	if offer := ruleai.Offer(o.rules); offer == ruleai.Merge || offer == ruleai.Ask {
 		fake.setOffer(offer)
 	}

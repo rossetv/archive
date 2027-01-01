@@ -22,7 +22,7 @@ When it prints `ready`, open `https://localhost:8182` and accept the certificate
 CONTROL=$(jq -r .control data/standin/standin.json)
 curl -d '{"user":"alex"}' "$CONTROL/totp"       # a sign-in code
 curl -d '{}' "$CONTROL/mail"                    # an email with a document arrives
-curl -d '{"mode":"doubt"}' "$CONTROL/ai"        # ok, slow, doubt, error400, error500, badkey, hang
+curl -d '{"mode":"doubt"}' "$CONTROL/ai"        # ok, slow, doubt, unreadable, error400, error500, badkey, hang
 curl -d '{"offer":"ask"}' "$CONTROL/ai"         # change, merge, ask: how later checks settle the sample clash
 curl -d '{"embed":"down"}' "$CONTROL/ai"       # ok, down, hang: search by meaning, apart from mode
 curl "$CONTROL/embeds"                          # what was sent to be embedded one at a time, as a search is; POST empties it
@@ -46,7 +46,9 @@ For sample data with [attributes](documents.md#attributes), add `-attributes set
 
 For a household to look at Settings with, add `-board` to a `-data` folder of its own (not with `-attributes`, `-rules`, `-empty`, `-household`, `-few` or `-many`): five collections, Alex, Sam and Robin, someone invited, instructions, a letter that came by email and a newer one in Medical, which Sam can't see, and two changes by Claude.
 
-For a household to look at Activity with, add `-desk` instead: the same, with eight papers that wait for an answer (two of several pages, with the answers on different ones), three held emails, papers over several days and changes of the last few days. Answer all eight papers to see it with only emails left. To watch a paper arrive, upload `samples/Scan 28 Dec.pdf` from the data folder while the AI is slow (`curl -d '{"mode":"slow"}' "$CONTROL/ai"`, and `{"mode":"ok"}` to let it finish). `curl -d '{"mode":"badpassword"}' "$CONTROL/mailserver"` makes the inbox fail and `curl -d '{}' "$CONTROL/mail"` brings an email. `-copies` is `-desk` plus some papers that are there twice, to be asked about which scan to keep.
+For a household to look at Activity with, add `-desk` instead: the same, with eight papers that wait for an answer (two of several pages, with the answers on different ones), three held emails, papers over several days and changes of the last few days. Answer all eight papers to see it with only emails left. To watch a paper arrive, upload `samples/Scan 28 Dec.pdf` from the data folder while the AI is slow (`curl -d '{"mode":"slow"}' "$CONTROL/ai"`, and `{"mode":"ok"}` to let it finish). `curl -d '{"mode":"badpassword"}' "$CONTROL/mailserver"` makes the inbox fail and `curl -d '{}' "$CONTROL/mail"` brings an email. `-copies` is `-desk` plus some papers that are there twice, to be asked about which scan to keep. With `-keeps`, which brings `-copies`, the AI is certain about the two window scans, so Archive [keeps the better one itself](documents.md#two-scans-of-one-paper); the one it dropped is `window-first-scan.pdf` among the samples, to add again.
+
+The made-up households are set to ask about or leave empty what the AI is unsure of. `-guess` keeps Archive's own default, [its best guess](documents.md#check). For a doubted or an unreadable paper, set the AI to `doubt` or `unreadable` and add a document.
 
 For a household to look at the Library with, add one of these (none with `-attributes`, `-rules` or `-empty`; `-docs` is ignored). What is due and what came in this week is counted from the day the data is made, so start with a new `-data` folder when it has gone stale.
 

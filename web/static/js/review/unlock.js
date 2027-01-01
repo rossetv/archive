@@ -59,7 +59,7 @@ export const whyReview = (others, another) => {
 
 export const refused = ({ opened, left, stuck, this_stuck: thisStuck, this_failed: thisFailed }) => {
   const n = opened.length;
-  if (thisFailed) return `It opened ${other(n)}. Archive couldn’t open this one just now. Try again.`;
+  if (thisFailed) return `It opened ${other(n)}. Archive couldn’t open this one.`;
   if (thisStuck) {
     return n ? `The password is right, but Archive couldn’t take it off this paper. It opened ${other(n)}.`
       : 'The password is right, but Archive couldn’t take it off. The paper stays as it was.';

@@ -56,7 +56,7 @@ test('the lines say how many other locked papers there are and what a password d
     'The password is right, but Archive couldn’t take it off this paper. It opened 1 other.',
     'Not this one’s, and Archive couldn’t open 2 others.',
     'Not this one’s, and Archive couldn’t open 1 other.',
-    'It opened 2 others. Archive couldn’t open this one just now. Try again.',
+    'It opened 2 others. Archive couldn’t open this one.',
   ]);
   expect(got.unlocked).toEqual([
     'Unlocked. Archive is reading it.',

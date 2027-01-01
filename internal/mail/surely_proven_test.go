@@ -30,6 +30,7 @@ func TestAMailIsSurelyProvenOnlyByTheInboxsOwnProvider(t *testing.T) {
 		"Gmail":                           {gmail, "", "mx.google.com" + pass, true},
 		"Gmail, another's verdict":        {gmail, "", "mx.example.com" + pass, false},
 		"Gmail, no verdict":               {gmail, "", "", false},
+		"Gmail by its other name":         {"imap.googlemail.com", "", "mx.google.com" + pass, true},
 		"Fastmail":                        {"imap.fastmail.com", "", "mx1.messagingengine.com" + pass, true},
 		"Fastmail, failed":                {"imap.fastmail.com", "", "mx1.messagingengine.com; dmarc=fail", false},
 	} {

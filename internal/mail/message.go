@@ -615,7 +615,7 @@ func surelyProven(cfg settings.Mail, e *entity) bool {
 		return false
 	case cfg.IsSES() || trustedAuthserv(cfg) != "":
 		return true
-	case within(cfg.Host, "imap.gmail.com"):
+	case within(cfg.Host, "imap.gmail.com"), within(cfg.Host, "imap.googlemail.com"):
 		return authenticated(e.Header, "mx.google.com", from)
 	}
 	// Fastmail gives every message it receives a verdict, under names it does not publish.

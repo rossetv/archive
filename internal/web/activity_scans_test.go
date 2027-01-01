@@ -10,8 +10,10 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
-	"github.com/rossetv/archive/internal/authz/system"
 )
+
+// archive stands for the system principal, which this package may not mint.
+var archive = authz.Principal{AllCollections: true, Perms: authz.View | authz.Edit | authz.Trash}
 
 // chooseScan makes Archive keep the new of two scans, the older filed as title,
 // and gives the two papers and the entry of the choice on the kept one.
@@ -23,7 +25,7 @@ func (e *docsEnv) chooseScan(t *testing.T, pair, at int64, title string) (old, n
 	old, neu = add("old"), add("new")
 	e.exec(t, `UPDATE documents SET status = 'needs_look', step = 'copy', held = 1 WHERE id = ?`, neu)
 	e.exec(t, `INSERT INTO copy_pairs (id, old_id, new_id, asks_id, state, look, created_at) VALUES (?1, ?2, ?3, ?3, 'open', '{}', 1)`, pair, old, neu)
-	if _, err := e.D.Store.KeepScan(context.Background(), system.Principal(), pair, "new"); err != nil {
+	if _, err := e.D.Store.KeepScan(context.Background(), archive, pair, "new"); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.DB.R.QueryRow(`SELECT id FROM history WHERE field = 'copy' AND document_id = ?`, neu).Scan(&entry); err != nil {

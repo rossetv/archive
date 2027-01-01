@@ -206,6 +206,7 @@ func taught(ctx context.Context, tx *sql.Tx, a attributes.Attribute, sender, exc
 		printed string
 		text    string
 	}
+	//nolint:gosec // the condition is fixed text
 	rows, err := tx.QueryContext(ctx, `SELECT d.id, COALESCE(v.printed, '') FROM documents d
 		JOIN document_by_hand b ON b.document_id = d.id AND b.attribute_id = ?1
 		LEFT JOIN document_values v ON v.document_id = d.id AND v.attribute_id = ?1
@@ -329,6 +330,7 @@ func (p places) account(ctx context.Context, tx *sql.Tx, a attributes.Attribute,
 // again reports whether another live paper of the sender prints id at the
 // places: two are not misread alike.
 func (p places) again(ctx context.Context, tx *sql.Tx, sender, doc int64, id string) (bool, error) {
+	//nolint:gosec // the condition is fixed text
 	rows, err := tx.QueryContext(ctx, `SELECT p.text FROM documents d JOIN pages p ON p.document_id = d.id
 		WHERE d.sender_id = ? AND d.id <> ? AND d.trashed_at IS NULL AND NOT `+Guessed("d.id", "'sender'"), sender, doc)
 	if err != nil {

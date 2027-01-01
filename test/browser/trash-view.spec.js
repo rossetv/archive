@@ -27,7 +27,9 @@ test('a scan Archive dropped is named Archive, on the tray and grown', async ({ 
   await open(page, 'archive');
   const scan = { id: 90008, title: 'The plot in June' };
   await expect(nameOf(page, scan)).toHaveAccessibleName(/^The plot in June, Archive, /);
-  await expect(tray(page).locator(`.td-cap:has([data-for="${scan.id}"]) i`)).toHaveText(/^Archive, ?\d/);
+  const line = ({ id }) => tray(page).locator(`.td-cap:has([data-for="${id}"]) i`);
+  await expect(line(scan)).toHaveText(/^Archive, \d{1,2} [A-Z][a-z]+$/);
+  await expect(line(CAR)).toHaveText('Alex, today');
   await expect((await grow(page, scan)).locator('.td-goes')).toContainText('Archive threw it away');
 });
 

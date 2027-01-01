@@ -60,7 +60,7 @@ export const pileName = (n, left) => `${papers(n)}, ${daysLeft(left)}`;
 // The line under a title on the tray.
 export function under(d) {
   if (d.by_claude) return d.moved_by_id ? `Claude, for ${d.moved_by}` : 'Claude';
-  return `${movedBy(d)},${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
+  return `${movedBy(d)}, ${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
 }
 
 // "Alex threw it away", "Claude threw it away for Alex".

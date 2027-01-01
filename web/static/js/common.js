@@ -88,7 +88,7 @@ export function sharpen(img, css, then, to = pageWidth(css)) {
 }
 
 const shown = new Set(); // pictures this page load has had, which come back without a fade
-const none = new Set(); // documents whose file gives no picture
+const none = new Set(); // documents whose file gives no picture; one known only by its id may be locked, and get one yet
 
 // Whether the server answered that there is nothing to show, not that it could not be reached; null where the browser
 // does not say. WebKit records no status, and a lost connection not at all or, as at times a real answer, as one that
@@ -154,14 +154,14 @@ export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   img.onanimationend = () => img.classList.remove('fresh');
   img.onerror = () => {
     const nothing = noPicture(img.src);
-    if (nothing) none.add(path);
-    else el.dataset.lost = d.id;
+    if (!nothing) el.dataset.lost = d.id;
+    else if (d.status) none.add(path);
     img.remove();
     if (nothing !== null) return;
     // Taken for lost until the server says otherwise. Nobody asked for it, so it keeps no session alive.
     fetch(img.src, { method: 'HEAD', headers: { 'X-Archive-Unprompted': '1' } }).then(({ status }) => {
       if (![204, 404].includes(status)) return;
-      none.add(path);
+      if (d.status) none.add(path);
       delete el.dataset.lost;
     }, () => {});
   };

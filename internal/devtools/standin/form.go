@@ -95,6 +95,8 @@ func fillForm(answer map[string]any, form map[string]formProperty, lines []strin
 			first = found[0]
 		}
 		switch {
+		case p.Type == "boolean":
+			answer[property] = false
 		case p.Type == "array":
 			names := []string{}
 			if first != "" {

@@ -198,10 +198,14 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 	if only == "" {
 		add("reason", typed("string", described("When confidence is low, one short sentence saying what is unclear, else empty")))
 	}
-	other := closed(object{
+	alternative := object{
 		{"value", typed("string", described("A date is YYYY-MM-DD; an amount is its figure then its ISO 4217 currency code"))},
 		{"printed", typed("string", described("Exactly as written in the document, or empty"))},
-	})
+	}
+	if only == "" {
+		alternative = append(alternative, member{"as_likely", typed("boolean", described("True where this is about as likely as the value you gave"))})
+	}
+	other := closed(alternative)
 	doubt := object{{"field", typed("string", member{"enum", fields})}}
 	// Whoever asks for one attribute alone leaves it empty at any doubt.
 	if only == "" && slices.ContainsFunc(asked(set, only), func(a attributes.Attribute) bool { return a.Kind == attributes.Several }) {
@@ -215,7 +219,13 @@ func makeForm(set attributes.Set, only string) (json.RawMessage, []string) {
 			described("Other values it could be, if the document shows any. Where the detail holds several names, each is one name it does not already hold"),
 			member{"items", other})},
 	}...)
+	if only == "" {
+		doubt = append(doubt, member{"wrong_id", typed("boolean", described("For an ID: its characters may be misread, or it may be somebody else's. Else false"))})
+	}
 	add("doubts", typed("array", described("Each detail you are unsure of, whatever the confidence, the least sure first; else empty. Not one that the document settles"), member{"items", closed(doubt)}))
+	if only == "" {
+		add("unreadable", typed("boolean", described("True where most of the text can't be read, is cut off or is in a language you can't read well, so that the details can't be taken from it. False where only some detail is unsure")))
+	}
 	form, _ := json.Marshal(closed(properties)) // strings and lists into memory: cannot fail
 	return form, properties.names()
 }

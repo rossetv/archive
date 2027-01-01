@@ -504,11 +504,40 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		cases = slices.DeleteFunc(cases, func(c accountCase) bool {
 			return !sent.On(c.x.Key) || !applies(c.x.Key) || byHand[c.x.Key]
 		})
+		// Read before the sender's row is written: it tells what is sure now.
+		before, err := store.ReadUnsure(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		filed := map[string]bool{} // the accounts filed without doubt
+		sure := func(key string) bool {
+			if byPerson(key) {
+				return false
+			}
+			if x, ok := have.ByKey(key); ok && x.Kind == attributes.ID {
+				return filed[key]
+			}
+			return res.Holds(key) && !res.Doubted(key)
+		}
+		// The accounts go by the sender, which teaches them nothing where it is a guess.
+		senderRow := store.Unsure{}
+		switch {
+		case slices.Contains(res.Guessed, "sender"):
+			senderRow.Guessed = []string{"sender"}
+		case slices.Contains(res.Empty, "sender"):
+			senderRow.Empty = []string{"sender"}
+		case sure("sender"):
+			senderRow.Sure = []string{"sender"}
+		}
+		if err := store.SetUnsure(ctx, tx, d.id, senderRow); err != nil {
+			return err
+		}
+		senderOn := have.On("sender") && len(senderRow.Guessed) == 0
 		// Now that the sender is known. No other number competes with one that stands
 		// where a person showed it, and no doubt about it is left.
 		placed := map[string]choice{}
 		for _, c := range cases {
-			pick, err := a.placed(c.x, have.On("sender"))
+			pick, err := a.placed(c.x, senderOn)
 			if err != nil {
 				return err
 			}
@@ -534,31 +563,35 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		// A missing sender holds a document only where it would be asked about.
 		sender, ok := have.ByKey("sender")
-		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Unsure != attributes.Leave
-		// askable reports whether the document waits with nothing to answer. Beside
-		// another question an account left empty could be passed over.
+		noSender := res.Sender == "" && mask&classify.FieldSender == 0 && ok && applies("sender") && sender.Unsure == attributes.AskMe
+		// askable reports whether the document has nothing else to answer over a low
+		// reading. Beside another question an account left empty could be passed over.
 		askable := func() bool {
 			step, _ := waitsOn(res, noSender)
-			return res.NeedsLook && len(res.Doubts) == 0 && step == fixRetry && !badDate && len(unread) == 0
+			return res.Low && len(res.Doubts) == 0 && step == fixRetry && !badDate && len(unread) == 0
 		}
+		var guessed, empty []string // the accounts among them
 		for _, c := range cases {
 			key := c.x.Key
 			if pick, ok := placed[key]; ok {
 				if err := a.setAccount(c.x, pick); err != nil {
 					return err
 				}
+				filed[key] = true
 				continue
 			}
 			i := slices.IndexFunc(res.Doubts, func(q classify.Doubt) bool { return q.Field == key })
 			var doubted *classify.Doubt
 			if i >= 0 {
 				doubted = &res.Doubts[i]
+			} else if j := slices.IndexFunc(res.Unasked, func(q classify.Doubt) bool { return q.Field == key }); j >= 0 {
+				doubted = &res.Unasked[j]
 			}
-			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], have.On("sender"), owner)
+			pick, why, offers, err := a.account(c, text, res.Values[key], doubted, unsure[key], senderOn, owner)
 			if err != nil {
 				return err
 			}
-			if q, ok := passed[key]; ok && why == "" && c.x.Unsure != attributes.Leave && askable() {
+			if q, ok := passed[key]; ok && why == "" && c.x.Unsure == attributes.AskMe && askable() {
 				if either := c.either(pick, res.Values[key].IDs, q, text); len(either) > 1 {
 					why, offers = whyWaits(res.Reason, cmp.Or(q.Why, reasonUnsure)), either
 				}
@@ -566,7 +599,19 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			switch {
 			case why == "" && pick.id != "":
 				err = a.setAccount(c.x, pick)
-			case why != "" && c.x.Unsure != attributes.Leave && len(offers) > 0:
+				filed[key] = true
+			case why != "" && c.x.Unsure == attributes.Guess:
+				pick, err = a.guessAccount(c, text, res.Values[key], doubted != nil && doubted.WrongID, why, offers, senderOn, owner)
+				if err != nil {
+					return err
+				}
+				if pick.id != "" {
+					guessed = append(guessed, key)
+				} else {
+					empty = append(empty, key)
+				}
+				err = a.putAccount(c.x, pick, true)
+			case why != "" && c.x.Unsure == attributes.AskMe && len(offers) > 0:
 				// Empty while it waits, and no account is made.
 				err = a.setAccount(c.x, choice{})
 				if i >= 0 {
@@ -579,6 +624,23 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			if err != nil {
 				return err
 			}
+		}
+		// What is left empty loses what an earlier reading put there, as History says.
+		if err := a.emptyDetails(have, res.Empty); err != nil {
+			return err
+		}
+		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(res.Empty, empty)}
+		for _, key := range before.Guessed {
+			if !slices.Contains(u.Guessed, key) && !slices.Contains(u.Empty, key) && sure(key) {
+				u.Sure = append(u.Sure, key)
+			}
+		}
+		// Before the date order is settled, which goes by these rows.
+		if err := store.SetUnsure(ctx, tx, d.id, u); err != nil {
+			return err
+		}
+		if err := store.LogUnsure(ctx, tx, d.id, u, a.now); err != nil {
+			return err
 		}
 		// Once the collection is settled: Origin may apply only in some.
 		if known {
@@ -656,6 +718,29 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 	}
 	return err
+}
+
+// emptyDetails takes away what the document holds for each of the details, none
+// of which is an ID.
+func (a *applier) emptyDetails(set attributes.Set, keys []string) error {
+	for _, key := range keys {
+		x, ok := set.ByKey(key)
+		if !ok {
+			continue
+		}
+		f := filedDoc{current: map[string]any{}}
+		err := a.tx.QueryRowContext(a.ctx, `SELECT note, sender_id, type_id FROM documents WHERE id = ?`, a.id).Scan(&f.note, &f.sender, &f.typ)
+		if err != nil {
+			return err
+		}
+		if f.current[key], err = filedValue(a.ctx, a.tx, f, x, a.id); err != nil {
+			return err
+		}
+		if err := a.empty(f, x); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // waitsOn is the step and the reason with which a document waits on res, a

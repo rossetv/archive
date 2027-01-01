@@ -528,6 +528,12 @@ func (a *applier) addID(x attributes.Attribute, c choice) (bool, error) {
 // setAccount puts the document on the chosen account, making it when new; the
 // zero choice takes the document off any.
 func (a *applier) setAccount(x attributes.Attribute, c choice) error {
+	return a.putAccount(x, c, false)
+}
+
+// putAccount is setAccount; with guess, the choice is not sure, so no account
+// there already is changes by it.
+func (a *applier) putAccount(x attributes.Attribute, c choice, guess bool) error {
 	old, value, printed, err := a.accountState(x)
 	if err != nil {
 		return err
@@ -536,6 +542,14 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 		return nil
 	}
 	known := c.value != 0
+	// A guess that names an account by its name or another name adds no ID to it.
+	if guess && c.id != "" && !known {
+		found, err := attributes.Find(a.ctx, a.tx, x, c.id)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		c.value, known = found, err == nil
+	}
 	if c.id != "" && !known {
 		if c.value, err = attributes.Upsert(a.ctx, a.tx, x, c.id); err != nil {
 			return err
@@ -550,7 +564,7 @@ func (a *applier) setAccount(x attributes.Attribute, c choice) error {
 	// A known account learns the IBAN a paper gives it, so that no other IBAN
 	// ending in the same number joins it.
 	var joined []string
-	if known && isIBAN(bare(c.id)) {
+	if known && !guess && isIBAN(bare(c.id)) {
 		added, err := a.addID(x, c)
 		if err != nil {
 			return err

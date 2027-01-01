@@ -149,6 +149,7 @@ func TestADocumentTheModelIsUnsureOfWaitsWithoutBeingAskedForItsDate(t *testing.
 			e.fake.set("date", "")
 			e.fake.set("confidence", "low")
 			e.fake.set("reason", "Hard to read")
+			e.fake.set("unreadable", true)
 			e.fake.set("doubts", c.doubts)
 			id := e.file(t, "A recipe for bread")
 			e.status(t, id, "needs_look")

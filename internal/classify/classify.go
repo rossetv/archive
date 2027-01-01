@@ -133,12 +133,15 @@ type Doubt struct {
 	// Printed is the chosen value as the document words it.
 	Printed string        `json:"printed,omitempty"`
 	Others  []Alternative `json:"others,omitempty"`
+	// WrongID says of an ID that it may be misread or somebody else's.
+	WrongID bool `json:"wrong_id,omitempty"`
 }
 
 // Alternative is another value a doubted field could take.
 type Alternative struct {
-	Value   string `json:"value"`
-	Printed string `json:"printed,omitempty"`
+	Value    string `json:"value"`
+	Printed  string `json:"printed,omitempty"`
+	AsLikely bool   `json:"as_likely,omitempty"`
 }
 
 // maxAlternatives keeps the choices to what fits under a field.
@@ -170,12 +173,20 @@ type Result struct {
 	// NoDate is what would have been asked about the date of a document that
 	// has none, or nil; set by Settle.
 	NoDate *DateQuestion
+	// Guessed and Empty are the details that were unsure and are filed with the
+	// best guess, or left empty; Unasked are the doubts about IDs, which the
+	// caller settles the same way. Set by Settle.
+	Guessed, Empty []string
+	Unasked        []Doubt
 
-	asked  attributes.Set
-	named  []string // the fields the model doubted, also those not asked about
-	whys   []Doubt  // and why, of all of those
-	silent []Doubt  // those of named with nothing on the document to ask about
-	heard  heard    // set by Settle
+	unreadable bool             // the model could not read most of the text
+	first      map[string]Value // by key, the first other value of a doubt, as read
+	stored     bool             // judged from a question already put
+	asked      attributes.Set
+	named      []string // the fields the model doubted, also those not asked about
+	whys       []Doubt  // and why, of all of those
+	silent     []Doubt  // those of named with nothing on the document to ask about
+	heard      heard    // set by Settle
 }
 
 // heard is what the model said of its reading, before Settle judged it.
@@ -489,6 +500,7 @@ type answer struct {
 	Confidence string   `json:"confidence"`
 	Reason     string   `json:"reason"`
 	Doubts     []Doubt  `json:"doubts"`
+	Unreadable bool     `json:"unreadable"`
 
 	added map[string]given // by key
 }
@@ -606,12 +618,12 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		}
 		return r
 	}
-	r.Low = a.Confidence == "low"
+	r.Low, r.unreadable = a.Confidence == "low", a.Unreadable
 	r.Reason = sentence(a.Reason)
 	if in.Attributes == nil {
 		r.NeedsLook = r.Low
 		if r.NeedsLook {
-			r.Doubts, _ = read.cleanDoubts(a, in, list)
+			r.Doubts, _, _ = read.cleanDoubts(a, in, list)
 		}
 		return r
 	}
@@ -621,7 +633,7 @@ func build(a answer, in Input, usage ai.Usage) Result {
 		r.named = append(r.named, strings.ToLower(d.Field))
 		r.whys = append(r.whys, Doubt{Field: strings.ToLower(d.Field), Why: sentence(d.Why)})
 	}
-	r.Doubts, r.silent = read.cleanDoubts(a, in, list)
+	r.Doubts, r.silent, r.first = read.cleanDoubts(a, in, list)
 	return r
 }
 

@@ -302,8 +302,9 @@ func TestAPaperThatWaitsOverItsKnownAccountIsAskedAboutBothNumbers(t *testing.T)
 		"the known is likelier":   {"512340981", "836227104", "low", which, []string{"512340981", "836227104"}, which, which, ""},
 		"it gives no reason":      {"836227104", "512340981", "low", "", []string{"836227104", "512340981"}, which, which, ""},
 		"something else is wrong": {"836227104", "512340981", "low", dim, []string{"836227104", "512340981"}, dim + ". " + which, dim, ""},
-		"the other is not there":  {"512340981", "700122339", "low", which, nil, "", which, "512340981"},
-		"the reading is sure":     {"836227104", "512340981", "high", "", nil, "", "", "512340981"},
+		// With one number to choose, there is nothing to ask and nothing to wait for.
+		"the other is not there": {"512340981", "700122339", "low", which, nil, "", "", "512340981"},
+		"the reading is sure":    {"836227104", "512340981", "high", "", nil, "", "", "512340981"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -344,6 +345,7 @@ func TestAPaperThatWaitsForSomethingElseKeepsItsKnownAccount(t *testing.T) {
 	for name, change := range map[string]func(*testing.T, *env, int64){
 		"the account is left empty": func(t *testing.T, e *env, _ int64) {
 			e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'account'`)
+			e.fake.set("unreadable", true)
 		},
 		"no sender":          func(_ *testing.T, e *env, _ int64) { e.fake.set("sender", "") },
 		"an impossible date": func(_ *testing.T, e *env, _ int64) { e.fake.set("date", "2062-01-01") },
@@ -653,6 +655,7 @@ func TestAnUnreadableDocumentWaitsThoughAllItDoubtsIsLeftEmpty(t *testing.T) {
 	e.fake.set(quiet, "Kitchen")
 	e.fake.set("confidence", "low")
 	e.fake.set("reason", "Most of the page is unreadable")
+	e.fake.set("unreadable", true)
 	for field, text := range map[string]string{quiet: "A faint letter", "account": "A faint bill for account 1234 5678"} {
 		e.fake.set("doubts", []any{anID{"field": field, "why": "Unclear", "printed": "", "others": []any{}}})
 		id := e.file(t, text)

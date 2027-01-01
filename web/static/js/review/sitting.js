@@ -739,6 +739,7 @@ function feed({ rows, total, asked }) {
   }
   if (asked < R.heard) return;
   R.heard = asked;
+  R.total = total;
   const all = rows.length >= total;
   hear(rows, asked, all);
   // How many wait as this list has it, by what is known here.
@@ -758,7 +759,11 @@ async function readAll(total) {
   mine.reading = false;
   if (R !== mine || !rows) return;
   hear(rows, asked, true);
+  // A list taken in while this one was under way may count what it missed.
+  const newer = mine.heard > asked;
+  if (newer) total = mine.total;
   mine.off = docsIn(waiting()) - total;
+  if (newer && mine.off) readAll(total);
 }
 
 function hear(rows, asked, all) {

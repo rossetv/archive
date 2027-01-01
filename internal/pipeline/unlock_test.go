@@ -171,3 +171,40 @@ func TestReadAfreshAfterAnUnlockKeepsWhatAPersonSet(t *testing.T) {
 		t.Errorf("filed as %q", got)
 	}
 }
+
+// The "reread" entry is what keeps the owner's remembered passwords off a paper
+// that somebody else may have asked to be filed.
+func TestALockedPaperFiledAgainStillWaitsForItsPassword(t *testing.T) {
+	for name, accepted := range map[string]bool{"waiting": false, "filed as it is": true} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, 0)
+			id := e.upload(t, "bill.pdf", lockedBill())
+			e.ends(t, id, stillLocked)
+			e.jobsIdle(t)
+			if accepted {
+				if _, err := store.New(e.db).Confirm(context.Background(), e.alex, id); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.rerun(t, id, "classify")
+			e.jobsIdle(t)
+			e.ends(t, id, stillLocked)
+			if got := e.str(t, `SELECT field FROM history WHERE document_id = ? ORDER BY id DESC LIMIT 1`, id); got != "reread" {
+				t.Errorf("history says %q", got)
+			}
+		})
+	}
+}
+
+func TestAPaperWithPagesFiledAgainIsNotReadAgain(t *testing.T) {
+	e := newEnv(t, 0)
+	id := e.upload(t, "bill.pdf", pdfOf(billText))
+	e.ends(t, id, "ready|")
+	e.jobsIdle(t)
+	last := e.str(t, `SELECT MAX(id) FROM jobs`)
+	e.rerun(t, id, "classify")
+	e.jobsIdle(t)
+	if got := e.str(t, `SELECT kind FROM jobs WHERE id > ? ORDER BY id LIMIT 1`, last); got != KindClassify {
+		t.Errorf("started at %q", got)
+	}
+}

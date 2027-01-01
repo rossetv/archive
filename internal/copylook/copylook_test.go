@@ -103,6 +103,12 @@ func photo(t *testing.T, img image.Image) Scan {
 // typed page with a small logo.
 func scanned(t *testing.T, pages ...image.Image) Scan {
 	t.Helper()
+	return pdfOf(t, 595, 842, pages...)
+}
+
+// pdfOf is a PDF as scanned, of pages w by h points.
+func pdfOf(t *testing.T, w, h int, pages ...image.Image) Scan {
+	t.Helper()
 	objs := []string{"<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"}
 	kids := ""
 	stream := func(dict string, body []byte) string {
@@ -113,9 +119,9 @@ func scanned(t *testing.T, pages ...image.Image) Scan {
 		kids += fmt.Sprintf("%d 0 R ", n)
 		content := "BT /F1 18 Tf 50 700 Td (A made-up typed page) Tj ET q 80 0 0 40 450 770 cm /Im Do Q"
 		if p != nil {
-			content = "q 595 0 0 842 0 0 cm /Im Do Q"
+			content = fmt.Sprintf("q %d 0 0 %d 0 0 cm /Im Do Q", w, h)
 		}
-		objs = append(objs, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im %d 0 R >> >> >>", n+1, n+2),
+		objs = append(objs, fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d %d] /Contents %d 0 R /Resources << /Font << /F1 3 0 R >> /XObject << /Im %d 0 R >> >> >>", w, h, n+1, n+2),
 			stream("", []byte(content)))
 		if p == nil {
 			p = image.NewRGBA(image.Rect(0, 0, 160, 80))
@@ -300,15 +306,16 @@ func TestTheHigherResolutionCountsWhereTheAISeesNoDifference(t *testing.T) {
 	for name, c := range map[string]struct {
 		newer, older           string
 		newSheet               image.Image
-		photographed           bool // the newer one
+		photographed, wrapped  bool // the newer one
 		wantSuggest, wantSharp string
 	}{
-		"twice as sharp":                 {bare, bare, double, false, "new", "new"},
-		"about as sharp":                 {bare, bare, paperSheet(), false, "old", "same"},
-		"sharper but cut":                {lineGone, bare, double, false, "old", "new"},
-		"sharper but not the one signed": {bare, signed, double, false, "old", "new"},
+		"twice as sharp":                 {bare, bare, double, false, false, "new", "new"},
+		"about as sharp":                 {bare, bare, paperSheet(), false, false, "old", "same"},
+		"sharper but cut":                {lineGone, bare, double, false, false, "old", "new"},
+		"sharper but not the one signed": {bare, signed, double, false, false, "old", "new"},
 		// Its resolution only assumes that it shows a whole sheet.
-		"a photo of more pixels": {bare, bare, double, true, "old", "same"},
+		"a photo of more pixels": {bare, bare, double, true, false, "old", "same"},
+		"a photo in a PDF":       {bare, bare, double, false, true, "old", "same"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -317,6 +324,11 @@ func TestTheHigherResolutionCountsWhereTheAISeesNoDifference(t *testing.T) {
 			newer := scanned(t, c.newSheet)
 			if c.photographed {
 				newer = photo(t, c.newSheet)
+			}
+			if c.wrapped {
+				// A photo put in a PDF, its page as many points as it has pixels.
+				b := c.newSheet.Bounds()
+				newer = pdfOf(t, b.Dx(), b.Dy(), c.newSheet)
 			}
 			got, _, _, err := looker(t).Look(context.Background(), newer, scanned(t, paperSheet()), nil, f.ask)
 			if err != nil || got.Suggest != c.wantSuggest || got.Sharper != c.wantSharp {

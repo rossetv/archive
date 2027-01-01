@@ -8,6 +8,7 @@ type CopyLook struct {
 	Sharper string   `json:"sharper,omitempty"` // "new", "old", "same"
 	Numbers string   `json:"numbers,omitempty"` // a digit differs: "misread" or "real"
 	Other   bool     `json:"other,omitempty"`   // the AI takes them for different documents
+	Certain bool     `json:"certain,omitempty"` // the AI is certain they are the very same document, what is filled in by hand included
 	New     CopySeen `json:"new"`
 	Old     CopySeen `json:"old"`
 }
@@ -16,6 +17,8 @@ type CopyLook struct {
 type CopySeen struct {
 	Pages   int        `json:"pages"`
 	DPI     int        `json:"dpi,omitempty"`    // 0: not a scan, or unknown
+	Pixels  int        `json:"pixels,omitempty"` // long side of the first page's picture; 0: unknown
+	Typed   bool       `json:"typed,omitempty"`  // the first page is no picture
 	Colour  *bool      `json:"colour,omitempty"` // nil: unknown
 	Cut     string     `json:"cut,omitempty"`    // "last_line" or "edge"
 	Signed  bool       `json:"signed,omitempty"`

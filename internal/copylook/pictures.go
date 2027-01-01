@@ -63,26 +63,58 @@ func (o *opened) close(ctx context.Context) {
 	}
 }
 
-// dpi is how finely the first page was scanned, 0 for a typed page or where it
-// cannot be told. A photo is taken to show an A4 sheet.
-func (o *opened) dpi(ctx context.Context) int {
+// measure is what can be told of a scan from its file: its pages and, for the
+// first, how finely it was scanned. assumed means that the DPI only supposes the
+// picture to show an A4 sheet. What cannot be told is left 0.
+func (o *opened) measure(ctx context.Context) (seen api.CopySeen, assumed bool) {
+	seen.Pages = o.pages
+	var w, h int
+	var err error
+	var points float64
 	if o.doc == nil {
-		w, h, err := imaging.Dimensions(ctx, o.l.Heavy, o.scan.Path, o.scan.Kind)
-		if err != nil {
-			return 0
+		assumed = true
+		w, h, err = imaging.Dimensions(ctx, o.l.Heavy, o.scan.Path, o.scan.Kind)
+	} else {
+		picture, failed := o.doc.HasImage(ctx, 1)
+		if failed != nil || !picture {
+			seen.Typed = failed == nil
+			return seen, false
 		}
-		return int(math.Round(float64(max(w, h)) / a4LongInches))
+		points = max(o.sizes[0].W, o.sizes[0].H)
+		w, h, err = o.doc.ImageSize(ctx, 1)
 	}
-	scanned, err := o.doc.HasImage(ctx, 1)
-	points := max(o.sizes[0].W, o.sizes[0].H)
-	if err != nil || !scanned || points <= 0 {
-		return 0
-	}
-	w, h, err := o.doc.ImageSize(ctx, 1)
 	if err != nil {
-		return 0
+		return seen, assumed
 	}
-	return int(math.Round(float64(max(w, h)) * 72 / points))
+	seen.Pixels = max(w, h)
+	if points > 0 {
+		seen.DPI = int(math.Round(float64(seen.Pixels) * 72 / points))
+		// A photo put in a PDF often gets a page of one point to the pixel.
+		assumed = seen.DPI >= 71 && seen.DPI <= 73
+	}
+	if assumed {
+		seen.DPI = int(math.Round(float64(seen.Pixels) / a4LongInches))
+	}
+	return seen, assumed
+}
+
+// Measure is what Look measures of the two scans without asking the AI: Pages,
+// DPI, Pixels and Typed.
+func (l Looker) Measure(ctx context.Context, newer, older Scan) (api.CopySeen, api.CopySeen, error) {
+	var none api.CopySeen
+	a, err := l.open(ctx, newer)
+	if err != nil {
+		return none, none, err
+	}
+	defer a.close(ctx)
+	b, err := l.open(ctx, older)
+	if err != nil {
+		return none, none, err
+	}
+	defer b.close(ctx)
+	x, _ := a.measure(ctx)
+	y, _ := b.measure(ctx)
+	return x, y, ctx.Err()
 }
 
 // draw is page n as a JPEG width wide, or for width 0 with a long side of

@@ -481,6 +481,20 @@ func TestADateFiledAlongAsAGuessIsOneAgainOnceAPersonsIsUndone(t *testing.T) {
 	}
 }
 
+func TestUndoingAnAcceptanceLeavesAGuessThatAnEarlierUndoBroughtBack(t *testing.T) {
+	s := dated(t)
+	stamped(t, s, 101, april, "A letter")
+	exec(t, s, `INSERT INTO history (document_id, at, field, old, new, was_set, was_guess) VALUES (101, 1, 'date', '"`+february+`"', '"`+april+`"', 0, 1)`)
+	if _, err := s.Edit(context.Background(), boss, 101, api.PatchRequest{Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	takeBack(t, s, 101, "date")
+	takeBack(t, s, 101, "confirmed")
+	if now, got := filedNow(t, s, 101), guesses(t, s, 101); now != waitsFebruary || got != "date" {
+		t.Errorf("it is %q, guesses %q", now, got)
+	}
+}
+
 func TestUndoingOnePartOfAnAnswerIsEnoughToAskAgain(t *testing.T) {
 	ctx := context.Background()
 	for _, id := range []int64{101, 102} {

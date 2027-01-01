@@ -66,6 +66,9 @@ type Input struct {
 	ReceivedAtAddress string
 	// VerifiedFrom is the mail's From address when the mail server vouched for it.
 	VerifiedFrom string
+	// MailProven is set for a mail whose sender was surely proven as it came in.
+	// Without it, no remembered password is tried on what the mail brings.
+	MailProven bool
 	// IngestKey, when set, makes the call idempotent: a repeat of the same file
 	// returns the document the first call made. A different file under a used
 	// key is another document.
@@ -86,8 +89,9 @@ type Input struct {
 type Result struct {
 	DocumentID int64
 	// Duplicate is true when an existing document was returned and nothing new
-	// was created: a copy the uploader may view or owns, the same bytes or a PDF
-	// that differs only in its date and ID stamps, or a repeated ingest key.
+	// was created: a copy the uploader may view or owns, the same bytes, the locked
+	// PDF it was unlocked from or a PDF that differs only in its date and ID
+	// stamps, or a repeated ingest key.
 	Duplicate bool
 	// Repeat is true when an earlier call with the same ingest key made the
 	// document, as opposed to a copy being found.
@@ -190,7 +194,7 @@ func (s *Service) record(sender context.Context, p authz.Principal, in Input, mi
 	// Read before the writer is taken, so that a large file holds nobody up.
 	var stamp string
 	if mime == "application/pdf" {
-		stamp = s.stamp(sender, sha)
+		stamp = s.Stamp(sender, sha)
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -253,10 +257,10 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 	key := in.IngestKey
 	if key != "" {
-		id, stored, err := byKey(ctx, tx, p.UserID, key)
-		if err == nil && id != 0 && stored != sha {
+		id, same, err := byKey(ctx, tx, p.UserID, key, sha)
+		if err == nil && id != 0 && !same {
 			key += ":" + sha
-			id, _, err = byKey(ctx, tx, p.UserID, key)
+			id, _, err = byKey(ctx, tx, p.UserID, key, sha)
 		}
 		if err != nil || id != 0 {
 			return Result{DocumentID: id, Duplicate: id != 0, Repeat: id != 0}, err
@@ -267,14 +271,17 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	if !p.Has(authz.View) {
 		vis, args = vis+" AND d.owner_id = ?", append(args, p.UserID)
 	}
-	// The same bytes are looked for first, then the same PDF downloaded again.
-	same := []struct{ column, value string }{{"d.sha256", sha}}
+	// The same bytes are looked for first, kept or since unlocked, then the same PDF downloaded again.
+	same := []struct{ query, value string }{
+		{"SELECT d.id FROM documents d WHERE d.sha256 = ?", sha},
+		{byLockedSHA, sha},
+	}
 	if stamp != "" && stamp != stamps.None {
-		same = append(same, struct{ column, value string }{"d.stamp_sha", stamp})
+		same = append(same, struct{ query, value string }{"SELECT d.id FROM documents d WHERE d.stamp_sha = ?", stamp})
 	}
 	for _, m := range same {
 		var dup int64
-		err := tx.QueryRowContext(ctx, `SELECT d.id FROM documents d WHERE `+m.column+` = ? AND `+vis+` ORDER BY d.id LIMIT 1`,
+		err := tx.QueryRowContext(ctx, m.query+` AND `+vis+` ORDER BY d.id LIMIT 1`,
 			append([]any{m.value}, args...)...).Scan(&dup)
 		if err == nil {
 			return Result{DocumentID: dup, Duplicate: true}, nil
@@ -296,9 +303,9 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	}
 	now := s.Now().Unix()
 	r, err := tx.ExecContext(ctx, `INSERT INTO documents (collection_id, owner_id, title, filename, mime, sha256, size,
-			source, source_detail, received_at_address, verified_from, ingest_key, set_by_person, awaiting_rules, created_at, updated_at, stamp_sha)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''))`,
-		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, in.VerifiedFrom, key,
+			source, source_detail, received_at_address, verified_from, mail_proven, ingest_key, set_by_person, awaiting_rules, created_at, updated_at, stamp_sha)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?, ?, NULLIF(?, ''))`,
+		coll, p.UserID, name, name, mime, sha, size, in.Source, in.SourceDetail, in.ReceivedAtAddress, in.VerifiedFrom, in.MailProven, key,
 		int64(setByPerson), awaiting, now, now, stamp)
 	if err != nil {
 		return Result{}, err
@@ -320,14 +327,18 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	return Result{DocumentID: id}, nil
 }
 
-// byKey returns the owner's document stored under key and its content hash, or
-// 0 when there is none.
-func byKey(ctx context.Context, tx *sql.Tx, owner int64, key string) (id int64, sha string, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT id, sha256 FROM documents WHERE owner_id = ? AND ingest_key = ?`, owner, key).Scan(&id, &sha)
+// CROSS JOIN keeps SQLite, which has no statistics here, from walking every live document to find the few.
+const byLockedSHA = `SELECT d.id FROM unlocked_papers u CROSS JOIN documents d ON d.id = u.document_id WHERE u.locked_sha = ?`
+
+// byKey returns the owner's document stored under key, or 0 when there is none,
+// and whether its file is or was the one with sha.
+func byKey(ctx context.Context, tx *sql.Tx, owner int64, key, sha string) (id int64, same bool, err error) {
+	err = tx.QueryRowContext(ctx, `SELECT d.id, d.sha256 = ?1 OR EXISTS (SELECT 1 FROM unlocked_papers u WHERE u.document_id = d.id AND u.locked_sha = ?1)
+		FROM documents d WHERE d.owner_id = ?2 AND d.ingest_key = ?3`, sha, owner, key).Scan(&id, &same)
 	if errors.Is(err, sql.ErrNoRows) {
-		return 0, "", nil
+		return 0, false, nil
 	}
-	return id, sha, err
+	return id, same, err
 }
 
 // Sniff recognises the format from the first bytes, whatever the file is named.

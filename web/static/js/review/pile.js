@@ -70,10 +70,18 @@ export function whenBack(read) {
   return stop;
 }
 
+// The message of how a password went. While it stands, one that nobody asked for holds back: who has one asks telling().
+let told = null;
+export function tell(ctx, text, kind) { told = ctx.toast(text, { kind }); }
+export const telling = () => (told?.shown() ? told : null);
+
 let from = '';
+// The message of a password that stood as Review was last opened, if any.
+export let stoodBefore = null;
 
 export function openReview(navigate, id) {
   from = location.hash;
+  stoodBefore = telling();
   navigate(id ? '#/review/' + id : '#/review');
 }
 

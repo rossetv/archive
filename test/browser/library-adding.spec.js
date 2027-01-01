@@ -1,4 +1,7 @@
+const fs = require('node:fs');
+const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
+const { ready } = require('./support/helpers');
 const { newPDF } = require('./support/documents');
 const { account } = require('./support/session');
 
@@ -277,6 +280,26 @@ test.describe('on the desk', () => {
     await expect(message(page).filter({ hasText: ' is filed' })).toBeVisible();
     expect(await others(page)).toEqual(before);
     await expect(tray(page)).toHaveCount(0);
+  });
+
+  test('a locked paper added here is followed again once its password opens it', async ({ page, standin }) => {
+    // Read slowly enough that it is still being read when the page first asks after the unlocking.
+    await standin.control('/ai', { mode: 'slow', delayMs: 2500 });
+    const buffer = fs.readFileSync(path.join(standin.info.samples, 'password-protected.pdf'));
+    await at(page, '#/library');
+    await expect(page.locator('.l-desk [data-key="all"]')).toBeVisible();
+    await add(page, { name: 'statement.pdf', buffer });
+    await expect(message(page).filter({ hasText: 'statement.pdf needs a look' })).toBeVisible({ timeout: 30_000 });
+    const field = page.locator('.l-note').getByLabel('Password of this file');
+    // The note asks one thing at a time, and another paper's question stands before the password.
+    await page.locator('.l-note').getByRole('button', { name: 'Not now' }).click();
+    // A press on a question only just shown is ignored.
+    await ready(page);
+    await field.fill('heron');
+    await field.press('Enter');
+    const reading = page.locator('.l-add-cap', { hasText: 'being read' });
+    await expect(reading).toBeVisible();
+    await expect(reading).toHaveCount(0, { timeout: 30_000 });
   });
 
   test('a paper that comes by email after an upload takes the first place from it', async ({ page, standin }) => {

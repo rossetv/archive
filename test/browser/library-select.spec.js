@@ -182,7 +182,7 @@ test('every match can be picked, up to 500', async ({ page, expectError }) => {
   const far = Array.from({ length: 500 }, (_, i) => 10_000 + i);
   await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 501 } }));
   // The last four picked are shown in the bar, and these are no papers of this server's.
-  for (const id of far.slice(-4)) expectError(404, `/api/documents/${id}/thumb`);
+  for (const id of far.slice(-4)) for (const path of ['', '/thumb']) expectError(404, `/api/documents/${id}${path}`);
   await open(page);
   await pickCards(page, 0);
   // A phone has it first under the dots.
@@ -200,12 +200,66 @@ test('a pile of more than 500 is put back when pressed again', async ({ page, ex
   const far = Array.from({ length: 501 }, (_, i) => 10_000 + i);
   await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: far, total: 501 } }));
   // The last four picked are shown in the bar, and these are no papers of this server's.
-  for (const id of far.slice(496, 500)) expectError(404, `/api/documents/${id}/thumb`);
+  for (const id of far.slice(496, 500)) for (const path of ['', '/thumb']) expectError(404, `/api/documents/${id}${path}`);
   await open(page);
   await run(page, 'pickPile', { key: 'long' });
   await expect(bar(page)).toContainText('500 picked');
   await run(page, 'pickPile', { key: 'long' });
   await expect(bar(page)).toHaveCount(0);
+});
+
+test('a locked paper picked with its pile has its padlock in the hand, and its page once it is unlocked', async ({ page }) => {
+  test.skip(page.viewportSize().width < 1000, 'the bar has no room for the hand');
+  const id = 10_000;
+  const row = (await (await page.request.get('/api/documents?limit=1')).json()).documents[0];
+  let locked = true;
+  let refused;
+  const noPicture = new Promise((resolve) => { refused = resolve; });
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: [id], total: 1 } }));
+  await page.route(`**/api/documents/${id}/thumb*`, async (route) => {
+    if (!locked) return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="210" height="297"/>' });
+    await route.fulfill({ status: 204 });
+    refused();
+  });
+  await page.route(`**/api/documents/${id}`, async (route) => {
+    await noPicture;
+    await route.fulfill({ json: { ...row, id, status: 'ready', cause: locked ? 'locked' : undefined } });
+  });
+  await open(page);
+  await run(page, 'pickPile', { key: 'locked' });
+  const hand = page.locator('.l-pick-hand > span');
+  await expect(hand.locator('svg')).toBeVisible();
+
+  locked = false;
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await expect(page.locator('.board')).toBeVisible();
+  await open(page);
+  // The list kept from before is there at once, and can be picked from once it has been confirmed.
+  await expect.poll(() => page.evaluate(async () => (await window.appModule('library/state.js')).T.unchecked)).toBe(false);
+  await run(page, 'pickPile', { key: 'locked' });
+  await expect(hand.locator('img')).toBeVisible();
+  await expect(hand.locator('svg')).toHaveCount(0);
+});
+
+test('a tag just added to a pile the list has not loaded can be taken off it again', async ({ page }) => {
+  const { documents } = await (await page.request.get('/api/documents?limit=60&sort=newest')).json();
+  const tags = (await (await page.request.get('/api/values/tag?q=')).json()).values;
+  const far = documents.slice(3).find((d) => tags.some((t) => !d.tags?.some((has) => has.id === t.id)));
+  const tag = tags.find((t) => !far.tags?.some((has) => has.id === t.id));
+  await moreToLoad(page, 900);
+  await page.route('**/api/documents/ids?*', (route) => route.fulfill({ json: { ids: [far.id], total: 1 } }));
+  await open(page);
+  const told = page.waitForResponse((r) => new URL(r.url()).pathname === `/api/documents/${far.id}`);
+  await run(page, 'pickPile', { key: 'far' });
+  await (await told).finished();
+  await button(page, 'Tag').click();
+  await menu(page).getByRole('searchbox').fill(tag.name);
+  await item(page, tag.name).first().click();
+  await expect.poll(() => sent[0]?.op).toBe('add_tag');
+  await button(page, 'More').click();
+  await item(page, 'Remove a tag…').click();
+  const taking = menu(page).filter({ hasText: 'Take a tag off 1 paper' });
+  await expect(taking.getByRole('menuitem', { name: tag.name }).first()).toBeVisible();
 });
 
 test('All lays the list out again where a match has come among those drawn and another gone', async ({ page }) => {

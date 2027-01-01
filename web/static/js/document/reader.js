@@ -1,9 +1,11 @@
 // The pages or the text of the document.
 import { h } from '../dom.js';
+import { icon } from '../icons.js';
 import { stepLabel } from '../common.js';
 import { draw } from '../document.js';
 import { setSpot } from '../library/context.js';
 import { replace } from '../router.js';
+import { openReview } from '../review/pile.js';
 import { sayPage, showPage } from './bar.js';
 import { layer } from './keys.js';
 import { pageStore } from './pages.js';
@@ -19,6 +21,12 @@ export const beingRead = (d) => d.status === 'processing' && !d.in_trash && !(d.
 // Read as far as it can be, and no page came of it: a locked or damaged file.
 export const pageless = (d) => !beingRead(d) && !d.pages;
 
+// What its empty sheet says and offers. A locked file's password is typed in Review, while it waits for one.
+export const emptySheet = (d) => {
+  const locked = d.cause === 'locked';
+  return { locked, unlock: locked && d.status === 'needs' && !d.in_trash && can('edit'), download: can('download') };
+};
+
 export function reader() {
   const d = st.doc;
   if (beingRead(d)) {
@@ -30,8 +38,11 @@ export function reader() {
     askForText();
     if (!st.textOnly) {
       endPages();
-      return h('div', { class: 'paper waiting none' }, h('div', { class: 'passkey-wait' }, h('p', { class: 't2' }, 'This file has no pages to show'),
-        can('download') && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
+      const { locked, unlock, download } = emptySheet(d);
+      return h('div', { class: 'paper waiting none' }, h('div', { class: 'passkey-wait' }, locked && icon('lock', 'xl'),
+        h('p', { class: 't2' }, locked ? 'This file is locked with a password' : 'This file has no pages to show'),
+        unlock && h('button', { type: 'button', class: 'btn primary small', onclick: () => openReview(st.ctx.navigate, d.id) }, 'Unlock it'),
+        download && h('a', { class: 'btn small get', href: url('/download'), download: '' }, 'Download')));
     }
   }
   return scrolled();

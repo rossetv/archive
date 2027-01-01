@@ -1,11 +1,12 @@
-// You: your tile, and the panel where your own ways in, your browsers and your Claude are.
+// You: your tile, and the panel where your own ways in, your browsers, your Claude and your passwords for locked
+// PDFs are.
 import { h, codeField } from '../dom.js';
 import { icon } from '../icons.js';
 import { api, busy, passkey, recoverCommand, session } from '../api.js';
 import { signOut } from '../shell.js';
 import { qrSvg } from '../qr.js';
 import * as art from '../art.js';
-import { date, midSentence, dateTime, say, dialog, confirmDialog, PERM_LABELS } from './ui.js';
+import { date, midSentence, dateTime, plural, say, dialog, confirmDialog, PERM_LABELS } from './ui.js';
 import * as reads from './reads.js';
 import { button, textButton, item, sure, copyButton, tileHead } from './parts.js';
 
@@ -229,7 +230,7 @@ export const panel = {
 // such a session, so a read added anywhere else cannot slip in.
 const ACCOUNT_READS = {
   link: ['/api/login/next', '/api/passkeys'],
-  full: ['/api/sessions', '/api/me/claude'],
+  full: ['/api/sessions', '/api/me/claude', '/api/me/pdf-passwords'],
 };
 
 async function account(p) {
@@ -245,10 +246,13 @@ async function account(p) {
     if (me.link_session && !ACCOUNT_READS.link.includes(path)) return Promise.resolve({});
     return api.get(path);
   };
-  // A link session is refused the list of browsers and the connections, a recovery one the connections.
-  const [on, first, browsers, claude] = await Promise.all([
+  // A link session is refused the list of browsers, the connections and the passwords for locked PDFs, a recovery one
+  // the last two.
+  const [on, first, browsers, claude, passwordsKept] = await Promise.all([
     read('/api/login/next').then((n) => n, () => UNKNOWN), read('/api/passkeys'),
     link ? null : read('/api/sessions'), link || me.recovery ? null : read('/api/me/claude'),
+    // Without this list the panel still stands.
+    link || me.recovery ? null : read('/api/me/pdf-passwords').then((r) => r.passwords, () => null),
   ]);
   if (!p.open) return;
 
@@ -557,6 +561,7 @@ async function account(p) {
   /* ----- your Claude ----- */
 
   if (claude) side.append(claudeSection(p, claude));
+  if (passwordsKept) side.append(lockedSection(p, passwordsKept));
 
   p.body.replaceChildren(h('div', { class: 'two' }, left, side));
   // Sent here to add one: it is where they are looking.
@@ -598,6 +603,49 @@ function claudeSection(p, { mode, set_up: setUp, clients, connection }) {
       inside.push(h('p', { class: 'hint' }, textButton('How to connect it', () => p.go('claude'))));
     }
     box.replaceChildren(...(inside.length ? [h('h4', { tabindex: '-1' }, 'Your Claude'), ...inside] : []));
+  };
+  draw();
+  return box;
+}
+
+const LONG_DAY = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+function lastDay(iso) {
+  const d = new Date(iso);
+  const day = new Date();
+  if (d.toDateString() === day.toDateString()) return 'today';
+  day.setDate(day.getDate() - 1);
+  return d.toDateString() === day.toDateString() ? 'yesterday' : LONG_DAY.format(d);
+}
+
+// The person's remembered passwords for locked PDFs. Nothing at all while there are none.
+function lockedSection(p, passwords) {
+  const box = h('div', { class: 'opens' });
+  let list = passwords;
+  const draw = () => {
+    const rows = list.map((x) => {
+      const name = x.from || x.file || 'A locked PDF';
+      const act = sure(p, 'Remove', {
+        title: 'Remove this password?',
+        desc: `It opened ${x.from ? `papers from ${x.from}` : 'locked PDFs'}. New ones you add will wait until you type it again. Papers already unlocked stay as they are, and so does your Archive password.`,
+      }, async () => {
+        await api.del('/api/me/pdf-passwords/' + x.id);
+        list = list.filter((y) => y !== x);
+        draw();
+        // With the last one the section goes, heading and all.
+        (box.querySelector('h4') || document.getElementById('panel-title'))?.focus();
+        p.ctx.toast('Password removed', { kind: 'ok' });
+        p.changed('account');
+        return true;
+      });
+      act.setAttribute('aria-label', `Remove the password for ${name}`);
+      const row = item('document', name, `Opened ${plural(x.opened, 'paper', 'papers')}, last ${lastDay(x.last_opened)}`, act);
+      // The question stands under the row's words, not squeezed beside them.
+      row.classList.add('wrap');
+      return row;
+    });
+    box.replaceChildren(...(rows.length ? [h('h4', { tabindex: '-1' }, 'Passwords for locked PDFs'),
+      h('p', { class: 'hint' }, 'Not for signing in: they open locked PDFs you add or email in. Only you see this list, and the passwords are never shown.'),
+      h('div', { class: 'items' }, rows)] : []));
   };
   draw();
   return box;

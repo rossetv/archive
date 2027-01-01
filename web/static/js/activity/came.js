@@ -5,6 +5,8 @@ import { icon } from '../icons.js';
 import { showFirstPage } from '../common.js';
 import { announce, toast } from '../toast.js';
 import { openLately } from '../activity.js';
+import { telling } from '../review/pile.js';
+import { opened } from '../review/unlock.js';
 import { fly, rect, slide } from './motion.js';
 import { card, folder, letterbox, stepLetterbox, stepSays } from './things.js';
 import * as trouble from './trouble.js';
@@ -75,7 +77,13 @@ function arrivals(shown) {
   const { data, ctx, desk } = mine;
   const was = mine.onWay;
   mine.onWay = new Map(data.processing.map((d) => [d.id, d]));
-  if (!was) return;
+  // Papers beyond the end of a cut list are being read too.
+  const whole = data.processing.length >= data.processing_total;
+  if (!was) {
+    // What was read out of sight is news when it is read again.
+    if (whole) for (const id of opened) if (!mine.onWay.has(id)) opened.delete(id);
+    return;
+  }
   const gone = [...was.keys()].filter((id) => !mine.onWay.has(id));
   if (!gone.length) return;
   const page = desk.querySelector('.dk-box .dk-in .dk-pg');
@@ -84,17 +92,21 @@ function arrivals(shown) {
   const said = [];
   for (const id of gone) {
     const filed = data.came.find((d) => d.id === id);
+    // Nothing more is said of what a password opened, only this once: read again, it is news.
+    const told = opened.has(id) || telling();
+    if (whole) opened.delete(id);
     if (filed && shown.includes(id)) {
       slid.push(id);
-      said.push(`${nameOf(filed)} has arrived`);
+      if (!told) said.push(`${nameOf(filed)} has arrived`);
     } else if (filed) {
+      if (told) continue;
       const mark = folder(filed.collection);
       toast(`Filed: ${nameOf(filed)}`, { mark });
       fly(page, mark);
     } else if (ctx.can('edit')) {
       const needs = data.needs_look.find((d) => d.id === id);
       if (!needs) continue;
-      toast(`${needs.file} needs you`);
+      if (!told) toast(`${needs.file} needs you`);
       fly(page, desk.querySelector('.dk-main'));
     }
   }

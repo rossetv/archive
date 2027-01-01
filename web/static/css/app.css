@@ -327,6 +327,9 @@ mark { padding: 0 1px; margin: 0; -webkit-box-decoration-break: clone; box-decor
 .thumb.processing { background: var(--colour-fill); box-shadow: var(--elevation-card); }
 .thumb.processing::before { inset: 0; width: auto; height: auto; opacity: 1; border-radius: 0; background: linear-gradient(90deg, transparent, var(--colour-fill-strong), transparent); background-size: 200% 100%; animation: shimmer var(--duration-shimmer) linear infinite; }
 .thumb.processing::after { display: none; }
+.thumb.locked::before, .thumb.locked::after { display: none; }
+.thumb.locked .i { position: absolute; inset: 0; width: 30%; height: auto; margin: auto; color: #6a6357; stroke-width: 1.2; }
+.page-lock { display: block; width: 30%; height: 100%; margin: auto; fill: none; stroke: #6a6357; stroke-width: 1.2; stroke-linecap: round; stroke-linejoin: round; }
 .thumb.big { width: 100%; }
 
 /* ---------- Floating bars (LibraryBar / DocumentBar) ---------- */

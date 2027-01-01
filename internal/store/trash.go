@@ -322,7 +322,7 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 	}
 	//nolint:gosec // where is built by query.Where
 	q := `SELECT d.id, d.title, d.doc_date, d.sender_id, s.name, d.type_id, t.name,
-		d.mime, d.collection_id, c.name, ` + trashColumns + `
+		d.mime, d.collection_id, c.name, d.status = 'needs_look' AND d.reason = '` + ReasonLocked + `' OR ` + filedLocked + `, ` + trashColumns + `
 		FROM documents d LEFT JOIN senders s ON s.id = d.sender_id LEFT JOIN types t ON t.id = d.type_id
 		JOIN collections c ON c.id = d.collection_id` + trashJoins + `
 		WHERE ` + where + ` ORDER BY d.trashed_at DESC, d.id DESC LIMIT ?`
@@ -344,9 +344,10 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 			sID, tID     sql.NullInt64
 			sName, tName sql.NullString
 			mime         string
+			locked       bool
 			m            trashMarks
 		)
-		dest := []any{&r.ID, &r.Title, &date, &sID, &sName, &tID, &tName, &mime, &r.Collection.ID, &r.Collection.Name}
+		dest := []any{&r.ID, &r.Title, &date, &sID, &sName, &tID, &tName, &mime, &r.Collection.ID, &r.Collection.Name, &locked}
 		if err := rs.Scan(append(dest, m.dest()...)...); err != nil {
 			return out, "", err
 		}
@@ -363,6 +364,9 @@ func (s *Store) TrashPage(ctx context.Context, p authz.Principal, cursor string,
 		}
 		if set.On("type") {
 			r.Type = ref(tID, tName)
+		}
+		if locked && !p.ViaClaude {
+			r.Cause = causeLocked
 		}
 		r.Photo = strings.HasPrefix(mime, "image/")
 		var goes time.Time

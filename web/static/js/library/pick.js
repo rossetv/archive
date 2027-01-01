@@ -35,6 +35,7 @@ let jump = null; // the way to the bar, which stands after the whole page
 let from = null; // where the keyboard was when it came to that
 let watcher = null;
 const seen = new Map(); // picked papers as last loaded, by id: their pictures, titles and names
+const asked = new Map(); // those in the hand that no list had, as the server gave them once: only for their pictures
 const inPile = new Map(); // the ids of a pile picked, by its key, under the filters in `inPileFor`
 let inPileFor = '';
 
@@ -328,13 +329,26 @@ function build() {
 // The last four picked, as a small hand.
 function drawHand() {
   const last = [...T.picked].slice(-4);
-  if (parts.held === String(last)) return;
-  parts.held = String(last);
+  // A paper unlocked or read since is drawn anew.
+  const paper = (id) => seen.get(id) || asked.get(id) || { id };
+  const held = JSON.stringify(last.map((id) => [id, paper(id).status === 'processing', paper(id).cause === 'locked']));
+  if (parts.held === held) return;
+  parts.held = held;
   put(parts.hand, last.map((id) => {
     const page = h('span');
-    showFirstPage(page, seen.get(id) || { id }, 240);
+    showFirstPage(page, paper(id), 240);
     return page;
   }));
+  // One that no list had may be locked. Should the answer not come, it stays as it is.
+  for (const id of last) {
+    if (seen.has(id) || asked.has(id)) continue;
+    asked.set(id, null);
+    M.ctx.api.get(`/api/documents/${id}`, { ask: false }).then((d) => {
+      if (!T.picked.has(id)) return;
+      asked.set(id, d);
+      drawHand();
+    }, () => {});
+  }
 }
 
 function cards() {
@@ -415,6 +429,7 @@ export function drawPicked() {
   if (T.said && T.said.textContent !== count && (count || T.said.textContent.endsWith(' picked'))) T.said.textContent = count;
   if (!selectionOn()) {
     seen.clear();
+    asked.clear();
     inPile.clear();
     shut ||= shutMore();
     return dismiss();

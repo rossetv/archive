@@ -30,6 +30,8 @@ func (d *Docs) document(r *Registry) {
 	r.Handle("POST", "/api/documents/{id}/rerun", authz.Edit, d.rerun)
 	r.Handle("POST", "/api/documents/{id}/no-date", authz.Edit, d.noDate)
 	r.Handle("POST", "/api/documents/{id}/confirm", authz.Edit, d.confirm)
+	r.Handle("POST", "/api/documents/{id}/unlock", authz.Edit, d.unlock)
+	r.Handle("GET", "/api/unlocks/{try}", authz.Edit, d.unlockOutcome)
 	r.Handle("POST", "/api/documents/{id}/trash", authz.Trash, d.trashOne)
 	r.Handle("POST", "/api/documents/{id}/restore", authz.Restore, d.restoreOne)
 	r.Handle("DELETE", "/api/documents/{id}", authz.EmptyTrash, d.deleteForever)

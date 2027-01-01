@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
 	"iter"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
 	"github.com/rossetv/archive/internal/search"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
@@ -72,12 +74,31 @@ func (p *Pipeline) extract(ctx context.Context, job jobs.Job) error {
 		return fileProblem(err)
 	}
 	doc, err := p.PDF.Open(ctx, path)
+	if errors.Is(err, pdf.ErrEncrypted) && p.Unlock != nil {
+		_, unlockErr := p.Unlock(ctx, d.id)
+		locked := d.sha
+		var loadErr error
+		if d, ok, loadErr = p.load(ctx, d.id); loadErr != nil || !ok {
+			return loadErr
+		}
+		// The paper's file says whether it was unlocked: a write can fail and
+		// still stand.
+		switch {
+		case d.sha != locked:
+			if path, err = p.Files.Path(d.sha); err != nil {
+				return fileProblem(err)
+			}
+			doc, err = p.PDF.Open(ctx, path)
+		case unlockErr != nil:
+			return fileProblem(fmt.Errorf("%w: %w", errUnlock, unlockErr))
+		}
+	}
 	if err != nil {
 		thumbnail()
 	}
 	switch {
 	case errors.Is(err, pdf.ErrEncrypted):
-		return p.needsLook(ctx, d.id, "Password protected", "")
+		return p.needsLook(ctx, d.id, store.ReasonLocked, "")
 	case errors.Is(err, pdf.ErrTooManyPages):
 		return p.needsLook(ctx, d.id, "Too many pages", "")
 	case errors.Is(err, pdf.ErrInvalid):

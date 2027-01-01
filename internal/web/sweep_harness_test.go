@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -63,10 +64,13 @@ const minSweptRoutes = 80
 // sweepAreas is the full route set the sweep covers: every area registered.
 func sweepAreas(f *sweepFixture) Areas {
 	deps := AuthDeps{Auth: f.Auth, Settings: f.Settings, Passkeys: &passkey.Service{DB: f.DB, Auth: f.Auth, PublicURL: f.Settings.PublicURL}}
-	a := docsSweepAreas(f)
+	unlock := newFakeUnlock(f)
+	docs, _, _, _ := newTestDocs(f, filepath.Join(os.TempDir(), "archive-sweep-unused"))
+	docs.Unlock = unlock
+	a := docs.Areas()
 	a.Session = SessionArea(SessionDeps{AuthDeps: deps})
 	a.Auth = AuthArea(deps)
-	a.Settings = SettingsArea(SettingsDeps{DB: f.DB, Auth: f.Auth, Store: f.Settings, Taxonomy: &taxonomy.Service{DB: f.DB}, OAuth: &oauth.Server{DB: f.DB}})
+	a.Settings = SettingsArea(SettingsDeps{DB: f.DB, Auth: f.Auth, Store: f.Settings, Taxonomy: &taxonomy.Service{DB: f.DB}, OAuth: &oauth.Server{DB: f.DB}, Unlock: unlock})
 	return a
 }
 

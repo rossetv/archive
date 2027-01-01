@@ -129,6 +129,18 @@
 .rv-key .field { flex: 1 0 100%; min-width: 0; height: 40px; }
 .tall .rv-key .field { height: 48px; }
 .rv-hint { flex: 1 0 100%; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
+/* A locked file's password, in the answers' row or column. */
+.rv-unlock { display: contents; }
+/* The plain spinner's greys are lost on the button's amber. */
+.rv-unlock .spinner { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
+.rv-unlock .field { flex: 1 0 100%; min-width: 0; height: 40px; }
+.dk-col .rv-unlock .field { flex: none; width: 100%; height: 48px; }
+@media (width < 900px) {
+  .dk-col .rv-unlock .field { flex: 1 0 100%; height: var(--size-touch); }
+  .rv-bar:not(.editing) .rv-unlock > .btn { flex: 1 1 auto; min-width: calc(50% - 4px); }
+  .dk-col .rv-unlock > .btn.primary { flex: 1 0 100%; }
+}
+@media (pointer: coarse) { .rv-unlock .field { height: var(--size-touch); font-size: var(--font-size-field-touch); } }
 /* Which page of a long paper is on show, and what is known of the place looked at. On the desk they hang on the paper's
    top edge, as the button that opens it does; grown they float over the foot of the pages. */
 .rv-over { position: absolute; left: 0; right: 0; top: -13px; z-index: 4; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; touch-action: manipulation; }
@@ -141,7 +153,10 @@
 .dk-grown .rv-over { top: auto; bottom: 16px; flex-direction: column-reverse; }
 .dk-grown .rv-pageno { height: 44px; padding: 0 4px; border-radius: 22px; }
 .dk-grown .rv-pageno .icon-btn { width: 36px; height: 36px; }
-.rv-bar[aria-busy='true'] .rv-answers, .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
+/* A password may be tried for many seconds: dimmed, its spinner would not show that Archive is at work. What takes no
+   press meanwhile is. */
+.rv-bar[aria-busy='true'] .rv-answers:not(:has(.rv-unlock > .btn[aria-busy])), .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
+.rv-bar:has(.rv-unlock > .btn[aria-busy]) :is(.rv-answers .btn:not([aria-busy]), .rv-back, .rv-skip) { opacity: var(--opacity-disabled); }
 /* Asked before what is typed is lost. */
 .rv-leave { margin-top: 20px; padding: 16px; border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
 .rv-leave b { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }

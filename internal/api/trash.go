@@ -19,7 +19,8 @@ type TrashFolder struct {
 	Name string `json:"name"`
 }
 
-// TrashRow is one trashed document. DaysLeft counts the days to GoesAt.
+// TrashRow is one trashed document. DaysLeft counts the days to GoesAt. Cause is
+// "locked" for a PDF whose file needs a password, and is not given to Claude.
 type TrashRow struct {
 	ID         int64       `json:"id"`
 	Title      string      `json:"title"`
@@ -27,6 +28,7 @@ type TrashRow struct {
 	Sender     *Ref        `json:"sender,omitempty"`
 	Type       *Ref        `json:"type,omitempty"`
 	Photo      bool        `json:"photo"`
+	Cause      string      `json:"cause,omitempty"`
 	Collection TrashFolder `json:"collection"`
 	TrashMove
 	DaysLeft int `json:"days_left"`

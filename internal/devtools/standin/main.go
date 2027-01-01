@@ -81,7 +81,7 @@ type options struct {
 	rules           string
 	board, desk     bool
 	household, few  bool
-	noPiles         bool
+	locked, noPiles bool
 	copies          bool
 	many            int
 	trash           int
@@ -104,6 +104,7 @@ func main() {
 	flag.BoolVar(&o.desk, "desk", false, "make the household that Activity is looked at with: that of -board, with eight papers that wait for an answer (two of several pages), three held emails and changes of the last few days")
 	flag.BoolVar(&o.copies, "copies", false, "like -desk, with papers that are each here twice and wait to be asked about, one of them already filed twice")
 	flag.BoolVar(&o.household, "household", false, "make the household the Library is looked at with, instead of the usual one: 148 papers in five folders, three of them with a question")
+	flag.BoolVar(&o.locked, "locked", false, "with -household, add 24 payslips that open with "+heron+" and 2 bank statements that open with "+tide+", all waiting for their password")
 	flag.BoolVar(&o.few, "few", false, "like -household with twenty papers, two folders and two piles")
 	flag.BoolVar(&o.noPiles, "no-piles", false, "with -few, no three papers alike")
 	flag.IntVar(&o.many, "many", 0, "like -household with this many papers, written straight into the database")
@@ -139,12 +140,12 @@ func main() {
 // fakes can be given that one.
 func listen(port int, useTLS bool) (ln, tlsLn net.Listener) {
 	for tries := 0; ; tries++ {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		must(err)
-		if !useTLS {
-			return ln, nil
+		ln, err := loopback(port)
+		if err == nil && useTLS {
+			if tlsLn, err = loopback(ln.Addr().(*net.TCPAddr).Port + 1); err != nil {
+				_ = ln.Close()
+			}
 		}
-		tlsLn, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port+1))
 		if err == nil {
 			return ln, tlsLn
 		}
@@ -152,8 +153,23 @@ func listen(port int, useTLS bool) (ln, tlsLn net.Listener) {
 		if port != 0 || tries == 20 {
 			must(err)
 		}
-		_ = ln.Close()
 	}
+}
+
+// loopback takes port on 127.0.0.1, unless another program has it on ::1, as one that
+// listens on every address does. Browsers try localhost there first, and would wait for that program.
+func loopback(port int) (net.Listener, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, err
+	}
+	other := fmt.Sprintf("[::1]:%d", ln.Addr().(*net.TCPAddr).Port)
+	if c, err := net.DialTimeout("tcp", other, time.Second); err == nil {
+		_ = c.Close()
+		_ = ln.Close()
+		return nil, fmt.Errorf("another program listens on %s", other)
+	}
+	return ln, nil
 }
 
 func run(o options) {
@@ -189,6 +205,9 @@ func run(o options) {
 	if o.household || o.few {
 		papers = homePapers(o, time.Now())
 		addHomePapers(papers)
+	}
+	if o.locked {
+		addLockedAnswers()
 	}
 	sign := wallOff()
 	creds := loadCredentials(o.data)

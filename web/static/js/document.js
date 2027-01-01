@@ -5,7 +5,7 @@ import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 import { st, setState, url, settle, SET_KEY } from './document/state.js';
 import { LEFT_IN_DOUBT, askOn, patiently } from './review/pile.js';
-import { reader, setMode, startPages, endPages, beingRead, pageless } from './document/reader.js';
+import { reader, setMode, startPages, endPages, beingRead, pageless, emptySheet } from './document/reader.js';
 import { callout, halfAnswered } from './document/callout.js';
 import { along, savepill, head, details, tags, note, addAttribute, actions, historyList, fitBoxes, wordOf } from './document/side.js';
 import { drawBar, placeBar } from './document/bar.js';
@@ -203,7 +203,7 @@ function placeOf(el) {
 function drawReader(box) {
   const d = st.doc;
   const read = beingRead(d);
-  const of = JSON.stringify([d.file_info, d.pages, d.photo, read, read && d.step, read && d.queued, pageless(d) && d.actions.includes('download'), st.textOnly]);
+  const of = JSON.stringify([d.file_info, d.pages, d.photo, read, read && d.step, read && d.queued, pageless(d) && emptySheet(d), st.textOnly]);
   if (of !== st.shown) {
     st.shown = of;
     st.mounted = st.mode;

@@ -417,7 +417,7 @@ func TestAPageWithNothingToShowIsNotFlattened(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = f.Close() }()
-	doc, err := w.load(&source{File: f})
+	doc, err := w.load(&source{File: f}, "")
 	if err != nil {
 		t.Fatal(err)
 	}

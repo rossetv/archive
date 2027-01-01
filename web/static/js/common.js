@@ -1,5 +1,6 @@
 // Dates, processing steps and paper thumbnails, used by the document, activity and trash screens.
-import { h } from './dom.js';
+import { h, svg } from './dom.js';
+import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -57,10 +58,11 @@ export function steps(d) {
 export function thumb(d, extra) {
   const type = d.type && d.type.name;
   const kind = d.status === 'processing' ? 'processing'
+    : d.cause === 'locked' ? 'locked'
     : d.photo ? 't-photo'
       : ['Bill', 'Statement', 'Payslip'].includes(type) ? 't-bill'
         : ['ID', 'Certificate'].includes(type) ? 't-cert' : null;
-  return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' });
+  return h('span', { class: ['thumb', kind, extra], 'aria-hidden': 'true' }, kind === 'locked' && icon('lock'));
 }
 
 // The widths the server draws a page at; the one that covers what is shown on this screen is asked for.
@@ -86,7 +88,7 @@ export function sharpen(img, css, then, to = pageWidth(css)) {
 }
 
 const shown = new Set(); // pictures this page load has had, which come back without a fade
-const none = new Set(); // documents whose file gives no picture
+const none = new Set(); // documents whose file gives no picture; one known only by its id may be locked, and get one yet
 
 // Whether the server answered that there is nothing to show, not that it could not be reached; null where the browser
 // does not say. WebKit records no status, and a lost connection not at all or, as at times a real answer, as one that
@@ -130,10 +132,14 @@ export function fadeOver(soft, page) {
   return true;
 }
 
+// A page's own padlock, finer than the icon; name is the class that sizes it.
+export const padlock = (name = 'page-lock') => svg('svg', { class: name, viewBox: '0 0 24 24' }, svg('path', { d: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2' }));
+
 // Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   const path = `/api/documents/${d.id}/thumb`;
-  // A locked file has no picture to give.
+  // A locked file has no picture to give, only a padlock, which some boxes are made with.
+  if (d.cause === 'locked' && !el.querySelector('svg')) el.append(padlock());
   if (!d.id || d.status === 'processing' || d.cause === 'locked' || none.has(path)) return el;
   const src = width === 240 ? path + '?w=240' : path;
   el.dataset.width = width;
@@ -148,14 +154,14 @@ export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   img.onanimationend = () => img.classList.remove('fresh');
   img.onerror = () => {
     const nothing = noPicture(img.src);
-    if (nothing) none.add(path);
-    else el.dataset.lost = d.id;
+    if (!nothing) el.dataset.lost = d.id;
+    else if (d.status) none.add(path);
     img.remove();
     if (nothing !== null) return;
     // Taken for lost until the server says otherwise. Nobody asked for it, so it keeps no session alive.
     fetch(img.src, { method: 'HEAD', headers: { 'X-Archive-Unprompted': '1' } }).then(({ status }) => {
       if (![204, 404].includes(status)) return;
-      none.add(path);
+      if (d.status) none.add(path);
       delete el.dataset.lost;
     }, () => {});
   };

@@ -10,7 +10,7 @@ import { session } from '../api.js';
 import { tray, leaf, bigFolder, face, others } from '../art.js';
 import { T, M, S, fmtN, fmtDate, title, pageOf, layer, open } from './state.js';
 import { openPaper } from './view.js';
-import { note, asking, awaited, feed } from './note.js';
+import { note, asking, awaited, feed, put, takeOff } from './note.js';
 import { slot, arriving } from './adding.js';
 import { zoomOf } from './fly.js';
 
@@ -71,11 +71,12 @@ export function redrawDesk() {
 
 addEventListener('resize', () => { if (ui?.root === T.deskEl && T.deskEl && sizes() !== ui.sizes) redrawDesk(); });
 
-// Puts exactly these nodes under host, leaving those already in place where they are.
+// Puts exactly these nodes under host. What goes does so first, so that what stays is not moved, and is left alone by
+// whoever is typing in it.
 function fill(host, ...nodes) {
   const want = nodes.flat(Infinity).filter(Boolean);
+  for (const node of [...host.childNodes]) if (!want.includes(node)) takeOff(node);
   want.forEach((node, i) => { if (host.childNodes[i] !== node) host.insertBefore(node, host.childNodes[i] ?? null); });
-  while (host.childNodes.length > want.length) host.lastChild.remove();
 }
 
 // The element made last time for key, if what it shows has not changed.
@@ -407,7 +408,7 @@ function trayParts(dates) {
   // Moving the box from under a large paper, or out of the layer that has it, is not the desk's to do.
   if (layer() === 'desk' && !S.paper) {
     const box = note(front?.paper ?? null, { at: 'desk', settled: mode === 'done' });
-    if (box.parentNode !== ui.noteWrap) ui.noteWrap.append(box);
+    put(ui.noteWrap);
     // The note has come, or none does: its place is as tall as what is in it.
     if (!front || !box.hidden) {
       ui.noteWrap.style.minHeight = '';
@@ -548,7 +549,7 @@ function render() {
   ui.bottom.classList.toggle('l-desk-off', failed);
   ui.bottom.inert = failed;
 
-  const needs = JSON.stringify([T.deskArrivals?.needs_look_total, T.deskArrivals?.needs_look.map((p) => p.id)]);
+  const needs = JSON.stringify([T.deskArrivals?.needs_look_total, T.deskArrivals?.needs_look.map((p) => [p.id, p.cause])]);
   // A list kept from before is not one to ask about: what it holds is fed once it has been read.
   if (T.deskAsked != null && needs !== ui.needs) {
     ui.needs = needs;

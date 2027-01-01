@@ -50,12 +50,12 @@ var (
 	copyStays = []string{
 		"documents.id", "documents.owner_id", "documents.filename", "documents.mime", "documents.sha256",
 		"documents.stamp_sha", "documents.size", "documents.pages", "documents.source", "documents.source_detail",
-		"documents.received_at_address", "documents.ingest_key", "documents.verified_from", "documents.created_at",
-		"documents.updated_at", "documents.trashed_at", "documents.trashed_by", "documents.trashed_via_claude",
+		"documents.received_at_address", "documents.ingest_key", "documents.verified_from", "documents.mail_proven",
+		"documents.created_at", "documents.updated_at", "documents.trashed_at", "documents.trashed_by", "documents.trashed_via_claude",
 		"documents.trash_from", "documents.missed_pages", "documents.text_cut",
 		"documents.unread_retried", "documents.ai_pictures", "documents.ai_pictures_since", "documents.engine_ms",
 		"pages", "embeddings", "history", "jobs", "reread", "reread_pages", "date_answers", "fts", "fts_extra",
-		"copy_prints", "copy_pairs", "passages",
+		"copy_prints", "copy_pairs", "passages", "unlocked_papers",
 	}
 	// These are queues of work to do on a paper, or name it in passing.
 	copyNotApplicable = []string{"fts_stale", "reprocess_documents", "date_order_due", "copy_check_due", "attribute_moves",

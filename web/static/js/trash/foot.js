@@ -130,7 +130,7 @@ function holdUp() {
   hand.hidden = !last.length;
   if (ids === inHand) return;
   inHand = ids;
-  clear(hand).append(...last.map((d) => showFirstPage(thumb({ photo: d.photo, type: d.type }), d, 240)));
+  clear(hand).append(...last.map((d) => showFirstPage(thumb({ photo: d.photo, type: d.type, cause: d.cause }), d, 240)));
 }
 
 function drawPick() {

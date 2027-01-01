@@ -22,6 +22,7 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/pdf"
+	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/textcheck"
 )
 
@@ -305,7 +306,7 @@ func (p *Pipeline) open(ctx context.Context, d document) (src *pageSource, reaso
 	doc, err := p.PDF.Open(ctx, path)
 	switch {
 	case errors.Is(err, pdf.ErrEncrypted):
-		return nil, "Password protected", nil
+		return nil, store.ReasonLocked, nil
 	case errors.Is(err, pdf.ErrTooManyPages):
 		return nil, "Too many pages", nil
 	case errors.Is(err, pdf.ErrInvalid):

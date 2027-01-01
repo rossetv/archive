@@ -1,5 +1,5 @@
 // The pages of the paper on top of the pile: where the doubt is on them, how close they are shown, and how they move.
-import { h, svg } from '../dom.js';
+import { h } from '../dom.js';
 import { icon } from '../icons.js';
 import { away, spring, zoomOf } from '../activity/motion.js';
 import { fadeOver, pageSrc, pageWidth, sharpen, standIn } from '../common.js';
@@ -118,15 +118,14 @@ export function doubtPage(q) {
   return q.page || q.guess?.page || [...(q.people || []), ...(q.others || [])].find((c) => c.page)?.page || 1;
 }
 
-const LOCK = ['M6.5 11h11a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 18.5v-6A1.5 1.5 0 0 1 6.5 11z', 'M8 11V8a4 4 0 0 1 8 0v3'];
-
 // data-big: the page that is seen in both sizes of the pile.
 export function pagesOf(doc, doubts) {
   // Such as a locked PDF: there is no page to ask for.
   if (!doc.pages) {
+    const locked = doc.cause === 'locked';
     return h('div', { class: 'rv-pages' }, h('figure', { class: 'paper rv-page blank', 'data-page': 1, 'data-big': '' },
-      doc.cause === 'locked' ? svg('svg', { class: 'i xl', viewBox: '0 0 24 24', 'aria-hidden': 'true' }, LOCK.map((d) => svg('path', { d }))) : icon('document', 'xl'),
-      h('p', { class: 'vh' }, 'This file has no pages to show')));
+      icon(locked ? 'lock' : 'document', 'xl'),
+      h('p', { class: 'vh' }, locked ? 'This file is locked with a password' : 'This file has no pages to show')));
   }
   const target = Math.min(doubtPage(doubts[0]), doc.pages);
   const figures = Array.from({ length: doc.pages }, (_, i) => figure(doc, i + 1, doubts, i + 1 === target));

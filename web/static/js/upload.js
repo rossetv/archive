@@ -285,6 +285,8 @@ async function ask(answered) {
       await Promise.race([Promise.all(shown), new Promise((resolve) => setTimeout(resolve, LIST_WAIT))]);
       if (mine !== era) return;
     }
+    // Nothing is followed once the last one was read, so one put back to be read starts it again.
+    const back = news.some(([r, d]) => r.state !== 'read' && !d.in_trash && !d.unseen && stateOf(d) === 'read');
     for (const [r, d] of news) {
       if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
@@ -292,6 +294,7 @@ async function ask(answered) {
       else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, queued: Boolean(d.queued), waits: Boolean(d.waits) });
     }
     changed();
+    if (back) follow();
     if (rows.length && !rows.some((r) => waiting(r) || r.state === 'read')) sayAll();
   } catch { /* asked again later */ } finally {
     asking = false;

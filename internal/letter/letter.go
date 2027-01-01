@@ -92,7 +92,7 @@ type item struct {
 func Compose(entries []Entry, subject, inbox, base string) Letter {
 	subject = oneLine(subject, subjectLength)
 
-	var filed, already, unread, kinds, over int
+	var filed, already, locked, unread, kinds, over int
 	var read, rest []Entry
 	var original string
 	var virus bool
@@ -104,6 +104,9 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 		case Already:
 			already++
 			read = append(read, e)
+		case Locked:
+			locked++
+			rest = append(rest, e)
 		case Kind:
 			kinds++
 			rest = append(rest, e)
@@ -142,8 +145,8 @@ func Compose(entries []Entry, subject, inbox, base string) Letter {
 	}
 	foot += "to " + oneLine(inbox, nameLength) + "."
 
-	l := Letter{Subject: subjectFor(entries, filed, already, unread, kinds, over, kept != "", subject)}
-	lead := leadFor(len(entries), filed, already, unread, kinds, over, kept != "")
+	l := Letter{Subject: subjectFor(entries, filed, already, locked, unread, kinds, over, kept != "", subject)}
+	lead := leadFor(len(entries), filed, already, locked, unread, kinds, over, kept != "")
 	if virus {
 		lead = "Your files were not taken: Amazon’s virus check found a virus in your message."
 	}
@@ -200,7 +203,7 @@ func itemOf(e Entry, base string) item {
 	case Already:
 		it.Line = "Already in Archive, so not filed again."
 	case Locked:
-		it.Line = "Not read: it is locked with a password. Send it again without one."
+		it.Line = "Locked with a password. It is filed once the password is typed in Archive."
 	case Large, Size:
 		it.Line = "Not read: it is too large. Send it in smaller parts."
 	case Kind:
@@ -208,9 +211,9 @@ func itemOf(e Entry, base string) item {
 	case Over:
 		it.Line = "Not filed: the message held too many files. Send it in another message."
 	default:
-		it.Line = "Not read: the file may be damaged. Send it again."
+		it.Line = "Not read: the file may be damaged, or locked in a way Archive cannot open."
 	}
-	if (e.What == Filed || e.What == Already) && e.Document > 0 {
+	if (e.What == Filed || e.What == Already || e.What == Locked) && e.Document > 0 {
 		it.Link = strings.TrimRight(base, "/") + "/#/doc/" + strconv.FormatInt(e.Document, 10)
 	}
 	return it
@@ -222,34 +225,40 @@ const (
 	partSubject    = "Filed in part: "
 	alreadySubject = "Already in Archive: "
 	nothingSubject = "Nothing filed: "
+	waitsSubject   = "Waiting for its password: "
+	waitSubject    = "Waiting for their password: "
 )
 
-var ownSubject = regexp.MustCompile(`Filed \d+ of \d+: |` + filedSubject + `|` + partSubject + `|` + alreadySubject + `|` + nothingSubject)
+var ownSubject = regexp.MustCompile(`Filed \d+ of \d+: |` + filedSubject + `|` + partSubject + `|` + alreadySubject + `|` + nothingSubject + `|` + waitsSubject + `|` + waitSubject)
 
 // OwnSubject reports a subject that holds one Compose made, such as a
 // confirmation's own when it is forwarded.
 func OwnSubject(subject string) bool { return ownSubject.MatchString(subject) }
 
-func subjectFor(entries []Entry, filed, already, unread, kinds, over int, kept bool, subject string) string {
+func subjectFor(entries []Entry, filed, already, locked, unread, kinds, over int, kept bool, subject string) string {
+	if subject == "" {
+		subject = "a message with no subject"
+	}
 	switch failed := unread + kinds + over; {
 	case filed > 0 && kept:
 		return partSubject + oneOrMany(entries, Filed, filed)
-	case filed > 0 && failed > 0:
+	case filed > 0 && failed+locked > 0:
 		why := count(failed, "file") + " could not be read"
 		switch {
-		case over > 0:
-			why = tooMany(failed)
+		case failed == 0:
+			why = waiting(locked)
+		case over > 0 || locked > 0:
+			why = notFiled(failed + locked)
 		case unread == 0:
 			why = notTaken(kinds)
 		}
 		return "Filed " + strconv.Itoa(filed) + " of " + strconv.Itoa(len(entries)) + ": " + strings.ToLower(why[:1]) + why[1:]
 	case filed > 0:
 		return filedSubject + oneOrMany(entries, Filed, filed)
-	case already > 0 && failed == 0 && !kept:
+	case already > 0 && failed+locked == 0 && !kept:
 		return alreadySubject + oneOrMany(entries, Already, already)
-	}
-	if subject == "" {
-		subject = "a message with no subject"
+	case locked > 0 && locked == len(entries) && !kept:
+		return are(locked, waitsSubject, waitSubject) + subject
 	}
 	return nothingSubject + subject
 }
@@ -266,7 +275,7 @@ func oneOrMany(entries []Entry, what string, n int) string {
 	return "Untitled"
 }
 
-func leadFor(n, filed, already, unread, kinds, over int, kept bool) string {
+func leadFor(n, filed, already, locked, unread, kinds, over int, kept bool) string {
 	switch {
 	case kept && n == 0:
 		return "Nothing in your message was filed."
@@ -281,6 +290,8 @@ func leadFor(n, filed, already, unread, kinds, over int, kept bool) string {
 			return "Your document is filed."
 		case already == 1:
 			return "Your document was already in Archive."
+		case locked == 1:
+			return "Your file waits for its password."
 		case over == 1:
 			return "Your file was not filed: the message held too many."
 		}
@@ -297,6 +308,9 @@ func leadFor(n, filed, already, unread, kinds, over int, kept bool) string {
 		}
 		says = append(says, who+are(already, " was", " were")+" already in Archive.")
 	}
+	if locked > 0 {
+		says = append(says, waiting(locked)+".")
+	}
 	if unread > 0 {
 		says = append(says, count(unread, "file")+" could not be read.")
 	}
@@ -304,7 +318,7 @@ func leadFor(n, filed, already, unread, kinds, over int, kept bool) string {
 		says = append(says, notTaken(kinds)+".")
 	}
 	if over > 0 {
-		says = append(says, tooMany(over)+": the message held too many.")
+		says = append(says, notFiled(over)+": the message held too many.")
 	}
 	return strings.Join(says, " ")
 }
@@ -313,7 +327,11 @@ func notTaken(n int) string {
 	return count(n, "file") + are(n, " is not a PDF or photo", " are not PDFs or photos")
 }
 
-func tooMany(n int) string {
+func waiting(n int) string {
+	return count(n, "file") + are(n, " waits for its password", " wait for their password")
+}
+
+func notFiled(n int) string {
 	return count(n, "file") + are(n, " was", " were") + " not filed"
 }
 

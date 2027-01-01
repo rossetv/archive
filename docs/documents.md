@@ -8,7 +8,7 @@ Several papers are read at once, the newest first, so one you just added does no
 
 When a paper comes in that you already have:
 
-- The same file as a paper you can see is not added, and Archive says it is there already.
+- The same file as a paper you can see is not added, and Archive says it is there already, also for a [locked PDF](#locked-pdfs) that has been unlocked since.
 - Nor, as a rule, is the same PDF downloaded again, where only the date and ID stamps inside the file differ. A signed, encrypted or unusually built PDF is added, and may then be treated as a second scan.
 - A second scan is added, and may wait unfiled until you [choose which to keep](#two-scans-of-one-paper).
 
@@ -56,6 +56,14 @@ Or open the document: its questions are with its details, and where Archive know
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
   <img alt="A paper grown large in Activity: the pointer rests on the answer Form, so the paper shows page 3 with the words Booking form marked; beside it the question what kind of paper it is, the answers as buttons, the paper’s details, Back and Skip" src="images/review-light.webp">
 </picture>
+
+### Locked PDFs
+
+A PDF that needs a password to open waits for it. Type the password on its note on the Library's desk or in **Activity** (**Unlock it** on the paper's page leads there) and press **Unlock**. Archive takes the password off, reads and files the paper, and tries the password on the other locked papers you may edit. It remembers it for locked PDFs you add later, and for those you email in where Archive is [sure who sent them](email.md). **Settings, You** lists what it remembers, never the passwords themselves, and you can remove any of them there.
+
+The file Archive keeps, and **Download** gives, is the unlocked one, so a digital signature in it is no longer valid. The locked file is set aside in `orphans/`, as a deleted document's is, and goes after about 30 days.
+
+Nobody knows the password? **File it as it is**, in **Activity**, keeps the file locked and unread, and passwords typed later are not tried on it. If you learn it, open the paper and, under **History**, press **Undo** beside **Marked as looking right**: it waits for the password again.
 
 ### Two scans of one paper
 
@@ -140,7 +148,7 @@ To change several documents at once, [pick them](#browse) in the Library: tags a
 
 Turn on **Origin**, or ask in the box. Each new document is then **Digital-born** (made on a computer) or **Scanned** (its pages are pictures of paper). Archive reads this from the file, without AI, so it costs nothing. In the box, **Also the 218 filed** is chosen beforehand, as it costs nothing, so **Turn on and start** fills [those](#documents-already-filed) in too. Pressing **Origin** under **It could also fill in** turns it on and only offers those, with **Fill in**.
 
-- A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. Notes and filled fields added to a file do not change which it is. A PDF locked with a password stays empty.
+- A scanner's PDF with its own text, or a file with both text and picture pages, counts as digital. A screenshot counts as scanned. Notes and filled fields added to a file do not change which it is. A PDF locked with a password stays empty until it is unlocked.
 
 ### Accounts
 

@@ -29,7 +29,7 @@ curl "$CONTROL/embeds"                          # what was sent to be embedded o
 curl -d '{"mode":"down"}' "$CONTROL/mailserver" # ok, down, badpassword
 curl -d '{"kind":"invite"}' "$CONTROL/link"     # invite, recovery, passkey, setup
 curl -d '{}' "$CONTROL/retry"                   # run waiting retries now
-curl -d '{"files":["text-pdf","locked"]}' "$CONTROL/mail" # text-pdf, scan, photo, big, locked, word
+curl -d '{"files":["text-pdf","locked"]}' "$CONTROL/mail" # text-pdf, scan, photo, big, locked, locked-tide, word
 curl -d '{"again":true}' "$CONTROL/mail"        # the last attachments again, in a new message
 curl -d '{"mode":"denied"}' "$CONTROL/amazon"   # ok, badkey, badsecret, denied, nobucket, region, down, nodelete, page2
 curl -d '{"mode":"badlogin"}' "$CONTROL/smtp"   # ok, badlogin, badsender, badrecipient, notverified, down
@@ -37,6 +37,8 @@ curl "$CONTROL/sent"                            # the confirmation emails sent
 ```
 
 It starts with the mailbox saved and confirmation emails off. To try the Amazon inbox or the emails, type the `ses` or `smtp` values of `standin.json` in Settings. Once the Amazon inbox is saved, `/mail` puts the message in its bucket.
+
+The locked PDFs open with `heron` or `tide`. `heron`: `password-protected.pdf` and `locked-heron-1.pdf` to `-3.pdf` among the data folder's samples, and the mail attachment `locked`. `tide`: `locked-tide-1.pdf` and `-2.pdf`, and the attachment `locked-tide`.
 
 `bin/standin -h` lists its flags. With `-mode access` there is no sign-in page: send a person's `access_jwt` from `standin.json` as the header `Cf-Access-Jwt-Assertion`.
 
@@ -54,6 +56,8 @@ For a household to look at the Library with, add one of these (none with `-attri
 | `-few` | 20 papers in two folders, with two piles of alike papers |
 | `-few -no-piles` | the same number, no three alike |
 | `-many 10000` | that many papers, written straight into the database |
+
+With `-household`, `-locked` adds 24 payslips that open with `heron` and 2 bank statements that open with `tide`, all waiting for their password.
 
 To look at the Trash, add `-trash` to `-household` or `-many`. With `-household`, `-trash 11` adds the eleven papers the Trash page is designed with and throws them away, `-trash 8` all of today and `-trash 20` more spread over the thirty days. With `-many`, papers already there are thrown away (`-many 1200 -trash 1100`). The days left count from the day the data is made.
 

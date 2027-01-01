@@ -53,6 +53,7 @@ import (
 	"github.com/rossetv/archive/internal/settings"
 	"github.com/rossetv/archive/internal/store"
 	"github.com/rossetv/archive/internal/taxonomy"
+	"github.com/rossetv/archive/internal/unlock"
 	"github.com/rossetv/archive/internal/uploadlink"
 	"github.com/rossetv/archive/internal/web"
 )
@@ -114,7 +115,8 @@ type App struct {
 	Maintenance *maintenance.Service
 	OAuth       *oauth.Server
 	Uploads     *uploadlink.Service
-	// StopUploads cuts off what upload links are still being sent, for when the program stops.
+	// StopUploads cuts off what upload links are still being sent and the unlocking still at work,
+	// for when the program stops.
 	StopUploads context.CancelFunc
 	// Handler serves the web app, the OAuth endpoints, upload links and /mcp.
 	Handler http.Handler
@@ -125,6 +127,8 @@ type App struct {
 	life   context.Context
 	stop   context.CancelFunc
 	runner *jobs.Runner
+	// unlocks takes the password off locked PDFs.
+	unlocks *unlock.Service
 	// reprocess carries the reprocessing runs on.
 	reprocess *runner.Runner
 	// checkRules has the AI look through the rules unasked until its context ends.
@@ -212,6 +216,11 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		a.Copies.Wake()
 	}
 	a.life, a.stop = context.WithCancel(context.WithoutCancel(ctx))
+	var stopping context.Context
+	stopping, a.StopUploads = context.WithCancel(a.life)
+	a.unlocks = &unlock.Service{DB: d, Files: a.Files, PDF: a.PDF, Secrets: a.Secrets, Ingest: a.Ingest, Store: a.Store,
+		ReadAfresh: a.Pipeline.ReadAfresh, Wake: a.Queue.Wake, Now: a.now, Life: stopping}
+	a.Pipeline.Unlock = a.unlocks.Arrived
 	// The form that asks for the attributes is tried again when they change, and
 	// with another provider, model or key. It runs on its own.
 	tryForm := func() { a.Pipeline.TryForm(a.life) }
@@ -247,8 +256,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Jobs: a.Queue, SecLog: seclogs, Attributes: attrs, Reprocess: redo, DataDir: cfg.Data, Now: a.now}
 	a.Files.InUse = a.Maintenance.KeepsPictures
 	a.Uploads = &uploadlink.Service{DB: d, Ingest: a.Ingest, PrincipalFor: a.Auth.PrincipalFor, PublicURL: a.Settings.PublicURL, Now: a.now, Log: seclogs}
-	stopping, stopUploads := context.WithCancel(context.Background()) //nolint:gosec // called as the program stops
-	a.Uploads.Stopping, a.StopUploads = stopping, stopUploads
+	a.Uploads.Stopping = stopping
 
 	verifier := cfaccess.NewVerifier()
 	passkeys := &passkey.Service{DB: d, Auth: a.Auth, PublicURL: a.Settings.PublicURL, Now: a.now}
@@ -256,7 +264,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 		Verifier:  verifier,
 		RateLimit: newLimiter(publicRatePerMinute, a.now).limited}
 	docs := &web.Docs{Store: a.Store, DB: d, Files: a.Files, PDF: a.PDF, Heavy: a.Heavy, Ingest: a.Ingest, Taxonomy: a.Taxonomy, Attributes: attrs,
-		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings, Reprocess: redo}
+		StepUp: passkeys, Rerun: rerunner{a.Pipeline}, Mail: a.Mail, SecLog: seclogs, Warnings: a.warnings, Reprocess: redo, Unlock: a.unlocks}
 	hearing := newMeaning(a.Settings, clients, a.now)
 	docs.Meaning = hearing
 	areas := docs.Areas()
@@ -265,6 +273,7 @@ func wire(ctx context.Context, d *db.DB, cfg Config, key secrets.Key) (*App, err
 	own := web.NewSettings(web.SettingsDeps{DB: d, Auth: a.Auth, Store: a.Settings, Secrets: a.Secrets, Taxonomy: a.Taxonomy, Attributes: attrs,
 		Mail: a.Mail, Confirm: a.Confirm, Maintenance: a.Maintenance, OAuth: a.OAuth, Log: seclogs, Health: a.Health, Now: a.now,
 		Reprocess: redo,
+		Unlock:    a.unlocks,
 		Verifier:  verifier,
 		Stopping:  stopping,
 		Paused:    a.Pipeline.Limiter.Paused,
@@ -673,10 +682,11 @@ func (a *App) reindexStale(ctx context.Context) {
 // requests have drained, within what is left of the stop grace.
 const flushWait = time.Second
 
-// Close writes what the security log still counts, stops pdfium and closes the
-// database. Stop Run first.
+// Close ends the unlocking still at work, writes what the security log still
+// counts, stops pdfium and closes the database. Stop Run first.
 func (a *App) Close() error {
 	a.stop()
+	a.unlocks.Wait()
 	a.mcpAuth.writes.Wait()
 	ctx, cancel := context.WithTimeout(context.Background(), flushWait)
 	defer cancel()

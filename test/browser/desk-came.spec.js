@@ -42,6 +42,33 @@ test('the row holds one paper less while the letterbox is there, and the box say
   await noSidewaysScroll(page);
 });
 
+// Each is written on one line, and could run on under the paper beside it.
+const datesRunOver = (page) => page.evaluate(() => [...document.querySelectorAll('.dk-came .dk-doc')].filter((el) => {
+  const words = document.createRange();
+  words.selectNodeContents(el.querySelector('small'));
+  return words.getBoundingClientRect().right > el.getBoundingClientRect().right + 0.5;
+}).map((el) => el.textContent));
+
+for (const [name, more, n] of [
+  ['beside the letterbox', { processing: [onWay(20, 1)], processing_total: 1 }, [4, 3, 5]],
+  ['with no letterbox', {}, [5, 4, 6]],
+  ['in two rows', { lately: { entries: [], more: false, changes: false } }, [10, 8, 12]],
+]) {
+  test(`a long date stays under its own paper ${name}, however wide the window`, async ({ page, isMobile }) => {
+    test.skip(isMobile, 'the window takes each width here');
+    await page.clock.setFixedTime(new Date('2027-02-10T12:00:00Z'));
+    const came = papers(1, 12).map((d, i) => ({ ...d, added_at: i % 3 ? '2026-12-25T12:00:00Z' : '2026-11-30T12:00:00Z' }));
+    await desk(page, { came, ...more });
+    await page.goto('/#/activity');
+    for (const width of [1680, 1440, 1230, 1180, 1179, 900, 899, 600, 360]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(cards(page)).toHaveCount(n[width >= 1180 ? 0 : width >= 900 ? 1 : 2]);
+      expect(await datesRunOver(page), `at ${width} pixels`).toEqual([]);
+    }
+    await expect(cards(page).nth(1).locator('small')).toHaveText('25 Dec 2026');
+  });
+}
+
 test('an arriving paper moves on in the same box, lies down among the others and is said, and no other card changes', async ({ page }) => {
   const server = await desk(page, { came: papers(1, 4), processing: [onWay(9, 1)], processing_total: 1 });
   await page.goto('/#/activity');

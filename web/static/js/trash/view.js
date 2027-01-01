@@ -78,7 +78,9 @@ function arrow(by, name, label) {
 // The first page over the small picture the tray already holds.
 function fullPaper(d, way) {
   const box = h('div', { class: ['td-full', way && 'td-turned'], style: way ? { '--td-way': way } : null },
-    showFirstPage(thumb({ photo: d.photo, type: d.type }), d, 240));
+    showFirstPage(thumb({ photo: d.photo, type: d.type, cause: d.cause }), d, 240));
+  // A locked file has no page to ask for.
+  if (d.cause === 'locked') return box;
   const page = h('img', { class: 'td-pageimg', alt: `First page of ${d.title}`, decoding: 'async' });
   page.onload = () => {
     box.style.aspectRatio = `${page.naturalWidth} / ${page.naturalHeight}`;

@@ -280,7 +280,7 @@ func TestAnEmailThroughTheFakeAmazonIsFiledAndConfirmed(t *testing.T) {
 		}
 	}
 	s.send("POST", s.info.Control+"/mail", `{"files":["text-pdf","text-pdf","locked"]}`, nil)
-	if got := sent(2)[1]; got.Subject != "Filed 2 of 3: one file could not be read" {
+	if got := sent(2)[1]; got.Subject != "Filed 2 of 3: one file waits for its password" {
 		t.Errorf("partly filed: %q\n%s", got.Subject, got.Text)
 	}
 	s.send("POST", s.info.Control+"/mail", `{"again":true}`, nil)
@@ -382,5 +382,17 @@ func TestOnlyTheFakesAnswerOutgoingRequests(t *testing.T) {
 		if !refused("POST", path, "") {
 			t.Errorf("%s with a server elsewhere saved: not refused", path)
 		}
+	}
+}
+
+func TestAPortThatLocalhostLeadsToAnotherProgramIsNotTaken(t *testing.T) {
+	other, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 here, so localhost leads nowhere else: ", err)
+	}
+	defer func() { _ = other.Close() }()
+	if ln, err := loopback(other.Addr().(*net.TCPAddr).Port); err == nil {
+		_ = ln.Close()
+		t.Error("took a port on which a browser reaches the other program first")
 	}
 }

@@ -364,7 +364,7 @@ test.describe('after a recovery link', () => {
   };
   const refused = (page) => {
     const asks = [];
-    page.on('request', (r) => { if (/\/api\/(me\/claude|sessions|settings|connector)/.test(r.url())) asks.push(new URL(r.url()).pathname); });
+    page.on('request', (r) => { if (/\/api\/(me\/claude|me\/pdf-passwords|sessions|settings|connector)/.test(r.url())) asks.push(new URL(r.url()).pathname); });
     return asks;
   };
 

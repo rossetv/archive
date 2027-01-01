@@ -411,10 +411,15 @@ func (s *Service) entries(ctx context.Context, p authz.Principal, files []letter
 				e.What = fault
 			}
 		}
-		if seen && p.Has(authz.View) && (e.What == letter.Filed || e.What == letter.Already) {
-			e.Document, e.Date, e.Collection = f.Document, date, collection
-			if title != "" {
-				e.Name = title
+		if seen && p.Has(authz.View) {
+			switch e.What {
+			case letter.Filed, letter.Already:
+				e.Document, e.Date, e.Collection = f.Document, date, collection
+				if title != "" {
+					e.Name = title
+				}
+			case letter.Locked:
+				e.Document = f.Document
 			}
 		}
 		entries = append(entries, e)

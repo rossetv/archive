@@ -34,6 +34,8 @@ const asks = (page) => page.route('**/js/library/note.js', (route) => route.fulf
     export const asking = () => front;
     export const awaited = () => !front;
     export const note = () => box;
+    export const put = (el) => el.append(box);
+    export const takeOff = (el) => el.remove();
     export const feed = () => {};
     export const leaving = () => true;
   `,

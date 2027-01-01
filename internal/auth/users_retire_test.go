@@ -94,3 +94,35 @@ func TestAnAccountAndTheRulesAboutItAreRemovedTogether(t *testing.T) {
 		t.Errorf("rules left behind: %d %v", n, err)
 	}
 }
+
+func TestAPersonRemovedOrRetiredHasTheirPDFPasswordsForgotten(t *testing.T) {
+	s, _ := newSvc(t)
+	admin := adminSetup(t, s)
+	sam, err := s.CreateUser(ctx, "sam@example.com", "Sam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	robin, err := s.CreateUser(ctx, "robin@example.com", "Robin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Sam owns a paper and is retired; Robin owns none and is deleted.
+	giveDocument(t, s, sam)
+	for _, id := range []int64{admin, sam, robin} {
+		if _, err := s.DB.W.Exec(`INSERT INTO pdf_passwords (user_id, ciphertext, last_opened_at) VALUES (?, x'00', 1)`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []int64{sam, robin} {
+		if err := s.DeleteUser(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var left string
+	if err := s.DB.R.QueryRow(`SELECT coalesce(group_concat(user_id), '') FROM pdf_passwords`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	if left != strconv.FormatInt(admin, 10) {
+		t.Errorf("passwords left for %q, want only %d", left, admin)
+	}
+}

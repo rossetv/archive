@@ -83,6 +83,9 @@ const fileAttempts = 3
 // errFile marks a failure of reading the stored file itself.
 var errFile = errors.New("the file could not be read")
 
+// errUnlock marks a failure of trying the remembered passwords on a locked PDF.
+var errUnlock = errors.New("the remembered passwords could not be tried")
+
 // fileProblem marks err, from opening, decoding or rendering the stored file,
 // as one that is retried only a few times. A stop, or the PDF engine having
 // been shut down, is passed through: neither names the file.
@@ -129,6 +132,9 @@ type Deps struct {
 	Copies *copycheck.Service
 	// Health, when set, shows a provider as failing while its calls fail.
 	Health *health.Registry
+	// Unlock, when set, tries the owner's remembered passwords on a paper that
+	// has just come in; true once its file is replaced.
+	Unlock func(ctx context.Context, id int64) (bool, error)
 	Now    func() time.Time
 }
 
@@ -246,6 +252,13 @@ func (p *Pipeline) OnFailed(j jobs.Job, err error) {
 	}
 	slog.Error("job failed", "kind", j.Kind, "document", j.DocumentID, "err", err)
 	ctx := context.Background()
+	// The paper still waits for its password, and must show where to type it.
+	if errors.Is(err, errUnlock) {
+		if werr := p.needsLook(ctx, j.DocumentID, store.ReasonLocked, ""); werr != nil {
+			slog.Error("could not mark failed document", "document", j.DocumentID, "err", werr)
+		}
+		return
+	}
 	if j.Kind == KindEmbed && !p.processing(ctx, j.DocumentID) {
 		return
 	}
@@ -645,6 +658,12 @@ func stoppedFiling(ctx context.Context, tx *sql.Tx, id int64, kind, step string,
 	return kind, step, payload, nil
 }
 
+// ReadAfresh queues a document to be read from the start, inside the caller's
+// transaction; the caller wakes the queue after commit.
+func (p *Pipeline) ReadAfresh(ctx context.Context, tx *sql.Tx, id int64) error {
+	return p.requeue(ctx, tx, id, KindExtract, stepReading, nil)
+}
+
 // requeue replaces the document's queued jobs with a new chain starting at kind.
 func (p *Pipeline) requeue(ctx context.Context, tx *sql.Tx, id int64, kind, step string, payload any) error {
 	now := p.Now().Unix()
@@ -676,10 +695,10 @@ func (p *Pipeline) rescueStranded(ctx context.Context) error {
 }
 
 // Rerun queues the pages to be read again (what "text", which then
-// classifies), the document to be classified again (what "classify") or the
-// step that failed to be run again (what "retry"; a re-read that did not
-// finish is read again, from the first page not yet staged) for each id the principal
-// may edit, and returns how many it queued and how many it refused because a
+// classifies), the document to be classified again (what "classify"; one with no
+// pages yet is read first) or the step that failed to be run again (what "retry";
+// a re-read that did not finish is read again, from the first page not yet staged)
+// for each id the principal may edit, and returns how many it queued and how many it refused because a
 // job of theirs is running or the document is still processing. Ids that are
 // missing, out of scope or in the Trash are skipped. Jobs still queued are
 // replaced by the new chain.
@@ -790,6 +809,14 @@ func (p *Pipeline) rerunPlan(ctx context.Context, tx *sql.Tx, id int64, what str
 	case "text":
 		return KindExtract, stepReading, "reread", map[string]bool{"force_ocr": true}, nil
 	case "classify":
+		var pages int
+		if err = tx.QueryRowContext(ctx, `SELECT pages FROM documents WHERE id = ?`, id).Scan(&pages); err != nil {
+			return
+		}
+		// Nothing to file from. As "reread", nobody's remembered password opens it.
+		if pages == 0 {
+			return KindExtract, stepReading, "reread", nil, nil
+		}
 		return KindClassify, stepClassifying, "reclassify", nil, nil
 	}
 	var rereading bool

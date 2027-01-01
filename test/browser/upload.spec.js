@@ -1,5 +1,5 @@
 const { test, expect } = require('./support/fixtures');
-const { openQuestion, ready } = require('./support/helpers');
+const { openDetails, openQuestion, ready } = require('./support/helpers');
 const { newPDF, filed } = require('./support/documents');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
@@ -378,6 +378,18 @@ test.describe('a document the tray says needs a look', () => {
       await expect(tray(page)).toContainText(`${title} needs a look`);
     });
   }
+
+  test('is followed again once it is read again from its own page', async ({ page, standin }) => {
+    const { id } = await addDoubted(page);
+    // Read slowly enough that it is still being read when the page first asks.
+    await standin.control('/ai', { mode: 'slow', delayMs: 2500 });
+    await page.evaluate((n) => { location.hash = `#/doc/${n}`; }, id);
+    if (page.viewportSize().width < 700) await openDetails(page);
+    await page.getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Read the text again' }).click();
+    await expect(tray(page)).toContainText('Reading doubted.pdf');
+    await expect(tray(page)).toContainText('Filed', { timeout: 20_000 });
+  });
 });
 
 const waitsSet = (page) => page.evaluate(() => window.waitsSet);

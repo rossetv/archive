@@ -1567,13 +1567,13 @@ test('a "Try again" the server turns down says the document was not read again',
   await expect(bar(page)).toContainText('Not read again');
 });
 
-test('a locked file is said to have no pages, with no offer to read it again', async ({ page, standin }) => {
+test('a locked file is said to be locked, with no offer to read it again', async ({ page, standin }) => {
   const buffer = fs.readFileSync(path.join(standin.info.samples, 'password-protected.pdf'));
   const added = await page.request.post('/api/documents', { headers: headers(standin), multipart: { files: { name: 'locked.pdf', mimeType: 'application/pdf', buffer } } });
   const [{ document_id: id }] = (await added.json()).results;
   await filed(page, id);
   await page.goto(`/#/review/${id}`);
-  await expect(page.locator('.rv-sheet:not(.leaving)')).toHaveText('This file has no pages to show');
+  await expect(page.locator('.rv-sheet:not(.leaving)')).toHaveText('This file is locked with a password');
   await expect(button(bar(page), 'Try again')).toHaveCount(0);
 });
 

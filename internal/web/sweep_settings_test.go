@@ -122,6 +122,14 @@ var sweepSettings = []sweepCase{
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "DELETE", fmt.Sprintf("/api/me/claude/%d", missingID), nil)
 	}},
+	{Route: "GET /api/me/pdf-passwords", Allow: []int{http.StatusOK}, Leaks: []string{alexPasswordFrom}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", "/api/me/pdf-passwords", nil)
+	}},
+	{Route: "DELETE /api/me/pdf-passwords/{id}", Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "DELETE", fmt.Sprintf("/api/me/pdf-passwords/%d", alexPasswordID), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "DELETE", fmt.Sprintf("/api/me/pdf-passwords/%d", missingID), nil)
+	}},
 	settingsRow("GET /api/security-log", "GET", "/api/security-log"),
 	settingsRow("GET /api/health", "GET", "/api/health"),
 }

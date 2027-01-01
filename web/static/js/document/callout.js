@@ -21,9 +21,10 @@ import { goes } from '../trash/goes.js';
 import { folderCard } from '../trash/folders.js';
 import * as folderCounts from '../trash/filed.js';
 
-export const looksRightButton = (onclick, { busy, small = true } = {}) => h('button', {
-  type: 'button', class: ['btn primary confirm', small && 'small'], 'aria-busy': busy && 'true', 'aria-disabled': busy && 'true', onclick,
-}, busy ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : small && icon('check', 's'), 'Looks right');
+// Quiet where another button is the main one.
+export const looksRightButton = (onclick, { busy, small = true, quiet } = {}) => h('button', {
+  type: 'button', class: ['btn confirm', quiet ? 'ghost' : 'primary', small && 'small'], 'aria-busy': busy && 'true', 'aria-disabled': busy && 'true', onclick,
+}, busy ? h('span', { class: 'spinner', 'aria-hidden': 'true' }) : small && !quiet && icon('check', 's'), 'Looks right');
 
 // Whether no text has been read from it; asked once, and drawn when the answer comes.
 function textless() {
@@ -898,7 +899,9 @@ function notice(marked) {
     const retry = (kind) => can('rerun') && d.cause !== 'locked' && h('button', { type: 'button', class: ['btn', kind, 'small'], onclick: () => after(() => rerun('retry', 'Trying again')) }, icon('refresh', 's'), 'Retry now');
     // The collection picker cannot confirm the one already chosen, and is not offered to someone with only one.
     const keep = d.fix === 'collection' && can('edit') && ((st.ctx.me() || {}).collections || []).find((c) => c.id === d.collection.id);
-    const accept = can('edit') && !keep && settles(d) && looksRightButton(looksRight, { busy: st.confirming });
+    // Its password is typed in Review.
+    const locked = d.cause === 'locked' && can('edit');
+    const accept = can('edit') && !keep && settles(d) && looksRightButton(looksRight, { busy: st.confirming, quiet: locked });
     let fix;
     if (d.fix === 'date' && can('edit')) {
       const input = h('input', { class: 'field compact auto', type: 'date', 'data-field': 'date', 'aria-label': 'Date of the document' });
@@ -933,14 +936,15 @@ function notice(marked) {
     }
     // For a missing or refused key, what the reader can do about it stands in place of the server's sentence.
     const key = needsKey(d) && keyNotice(d.cause === 'no_key');
-    let why = key ? '' : reasonText(d.reason);
+    let why = key ? '' : locked ? 'It is locked with a password.' : reasonText(d.reason);
     if (accept) {
       if (why) why = why.replace(/[.!?…]?$/, (end) => end || '.') + ' ';
       why += '“Looks right” keeps it as it is.';
       if (d.fix === 'retry' && textless()) why += ' It has no text yet: if the AI stopped it, it is still read once the AI works again.';
     }
     if (can('edit') && (st.ctx.can('manage_settings') || !needsKey(d))) {
-      fix = [fix, h('button', { type: 'button', class: 'btn ghost small', onclick: () => openReview(st.ctx.navigate, d.id) }, 'Review')];
+      const review = h('button', { type: 'button', class: ['btn', locked ? 'primary' : 'ghost', 'small'], onclick: () => openReview(st.ctx.navigate, d.id) }, locked ? 'Unlock it' : 'Review');
+      fix = locked ? [review, fix] : [fix, review];
     }
     const any = [fix].flat().some(Boolean);
     return h('div', { class: 'callout', role: 'status', 'data-key': 'callout' }, icon('warning'), h('div', null,

@@ -732,6 +732,30 @@ test.describe('a later list', () => {
     expect(got).toEqual({ same: [1, 60], before: 60, after: 59, lists: 2 });
   });
 
+  test('is read whole once more where another paper goes while it is being read', async ({ page }) => {
+    const got = await page.evaluate(async () => {
+      for (let id = 1; id <= 60; id++) w.paper(id);
+      await w.open(w.list(50));
+      const fetch = window.fetch;
+      let arrive;
+      const held = new Promise((done) => { arrive = done; });
+      // Answered as things stand when it is asked for, and handed over later.
+      window.fetch = async (...of) => {
+        const response = await fetch(...of);
+        await held;
+        return response;
+      };
+      for (const id of [1, 2]) {
+        w.settle(id);
+        await w.read(50);
+      }
+      arrive();
+      await w.rest();
+      return { left: w.s.left, lists: w.lists() };
+    });
+    expect(got).toEqual({ left: 58, lists: 3 });
+  });
+
   test('is not read whole for ever where the count cannot be made to fit', async ({ page }) => {
     const lists = await page.evaluate(async () => {
       for (let id = 1; id <= 60; id++) w.paper(id);

@@ -12,9 +12,10 @@ import { closeDocs } from './meaning.js';
 import { load, placed } from './data.js';
 import { placeOf, redrawDesk } from './desk.js';
 import { reveal } from './spread.js';
-import { note, asking } from './note.js';
+import { note, asking, put } from './note.js';
 
 const EASE_BACK = MOTION.back.ease;
+const READ_AGAIN = 3000;
 const spring = () => getComputedStyle(document.documentElement).getPropertyValue('--easing-spring').trim() || 'ease-out';
 const rectOf = (x) => (x?.getBoundingClientRect ? x.getBoundingClientRect() : x ?? null);
 
@@ -97,7 +98,7 @@ function build(host) {
   v.pager = h('div', { class: 'l-view-pager', hidden: true }, v.up, v.at, v.down);
   v.veil = h('div', { class: 'l-view-veil', onclick: () => closePaper() });
   v.side = h('div', { class: 'l-view-side' }, h('div', { class: 'l-view-top' }, v.count, v.cross), v.title, v.when, v.fee, v.ask, v.facts);
-  v.box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title' },
+  v.box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title', tabindex: '-1' },
     v.veil, h('div', { class: 'l-view-mid' }, v.prev, v.paper, v.next, v.side));
   swipe(v.paper);
   press(v);
@@ -133,6 +134,7 @@ function build(host) {
 
 // Gives the page its reach back.
 function release(v) {
+  clearTimeout(v.again);
   v.watch.disconnect();
   v.keys.abort();
   document.documentElement.style.overflow = '';
@@ -326,12 +328,15 @@ export function answered() {
 }
 
 function ask(v, id, way) {
+  clearTimeout(v.again);
   M.ctx.api.get(`/api/documents/${id}`).then((d) => {
     if (up !== v || v.id !== id) return;
     if (d.in_trash && way) return passOver(v, id, way);
     v.doc = d;
     v.error = '';
     fill();
+    // One being read is looked at again, so that its page comes once it has been.
+    if (d.status === 'processing' && !d.waits) v.again = setTimeout(() => ask(v, id, 0), READ_AGAIN);
     if (d.in_trash || !d.sender || !d.type) return;
     M.ctx.api.get(`/api/piles?of=${id}`).then((r) => {
       if (up !== v || v.id !== id) return;
@@ -641,7 +646,7 @@ function fill() {
   const when = d.status === 'processing' ? (d.waits ? WAITS : d.queued ? 'Waiting its turn' : 'Being read')
     : d.in_trash ? 'In Trash'
       // Who may not answer is asked no question below, and is told here.
-      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name, d.status === 'needs' && !can('edit') && 'Needs a look'].filter(Boolean).join(' · ');
+      : [d.date ? longDate(d.date) : 'No date', d.pages > 0 && pageOf(d.pages, 'page', 'pages'), d.type?.name, d.status === 'needs' && !can('edit') && (d.cause === 'locked' ? 'Locked with a password' : 'Needs a look')].filter(Boolean).join(' · ');
   const money = fee(d);
   v.title.textContent = title(d);
   v.when.textContent = when;
@@ -658,7 +663,7 @@ function fill() {
   // The question of one that needs a look stands here too.
   if (v.doc && v.doc.status === 'needs' && can('edit')) {
     const box = note(v.doc, { at: 'view' });
-    v.ask.append(box);
+    put(v.ask);
     v.watch.observe(box, { childList: true });
     if (!v.first.has(v.id)) follow(v);
   } else homeNote(v);
@@ -676,8 +681,8 @@ function failed(v, d) {
 
 // The note is the Library's one box: what borrows it puts it back where it was.
 function homeNote(v) {
-  const box = v.ask.firstElementChild;
-  if (!box) return;
+  if (!v.ask.firstElementChild) return;
   note(asking()?.paper ?? null, { at: 'desk' });
-  T.deskEl?.querySelector('.l-desk-note')?.append(box);
+  const place = T.deskEl?.querySelector('.l-desk-note');
+  if (place) put(place);
 }

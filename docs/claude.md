@@ -6,7 +6,7 @@ Claude can search, read, look at pages, edit, trash, put back and undo, and [cop
 
 Changing an attribute needs the right to change settings, and deleting or merging one also needs you to see every collection. An app that cannot ask you is refused.
 
-It cannot change users or other settings, empty the Trash or delete a document for good. It cannot answer [which of two scans to keep](documents.md#two-scans-of-one-paper), or undo your answer: that is done in Archive. Until you choose, it can't move either scan to the Trash, and afterwards it can't put back the one you didn't keep. What it moves to the Trash is [deleted after 30 days](documents.md#delete), as yours is, unless somebody puts it back.
+It cannot change users or other settings, empty the Trash or delete a document for good. It cannot answer [which of two scans to keep](documents.md#two-scans-of-one-paper), or undo your answer: that is done in Archive. Until you choose, it can't move either scan to the Trash, and afterwards it can't put back the one you didn't keep. What it moves to the Trash is [deleted after 30 days](documents.md#delete), as yours is, unless somebody puts it back. It cannot unlock a [locked PDF](documents.md#locked-pdfs): you type its password in Archive, never in the chat.
 
 ## Connect
 

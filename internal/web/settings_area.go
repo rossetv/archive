@@ -51,7 +51,7 @@ type ClaudeClients interface {
 }
 
 // SettingsDeps is what the settings routes need. Log, Health, Verifier, NewAI,
-// Restart and Reindex are optional.
+// Restart, Reindex and Unlock are optional.
 type SettingsDeps struct {
 	DB       *db.DB
 	Auth     *auth.Service
@@ -68,7 +68,9 @@ type SettingsDeps struct {
 	Maintenance interface {
 		Last(ctx context.Context) (maintenance.Result, bool, error)
 	}
-	OAuth  ClaudeClients
+	OAuth ClaudeClients
+	// Unlock keeps each person's passwords for locked PDFs; nil means none are.
+	Unlock Unlocker
 	Log    *seclog.Log
 	Health *health.Registry
 	// NewAI builds a provider client; nil means ai.New.
@@ -111,7 +113,7 @@ func NewSettings(d SettingsDeps) *Settings {
 func SettingsArea(d SettingsDeps) Area { return NewSettings(d).Area() }
 
 // Area registers the settings routes. Settings need manage_settings, users and
-// groups need manage_users, and one's own Claude needs neither.
+// groups need manage_users, and one's own Claude and passwords need neither.
 func (set *Settings) Area() Area {
 	advice := set.advice
 	s := advice.settingsAPI
@@ -198,6 +200,8 @@ func (set *Settings) Area() Area {
 		// Everyone's own connections, so no permission is asked.
 		r.Handle("GET", "/api/me/claude", 0, s.myClaude)
 		r.Handle("DELETE", "/api/me/claude/{id}", 0, s.disconnectMyClaude)
+		r.Handle("GET", "/api/me/pdf-passwords", 0, s.myPDFPasswords)
+		r.Handle("DELETE", "/api/me/pdf-passwords/{id}", 0, s.forgetPDFPassword)
 		r.Handle("GET", "/api/security-log", ms, s.securityLog)
 		r.Handle("GET", "/api/health", ms, s.health)
 	}

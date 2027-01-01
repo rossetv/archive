@@ -7,13 +7,14 @@ import { parse, replace, waiting } from '../router.js';
 import { close, load, redraw } from '../activity.js';
 import { likeliest, placeOfValue } from '../review/answers.js';
 import { clearer } from '../review/clearer.js';
-import { barParts, chips, filedAs, inLibrary, others } from '../review/bar.js';
+import { barParts, chips, filedAs, inLibrary, lockedWhy, others, unlockBox } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
 import { pairView, versus } from '../review/pair.js';
-import { keyless, cameFrom, reviewable } from '../review/pile.js';
+import { keyless, cameFrom, reviewable, stoodBefore, telling } from '../review/pile.js';
 import { facts } from '../review/sheets.js';
 import * as sitting from '../review/sitting.js';
 import { attributeOf, current, isAdded, plural, said } from '../review/step.js';
+import { drawAround, refused as refusedWords } from '../review/unlock.js';
 import { askLeave } from '../settings/ui.js';
 import { fly, pictureOf, rect, spring, zoomOf } from './motion.js';
 import { folder, sheet as paperOf } from './things.js';
@@ -80,7 +81,7 @@ export function mount(box, ctx) {
   // The paper first: it is what is seen in both sizes. The two under it are only drawn.
   part.under = h('div', { class: 'rv-under', 'aria-hidden': 'true' });
   box.append(part.stage, part.under, part.look, part.strip, part.bar, part.clearer.panel);
-  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
+  V = { ...part, box, ctx, grown: false, feeding: false, lies: '', on: null, asked: null, slow: 0, zoomed: false, scrolled: false, place: null, width: innerWidth, typing: false, round: false, from: '', extras: [], shown: null, wayBack: null, keyFor: null, keyed: null, changed: -Infinity, since: -Infinity, lock: null, group: 0, at: 0, bound: null, rest: 0, home: null, seeing: undefined, pointed: null, wait: 0, pointer: null, glide: null, asks: null, onQuestion: null, putting: false, opener: '', due: 1 };
   const mine = V;
   part.bar.addEventListener('click', (e) => {
     // The second click of a double click on "Change" was not meant for what it brought back. While a paper is looked up,
@@ -156,7 +157,7 @@ function begin(list) {
   // What was settled or taken back changes what the rest of the desk says.
   const { refreshMe } = V.ctx;
   const ctx = { ...V.ctx, refreshMe: () => { load(); return refreshMe(); }, keyBox };
-  sitting.open(ctx, { draw, question, progress, clearer: () => V && S?.step && !S.ended && offerWords(), mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, wrong, needs },
+  sitting.open(ctx, { draw, question, progress, clearer: () => V && S?.step && !S.ended && offerWords(), mark: show, field: () => V && V.field.querySelector('input'), started, busy, loading, ask, filed, unlocked, refused, wrong, needs },
     { ...list, wanted: name === 'review' && Number(params.id), groups: true });
   S = sitting.now();
 }
@@ -183,8 +184,8 @@ export function move({ id }) {
   if (!S) return;
   found();
   // The pile stays on its paper until the answer is in; the address goes back to it.
-  if (!S.ended && S.saving && id && Number(id) !== S.step.docs[0].id) S.ctx.toast('Your answer is still being saved');
-  if (S.ended || (id && !S.visit(id) && !S.saving)) find(id);
+  if (!S.ended && S.sending && id && Number(id) !== S.step.docs[0].id) S.ctx.toast('Your answer is still being saved');
+  if (S.ended || (id && !S.visit(id) && !S.sending)) find(id);
   else address();
 }
 
@@ -207,7 +208,7 @@ async function find(id) {
     else shut();
     return;
   }
-  if (id && !S.visit(id) && !S.saving && !unread) S.ctx.toast('That one was already sorted out');
+  if (id && !S.visit(id) && !S.sending && !unread && !sitting.isTold({ id: Number(id) })) S.ctx.toast('That one was already sorted out');
   address();
   if (S.step?.data) settle();
 }
@@ -259,7 +260,7 @@ export function unmount() {
   V.sizes.disconnect();
   V.pair?.destroy();
   V.clearer.stop();
-  if (S && V.grown && V.from && location.hash === V.from) tellCount();
+  if (S && V.grown && V.from && !telling() && location.hash === V.from) tellCount();
   S?.end();
   V = S = null;
 }
@@ -316,7 +317,8 @@ function address() {
 
 // Nothing is left on it for this person.
 function shut() {
-  if (V.from && !S.steps.length) V.ctx.toast('Nothing needs a look');
+  // The answer to a press, so a message of a password that stood there before it gives way, and no later one.
+  if (V.from && !S.steps.length && [null, stoodBefore].includes(telling())) V.ctx.toast('Nothing needs a look');
   close();
 }
 
@@ -346,6 +348,8 @@ function draw(how) {
   V.pair?.destroy();
   V.pair = !S.ended && !S.problem && !step.done && step.data?.copy ? pairView(step.data.copy) : null;
   V.box.classList.toggle('of-two', Boolean(V.pair));
+  // Nothing is asked from here on, so what was typed goes with its field.
+  if (S.ended || S.problem) dropLock();
   if (S.ended) {
     clear(V.stage);
     clear(V.field);
@@ -353,8 +357,9 @@ function draw(how) {
   } else if (S.problem) {
     swap(V.stage, pagesOf({ pages: 0 }, []));
     fill(unread(step, S.problem));
+    drawTrying();
   } else {
-    if (step.skips && how === 'next' && !V.round) {
+    if (step.skips && how === 'next' && !V.round && !telling()) {
       V.round = true;
       S.ctx.toast('Back to what you skipped');
     }
@@ -412,15 +417,18 @@ function question(how) {
     clearTimeout(V.wait);
   }
   V.on = on;
+  // Firefox offers to save what a field holds as the address changes and as it goes.
+  if (V.lock && V.lock.step !== step) V.lock.input.value = '';
   address();
   fill(barParts({
-    step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
+    step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by, lockedOthers: S.lockedOthers,
     on: {
       skip: forward,
       undo: () => S.undo(step),
       pick: (value, e) => S.answer(on, value, false, e),
       keep: (scan, e) => S.keep(on, scan, e),
       asIs: (e) => S.asIs(on, e),
+      lock: () => lockOf(step),
       retry: (e) => S.retry(on, e),
       retryAll: (e) => S.retryAll(on, e),
       apart: (e) => S.apart(on, e),
@@ -453,6 +461,10 @@ function question(how) {
       },
     },
   }), how);
+  // What was typed for one paper is not kept for when it is asked about again. Dropped only now, as fill has to find
+  // the keyboard still in the field.
+  if (V.lock && !V.lock.el.isConnected) V.lock = null;
+  drawTrying();
 }
 
 function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
@@ -483,7 +495,7 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   const key = step && V.keyed && V.keyFor === step ? V.keyed : null;
   bar.classList.toggle('editing', Boolean(field || key));
   put(V.given, ...(key ? [] : given ?? []));
-  put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat()));
+  drawAround(V.lock?.input, () => put(V.chips, ...(key ? [key] : [...(field ? unoffered(offered) : offered ?? answers), ...extras, shelf].flat())));
   put(V.field, field);
   bar.classList.toggle('naming', Boolean(field && 'named' in field.dataset));
   if (!typing) roomy(false);
@@ -507,11 +519,14 @@ function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now,
   const stays = !V.typing && stands(at);
   const ready = !stays && Boolean(V.typing || typing || step?.done || bad || how === 'filed' || V.due >= S.seq);
   V.due = 0;
-  const main = V.chips.querySelector('[data-main]');
+  // A locked file is answered by typing. A finger would be given its keyboard with the field, unasked.
+  const password = !byFinger() && V.chips.querySelector('.rv-unlock input');
+  const main = password || V.chips.querySelector('[data-main]');
   if (field) opened(field, had && ready);
   if (stays) at.focus({ preventScroll: true });
   else if (key) key.querySelector('input').focus({ preventScroll: true });
-  else if (had && !(ready && (field || main))) toQuestion();
+  // An Enter meant for what was there before sends nothing from an empty password field.
+  else if (had && !password && !(ready && (field || main))) toQuestion();
   // Only an answer takes Enter. The bare page is where the keyboard lands once the person has pressed something else.
   else if (had && !field) putOn(main);
 }
@@ -521,6 +536,70 @@ function offerWords() {
   const boxed = !V.grown && Boolean(V.field.firstChild || V.chips.querySelector('.rv-find:focus'));
   V.clearer.show(S.step.data && !S.step.done && !(boxed && !V.clearer.there) ? S.doubt().clearer : null, questionOf(S.step));
   layout();
+}
+
+/* ---------- a locked file ---------- */
+
+// The same field for as long as the same paper is asked about, so that drawing the question anew loses nothing typed.
+function lockOf(step) {
+  if (V.lock?.step === step) return V.lock.el;
+  const el = unlockBox(sendPassword);
+  const button = el.querySelector('button');
+  el.addEventListener('input', ({ target: input }) => {
+    if (!input.hasAttribute('aria-invalid')) return;
+    input.removeAttribute('aria-invalid');
+    unsay();
+  });
+  V.lock = { step, el, button, get input() { return el.elements[0]; } };
+  return el;
+}
+
+function dropLock() {
+  if (V.lock) drawAround(V.lock.input, () => V.lock.el.remove());
+  V.lock = null;
+}
+
+function sendPassword(e) {
+  const { input } = V.lock;
+  if (!input.value) input.focus({ preventScroll: true });
+  // Safari gives a button that is pressed no keyboard, and the next question is to have it.
+  else if (S.unlock(V.on, input.value, e) && !byFinger() && !V.box.contains(document.activeElement)) input.focus({ preventScroll: true });
+}
+
+// What a password being tried looks like, whichever screen sent it.
+function drawTrying() {
+  if (S.saving) V.bar.setAttribute('aria-busy', 'true');
+  else V.bar.removeAttribute('aria-busy');
+  if (!V.lock) return;
+  const { input, button } = V.lock;
+  const is = S.trying;
+  input.readOnly = S.saving;
+  if (is === button.hasAttribute('aria-busy')) return;
+  if (is) {
+    button.setAttribute('aria-busy', 'true');
+    button.prepend(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
+  } else {
+    button.removeAttribute('aria-busy');
+    button.querySelector('.spinner').remove();
+  }
+}
+
+// The page holds no password once it has done its work, and the paper goes without its padlock.
+function unlocked() {
+  if (V.lock) V.lock.input.value = '';
+  V.stage.querySelector('.rv-page.blank svg')?.remove();
+}
+
+function refused(step, result) {
+  // The line that says why, and the count, may have changed.
+  question();
+  const shown = wrong(refusedWords(result));
+  const at = document.activeElement;
+  V.lock.input.setAttribute('aria-invalid', 'true');
+  if (at !== document.body && !V.box.contains(at)) return shown;
+  V.lock.input.focus({ preventScroll: true });
+  V.lock.input.select();
+  return shown;
 }
 
 /* ---------- where the keyboard is ---------- */
@@ -537,6 +616,8 @@ export function putOn(el) {
   el.focus({ preventScroll: true });
   V.putting = false;
 }
+
+const byFinger = () => matchMedia('(pointer: coarse)').matches;
 
 // On the question itself Enter answers nothing, and the next Tab leads to the answers.
 function toQuestion() {
@@ -668,8 +749,9 @@ function change(i) {
   if (S.change(S.on, i)) V.changed = performance.now();
 }
 
-// A key is asked for, an answer that came to nothing is told of, or whether to leave is being asked.
-const started = () => Boolean(V.keyFor || V.wrong.firstChild || V.asked);
+// A key is asked for, a password is being typed, an answer that came to nothing is told of, or whether to leave is
+// being asked.
+const started = () => Boolean(V.keyFor || V.lock?.input.value || V.wrong.firstChild || V.asked);
 
 // The key field stands where the answers were.
 function keyBox(el) {
@@ -1027,6 +1109,12 @@ function progress() {
   const answer = V.chips.querySelector('button');
   const lain = answer && rect(answer);
   const foot = V.foot.hidden;
+  // Put in by itself: the question drawn anew would take away a refusal that stands there.
+  if (V.lock?.el.isConnected && V.lock.step === S.step) {
+    const why = lockedWhy(S.step, S.lockedOthers);
+    const line = V.q.querySelector('.rv-why');
+    if (line.textContent !== why) line.textContent = why;
+  }
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
   keeping(() => {
     ways();
@@ -1135,10 +1223,8 @@ function onlyLooked({ rows, total }, needKey) {
 /* ---------- what the sitting tells ---------- */
 
 function busy(on) {
-  if (on) {
-    unsay();
-    V.bar.setAttribute('aria-busy', 'true');
-  } else V.bar.removeAttribute('aria-busy');
+  if (on) unsay();
+  drawTrying();
 }
 
 function loading() {
@@ -1326,7 +1412,11 @@ function onKey(e) {
     take();
     cancel();
   } else if (typing) {
-    if (e.key === 'Enter') { take(); S.save(V.on, e); }
+    if (e.key === 'Enter') {
+      take();
+      if (e.target === V.lock?.input) sendPassword(e);
+      else S.save(V.on, e);
+    }
   } else if (S.ended || S.pos < 0) {
     // Nothing is on show.
   } else if (V.grown && V.pair?.pan(e.key)) {

@@ -1,6 +1,7 @@
 package secrets
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -220,6 +221,23 @@ func TestKeyFileOfWrongSizeIsNamedAndKept(t *testing.T) {
 		}
 		if b, _ := os.ReadFile(path); string(b) != content {
 			t.Fatalf("key file was overwritten: %q", b)
+		}
+	}
+}
+
+func TestASealedValueOpensOnlyUnderTheSameNameAndHost(t *testing.T) {
+	d := openDB(t)
+	s := newStore(t, d, key(1))
+	sealed := s.Seal(PDFPassword, "1", "heron")
+	if bytes.Contains(sealed, []byte("heron")) {
+		t.Fatal("sealed in the clear")
+	}
+	if got, ok := s.Open(PDFPassword, "1", sealed); !ok || got != "heron" {
+		t.Fatalf("opened %q, %v", got, ok)
+	}
+	for _, other := range []struct{ name, host string }{{PDFPassword, "2"}, {MailPassword, "1"}} {
+		if got, ok := s.Open(other.name, other.host, sealed); ok || got != "" {
+			t.Errorf("%s for %s opened it: %q", other.name, other.host, got)
 		}
 	}
 }

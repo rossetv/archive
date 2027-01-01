@@ -202,7 +202,7 @@ func (l *library) deskLife(ctx context.Context, ms *mailServer, ctl *control, id
 	l.wait(ctx, 2*time.Minute)
 
 	outage := l.deskOutage(ctx, alex)
-	locked := l.adder(ctx, alex)(lockedPDF(paper{Pages: [][]string{{"Pension summary", "1 Example Street"}}}), lockedFile, l.cols[0])
+	locked := l.adder(ctx, alex)(lockedPDF(paper{Pages: [][]string{{"Pension summary", "1 Example Street"}}}, heron), lockedFile, l.cols[0])
 	for _, w := range deskWaiting {
 		add(w)
 	}

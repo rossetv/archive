@@ -58,6 +58,10 @@ func scanRows(ctx context.Context, q db.Queryer, p authz.Principal, sqlText stri
 		if !query.SeesCollection(p, r.Collection.ID) {
 			r.Collection = api.Ref{Name: otherCollection}
 		}
+		// It is there for the padlock the screens draw. Claude would take it for a question.
+		if p.ViaClaude && r.Status == "ready" {
+			r.Cause = ""
+		}
 		rows = append(rows, r)
 	}
 	return rows, errors.Join(rs.Err(), rs.Close())

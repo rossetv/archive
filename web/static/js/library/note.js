@@ -8,6 +8,7 @@ import { askLeave } from '../settings/ui.js';
 import { askOf, boxLabels, choices, valueOf } from '../review/answers.js';
 import { doubtPage } from '../review/pages.js';
 import * as sitting from '../review/sitting.js';
+import { drawAround, isAnother, passwordField, passwordForm, refused as stillLocked, whyNote } from '../review/unlock.js';
 import { asAsked, attributeOf, isAdded, longDate, othersBack, plural, shown, unpaidTitle, wordFor } from '../review/step.js';
 import { openReview } from '../review/pile.js';
 import { reason } from '../review/pair.js';
@@ -39,6 +40,9 @@ let on = null;
 // What the person pressed, and for which step: the server's words about it stand on the note.
 let pressed = null;
 let refused = '';
+// The password field of the locked paper in front, {id, input, form, wrong}. It is kept through every redraw, as what
+// is typed in it is held nowhere else.
+let lock = null;
 let answeringAll = false;
 // A save is on its way. The sitting may say more than once that it has ended.
 let saving = false;
@@ -53,8 +57,11 @@ let keySheet = null;
 
 const can = (right) => M.ctx.can(right);
 const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
-const inputs = () => [...(box?.querySelectorAll('input') ?? [])];
+// All but a password, which is no answer: these are kept, offered again and quoted on leaving.
+const inputs = () => [...(box?.querySelectorAll('input:not(.l-note-password)') ?? [])];
 const paperOf = (step) => step.docs[0];
+const isLocked = (step) => !step.done && !step.key && step.data?.review?.cause === 'locked';
+const lockedWhy = (step) => whyNote(sit.lockedOthers, isAnother(paperOf(step).id));
 
 // The paper in front, which of its questions is asked, its place ("1 of 3") and those behind it, or null. Until what
 // waits has been read, the one the desk was left with, so that nothing moves.
@@ -91,6 +98,17 @@ export function note(d, { at = 'desk', settled: done = false } = {}) {
   else if (at === 'desk' && sit?.step?.others && waiting().length) sit.visit(waiting()[0]);
   render();
   return box;
+}
+
+// Puts the note in el, with what is typed in it. Moving it, even to where it is, would take the keyboard from whoever is
+// typing in it.
+export function put(el) {
+  if (box.parentNode !== el) drawAround(lock?.input, () => el.append(box));
+}
+
+// Takes el off the desk, where the note may lie in it.
+export function takeOff(el) {
+  drawAround(el.contains(box) ? lock?.input : null, () => el.remove());
 }
 
 // The paper beside which the note stands is the one to ask about.
@@ -135,7 +153,7 @@ function stop() {
   removeEventListener('archive:unsaved', beforeUnload);
   clearTimeout(waitTimer);
   if (sit && sitting.now() === sit) sit.end();
-  sit = box = on = pressed = refocus = waited = keySheet = null;
+  sit = box = on = pressed = refocus = waited = keySheet = lock = null;
   drafts = new Map();
   drawn = refused = '';
   settled = answeringAll = saving = false;
@@ -183,7 +201,9 @@ function changed() {
     on = sit.on;
     refused = '';
     if (pressed !== sit.step) pressed = null;
-    if (box?.contains(document.activeElement)) refocus ||= {};
+    // Whoever is typing the password of the paper still in front stays there.
+    const typing = lock && document.activeElement === lock.input && sit.step?.docs[0]?.id === lock.id;
+    if (box?.contains(document.activeElement) && !typing) refocus ||= {};
   }
   render();
   redraw();
@@ -206,12 +226,14 @@ const seen = {
     return inputs()[0] ?? null;
   },
   fields: inputs,
+  started: () => Boolean(lock?.input.value) && lock.id === sit?.step?.docs[0]?.id,
   busy(is) {
     clearTimeout(waitTimer);
     const ended = saving && !is;
     saving = is;
     if (!box) return;
     for (const input of inputs()) input.readOnly = is;
+    drawTrying();
     if (!is) {
       box.removeAttribute('aria-busy');
       box.querySelector('[data-waiting]')?.removeAttribute('data-waiting');
@@ -221,20 +243,36 @@ const seen = {
       if (box.dataset.at === 'view') view.answered?.();
       return;
     }
+    if (sit.trying) return;
     const button = waited;
     waitTimer = setTimeout(() => { box?.setAttribute('aria-busy', 'true'); button?.setAttribute('data-waiting', ''); }, 300);
   },
   // What is up is the paper before, and takes no answer.
   loading() { box?.setAttribute('aria-busy', 'true'); },
   filed(step, doc, picks) {
-    // The answered paper is still up, and it is what goes to the folder. Beside a large paper nothing is in sight to go.
-    const paper = box?.dataset.at === 'desk' && T.deskEl?.querySelector(`.l-desk-asked[data-id="${doc.id}"] .l-desk-page`);
-    if (paper) intoFolder(doc.collection.id, paper, MOTION.send);
-    lift = Boolean(paper);
+    fileAway(doc);
     drafts.delete(paperOf(step).id);
     pressed = null;
     const folder = M.ctx.me().collections.length > 1 ? ` in ${doc.collection.name}` : '';
     return { text: `Filed${folder}${said(picks)}` };
+  },
+  unlocked(step) {
+    // Open now, it goes as a plain page.
+    T.deskEl?.querySelector(`.l-desk-asked[data-id="${paperOf(step).id}"] .l-desk-lock`)?.remove();
+    fileAway(step.data.doc);
+    pressed = null;
+  },
+  refused(step, result) {
+    if (!box || box.hidden || !box.checkVisibility() || lock?.id !== paperOf(step).id) return false;
+    refused = stillLocked(result);
+    lock.wrong = true;
+    render();
+    refocus = null;
+    const now = document.activeElement;
+    if (now && now !== document.body && !box.contains(now)) return true;
+    lock.input.focus({ preventScroll: true });
+    lock.input.select();
+    return true;
   },
   ask(text) {
     const words = h('span', null, text);
@@ -253,6 +291,13 @@ function said(picks) {
 }
 
 /* ---------- the desk around it ---------- */
+
+// The answered paper is still up, and it is what goes to the folder. Beside a large paper nothing is in sight to go.
+function fileAway(doc) {
+  const paper = box?.dataset.at === 'desk' && T.deskEl?.querySelector(`.l-desk-asked[data-id="${doc.id}"] .l-desk-page`);
+  if (paper) intoFolder(doc.collection.id, paper, MOTION.send);
+  lift = Boolean(paper);
+}
 
 // After the sitting has finished what it was doing: the desk draws around the note, and focus follows the question.
 function redraw() {
@@ -285,6 +330,12 @@ function follow() {
     refocus = null;
     return;
   }
+  // The note has left the paper shown large, which takes the keyboard it had.
+  if (box.dataset.at === 'view' && box.hidden) {
+    refocus = null;
+    box.closest('.l-view-box')?.focus({ preventScroll: true });
+    return;
+  }
   const { step, at, keys } = refocus;
   // The same question can be drawn anew under the focus, which then has nowhere to be.
   if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;
@@ -310,7 +361,8 @@ function render() {
   if (!step.done && !step.key && !step.data && !sit.problem) return undefined;
   // The key's note has a way past only while something else waits to be asked.
   const foot = at === 'desk' && (!step.key || (!step.others && waiting().length > 1)) ? footOf() : null;
-  const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, step.back && step.along, sit.problem?.message, refused]);
+  const locked = isLocked(step);
+  const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, step.back && step.along, sit.problem?.message, locked || refused]);
   box.hidden = false;
   if (sig !== drawn) {
     drawn = sig;
@@ -318,6 +370,14 @@ function render() {
     const onKey = step.key && box.querySelector('.l-note-go') === document.activeElement;
     paint(step);
     if (onKey) box.querySelector('.l-note-go')?.focus({ preventScroll: true });
+  }
+  drawTrying();
+  // A locked file's refusal, and how many others are locked, are put in without a drawing.
+  if (locked) {
+    mark();
+    const why = whyOf(step, lockedWhy(step));
+    const line = box.querySelector('.l-note-why');
+    if (line.textContent !== why) line.textContent = why;
   }
   // The count changes by itself, and the buttons in the foot are not typed into.
   const paper = box.firstElementChild;
@@ -332,8 +392,10 @@ function rest(done) {
   box.hidden = !done;
   if (sig === drawn) return;
   drawn = sig;
-  box.classList.remove('l-note-form', 'l-note-hard');
-  box.replaceChildren(...(done ? [h('div', { class: 'l-note-done', role: 'status' }, icon('check'), h('span', null, 'Everything is filed.'))] : []));
+  box.classList.remove('l-note-form', 'l-note-hard', 'l-note-locked');
+  drawAround(lock?.input, () => box.replaceChildren(...(done ? [h('div', { class: 'l-note-done', role: 'status' }, icon('check'), h('span', null, 'Everything is filed.'))] : [])));
+  // A field that has left the page no longer empties itself as the address changes.
+  lock = null;
 }
 
 function footOf() {
@@ -367,19 +429,84 @@ const trash = (step) => can('trash') && other('Trash', () => { sit.moved(); putI
 
 const refusal = (text) => h('p', { class: 'l-note-refused', role: 'alert' }, text);
 
-function paint(step) {
-  const { title, why: asks, opts, form, hard } = content(step);
-  // What an Undo that brought the question back did with the papers its answer had filed along.
+// What a password being tried looks like, whichever screen sent it.
+function drawTrying() {
+  const go = lock && box.querySelector('.l-note-unlock ~ .l-note-save');
+  const is = Boolean(go) && sit.trying;
+  box.classList.toggle('l-note-trying', is);
+  if (!go) return;
+  lock.input.readOnly = sit.saving;
+  go.toggleAttribute('data-waiting', is);
+  if (!is) return;
+  box.setAttribute('aria-busy', 'true');
+  saving = true;
+}
+
+// The refusal of a password stands between the field and Unlock.
+function mark() {
+  const { input, wrong } = lock;
+  const now = box.querySelector('.l-note-refused');
+  if (now?.textContent !== refused) {
+    now?.remove();
+    if (refused) input.after(h('p', { class: 'l-note-refused', id: 'l-note-wrong', role: 'alert' }, refused));
+  }
+  if (refused && wrong) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+  if (refused) input.setAttribute('aria-describedby', 'l-note-wrong');
+  else input.removeAttribute('aria-describedby');
+}
+
+function lockOf(step) {
+  const { id } = paperOf(step);
+  if (lock?.id === id) return lock;
+  // The desk gives the keyboard back to what has a key, once it has moved things.
+  const form = passwordForm({ class: 'l-note-unlock' }, passwordField({
+    class: 'l-note-field l-note-password', 'data-key': 'l-note-password', 'data-nav': true, placeholder: 'Password', 'aria-label': 'Password of this file',
+    oninput: () => {
+      if (!refused) return;
+      refused = '';
+      mark();
+    },
+  }));
+  lock = { id, form, get input() { return form.elements[0]; }, wrong: false };
+  return lock;
+}
+
+// Sends what is typed, as it is. It answers whether the press was taken.
+function unlock(e) {
+  const { input } = lock;
+  if (!input.value) {
+    input.focus();
+    return false;
+  }
+  if (!sit.unlock(on, input.value, e)) return false;
+  lock.wrong = false;
+  mark();
+  return true;
+}
+
+// What an Undo that brought the question back did with the papers its answer had filed along is said after it.
+function whyOf(step, asks) {
   const others = step.back && othersBack(step.along, true);
-  const why = asks && others ? `${asks.replace(/\.?$/, '.')} ${others}` : asks || others;
+  return asks && others ? `${asks.replace(/\.?$/, '.')} ${others}` : asks || others;
+}
+
+function paint(step) {
+  const was = lock?.input;
+  const typing = lock && document.activeElement === lock.input;
+  const { title, why: asks, opts, form, hard } = content(step);
+  if (!isLocked(step)) lock = null;
+  const why = whyOf(step, asks);
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
-  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },
+  box.classList.toggle('l-note-locked', isLocked(step));
+  // The new paper takes the field out of the old one as it is built.
+  drawAround(was, () => box.replaceChildren(h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },
     h('p', { class: 'l-note-q', id: 'l-note-q' }, title),
     why && h('p', { class: 'l-note-why' }, why),
     h('div', { class: 'l-note-opts' }, opts),
-    refused && refusal(refused));
-  box.replaceChildren(paper);
+    refused && !isLocked(step) && refusal(refused))));
+  if (lock && typing) lock.input.focus({ preventScroll: true });
 }
 
 function content(step) {
@@ -416,7 +543,10 @@ function hardNote(step, q) {
   const retry = review.can_retry && goButton('Try again', (e) => sit.retry(on, e));
   const fill = (more) => toReview('Fill it in', step, more);
   const note = (title, why, ...opts) => ({ title, why, opts: opts.filter(Boolean), hard: true });
-  if (cause === 'locked') return note('This file is locked', 'It has a password, so nothing can read it. Add it again without one, or fill it in yourself.', fill('go'), trash(step));
+  if (cause === 'locked') {
+    const two = h('div', { class: 'l-note-two' }, fill('plain'), trash(step));
+    return note('This file is locked', lockedWhy(step), lockOf(step).form, button('Unlock', unlock, 'go l-note-save'), two);
+  }
   if (cause === 'no_credit') {
     const title = unpaidTitle(review.reason);
     // The server's reason says what to do about a limit, which topping up does not lift.

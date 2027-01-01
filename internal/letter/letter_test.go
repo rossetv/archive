@@ -65,8 +65,8 @@ About your message “Your bill is ready” to docs@inbox.example.com.
 				doc(Filed, "Boiler service report", "2026-11-27", 410),
 			},
 			"Papers for the house",
-			"Filed 2 of 3: one file could not be read",
-			`Two documents are filed. One file could not be read.
+			"Filed 2 of 3: one file waits for its password",
+			`Two documents are filed. One file waits for its password.
 
 Home insurance renewal
 1 December 2026 · Household
@@ -77,7 +77,8 @@ Boiler service report
 https://archive.example.com/#/doc/410
 
 payslip.pdf
-Not read: it is locked with a password. Send it again without one.
+Locked with a password. It is filed once the password is typed in Archive.
+https://archive.example.com/#/doc/411
 
 About your message “Papers for the house” to docs@inbox.example.com.
 `,
@@ -188,8 +189,17 @@ func TestSubjectAndOpeningLineForTheStatesNotDrawn(t *testing.T) {
 			"One document is filed. Two were already in Archive. Two files could not be read."},
 		{entries(Filed, Kind), "Filed 1 of 2: one file is not a PDF or photo", "One document is filed. One file is not a PDF or photo."},
 		{entries(Filed, Kind, Kind), "Filed 1 of 3: two files are not PDFs or photos", "One document is filed. Two files are not PDFs or photos."},
-		{entries(Filed, Locked, Kind), "Filed 1 of 3: two files could not be read",
-			"One document is filed. One file could not be read. One file is not a PDF or photo."},
+		{entries(Locked), "Waiting for its password: Post", "Your file waits for its password."},
+		{entries(Locked, Locked), "Waiting for their password: Post", "Two files wait for their password."},
+		{entries(Filed, Locked), "Filed 1 of 2: one file waits for its password", "One document is filed. One file waits for its password."},
+		{entries(Filed, Locked, Locked), "Filed 1 of 3: two files wait for their password", "One document is filed. Two files wait for their password."},
+		{entries(Filed, Locked, Damaged), "Filed 1 of 3: two files were not filed",
+			"One document is filed. One file waits for its password. One file could not be read."},
+		{entries(Filed, Locked, Kind), "Filed 1 of 3: two files were not filed",
+			"One document is filed. One file waits for its password. One file is not a PDF or photo."},
+		{entries(Locked, Damaged), "Nothing filed: Post", "One file waits for its password. One file could not be read."},
+		{entries(Already, Locked), "Nothing filed: Post", "One document was already in Archive. One file waits for its password."},
+		{entries(Locked, Kept), "Nothing filed: Post", "Your file waits for its password."},
 		{entries(Filed, Over, Over), "Filed 1 of 3: two files were not filed", "One document is filed. Two files were not filed: the message held too many."},
 		{entries(Filed, Kind, Over), "Filed 1 of 3: two files were not filed",
 			"One document is filed. One file is not a PDF or photo. One file was not filed: the message held too many."},
@@ -230,7 +240,7 @@ func TestTheSecondLineSaysWhatIsKnown(t *testing.T) {
 		{Entry{What: Filed, NeedsLook: true}, "Needs a look"},
 		{Entry{What: Large}, "Not read: it is too large. Send it in smaller parts."},
 		{Entry{What: Size}, "Not read: it is too large. Send it in smaller parts."},
-		{Entry{What: Damaged}, "Not read: the file may be damaged. Send it again."},
+		{Entry{What: Damaged}, "Not read: the file may be damaged, or locked in a way Archive cannot open."},
 		{Entry{What: Over}, "Not filed: the message held too many files. Send it in another message."},
 	} {
 		c.entry.Name = "A"
@@ -305,6 +315,8 @@ func TestEverySubjectIsKnownAgainWhenForwarded(t *testing.T) {
 		append(slices.Repeat([]string{Filed}, 10), Damaged),
 		{Already},
 		{Damaged},
+		{Locked},
+		{Locked, Locked},
 		nil,
 	} {
 		var entries []Entry

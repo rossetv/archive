@@ -15,9 +15,13 @@ Whichever you choose, list the senders you trust under **Who can send things in?
 
 Archive files 50 files from one message, and reads 200 attachments at most. What it leaves out has to be sent in another message. The same panel lists such emails from the past week (to those who see every collection), and the confirmation email says so too, and where the original is: Archive does not delete it.
 
+A locked PDF waits for its password to be typed [in Archive](documents.md#locked-pdfs), unless the person it is filed as has a remembered password that opens it. Archive tries remembered passwords only when it is sure who sent the email: **Turn away forged senders** has to be on, the sender has to pass that check, and the inbox has to be with Amazon SES, iCloud, Gmail, Fastmail or [another provider whose server you named](#mailbox-imap).
+
 ## Mailbox (IMAP)
 
 In **Settings, Email**, set up the mailbox and choose **An ordinary mailbox**. Under **Who runs it?** pick iCloud, Gmail or Fastmail, or **Another** and enter **Its incoming (IMAP) server**. Enter the **Email address or login** and the **App password**, made in your mail account's security settings (Gmail offers one only once 2-Step Verification is on). In **Addresses it accepts**, put the address people send documents to.
+
+With **Another**, emailed locked PDFs open by themselves only once **Mail server whose sender check counts** is filled in, under **Rarely needed**. Open two or three emails from different senders in that mailbox, show their full headers, and in each find the topmost `Authentication-Results:` line with `dmarc`, `dkim` or `spf` in it. Copy the name that follows it, such as `mx.example.com`. Where the names differ, such as `mx1.example.com` and `mx2.example.com`, fill in only the part they share, `example.com`. Fill the field in only when every email has that line, with your provider's name; otherwise leave it empty and type the passwords in Archive. The name counts for email that comes in from then on, and while **Turn away forged senders** is on, email without a check by that server is held.
 
 Press **Test and save**. Outlook.com and Microsoft 365 do not work: they need a sign-in Archive does not support.
 
@@ -58,7 +62,7 @@ Amazon SES scans each message for viruses (a mailbox leaves that to your provide
 
 ## Confirmation emails
 
-One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. A file that is [already there](documents.md#add) is listed as such. A second scan that waits for you to [choose which to keep](documents.md#two-scans-of-one-paper) is listed by its file name, and the email does not mention the question. It goes to the account address of the Archive user the sender files as, not to the sender's address.
+One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. A file that is [already there](documents.md#add) is listed as such. A [locked PDF](documents.md#locked-pdfs) is listed as waiting for its password, with a link to its paper. A second scan that waits for you to [choose which to keep](documents.md#two-scans-of-one-paper) is listed by its file name, and the email does not mention the question. It goes to the account address of the Archive user the sender files as, not to the sender's address.
 
 Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](running.md#https)): the emails link to it. Then open **Settings, Email** and turn on **Email us once it's filed**. The first time, it asks how they are sent: fill in your own email provider's details. It need not be the provider your inbox is with.
 

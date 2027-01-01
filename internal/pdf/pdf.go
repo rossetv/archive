@@ -43,6 +43,10 @@ var (
 	// errNotes is the ErrFailed of adding a page's notes, without which the page
 	// may still be read.
 	errNotes = fmt.Errorf("%w: adding notes", ErrFailed)
+	// errLost is the ErrFailed of a process that ended without an answer.
+	errLost = fmt.Errorf("%w: its process ended", ErrFailed)
+	// errResting is the ErrTooSlow of work refused without being tried.
+	errResting = fmt.Errorf("%w: resting", ErrTooSlow)
 )
 
 // Engine runs pdfium in a child process, started lazily and ended when idle.
@@ -285,12 +289,12 @@ func (e *Engine) prepare() {
 func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 	w := task{q.Path, q.Page, q.Op}
 	if e.refused(w) {
-		return answer{}, ErrTooSlow
+		return answer{}, errResting
 	}
 	if e.file != q.Path {
 		e.drop()
 	}
-	notes := q.Op != opCount && q.Op != opSizes
+	notes := !q.Op.ofDocument()
 	q.Plain = q.Plain || notes && e.bare[q.Path].Resting()
 	// Whether the file was slow lately: once may be the machine's doing.
 	_, before := e.rests[w.ofFile()]
@@ -349,7 +353,8 @@ func (e *Engine) ask(ctx context.Context, q request) (answer, error) {
 			e.rests[w.ofFile()] = e.rests[w.ofFile()].After(limits.PdfiumSlowPages)
 		}
 		// Something else may have ended the process, while it was idle even.
-		if c.lost && !fresh && !long && ctx.Err() == nil {
+		// Not a copy, which would then hold the first one's beginning twice.
+		if c.lost && !fresh && !long && q.Op != opUnlock && ctx.Err() == nil {
 			continue
 		}
 		if slowNotes && err == nil {
@@ -397,6 +402,8 @@ type Doc struct {
 	worked atomic.Int64 // nanoseconds
 	Pages  int
 	plain  map[int]bool // pages read without their notes, guarded by the engine's sem
+
+	password string
 }
 
 // Worked is how long the engine has worked on the document since it was opened,
@@ -407,7 +414,12 @@ func (d *Doc) Worked() time.Duration { return time.Duration(d.worked.Load()) }
 // ErrInvalid for the files that are no use, ErrUnread for one that cannot be
 // read now, fs.ErrNotExist for one that is gone, and ErrFailed for one that
 // breaks the engine or takes too long.
-func (e *Engine) Open(ctx context.Context, path string) (doc *Doc, err error) {
+func (e *Engine) Open(ctx context.Context, path string) (*Doc, error) {
+	return e.open(ctx, path, "")
+}
+
+// open is Open, of a file that may have a password.
+func (e *Engine) open(ctx context.Context, path, password string) (doc *Doc, err error) {
 	if _, err := os.Stat(path); err != nil {
 		return nil, err
 	}
@@ -416,11 +428,11 @@ func (e *Engine) Open(ctx context.Context, path string) (doc *Doc, err error) {
 	}
 	defer func() { e.release(err == nil) }()
 	before := e.worked
-	a, err := e.ask(ctx, request{Op: opCount, Path: path})
+	a, err := e.ask(ctx, request{Op: opCount, Path: path, Password: password})
 	if err != nil {
 		return nil, err
 	}
-	d := &Doc{e: e, path: path, closed: e.closed, Pages: a.Pages}
+	d := &Doc{e: e, path: path, password: password, closed: e.closed, Pages: a.Pages}
 	d.worked.Store(int64(e.worked - before))
 	return d, nil
 }
@@ -437,7 +449,7 @@ func (d *Doc) use(ctx context.Context, q request) (a answer, err error) {
 	if d.shut.Load() || d.closed != d.e.closed {
 		return answer{}, ErrClosed
 	}
-	q.Path = d.path
+	q.Path, q.Password = d.path, d.password
 	before := d.e.worked
 	defer func() { d.worked.Add(int64(d.e.worked - before)) }()
 	q.Plain = q.Plain || d.plain[q.Page]

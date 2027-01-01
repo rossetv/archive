@@ -230,7 +230,7 @@ test.describe('on a paper of its own', () => {
     await page.route('**/api/documents/*/review', (route) => route.fulfill({ json: { cause: 'locked', can_retry: false, reason: 'Password protected', doubts: [] } }));
     await page.goto('/#/activity');
     await expect(bar(page)).toContainText('This file is locked');
-    await expect(bar(page)).toContainText('Archive can’t open it without its password. Upload a copy saved without one, or file this one as it is, unread.');
+    await expect(bar(page)).toContainText('Type its password, and Archive takes it off, reads the paper and files it.');
     await expect(button(bar(page), 'Try again')).toHaveCount(0);
     await expect(line(page)).toHaveText(/^1 paper .*you$|^1 paper and/);
   });

@@ -418,8 +418,8 @@ test.describe('a file with no pages', () => {
     expect((await filed(page, id)).pages).toBe(0);
     await page.goto(`/#/doc/${id}`);
     const sheet = page.locator('.reader');
-    await expect(sheet).toContainText('This file has no pages to show');
-    await expect(sheet.getByRole('button')).toHaveCount(0);
+    await expect(sheet).toContainText('This file is locked with a password');
+    await expect(sheet.locator('button')).toHaveText(['Unlock it']);
     await page.evaluate(async () => (await window.appModule('document/closeup.js')).openCloseup());
     await expect(view(page)).toHaveCount(0);
     // No password opens from here, and there is nothing to switch between.
@@ -434,10 +434,11 @@ test.describe('a file with no pages', () => {
     // With nothing to read again there is no menu at all.
     await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);
 
-    // Saying it looks right takes its cause away, not the lock.
+    // Saying it looks right does not take the lock off.
     expect((await page.request.post(`/api/documents/${id}/confirm`, { headers: { 'X-Archive': '1', Origin: standin.url } })).ok()).toBe(true);
     await page.reload();
-    await expect(sheet).toContainText('This file has no pages to show');
+    await expect(sheet).toContainText('This file is locked with a password');
+    await expect(sheet.getByRole('button')).toHaveCount(0);
     await openDetails(page);
     await expect(page.getByRole('button', { name: 'Move to Trash' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'More actions' })).toHaveCount(0);

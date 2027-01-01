@@ -25,45 +25,38 @@ func (s *Service) FillStamps(ctx context.Context) {
 }
 
 func (s *Service) fillStamps(ctx context.Context) error {
-	// A dropped scan's row holds its hash too, which can be old where the paper's own is not.
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, sha256 FROM documents d
-		WHERE mime = 'application/pdf' AND (stamp_sha IS NULL OR substr(stamp_sha, 1, length(?1)) <> ?1
-			OR EXISTS (SELECT 1 FROM dropped_scans s WHERE s.dropped_id = d.id AND s.sha256 = d.sha256
-				AND substr(s.stamp_sha, 1, length(?1)) <> ?1))
-		ORDER BY created_at, id`, stamps.None)
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT sha256 FROM documents
+		WHERE mime = 'application/pdf' AND (stamp_sha IS NULL OR substr(stamp_sha, 1, length(?1)) <> ?1)
+		GROUP BY sha256 ORDER BY MIN(created_at), MIN(id)`, stamps.None)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = rows.Close() }()
-	type due struct {
-		id  int64
-		sha string
-	}
-	var all []due
+	var all []string
 	for rows.Next() {
-		var d due
-		if err := rows.Scan(&d.id, &d.sha); err != nil {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
 			return err
 		}
-		all = append(all, d)
+		all = append(all, sha)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	for _, d := range all {
+	for _, sha := range all {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		sum := s.Stamp(ctx, d.sha)
+		sum := s.Stamp(ctx, sha)
 		if sum == "" {
 			continue
 		}
+		// By the file and not the paper, whose id may be another paper's by now.
 		err := s.DB.Write(ctx, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, sum, d.id); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET stamp_sha = ? WHERE sha256 = ?`, sum, sha); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `UPDATE dropped_scans SET stamp_sha = NULLIF(?, ?) WHERE dropped_id = ? AND sha256 = ?`,
-				sum, stamps.None, d.id, d.sha)
+			_, err := tx.ExecContext(ctx, `UPDATE dropped_scans SET stamp_sha = NULLIF(?, ?) WHERE sha256 = ?`, sum, stamps.None, sha)
 			return err
 		})
 		if err != nil {

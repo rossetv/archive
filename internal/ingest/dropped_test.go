@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/db"
+	"github.com/rossetv/archive/internal/stamps"
 )
 
 func take(t *testing.T, s *Service, p authz.Principal, b []byte) Result {
@@ -124,19 +126,34 @@ func TestAPaperThatTakesADroppedScansIdIsNotLedElsewhere(t *testing.T) {
 }
 
 func TestFillStampsRenewsTheHashOfADroppedScanWithItsPapers(t *testing.T) {
-	for name, own := range map[string]string{"both old": "1:abc", "the paper's own current": ""} {
+	// The Trash may be emptied while other files are hashed.
+	for name, meanwhile := range map[string]string{"in the Trash": `SELECT 1`, "deleted meanwhile": `DELETE FROM documents WHERE trashed_at = 1`} {
 		s, d := setup(t)
 		p := principal(1, 1)
+		take(t, s, p, download(1, "Due 2 March"))
 		gone, kept := take(t, s, p, download(1, "Due 1 March")), take(t, s, p, pdf("b"))
+		exec(t, d, `UPDATE documents SET stamp_sha = '1:abc' WHERE id <> ?`, kept.DocumentID)
 		drop(t, d, gone.DocumentID, kept.DocumentID)
-		exec(t, d, `UPDATE dropped_scans SET stamp_sha = '1:abc'`)
-		if own != "" {
-			exec(t, d, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, own, gone.DocumentID)
-		}
+		exec(t, d, `CREATE TRIGGER meanwhile AFTER UPDATE OF stamp_sha ON documents WHEN new.trashed_at IS NULL BEGIN `+meanwhile+`; END`)
 		s.FillStamps(context.Background())
 		if got := take(t, s, p, download(2, "Due 1 March")); got.DocumentID != kept.DocumentID {
 			t.Errorf("%s: a second download leads to %+v, want %d", name, got, kept.DocumentID)
 		}
+	}
+}
+
+func TestFillStampsGivesAPaperWithTheIdOfADeletedOneNoHashOfIts(t *testing.T) {
+	s, d := setup(t)
+	p := principal(1, 1)
+	take(t, s, p, download(1, "Due 1 March"))
+	gone := take(t, s, p, download(1, "Due 2 March")).DocumentID
+	exec(t, d, `UPDATE documents SET stamp_sha = '1:abc'`)
+	// While the first is hashed the second is deleted and its id goes to another paper.
+	exec(t, d, fmt.Sprintf(`CREATE TRIGGER meanwhile AFTER UPDATE OF stamp_sha ON documents WHEN new.id <> %[1]d BEGIN
+		UPDATE documents SET sha256 = '%064[1]d', stamp_sha = '%[2]s' WHERE id = %[1]d; END`, gone, stamps.None))
+	s.FillStamps(context.Background())
+	if got := take(t, s, p, download(2, "Due 2 March")); got.Duplicate {
+		t.Errorf("the deleted file leads to an unrelated paper: %+v", got)
 	}
 }
 

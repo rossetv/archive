@@ -144,6 +144,23 @@ func TestKeepScanLeavesToAPersonWhatItMustNotDecide(t *testing.T) {
 		"a detail set by hand would be left behind": {"old", func(t *testing.T, s *Store) {
 			do(t, s, newScan, api.PatchRequest{Title: str("mine")})
 		}},
+		"somebody taken off the scan that goes is on the kept one": {"old", func(t *testing.T, s *Store) {
+			exec(t, s, "INSERT INTO people (id, name) VALUES (1, 'Mia'), (2, 'Leo')")
+			exec(t, s, "INSERT INTO document_people VALUES (1, 1), (1, 2), (30, 1), (30, 2)")
+			do(t, s, newScan, api.PatchRequest{RemovePeople: []int64{2}})
+		}},
+		"the sender was emptied on the scan that goes": {"old", func(t *testing.T, s *Store) {
+			exec(t, s, "UPDATE documents SET sender_id = 10 WHERE id = 30")
+			do(t, s, newScan, api.PatchRequest{Sender: &api.SetRef{}})
+		}},
+		"a tag was taken off the scan that goes": {"old", func(t *testing.T, s *Store) {
+			exec(t, s, "INSERT INTO document_tags VALUES (30, 20), (30, 21)")
+			do(t, s, newScan, api.PatchRequest{RemoveTags: []int64{21}})
+		}},
+		"the note was emptied on the scan that goes": {"old", func(t *testing.T, s *Store) {
+			exec(t, s, "UPDATE documents SET note = 'for Leo' WHERE id IN (1, 30)")
+			do(t, s, newScan, api.PatchRequest{Note: str("")})
+		}},
 		"the kept scan's folder was chosen by hand": {"new", func(t *testing.T, s *Store) {
 			exec(t, s, "UPDATE documents SET collection_id = 2, set_by_person = 128 WHERE id = 30")
 		}},
@@ -171,6 +188,18 @@ func TestKeepScanLeavesToAPersonWhatItMustNotDecide(t *testing.T) {
 			c.setup(t, s)
 			leftToAPerson(t, s, name, 7, c.keep, oldScan, newScan)
 		})
+	}
+}
+
+func TestKeepScanChoosesWhereWhatWasSetOnTheOtherReadsTheSame(t *testing.T) {
+	t.Parallel()
+	s := copyStore(t)
+	exec(t, s, "UPDATE documents SET note = 'paid' WHERE id = 1")
+	exec(t, s, "INSERT INTO document_tags VALUES (30, 20)")
+	do(t, s, newScan, api.PatchRequest{Title: str("beta"), Note: str("ask Sam"), AddTags: names("bills")})
+	keepScan(t, s, 7, "old")
+	if got := one[string](t, s, "SELECT concat_ws('|', state, note) FROM copy_pairs, documents d WHERE d.id = 1"); got != "answered|paid\n\nask Sam" {
+		t.Errorf("%q", got)
 	}
 }
 
@@ -226,6 +255,10 @@ func TestKeepScanNeverDropsAScanAPersonStoodBy(t *testing.T) {
 			if err := s.Restore(context.Background(), answerer, oldScan); err != nil {
 				t.Fatal(err)
 			}
+			// Both are kept now, so neither goes for a fourth.
+			paper(t, s, 32, 1, "fourth.pdf", "ready", "", 0)
+			pair(t, s, 9, newScan, 32, 32, "open")
+			leftToAPerson(t, s, "the other of the two", 9, "new", newScan, 32)
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -283,10 +316,29 @@ func TestKeepScanNeverShowsWhatWasTypedToSomebodyNew(t *testing.T) {
 	}
 }
 
-func TestKeepScanShowsWhatArchiveReadToSomebodyNew(t *testing.T) {
+func TestKeepScanNeverShowsSomebodyNewWhatIsNotOnTheOtherScan(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]string{
+		"filed where they cannot see it": "UPDATE documents SET awaiting_rules = 0 WHERE id = 30",
+		"come by email":                  "UPDATE documents SET source = 'email' WHERE id = 30",
+		"with a mark of its own":         `UPDATE copy_pairs SET look = '{"judged":true,"new":{"only":["handwriting"]}}'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := copyStore(t)
+			apartScan(t, s)
+			exec(t, s, "UPDATE documents SET awaiting_rules = 1 WHERE id = 30")
+			exec(t, s, c)
+			leftToAPerson(t, s, name, 7, "new", oldScan, newScan)
+		})
+	}
+}
+
+func TestKeepScanShowsAScanThatWaitedForTheRulesToSomebodyNew(t *testing.T) {
 	t.Parallel()
 	s := copyStore(t)
 	apartScan(t, s)
+	exec(t, s, "UPDATE documents SET awaiting_rules = 1 WHERE id = 30")
 	keepScan(t, s, 7, "new")
 	if got := one[string](t, s, "SELECT concat_ws('|', state, answer, collection_id) FROM copy_pairs, documents d WHERE d.id = 30"); got != "answered|new|1" {
 		t.Errorf("%s", got)

@@ -59,9 +59,9 @@ func (s *Store) KeepScan(ctx context.Context, p authz.Principal, pair int64, kee
 }
 
 // chooseCopy answers as a person would, and gives errLeftToPerson where that
-// would take the paper from somebody, show somebody what a person typed on the
-// kept scan, drop a scan a person stood by, or change or leave behind anything a
-// person set.
+// would take the paper from somebody, show somebody more than the document they
+// could see, drop a scan a person stood by, or leave the kept scan reading
+// otherwise than a person had set on either.
 func (e *editor) chooseCopy(c copyPair, keep string) error {
 	kept, dropped := c.neu, c.old
 	if keep == "old" {
@@ -74,66 +74,54 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 	}
 	var stoodBy bool
 	// An answer undone, "keep both", or a scan that was dropped and is live again.
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history h WHERE h.document_id = ? AND (
-		h.field = ? AND (h.undone_at IS NOT NULL OR h.new ->> '$.answer' = 'both' OR h.new ->> '$.answer' <> h.new ->> '$.this')
-		OR h.field = ? AND h.undone_at IS NOT NULL))`, dropped, fieldCopy, fieldTrash).Scan(&stoodBy); err != nil {
+	// The pair tells of the other scan too, the history of a pair that has gone.
+	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM copy_pairs WHERE answer = 'both' AND ?1 IN (old_id, new_id))
+		OR EXISTS (SELECT 1 FROM history h WHERE h.document_id = ?1 AND (
+		h.field = ?2 AND (h.undone_at IS NOT NULL OR h.new ->> '$.answer' <> h.new ->> '$.this')
+		OR h.field = ?3 AND h.undone_at IS NOT NULL))`, dropped, fieldCopy, fieldTrash).Scan(&stoodBy); err != nil {
 		return err
 	}
 	if stoodBy {
 		return errLeftToPerson
 	}
 
-	var readers, before []int64 // of either scan, and of the kept one
-	for _, id := range []int64{c.old, c.neu} {
-		more, err := copies.Viewers(e.ctx, e.tx, id)
-		if err != nil {
-			return err
-		}
-		readers = append(readers, more...)
-		if id == kept {
-			before = more
-		}
+	before, err := copies.Viewers(e.ctx, e.tx, kept)
+	if err != nil {
+		return err
+	}
+	others, err := copies.Viewers(e.ctx, e.tx, dropped)
+	if err != nil {
+		return err
 	}
 	fields, err := e.copyFields()
 	if err != nil {
 		return err
 	}
-	byHand := map[string]sql.NullString{} // what a person had set on the kept scan
-	for _, f := range fields {
-		if set, err := e.marked(kept, f); err != nil {
-			return err
-		} else if !set {
-			continue
-		}
-		v, err := e.value(kept, f)
-		if err != nil {
-			return err
-		}
-		byHand[f] = v
-	}
-	// What was typed and since taken back is still read in the history.
-	var typed bool
-	if err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?
-		AND (user_id IS NOT NULL OR user_gone = 1 OR via_claude = 1) AND field IN (SELECT value FROM json_each(?)))`,
-		kept, marshal(fields).String).Scan(&typed); err != nil {
-		return err
-	}
-
-	out, err := e.answerCopy(c, keep)
+	onKept, err := e.byHand(kept, fields)
 	if err != nil {
 		return err
 	}
-	if out.Left {
-		return errLeftToPerson
+	onDropped, err := e.byHand(dropped, fields)
+	if err != nil {
+		return err
+	}
+	more, err := e.tellsMore(c.id, kept, keep, fields)
+	if err != nil {
+		return err
+	}
+
+	if _, err := e.answerCopy(c, keep); err != nil {
+		return err
 	}
 	now, err := copies.Viewers(e.ctx, e.tx, kept)
 	if err != nil {
 		return err
 	}
-	if slices.ContainsFunc(readers, func(u int64) bool { return !slices.Contains(now, u) }) {
-		return errLeftToPerson
+	lacks := func(list []int64) func(int64) bool {
+		return func(u int64) bool { return !slices.Contains(list, u) }
 	}
-	if (typed || len(byHand) > 0) && slices.ContainsFunc(now, func(u int64) bool { return !slices.Contains(before, u) }) {
+	if slices.ContainsFunc(slices.Concat(before, others), lacks(now)) ||
+		(more || len(onKept) > 0) && slices.ContainsFunc(now, lacks(before)) {
 		return errLeftToPerson
 	}
 	// The rules have yet to place a paper that waits for them, maybe out of sight of
@@ -146,12 +134,54 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 	if opens {
 		return errLeftToPerson
 	}
-	return e.stillByHand(kept, byHand)
+	return e.stillByHand(kept, onKept, onDropped)
 }
 
-// stillByHand holds the kept scan to what a person had set on it.
-func (e *editor) stillByHand(kept int64, byHand map[string]sql.NullString) error {
-	for f, was := range byHand {
+// tellsMore reports whether the scan to be kept, as it is before the answer, may
+// tell who could not see it more than the other scan does: it was placed out of
+// their sight, came by email, bears a mark of its own, or a person typed on it.
+func (e *editor) tellsMore(pair, kept int64, keep string, fields []string) (more bool, err error) {
+	// What was typed and since taken back is still read in the history.
+	err = e.tx.QueryRowContext(e.ctx, `SELECT d.awaiting_rules = 0 OR d.source = 'email'
+		OR COALESCE(json_array_length(cp.look, '$.' || ?1 || '.only'), 0) > 0
+		OR EXISTS (SELECT 1 FROM history WHERE document_id = d.id
+			AND (user_id IS NOT NULL OR user_gone = 1 OR via_claude = 1) AND field IN (SELECT value FROM json_each(?2)))
+		FROM documents d, copy_pairs cp WHERE d.id = ?3 AND cp.id = ?4`, keep, marshal(fields).String, kept, pair).Scan(&more)
+	return more, err
+}
+
+// byHand is what a person had set on the paper, by field. One they emptied is
+// there without a value.
+func (e *editor) byHand(doc int64, fields []string) (map[string]sql.NullString, error) {
+	out := map[string]sql.NullString{}
+	for _, f := range fields {
+		if set, err := e.marked(doc, f); err != nil {
+			return nil, err
+		} else if !set {
+			continue
+		}
+		v, err := e.value(doc, f)
+		if err != nil {
+			return nil, err
+		}
+		out[f] = v
+	}
+	return out, nil
+}
+
+// stillByHand holds the kept scan to what a person had set on either.
+func (e *editor) stillByHand(kept int64, onKept, onDropped map[string]sql.NullString) error {
+	for f, was := range onDropped {
+		v, err := e.value(kept, f)
+		if err != nil {
+			return err
+		}
+		// Of a note the other may say more, unless it was emptied.
+		if !sameValue(v, raw(was)) && (f != "note" || !filled(was) || !holdsValue(f, v, was)) {
+			return errLeftToPerson
+		}
+	}
+	for f, was := range onKept {
 		v, err := e.value(kept, f)
 		if err != nil {
 			return err

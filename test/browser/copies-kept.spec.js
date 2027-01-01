@@ -3,7 +3,7 @@ const path = require('node:path');
 const { test, expect } = require('./support/fixtures');
 const { asks, waiting } = require('./support/copies');
 const { grow, headers } = require('./support/trash');
-const { ready } = require('./support/helpers');
+const { openDetails, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-keeps'], ownStandin: true });
 
@@ -45,6 +45,16 @@ test('the scan Archive dropped is in the Trash in its name, is refused when adde
   expect((await trash()).map((d) => d.id)).not.toContain(dropped.id);
   await page.goto(`/#/review/${kept.id}`);
   await asks(page);
+});
+
+test('Undo in the History of the scan kept says that both are back', async ({ page }) => {
+  const kept = (await list(page, 'q=Window+guarantee')).find((d) => d.file === 'window-scan.pdf');
+  await page.goto(`/#/doc/${kept.id}`);
+  await ready(page);
+  const details = await openDetails(page);
+  await details.getByRole('button', { name: 'History' }).click();
+  await details.locator('.history .ev', { hasText: 'Kept' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.toasts').getByText('Both scans are back, and Archive asks which to keep')).toBeVisible();
 });
 
 const inTrash = { id: 9001, status: 'ready', in_trash: true, trash: { moved_by: 'Archive', by_archive: true } };

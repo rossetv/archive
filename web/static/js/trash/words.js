@@ -95,6 +95,7 @@ export const someBack = (done, all, reason) => (done
 export const wasGone = (titles) => (titles.length === 1 ? `${quoted(titles[0])} was` : `${titles.length} were`) + ' no longer in the Trash';
 export const withGone = (message, gone) => (gone.length ? `${join(message, wasGone(gone))}.` : message);
 
+export const BOTH_BACK = 'Both scans are back, and Archive asks which to keep';
 export const thrownAway = (title, iso) => `${quoted(title)} is in the Trash until ${longDay(dayOf(iso))}`;
 export const deleted = (n) => (n == null ? 'Deleted for good' : n === 0 ? 'The Trash is empty now' : `${papers(n)} deleted for good`);
 export const NO_PAPER = 'This paper is no longer here';

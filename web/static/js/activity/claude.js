@@ -7,6 +7,7 @@ import { load, redraw } from '../activity.js';
 import { lossLines } from '../settings/attribute-delete.js';
 import { restPress, takeUp } from '../settings/reprocess.js';
 import { dialog, submitter } from '../settings/ui.js';
+import { BOTH_BACK } from '../trash/words.js';
 import { grow, shrink } from './grow.js';
 import { seeLine } from './line.js';
 import { sheet } from './things.js';
@@ -194,7 +195,7 @@ export function ask(r, impact, from, { then, others = 0, body, failed } = {}) {
 // A list change says for itself what came back; an edit to documents answers with counts.
 export function told(r, out) {
   if (out?.message) return out.message;
-  if (r.scan) return 'Both scans are back, and Archive asks which to keep';
+  if (r.scan) return BOTH_BACK;
   // One entry of one document's history answers with that document.
   const count = out?.count ?? 1;
   const skipped = (out?.skipped || []).filter((s) => s.why !== 'already restored');

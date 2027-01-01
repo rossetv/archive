@@ -278,6 +278,7 @@ test.describe('while a password is being tried', () => {
     await expect(password(page, screen)).toBeVisible();
   };
   const unlockOn = (page, screen) => on(page, screen).getByRole('button', { name: 'Unlock', exact: true });
+  const dim = (el) => el.evaluate((e) => Number(getComputedStyle(e).opacity) < 1);
 
   const tried = async (page, screen) => {
     await expect(password(page, screen)).toHaveAttribute('readonly', '');
@@ -371,5 +372,15 @@ test.describe('while a password is being tried', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('.l-note')).toHaveAttribute('data-at', 'desk');
     await tried(page, 'Library');
+  });
+
+  test('the answers on the note that take no press are dimmed, until it ends', async ({ page, standin }) => {
+    const { release } = await start(page, standin, 2, 'Library', () => ({}));
+    await tried(page, 'Library');
+    for (const name of ['Fill it in', 'Trash', 'Not now']) expect(await dim(button(page, name)), name).toBe(true);
+    expect(await dim(button(page, 'Unlock'))).toBe(false);
+    release();
+    await expect(refusal(page)).toBeVisible();
+    for (const name of ['Fill it in', 'Trash', 'Not now']) expect(await dim(button(page, name)), name).toBe(false);
   });
 });

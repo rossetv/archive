@@ -421,6 +421,7 @@ const refusal = (text) => h('p', { class: 'l-note-refused', role: 'alert' }, tex
 function drawTrying() {
   const go = lock && box.querySelector('.l-note-unlock ~ .l-note-save');
   const is = Boolean(go) && sit.trying;
+  box.classList.toggle('l-note-trying', is);
   if (!go) return;
   lock.input.readOnly = sit.saving;
   go.toggleAttribute('data-waiting', is);

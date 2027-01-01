@@ -165,6 +165,15 @@ test('a password that opens it moves on, and says how many it unlocked', async (
   await expect(field(page)).toHaveValue('');
 });
 
+test('unlocking by Enter on the card leaves the keyboard on the next question', async ({ page }) => {
+  await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
+  await open(page, '/#/activity');
+  await field(page).fill('heron');
+  await field(page).press('Enter');
+  await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+  await expect(bar(page).locator('.rv-q')).toBeFocused();
+});
+
 test('the message of what a password opened outlasts their reading, and other papers are still announced', async ({ page }) => {
   const other = paper(950, { status: 'processing', title: 'Letter from elsewhere', cause: undefined });
   const server = await serve(page, () => answer({ unlocked: true, opened: [902, 901], left: 1 }), [paper(902), paper(901), paper(900), other]);

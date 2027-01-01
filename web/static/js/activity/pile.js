@@ -415,8 +415,6 @@ function question(how) {
     clearTimeout(V.wait);
   }
   V.on = on;
-  // What was typed for one paper is not kept for when it is asked about again.
-  if (V.lock && (V.lock.step !== step || step.done)) dropLock();
   address();
   fill(barParts({
     step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
@@ -459,6 +457,9 @@ function question(how) {
       },
     },
   }), how);
+  // What was typed for one paper is not kept for when it is asked about again. Dropped only now, as fill has to find
+  // the keyboard still in the field.
+  if (V.lock && !V.lock.el.isConnected) V.lock = null;
 }
 
 function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {

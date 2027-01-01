@@ -60,7 +60,7 @@ Amazon SES scans each message for viruses (a mailbox leaves that to your provide
 
 ## Confirmation emails
 
-One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. A file that is [already there](documents.md#add) is listed as such. A second scan that waits for you to [choose which to keep](documents.md#two-scans-of-one-paper) is listed by its file name, and the email does not mention the question. It goes to the account address of the Archive user the sender files as, not to the sender's address.
+One email for each message, once all its documents are read: what was filed, with links, and what could not be and why. It also says so when an allowed sender's message held nothing Archive can file. A file that is [already there](documents.md#add) is listed as such. A [locked PDF](documents.md#locked-pdfs) is listed as waiting for its password, with a link to its paper. A second scan that waits for you to [choose which to keep](documents.md#two-scans-of-one-paper) is listed by its file name, and the email does not mention the question. It goes to the account address of the Archive user the sender files as, not to the sender's address.
 
 Set the **Public address** under **Settings, Sign-in** first ([why HTTPS](running.md#https)): the emails link to it. Then open **Settings, Email** and turn on **Email us once it's filed**. The first time, it asks how they are sent: fill in your own email provider's details. It need not be the provider your inbox is with.
 

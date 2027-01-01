@@ -198,14 +198,14 @@ func TestEmailedFilesAreConfirmedInOneEmailAndHeldMailAcceptedByHandIsNot(t *tes
 		return len(smtp.Sent()) > 0
 	})
 	sent := smtp.Sent()
-	if len(sent) != 1 || !slices.Equal(sent[0].To, []string{"alex@example.com"}) || sent[0].Subject != "Filed 2 of 3: one file could not be read" {
+	if len(sent) != 1 || !slices.Equal(sent[0].To, []string{"alex@example.com"}) || sent[0].Subject != "Filed 2 of 3: one file waits for its password" {
 		t.Fatalf("sent = %+v", sent)
 	}
-	if !strings.Contains(sent[0].Text, "payslip.pdf") || !strings.Contains(sent[0].Text, "locked with a password") {
+	if !strings.Contains(sent[0].Text, "payslip.pdf") || !strings.Contains(sent[0].Text, "Locked with a password") {
 		t.Errorf("the locked file is not named as locked:\n%s", sent[0].Text)
 	}
 	links := regexp.MustCompile(regexp.QuoteMeta(publicURL)+`/#/doc/(\d+)`).FindAllStringSubmatch(sent[0].Text, -1)
-	if len(links) != 2 || links[0][1] == links[1][1] {
+	if len(links) != 3 || links[0][1] == links[1][1] || links[2][1] == links[0][1] || links[2][1] == links[1][1] {
 		t.Fatalf("links = %v:\n%s", links, sent[0].Text)
 	}
 	for _, l := range links {

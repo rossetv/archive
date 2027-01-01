@@ -192,11 +192,11 @@ func TestOneEmailOnceEveryDocumentIsDone(t *testing.T) {
 	if len(m.To) != 1 || m.To[0] != "alex@example.net" || m.From != "archive@example.com" {
 		t.Fatalf("from %q to %v", m.From, m.To)
 	}
-	if m.Subject != "Filed 2 of 3: one file could not be read" {
+	if m.Subject != "Filed 2 of 3: one file waits for its password" {
 		t.Errorf("subject %q", m.Subject)
 	}
 	for _, want := range []string{"Electricity bill", "Water bill", "locked.pdf", "3 February 2026 · Household",
-		"https://archive.example.com/#/doc/1", "to docs@inbox.example.com"} {
+		"https://archive.example.com/#/doc/1", "https://archive.example.com/#/doc/2", "to docs@inbox.example.com"} {
 		if !strings.Contains(m.Text, want) || !strings.Contains(m.HTML, strings.Split(want, " · ")[0]) {
 			t.Errorf("%q is not in both formats:\n%s", want, m.Text)
 		}
@@ -241,11 +241,14 @@ func TestWhatTheRecipientMayNotSeeIsNotShown(t *testing.T) {
 			c.setup(e)
 			e.row("m1", letter.File{Name: "scan.pdf", Document: 1, Was: letter.Already})
 			e.pass()
+			e.sql(`UPDATE documents SET status = 'needs_look', reason = 'Password protected'`)
+			e.row("m2", letter.File{Name: "scan.pdf", Document: 1, Was: letter.Filed})
+			e.pass()
 			sent := e.smtp.Sent()
-			if len(sent) != 1 {
+			if len(sent) != 2 {
 				t.Fatalf("sent %d", len(sent))
 			}
-			all := sent[0].Subject + sent[0].Text + sent[0].HTML
+			all := sent[0].Subject + sent[0].Text + sent[0].HTML + sent[1].Subject + sent[1].Text + sent[1].HTML
 			for _, hidden := range []string{"Secret payslip", "Private of Sam", "Household", "February", "#/doc/"} {
 				if strings.Contains(all, hidden) {
 					t.Errorf("%q is shown:\n%s", hidden, sent[0].Text)
@@ -272,8 +275,7 @@ func TestAFileSentAgainSaysWhetherItCouldBeRead(t *testing.T) {
 		t.Fatalf("sent %d", len(sent))
 	}
 	locked, read := sent[0], sent[1]
-	if locked.Subject != "Nothing filed: Papers" || !strings.Contains(locked.Text, "Your file could not be read.") ||
-		!strings.Contains(locked.Text, "locked with a password") || strings.Contains(locked.Text+locked.HTML, "#/doc/") {
+	if locked.Subject != "Waiting for its password: Papers" || !strings.Contains(locked.Text, "https://archive.example.com/#/doc/1") {
 		t.Errorf("locked file: %q\n%s", locked.Subject, locked.Text)
 	}
 	if read.Subject != "Already in Archive: Water bill" || !strings.Contains(read.Text, "https://archive.example.com/#/doc/2") {

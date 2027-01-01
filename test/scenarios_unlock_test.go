@@ -407,7 +407,7 @@ func TestUnlockedEmailedFileIsConfirmedAsFiledAndALockedOneAsWaiting(t *testing.
 	})
 	text := smtp.Sent()[0].Text
 	links := regexp.MustCompile(regexp.QuoteMeta(publicURL)+`/#/doc/(\d+)`).FindAllStringSubmatch(text, -1)
-	if subject := smtp.Sent()[0].Subject; !strings.HasPrefix(subject, "Filed 1 of 2") || len(links) != 1 {
+	if subject := smtp.Sent()[0].Subject; !strings.HasPrefix(subject, "Filed 1 of 2") || len(links) != 2 {
 		t.Fatalf("subject %q, links %v:\n%s", subject, links, text)
 	}
 	var linked api.DocumentResponse
@@ -415,7 +415,7 @@ func TestUnlockedEmailedFileIsConfirmedAsFiledAndALockedOneAsWaiting(t *testing.
 	if linked.File.Name != "february.pdf" {
 		t.Errorf("listed as filed: %s", linked.File.Name)
 	}
-	if !strings.Contains(text, "current.pdf") || strings.Count(text, "Type the password in Archive") != 1 {
+	if !strings.Contains(text, "current.pdf") || strings.Count(text, "once the password is typed in Archive") != 1 {
 		t.Errorf("the locked file is not listed as waiting for its password:\n%s", text)
 	}
 }

@@ -35,7 +35,6 @@ test('the scan Archive dropped is in the Trash in its name, is refused when adde
   await expect(tray).toContainText(`${DROPPED} wasn’t kept, you already have this paper`);
   await expect(tray.getByRole('link', { name: 'Open the scan you have' })).toHaveAttribute('href', `#/doc/${kept.id}`);
 
-  await ready(page);
   await line(page).getByRole('link', { name: /^See the scan/ }).click();
   await expect(page).toHaveURL(new RegExp(`#/doc/${kept.id}$`));
   await page.goto('/#/activity');

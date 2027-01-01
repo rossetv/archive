@@ -437,7 +437,7 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 // readsTwoWays reports whether the other values of d hold the date read with its
 // day and month exchanged.
 func (r *Result) readsTwoWays(d Doubt) bool {
-	other, ok := swapped(r.Date)
+	other, ok := Exchanged(r.Date)
 	return ok && d.offers(other)
 }
 
@@ -445,31 +445,14 @@ func (d Doubt) offers(value string) bool {
 	return slices.ContainsFunc(d.Others, func(o Alternative) bool { return o.Value == value })
 }
 
-// swapped is the date with its day and month exchanged, where that is another date.
-func swapped(date string) (string, bool) {
-	t, err := time.Parse(time.DateOnly, date)
-	if err != nil || t.Day() > 12 || t.Day() == int(t.Month()) {
-		return "", false
-	}
-	return time.Date(t.Year(), time.Month(t.Day()), int(t.Month()), 0, 0, 0, 0, time.UTC).Format(time.DateOnly), true
-}
-
 // otherReading is what date would be with its day and month exchanged, where the
 // words of the document it comes from print it in figures that read both ways.
 func otherReading(date, printed string) (string, bool) {
-	other, ok := swapped(date)
+	other, ok := Exchanged(date)
 	if !ok || !PlausibleDate(other, time.Now()) {
 		return "", false
 	}
-	for _, s := range strings.FieldsFunc(printed, func(c rune) bool { return !strings.ContainsRune("0123456789/.-", c) }) {
-		s = strings.Trim(strings.NewReplacer(".", "/", "-", "/").Replace(s), "/")
-		for _, layout := range []string{"2/1/2006", "2/1/06"} {
-			if t, err := time.Parse(layout, s); err == nil && slices.Contains([]string{date, other}, t.Format(time.DateOnly)) {
-				return other, true
-			}
-		}
-	}
-	return "", false
+	return other, len(FigureDates(printed, func(f FigureDate) bool { return f.Prints(date, other) })) > 0
 }
 
 // guess settles a doubt that is not to be asked about with the best value there

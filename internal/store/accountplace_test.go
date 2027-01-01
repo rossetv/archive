@@ -11,6 +11,7 @@ import (
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 // waterBill prints two numbers, of which the second is the customer's.
@@ -401,7 +402,7 @@ func TestADateIsStillSettledOnceAnAccountWasTakenBack(t *testing.T) {
 	numbered(t, s, 102, waterBill("512 340 981")+"\nRECEIVED 04/02/2022 by post\nRECEIVED 25/02/2022 by post")
 	shows(t, s, boss, 101, "512 340 981")
 	takeBack(t, s, 102, "account")
-	other, _ := swapped(april)
+	other, _ := classify.Exchanged(april)
 	exec(t, s, `UPDATE documents SET reason = 'The date reads two ways', doubts = '[{"field":"date","why":"The date reads two ways","others":[{"value":"`+other+`"}]}]' WHERE id = 102`)
 	exec(t, s, `UPDATE documents SET doubt = 1 WHERE id = 102`)
 	if now := arrives(t, s, 102); now != isFebruary {

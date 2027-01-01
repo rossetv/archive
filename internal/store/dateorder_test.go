@@ -10,6 +10,7 @@ import (
 
 	"github.com/rossetv/archive/internal/api"
 	"github.com/rossetv/archive/internal/authz"
+	"github.com/rossetv/archive/internal/classify"
 )
 
 const stampLine = "Letter of thanks\nRECEIVED 04/02/2022 by post"
@@ -19,7 +20,7 @@ const stampLine = "Letter of thanks\nRECEIVED 04/02/2022 by post"
 // more is run on it, with its id as ?1.
 func stamped(t *testing.T, s *Store, id int64, guess, text string, more ...string) int64 {
 	t.Helper()
-	other, _ := swapped(guess)
+	other, _ := classify.Exchanged(guess)
 	for _, q := range append([]string{
 		`INSERT INTO documents (id, collection_id, owner_id, title, doc_date, sender_id, status, step, reason, doubts, sha256, source, created_at, updated_at)
 			VALUES (?1, 1, 1, 'Letter', '` + guess + `', 10, 'needs_look', 'retry', 'The date reads two ways',
@@ -200,6 +201,22 @@ func TestAnAnswerHoldsForLaterPapersOfTheSenderPrintedInTheSameForm(t *testing.T
 		id++
 		if now := arrives(t, s, stamped(t, s, id, april, c.text, more...)); now != c.want {
 			t.Errorf("%s: it is %q, want %q", name, now, c.want)
+		}
+	}
+}
+
+func TestAnAnswerHoldsWhetherTheYearIsPrintedInTwoDigitsOrFour(t *testing.T) {
+	for _, c := range []struct{ asked, later, want string }{
+		{"Received 4.2.26 by post", "Received 5.3.26 by post", "ready 2026-03-05"},
+		{"Received 4.2.26 by post", "Received 05.03.2026 by post", "ready 2026-03-05"},
+		{"Received 04.02.2026 by post", "Received 5.3.26 by post", "ready 2026-03-05"},
+		{"Received 4.2.26 by post", "Received 5.3.26 by post\nRECEIVED 3.25.26 by post", "needs_look 2026-05-03"},
+		{"Received 4.2.26 by post", "Received 5.3.26.17 by post", "needs_look 2026-05-03"},
+	} {
+		s := dated(t)
+		answer(t, s, boss, stamped(t, s, 101, "2026-04-02", c.asked), "2026-02-04")
+		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", c.later)); now != c.want {
+			t.Errorf("%q answered, %q is %q, want %q", c.asked, c.later, now, c.want)
 		}
 	}
 }

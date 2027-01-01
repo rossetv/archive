@@ -20,19 +20,10 @@ import (
 	"github.com/rossetv/archive/internal/wholeword"
 )
 
-// figureDate is a date printed in figures alone, such as 04/02/2022.
+// figureDate is a date in figures and what its line prints around it.
 type figureDate struct {
-	first, second, year int
-	form                string // see formOf
-}
-
-// read is the date taken with its day, or else its month, printed first.
-func (f figureDate) read(dayFirst bool) string {
-	day, month := f.first, f.second
-	if !dayFirst {
-		day, month = month, day
-	}
-	return time.Date(f.year, time.Month(month), day, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+	classify.FigureDate
+	form string // see formOf
 }
 
 var aWord = regexp.MustCompile(`\p{L}{3}`)
@@ -56,21 +47,11 @@ func formOf(line string) string {
 	return form
 }
 
-// datesIn finds the dates in figures on a page that keep wants, asked before
-// their line is read more closely, and those alone printed in form unless that is "".
-func datesIn(page, form string, keep func(figureDate) bool) []figureDate {
-	var out []figureDate
+// datesIn finds the dates in figures on a page that keep wants, and those alone
+// printed in form unless that is "".
+func datesIn(page, form string, keep func(classify.FigureDate) bool) (out []figureDate) {
 	for line := range strings.Lines(page) {
-		var on []figureDate
-		var printed []string
-		for i := range len(line) {
-			if c := line[i]; c != '/' && c != '.' && c != '-' {
-				continue
-			}
-			if f, as, ok := figuresAt(line, i); ok && keep(f) {
-				on, printed = append(on, f), append(printed, as)
-			}
-		}
+		on := classify.FigureDates(line, keep)
 		if on == nil {
 			continue
 		}
@@ -78,40 +59,11 @@ func datesIn(page, form string, keep func(figureDate) bool) []figureDate {
 		if form != "" && of != form {
 			continue
 		}
-		whole := wholeword.New(line)
-		for i, f := range on {
-			if _, _, ok := whole.Find(printed[i]); ok {
-				f.form = of
-				out = append(out, f)
-			}
+		for _, f := range on {
+			out = append(out, figureDate{f, of})
 		}
 	}
 	return out
-}
-
-// figuresAt is the date in figures whose first separator is byte i of the line,
-// and how it is printed.
-func figuresAt(line string, i int) (f figureDate, printed string, ok bool) {
-	digits := func(from, most int) int {
-		n := 0
-		for n < most && from+n < len(line) && line[from+n] >= '0' && line[from+n] <= '9' {
-			n++
-		}
-		return n
-	}
-	start := i
-	for start > 0 && start > i-2 && line[start-1] >= '0' && line[start-1] <= '9' {
-		start--
-	}
-	next := i + 1 + digits(i+1, 2)
-	if start == i || next == i+1 || next == len(line) || line[next] != line[i] || digits(next+1, 4) < 4 {
-		return f, "", false
-	}
-	f.first, _ = strconv.Atoi(line[start:i])
-	f.second, _ = strconv.Atoi(line[i+1 : next])
-	f.year, _ = strconv.Atoi(line[next+1 : next+5])
-	low, high := min(f.first, f.second), max(f.first, f.second)
-	return f, line[start : next+5], low >= 1 && low <= 12 && high <= 31
 }
 
 // orders are those in which a text shows its dates in figures to be printed.
@@ -127,8 +79,8 @@ func (o orders) one() (dayFirst, ok bool) { return o.dayFirst, o.dayFirst != o.m
 func shownBy(dates []figureDate, form string) (o orders) {
 	for _, f := range dates {
 		if form != "" && f.form == form {
-			o.dayFirst = o.dayFirst || f.first > 12
-			o.monthFirst = o.monthFirst || f.second > 12
+			o.dayFirst = o.dayFirst || f.First > 12
+			o.monthFirst = o.monthFirst || f.Second > 12
 		}
 	}
 	return o
@@ -207,20 +159,11 @@ func englishMonth(word string) (time.Month, bool) {
 	return 0, false
 }
 
-// swapped is the date with its day and month exchanged, where that is another date.
-func swapped(date string) (string, bool) {
-	d, err := time.Parse(time.DateOnly, date)
-	if err != nil || d.Day() > 12 || d.Day() == int(d.Month()) {
-		return "", false
-	}
-	return time.Date(d.Year(), time.Month(d.Day()), int(d.Month()), 0, 0, 0, 0, time.UTC).Format(time.DateOnly), true
-}
-
 // readQuestion finds how the date of d is printed. It is nil where that does not
 // read two ways, or the document prints both. Only a date whose every place is on
 // lines of one form has a form.
 func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
-	other, ok := swapped(d.date.String)
+	other, ok := classify.Exchanged(d.date.String)
 	if !ok {
 		return nil, nil
 	}
@@ -230,17 +173,17 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 	}
 	var dates []figureDate
 	for _, page := range pages {
-		dates = append(dates, datesIn(page, "", func(figureDate) bool { return true })...)
+		dates = append(dates, datesIn(page, "", func(classify.FigureDate) bool { return true })...)
 	}
 	var q *dateQuestion
 	for _, f := range dates {
-		if one := f.read(true); one != d.date.String && one != other || f.first > 12 || f.second > 12 {
+		if !f.Prints(d.date.String, other) {
 			continue
 		}
 		switch {
 		case q == nil:
 			q = &dateQuestion{date: d.date.String, print: f}
-		case q.print.first != f.first:
+		case q.print.First != f.First:
 			return nil, nil
 		case q.print.form != f.form:
 			q.print.form = ""
@@ -250,14 +193,14 @@ func (e *editor) readQuestion(d *docState) (*dateQuestion, error) {
 		return nil, nil
 	}
 	q.shown = shownBy(dates, q.print.form)
-	q.said = orders{dayFirst: spelled(pages, q.print.read(true)), monthFirst: spelled(pages, q.print.read(false))}
+	q.said = orders{dayFirst: spelled(pages, q.print.Read(true)), monthFirst: spelled(pages, q.print.Read(false))}
 	return q, nil
 }
 
 // waitsForOrder is the question of a document that waits to be told whether its
 // date is day or month first, else nil. With only, it waits for nothing else.
 func (e *editor) waitsForOrder(d *docState, only bool) (*dateQuestion, error) {
-	other, ok := swapped(d.date.String)
+	other, ok := classify.Exchanged(d.date.String)
 	if !ok || d.status != "needs_look" || d.held || d.awaiting || !d.doubt && d.step != "sender" {
 		return nil, nil
 	}
@@ -338,7 +281,7 @@ func (e *editor) learnt(sender sql.NullInt64, form string) (dayFirst, ok bool, e
 		return false, false, err
 	}
 	defer func() { _ = rows.Close() }()
-	against := func(f figureDate) bool { return dayFirst && f.second > 12 || !dayFirst && f.first > 12 }
+	against := func(f classify.FigureDate) bool { return dayFirst && f.Second > 12 || !dayFirst && f.First > 12 }
 	for rows.Next() {
 		var page string
 		if err := rows.Scan(&page); err != nil {
@@ -374,7 +317,7 @@ func (e *editor) fileInOrder(d *docState, q *dateQuestion, dayFirst bool, becaus
 	if q.said.has(!dayFirst) {
 		return nil
 	}
-	date, field := q.print.read(dayFirst), "confirmed"
+	date, field := q.print.Read(dayFirst), "confirmed"
 	if date == q.date {
 		if err := e.markReady(d.id); err != nil {
 			return err
@@ -516,7 +459,7 @@ func (e *editor) orderAnswered(id int64, r api.PatchRequest) (*dateQuestion, err
 		q, err = e.waitsForOrder(d, false)
 	}
 	if err == nil && q == nil && r.Date != nil {
-		if other, ok := swapped(d.date.String); ok && strings.TrimSpace(*r.Date) == other {
+		if other, ok := classify.Exchanged(d.date.String); ok && strings.TrimSpace(*r.Date) == other {
 			q, err = e.readQuestion(d)
 		}
 	}
@@ -537,8 +480,8 @@ func (e *editor) learnOrder(id int64, q *dateQuestion) error {
 	if err != nil {
 		return err
 	}
-	sender, dayFirst := d.ids["sender"], d.date.String == q.print.read(true)
-	if d.status == "needs_look" && d.step != "collection" || !sender.Valid || !dayFirst && d.date.String != q.print.read(false) {
+	sender, dayFirst := d.ids["sender"], d.date.String == q.print.Read(true)
+	if d.status == "needs_look" && d.step != "collection" || !sender.Valid || !dayFirst && d.date.String != q.print.Read(false) {
 		return nil
 	}
 	if _, err := e.tx.ExecContext(e.ctx, "INSERT OR REPLACE INTO date_answers (document_id, form, day_first, asked, batch) VALUES (?, ?, ?, ?, ?)",
@@ -634,6 +577,6 @@ func (s *Store) against(ctx context.Context, batch string, id int64, field strin
 		Scan(&given, &now); err != nil {
 		return false, err
 	}
-	other, ok := swapped(given)
+	other, ok := classify.Exchanged(given)
 	return ok && other == now, nil
 }

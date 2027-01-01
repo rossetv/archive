@@ -10,7 +10,7 @@ import { session } from '../api.js';
 import { tray, leaf, bigFolder, face, others } from '../art.js';
 import { T, M, S, fmtN, fmtDate, title, pageOf, layer, open } from './state.js';
 import { openPaper } from './view.js';
-import { note, asking, awaited, feed, put } from './note.js';
+import { note, asking, awaited, feed, put, takeOff } from './note.js';
 import { slot, arriving } from './adding.js';
 import { zoomOf } from './fly.js';
 
@@ -71,11 +71,12 @@ export function redrawDesk() {
 
 addEventListener('resize', () => { if (ui?.root === T.deskEl && T.deskEl && sizes() !== ui.sizes) redrawDesk(); });
 
-// Puts exactly these nodes under host, leaving those already in place where they are.
+// Puts exactly these nodes under host. What goes does so first, so that what stays is not moved, and is left alone by
+// whoever is typing in it.
 function fill(host, ...nodes) {
   const want = nodes.flat(Infinity).filter(Boolean);
+  for (const node of [...host.childNodes]) if (!want.includes(node)) takeOff(node);
   want.forEach((node, i) => { if (host.childNodes[i] !== node) host.insertBefore(node, host.childNodes[i] ?? null); });
-  while (host.childNodes.length > want.length) host.lastChild.remove();
 }
 
 // The element made last time for key, if what it shows has not changed.

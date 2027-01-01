@@ -191,31 +191,114 @@ test('another paper unlocked and back with a question between two reads is no lo
   await expect(note(page)).toContainText('Archive takes it off, and keeps it');
 });
 
-test('the field is empty as the note goes to the large paper and back, and holds again what was typed', async ({ page, standin }) => {
-  await lockedWait(page, standin, 1);
-  await open(page);
-  // What a browser that offers to save it would read as the note is taken out.
-  await page.evaluate(() => {
-    window.read = [];
-    const real = Element.prototype.append;
-    Element.prototype.append = function (...args) {
-      const input = args.find((el) => el.isConnected && el.matches?.('.l-note'))?.querySelector('.l-note-password');
-      if (input) window.read.push(input.value);
-      return real.apply(this, args);
-    };
+// Firefox offers to save what a password field holds as it leaves the page, even to be put back at once. taken answers
+// what the field held each time it, or anything around it, was taken out.
+async function inFirefox(page) {
+  await page.addInitScript(() => {
+    const supports = CSS.supports.bind(CSS);
+    CSS.supports = (...asked) => asked[0] === '-moz-orient' || supports(...asked);
+    const taken = window.taken = [];
+    customElements.define('x-watch', class extends HTMLElement {
+      disconnectedCallback() { taken.push(this.parentNode.querySelector('input').value); }
+    });
   });
-  await field(page).fill('heron');
+  return () => page.evaluate(() => window.taken);
+}
+const watch = (page) => field(page).evaluate((el) => el.form.append(document.createElement('x-watch')));
+
+const WIDE = { width: 1440, height: 900 };
+const TABLET = { width: 820, height: 1180 };
+
+test('no move of the note takes what is typed out of the page, and the text and the caret are there after each', async ({ page, standin }) => {
+  await page.setViewportSize(WIDE);
+  await lockedWait(page, standin, 1);
+  const taken = await inFirefox(page);
+  await page.goto('about:blank');
+  await open(page);
+  await field(page).focus();
+  await watch(page);
+  await field(page).pressSequentially('heron');
+  await field(page).evaluate((el) => el.setSelectionRange(1, 3));
+  const holds = async (what) => {
+    await expect(field(page), what).toHaveValue('heron');
+    expect(await field(page).evaluate((el) => [el.selectionStart, el.selectionEnd]), what).toEqual([1, 3]);
+    expect((await taken()).filter(Boolean), what).toEqual([]);
+  };
+  const turned = async (at, stacked) => {
+    await page.setViewportSize(stacked ? TABLET : WIDE);
+    await expect(page.locator('.l-desk-low-tray'), at).toHaveCount(stacked ? 1 : 0);
+    await holds(at);
+  };
   const [{ id }] = await locked(page);
+
+  await turned('narrow', true);
+  await expect(field(page)).toBeFocused();
+  await turned('wide', false);
+  await expect(field(page)).toBeFocused();
   for (const at of ['view', 'desk']) {
     if (at === 'view') await page.evaluate((n) => { location.hash = `#/library?paper=${n}`; }, id);
     else await page.keyboard.press('Escape');
     await expect(page.locator('.l-note')).toHaveAttribute('data-at', at);
-    await expect(field(page)).toHaveValue('heron');
+    await holds(at);
     // Opening and closing say where the keyboard goes.
     await expect(field(page)).not.toBeFocused();
+    if (at === 'view') {
+      await turned('narrow beside the large paper', true);
+      await turned('wide beside the large paper', false);
+    }
   }
-  expect(await page.evaluate(() => window.read)).toEqual(['', '']);
 });
+
+async function openUnheard(page) {
+  const { documents: [{ id }] } = await get(page, '/api/documents?status=ready');
+  await page.route(new RegExp(`/api/documents/${id}$`), async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), status: 'needs', cause: 'no_text' } });
+  });
+  await page.evaluate((n) => { location.hash = `#/library?paper=${n}`; }, id);
+  await expect(page.locator('.l-note')).toHaveAttribute('data-at', 'view');
+}
+
+test('back from a large paper that took its place, the field is empty again as the address changes', async ({ page, standin }) => {
+  await lockedWait(page, standin, 1);
+  await inFirefox(page);
+  await page.goto('about:blank');
+  await open(page);
+  await openUnheard(page);
+  await expect(field(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await field(page).fill('heron');
+  expect(await field(page).evaluate((el) => { dispatchEvent(new HashChangeEvent('hashchange', { oldURL: location.href, newURL: location.href })); return el.value; })).toBe('');
+  await expect(field(page)).toHaveValue('heron');
+});
+
+for (const [what, leave] of [
+  ['Not now', (page) => button(page, 'Not now').click()],
+  ['another screen', (page) => page.getByRole('link', { name: 'Activity' }).first().click()],
+  ['a large paper the desk has not heard waits', openUnheard],
+  ['a Library the person may no longer see', async (page, standin, expectError) => {
+    await page.route('**/api/desk?*', (route) => route.fulfill({ status: 403, json: { error: 'not allowed' } }));
+    expectError(403, '/api/desk');
+    await reread(page);
+  }],
+]) {
+  test(`the field is empty as it goes for ${what}`, async ({ page, standin, expectError }) => {
+    await lockedWait(page, standin, 1);
+    const taken = await inFirefox(page);
+    await page.goto('about:blank');
+    await open(page);
+    await field(page).focus();
+    await watch(page);
+    await field(page).pressSequentially('heron');
+    await leave(page, standin, expectError);
+    await expect(field(page)).toHaveCount(0);
+    // A picture of the old page may stay a moment longer.
+    await expect(page.locator('x-watch')).toHaveCount(0);
+    const held = await taken();
+    expect(held.length).toBeGreaterThan(0);
+    expect(held.filter(Boolean)).toEqual([]);
+  });
+}
 
 test('beside the large paper the field keeps the keyboard, and the paper stays up once it opens', async ({ page, standin }) => {
   await lockedWait(page, standin, 1);

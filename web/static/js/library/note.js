@@ -106,6 +106,11 @@ export function put(el) {
   if (box.parentNode !== el) drawAround(lock?.input, () => el.append(box));
 }
 
+// Takes el off the desk, where the note may lie in it.
+export function takeOff(el) {
+  drawAround(el.contains(box) ? lock?.input : null, () => el.remove());
+}
+
 // The paper beside which the note stands is the one to ask about.
 function turnTo(d) {
   if (!sit) return start(undefined, d.id);
@@ -383,13 +388,14 @@ function render() {
 
 // Nothing to ask: all filed, or nothing to show.
 function rest(done) {
-  if (!sit || sit.ended) lock = null;
   const sig = done ? 'done' : '';
   box.hidden = !done;
   if (sig === drawn) return;
   drawn = sig;
   box.classList.remove('l-note-form', 'l-note-hard', 'l-note-locked');
-  box.replaceChildren(...(done ? [h('div', { class: 'l-note-done', role: 'status' }, icon('check'), h('span', null, 'Everything is filed.'))] : []));
+  drawAround(lock?.input, () => box.replaceChildren(...(done ? [h('div', { class: 'l-note-done', role: 'status' }, icon('check'), h('span', null, 'Everything is filed.'))] : [])));
+  // A field that has left the page no longer empties itself as the address changes.
+  lock = null;
 }
 
 function footOf() {
@@ -494,12 +500,12 @@ function paint(step) {
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
   box.classList.toggle('l-note-locked', isLocked(step));
-  const paper = h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },
+  // The new paper takes the field out of the old one as it is built.
+  drawAround(was, () => box.replaceChildren(h('div', { class: 'l-note-paper', role: 'group', 'aria-labelledby': 'l-note-q', tabindex: '-1' },
     h('p', { class: 'l-note-q', id: 'l-note-q' }, title),
     why && h('p', { class: 'l-note-why' }, why),
     h('div', { class: 'l-note-opts' }, opts),
-    refused && !isLocked(step) && refusal(refused));
-  drawAround(was, () => box.replaceChildren(paper));
+    refused && !isLocked(step) && refusal(refused))));
   if (lock && typing) lock.input.focus({ preventScroll: true });
 }
 

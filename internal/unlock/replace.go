@@ -120,8 +120,18 @@ func (s *Service) copyOnce(ctx context.Context, id int64, sha, password string) 
 	if err != nil {
 		return c, err
 	}
-	if c.sha, c.size, err = s.store(ctx, path, password); err != nil {
+	first, _, err := s.store(ctx, path, password)
+	if err != nil {
 		return c, err
+	}
+	firstPath, err := s.Files.Path(first)
+	if err != nil {
+		return c, err
+	}
+	// The first copy still holds the old lock, which the password can be guessed
+	// from. Nothing in it refers to the lock any more, so a copy of it has none.
+	if c.sha, c.size, err = s.store(ctx, firstPath, ""); err != nil {
+		return c, unopened(id, err)
 	}
 	if err := s.check(ctx, id, path, password, c.sha); err != nil {
 		return c, err
@@ -168,13 +178,10 @@ func (s *Service) check(ctx context.Context, id int64, path, password, copySHA s
 		return err
 	}
 	copied, err := s.pages().Looks(ctx, copyPath, "")
-	switch {
-	case errors.Is(err, pdf.ErrEncrypted), errors.Is(err, pdf.ErrInvalid), errors.Is(err, pdf.ErrTooManyPages):
-		slog.Warn("unlock: the copy does not open", "document", id, "err", err)
-		return fmt.Errorf("%w: the copy does not open", pdf.ErrLockStays)
-	case err != nil:
-		return err
-	case pdf.SameLooks(locked, copied):
+	if err != nil {
+		return unopened(id, err)
+	}
+	if pdf.SameLooks(locked, copied) {
 		return nil
 	}
 	page := 0 // none, where the number of pages differs
@@ -185,6 +192,16 @@ func (s *Service) check(ctx context.Context, id int64, path, password, copySHA s
 	}
 	slog.Warn("unlock: the copy does not show what the locked file shows", "document", id, "page", page, "pages", len(locked), "copied", len(copied))
 	return fmt.Errorf("%w: the copy is not the same", pdf.ErrLockStays)
+}
+
+// unopened is the error of opening a copy, which says nothing of the password
+// or the locked file: a copy that will not open leaves the lock on.
+func unopened(id int64, err error) error {
+	if errors.Is(err, pdf.ErrEncrypted) || errors.Is(err, pdf.ErrInvalid) || errors.Is(err, pdf.ErrTooManyPages) {
+		slog.Warn("unlock: the copy does not open", "document", id, "err", err)
+		return fmt.Errorf("%w: the copy does not open", pdf.ErrLockStays)
+	}
+	return err
 }
 
 // swapTyped gives a locked paper user may still edit its unlocked copy,

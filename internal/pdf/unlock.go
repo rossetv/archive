@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"image"
 	"io"
-	"log/slog"
 	"os"
 
 	"github.com/klippa-app/go-pdfium/enums"
@@ -32,7 +31,9 @@ const lookLongSide = 400
 // Unlock writes the PDF at path to w without its password. ErrEncrypted: the
 // password does not fit. ErrLockStays: it fits, but no copy comes of it, however
 // often it is tried. ErrInvalid: no password opens this file. Any other error
-// may pass. On an error, what w got is worthless.
+// may pass. On an error, what w got is worthless. The copy still holds the old
+// lock's dictionary, which nothing in it refers to: Unlock of the copy, with the
+// password "", leaves that out.
 func (e *Engine) Unlock(ctx context.Context, path, password string, w io.Writer) (pages int, err error) {
 	if _, err := os.Stat(path); err != nil {
 		return 0, err
@@ -84,17 +85,13 @@ func (e *Engine) Unlock(ctx context.Context, path, password string, w io.Writer)
 }
 
 // copyUnlocked takes the copy from r to w, which gets no more than
-// limits.MaxUnlockedBytes of it, without the old lock.
+// limits.MaxUnlockedBytes of it.
 func copyUnlocked(w io.Writer, r io.Reader) error {
-	odd, err := clearLock(w, io.LimitReader(r, limits.MaxUnlockedBytes))
-	if err != nil {
+	if _, err := io.Copy(w, io.LimitReader(r, limits.MaxUnlockedBytes)); err != nil {
 		return fmt.Errorf("pdf: write the unlocked copy: %w", err)
 	}
 	if n, _ := r.Read(make([]byte, 1)); n > 0 {
 		return fmt.Errorf("%w: the copy is too large", ErrLockStays)
-	}
-	if odd {
-		slog.Warn("pdf: an unlocked copy may keep what its old password can be guessed from")
 	}
 	return nil
 }

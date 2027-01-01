@@ -2,8 +2,10 @@ package unlock
 
 import (
 	"bytes"
+	"compress/zlib"
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +13,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -185,6 +188,8 @@ func (e *env) stored(id int64) (locked bool) {
 	return false
 }
 
+// fake is the engine but for what it is given: unlock stands in where a locked
+// file is copied, not where that copy is.
 type fake struct {
 	*pdf.Engine
 	unlock func(ctx context.Context, path, password string, w io.Writer) (int, error)
@@ -192,7 +197,7 @@ type fake struct {
 }
 
 func (f fake) Unlock(ctx context.Context, path, password string, w io.Writer) (int, error) {
-	if f.unlock != nil {
+	if f.unlock != nil && password != "" {
 		return f.unlock(ctx, path, password, w)
 	}
 	return f.Engine.Unlock(ctx, path, password, w)
@@ -218,13 +223,87 @@ func copyOfOther(t *testing.T, other []byte) fake {
 
 // drawing is a locked page showing what content draws.
 func drawing(content string) []byte {
-	return pdftest.Lock(pdftest.RC4, "heron", []string{
+	return pdftest.Lock(pdftest.RC4, "heron", page(content))
+}
+
+// page is the objects of a PDF of one page showing what content draws.
+func page(content string) []string {
+	return []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [4 0 R] /Count 1 >>",
 		"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
 		"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 5 0 R /Resources << /Font << /F1 3 0 R >> >> >>",
 		pdftest.Stream("", content),
-	})
+	}
+}
+
+// unpacked is a PDF followed by what its packed streams hold.
+func unpacked(data []byte) []byte {
+	all := slices.Clone(data)
+	for _, part := range bytes.Split(data, []byte("stream\r\n"))[1:] {
+		if r, err := zlib.NewReader(bytes.NewReader(part)); err == nil {
+			plain, _ := io.ReadAll(r)
+			all = append(all, plain...)
+		}
+	}
+	return all
+}
+
+func TestAnUnlockedPaperHoldsNothingOfItsOldLock(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	value := regexp.MustCompile(`/(?:O|U|OE|UE|Perms) <([0-9a-f]+)>`)
+	type paper struct {
+		name string
+		id   int64
+		lock [][]byte
+	}
+	var papers []paper
+	for _, c := range []pdftest.Cipher{pdftest.RC4Short, pdftest.RC4, pdftest.AES128, pdftest.AES256} {
+		for _, l := range []pdftest.Layout{pdftest.Table, pdftest.TableInline, pdftest.Streams, pdftest.StreamsInline} {
+			p := paper{name: fmt.Sprintf("cipher %d, layout %d", c, l)}
+			data := pdftest.LockAs(l, c, "heron", page(fmt.Sprintf("BT /F1 18 Tf 50 700 Td (%s) Tj ET", p.name)))
+			for _, m := range value.FindAllSubmatch(data, -1) {
+				plain, err := hex.DecodeString(string(m[1]))
+				if err != nil {
+					t.Fatal(err)
+				}
+				p.lock = append(p.lock, m[1], plain)
+			}
+			if len(p.lock) < 4 {
+				t.Fatalf("%s: no lock to look for", p.name)
+			}
+			p.id = e.paper(alex.UserID, data)
+			papers = append(papers, p)
+		}
+	}
+	if r := e.try(alex, papers[0].id, "heron"); len(r.Opened) != len(papers) {
+		t.Fatalf("answer %+v", r)
+	}
+	for _, p := range papers {
+		path, err := e.s.Files.Path(e.str(`SELECT sha256 FROM documents WHERE id = ?`, p.id))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := unpacked(data)
+		if !bytes.Contains(all, []byte(p.name)) {
+			t.Errorf("%s: its streams were not unpacked", p.name)
+		}
+		lower := bytes.ToLower(all)
+		for _, v := range p.lock {
+			if bytes.Contains(all, v) || bytes.Contains(lower, v) {
+				t.Errorf("%s: the file holds %.20q", p.name, v)
+			}
+		}
+		// pdfium garbles the values of a lock inside a cross-reference stream.
+		if bytes.Contains(all, []byte("/Encrypt")) || bytes.Contains(all, []byte("/Standard")) {
+			t.Errorf("%s: the file holds a lock", p.name)
+		}
+	}
 }
 
 func TestACopyThatIsNotTheSameChangesNothing(t *testing.T) {
@@ -275,6 +354,16 @@ func TestAFailureOnTheWayChangesNothing(t *testing.T) {
 	}{
 		"a full disk": {func(_ *testing.T, e *env) {
 			e.s.Files.FreeSpace = func(string) (uint64, error) { return 0, nil }
+		}, files.ErrNoSpace},
+		"a disk that fills after the first copy": {func(_ *testing.T, e *env) {
+			free := e.s.Files.FreeSpace
+			var asked atomic.Int64
+			e.s.Files.FreeSpace = func(dir string) (uint64, error) {
+				if asked.Add(1) > 1 {
+					return 0, nil
+				}
+				return free(dir)
+			}
 		}, files.ErrNoSpace},
 		"a stop once the copy is stored": {func(_ *testing.T, e *env) {
 			life, stop := context.WithCancel(context.Background())
@@ -374,7 +463,7 @@ func TestAPaperThatFailedIsNotAnsweredAsHavingAnotherPassword(t *testing.T) {
 		"the disk fills after this one": {func(e *env, _, _ int64) {
 			var asked atomic.Int64
 			e.s.Files.FreeSpace = func(string) (uint64, error) {
-				if asked.Add(1) > 1 {
+				if asked.Add(1) > 2 { // a paper is copied twice
 					return 0, nil
 				}
 				return 1 << 40, nil

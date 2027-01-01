@@ -170,14 +170,19 @@ func (s *Service) answer(ctx context.Context, key string, t *try) (api.UnlockRes
 }
 
 // run tries password on the paper id first, then on the others, until none is
-// left that was not tried, also of those that arrive meanwhile.
+// left that was not tried, also of those that arrive meanwhile. Once it has
+// opened a paper it answers with that, also when it is cut off.
 func (s *Service) run(user, id int64, password string) (api.UnlockResponse, error) {
 	ctx := s.Life
 	resp := api.UnlockResponse{Opened: []int64{}}
 	// Why each paper stayed locked, where that is not the password.
 	failed := map[int64]error{}
 	tried := map[int64]bool{}
-	left := []int64{id}
+	left, err := s.lockedFor(ctx, user)
+	if err != nil {
+		return api.UnlockResponse{}, err
+	}
+	left = append([]int64{id}, slices.DeleteFunc(left, func(o int64) bool { return o == id })...)
 	for {
 		n := len(tried)
 		for _, o := range left {
@@ -187,10 +192,6 @@ func (s *Service) run(user, id int64, password string) (api.UnlockResponse, erro
 			tried[o] = true
 			err := s.typed(ctx, user, o, password)
 			switch {
-			case ctx.Err() != nil:
-				return api.UnlockResponse{}, ctx.Err()
-			case errors.Is(err, store.ErrForbidden):
-				return api.UnlockResponse{}, err
 			case err == nil:
 				resp.Opened = append(resp.Opened, o)
 			case !errors.Is(err, pdf.ErrEncrypted):
@@ -201,13 +202,17 @@ func (s *Service) run(user, id int64, password string) (api.UnlockResponse, erro
 		if len(tried) == n {
 			break
 		}
-		p, err := editor(ctx, s.DB.R, user)
+		// Whatever cuts a try off fails this too: the program's end, rights lost, the database.
+		now, err := s.lockedFor(ctx, user)
 		if err != nil {
-			return api.UnlockResponse{}, err
+			if len(resp.Opened) == 0 {
+				return api.UnlockResponse{}, err
+			}
+			slog.Warn("unlock: a try was cut off", "err", err)
+			left = slices.DeleteFunc(left, func(o int64) bool { return slices.Contains(resp.Opened, o) })
+			break
 		}
-		if left, err = s.Store.LockedPapers(ctx, p); err != nil {
-			return api.UnlockResponse{}, err
-		}
+		left = now
 	}
 
 	own := failed[id]
@@ -228,6 +233,15 @@ func (s *Service) run(user, id int64, password string) (api.UnlockResponse, erro
 		}
 	}
 	return resp, nil
+}
+
+// lockedFor are the locked papers user may edit by now.
+func (s *Service) lockedFor(ctx context.Context, user int64) ([]int64, error) {
+	p, err := editor(ctx, s.DB.R, user)
+	if err != nil {
+		return nil, err
+	}
+	return s.Store.LockedPapers(ctx, p)
 }
 
 // told is the answer for err from the paper the password was typed on.

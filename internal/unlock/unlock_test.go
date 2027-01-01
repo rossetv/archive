@@ -411,6 +411,68 @@ func TestAPaperThatFailedIsNotAnsweredAsHavingAnotherPassword(t *testing.T) {
 	}
 }
 
+func TestATryCutOffTellsWhatItOpened(t *testing.T) {
+	t.Parallel()
+	for name, cut := range map[string]func(e *env, stop func()){
+		"the program stops":      func(_ *env, stop func()) { stop() },
+		"the person is disabled": func(e *env, _ func()) { e.exec(`UPDATE users SET disabled = 1 WHERE id = 1`) },
+		"the person may only look": func(e *env, _ func()) {
+			e.exec(`UPDATE groups SET perms = ? WHERE id = 1`, authz.View)
+		},
+		"the database fails": func(e *env, _ func()) { e.exec(`ALTER TABLE group_members RENAME TO gone`) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newEnv(t)
+			life, stop := context.WithCancel(context.Background())
+			t.Cleanup(stop)
+			e.s.Life = life
+			this := e.paper(alex.UserID, pdftest.Locked("heron", "payslip"))
+			other := e.paper(alex.UserID, pdftest.Locked("heron", "payslip 2"))
+			e.paper(alex.UserID, pdftest.Locked("heron", "payslip 3"))
+			e.paper(sam.UserID, pdftest.Locked("heron", "Sam's payslip"))
+			before := e.state(other)
+			var copies atomic.Int64
+			e.s.engine = fake{Engine: engineOfAll, unlock: func(ctx context.Context, path, password string, w io.Writer) (int, error) {
+				if copies.Add(1) == 2 {
+					cut(e, stop)
+				}
+				return engineOfAll.Unlock(ctx, path, password, w)
+			}}
+			r := e.try(alex, this, "heron")
+			if !r.Unlocked || !slices.Equal(r.Opened, []int64{this}) || r.Left != 2 || r.Stuck != 2 || r.ThisStuck || r.ThisFailed {
+				t.Errorf("answer %+v", r)
+			}
+			if e.state(other) != before || e.passwords() != "1/1" {
+				t.Errorf("another paper changed, passwords %s", e.passwords())
+			}
+		})
+	}
+}
+
+// stopsOnceOpened is a life that ends as soon as a paper is saved unlocked.
+type stopsOnceOpened struct {
+	context.Context
+	e *env
+}
+
+func (c stopsOnceOpened) Err() error {
+	if c.e.str(`SELECT COUNT(*) FROM unlocked_papers`) != "0" {
+		return context.Canceled
+	}
+	return nil
+}
+
+func TestAPaperSavedAsTheProgramStopsIsToldAsOpened(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t)
+	e.s.Life = stopsOnceOpened{context.Background(), e}
+	id := e.paper(alex.UserID, pdftest.Locked("heron", "payslip"))
+	if r := e.try(alex, id, "heron"); !r.Unlocked || r.Left != 0 {
+		t.Errorf("answer %+v", r)
+	}
+}
+
 func TestAWrongPasswordRemembersNothing(t *testing.T) {
 	t.Parallel()
 	e := newEnv(t)

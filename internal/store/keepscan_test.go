@@ -391,6 +391,8 @@ func TestKeepScanShowsAScanThatWaitedForTheRulesToSomebodyNew(t *testing.T) {
 	s := copyStore(t)
 	apartScan(t, s)
 	exec(t, s, "UPDATE documents SET awaiting_rules = 1 WHERE id = 30")
+	// A printed line that the other cuts off is part of the document.
+	exec(t, s, `UPDATE copy_pairs SET look = '{"judged":true,"new":{"only":["last_line"]},"old":{"cut":"last_line"}}'`)
 	keepScan(t, s, 7, "new")
 	if got := one[string](t, s, "SELECT concat_ws('|', state, answer, collection_id) FROM copy_pairs, documents d WHERE d.id = 30"); got != "answered|new|1" {
 		t.Errorf("%s", got)

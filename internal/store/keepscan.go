@@ -140,11 +140,12 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 
 // tellsMore reports whether the scan to be kept, as it is before the answer, may
 // tell who could not see it more than the other scan does: it was placed out of
-// their sight, came by email, bears a mark of its own, or a person typed on it.
+// their sight, came by email, bears a mark of its own, or a person typed on it. A
+// last line that the other cuts off is printed, and part of the document.
 func (e *editor) tellsMore(pair, kept int64, keep string, fields []string) (more bool, err error) {
 	// What was typed and since taken back is still read in the history.
 	err = e.tx.QueryRowContext(e.ctx, `SELECT d.awaiting_rules = 0 OR d.source = 'email'
-		OR COALESCE(json_array_length(cp.look, '$.' || ?1 || '.only'), 0) > 0
+		OR EXISTS (SELECT 1 FROM json_each(cp.look, '$.' || ?1 || '.only') WHERE value <> 'last_line')
 		OR EXISTS (SELECT 1 FROM history WHERE document_id = d.id
 			AND (user_id IS NOT NULL OR user_gone = 1 OR via_claude = 1) AND field IN (SELECT value FROM json_each(?2)))
 		FROM documents d, copy_pairs cp WHERE d.id = ?3 AND cp.id = ?4`, keep, marshal(fields).String, kept, pair).Scan(&more)

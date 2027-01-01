@@ -58,8 +58,11 @@ const sheet = (page) => page.locator('.sheet-layer [role="dialog"]');
 
 // Grows a paper and returns it.
 async function grow(page, { id, title }) {
-  // Near its left edge: a paper beside it may lie over its middle.
-  await paper(page, id).locator('[data-role="name"]').click({ position: { x: 20, y: 50 } });
+  // Near its left edge, as a paper beside it may lie over its middle, and above Put back, which stands high on a
+  // small paper.
+  const face = paper(page, id).locator('[data-role="name"]');
+  const y = await face.evaluate((el) => Math.min(50, (el.parentElement.querySelector('.td-back')?.offsetTop ?? 58) - 8));
+  await face.click({ position: { x: 20, y } });
   const view = page.getByRole('dialog', { name: title });
   await expect(view).toBeVisible();
   return view;

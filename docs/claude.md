@@ -30,7 +30,7 @@ Claude sends files from a sandbox that reaches only the hosts you allow. In Clau
 
 Claude's link takes one exact file, once: Claude names its size and SHA-256 when it asks. The upload must begin within 5 minutes, and then has 30 seconds plus one for each 256 KiB (about 7 minutes for 100 MB). A link for another app to send with takes any one file, and its upload must begin within 15 minutes.
 
-A file that is [already there](documents.md#add) is not added again, and Claude is told so. A second scan of a paper is added, and may wait in Archive for [you to choose](documents.md#two-scans-of-one-paper).
+A file that is [already there](documents.md#add) is not added again, and Claude is told so. A second scan of a paper is added: Archive [keeps one of the two itself](documents.md#two-scans-of-one-paper), or waits for you to choose there.
 
 A link allows 5 tries. Archive takes 8 uploads by link at once, 4 of them for one person. When it is busy or has no room, no try is used up and the same link works again shortly. Each person can have 50 unused links. **Settings, Log** shows links made and used, and uploads refused.
 

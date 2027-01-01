@@ -41,11 +41,11 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 ## Check
 
-When Archive is unsure of a detail, it files the paper with its best guess: nothing waits, and no mark says it was a guess. The paper's **History** says so, such as "Wasn't sure of Sender and Type, so used its best guess".
+When Archive is unsure of a detail, it files the paper with its best guess: nothing waits, and no mark says it was a guess. The paper's **History** says so, such as "Wasn’t sure of sender and type, so used its best guess".
 
 - An attribute that holds one value gets one guess. For People, Tags and your own attributes that hold several names, two or more values about as likely are all added.
-- With no good guess, the detail is left empty. So is an account number that looks misread or like somebody else's.
-- A guess counts as your answer for later papers only once you set it yourself. Saving the same value does that.
+- With no good guess, the detail is left empty. So is an account number that looks misread or like somebody else's. A paper filed again keeps what Archive was already sure of.
+- A guess counts as your answer for later papers only once you set it yourself. Saving the same value does that. On a paper with pages Archive can’t read, **Looks right** confirms what it asks about and no other detail.
 
 A document needs a look when Archive has nothing good to go on: its pages can't be read, it is a [locked PDF](#locked-pdfs), the AI calls its whole reading poor without saying which detail, or its date is impossible (31 February) or can be read two ways. It also waits for a detail you set to [**Ask me**](#attributes). Answer the note on it on the Library’s desk, or work through the pile in **Activity**, one question at a time, pressing the paper to see it large. What you set by hand is never overwritten.
 
@@ -76,17 +76,18 @@ Nobody knows the password? **File it as it is**, in **Activity**, keeps the file
 
 When a paper has nearly the same words and the same numbers as one you have, AI compares the two in one small look on your AI key (finding them uses none). It sees every page, up to 20 of each, where the two have as many pages and no number differs; otherwise 4 of each at most.
 
-Where there is no doubt, Archive keeps the better scan itself, or the one already filed if they are equal (the one that came first, if both or neither are filed). The other goes to the Trash, and **Activity** says **Kept one of two scans of …**, with **Undo**: the dropped scan comes back, both papers are as they were, and Archive asks you instead of choosing those two again.
+Where there is no doubt, Archive keeps the better scan itself, or the one already filed if they are equal (the one that came first, if both or neither are filed). The other goes to the Trash, and **Activity** says **Kept one of two scans of …**, with **Undo**: the dropped scan comes back, both papers are as they were, and Archive asks you instead of choosing those two again. The note also has **See the scan**. If the scan you have just added is the one that goes, its upload says **Not kept, you already have this paper**, with **Open** for the kept one.
 
 There is no doubt only when the AI is certain they are the very same document, handwriting and all, and no number reads differently on the two (one that can be read on only one of them does not count).
 
 Otherwise Archive asks **Which scan do you want to keep?** in **Activity**, shows both, and where it can says what the AI suggests and why. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. It also asks, however certain the AI is, when:
 
 - the two differ in page count, or have more than 20 pages (a signature could be missed);
-- the scan it would keep has far fewer pixels, is cut off, or lacks a signature, stamp or handwriting the other has;
-- somebody who can see either scan could not see the kept one, or whoever added it could not answer the question;
-- something set by hand on the dropped scan would be left behind;
-- you have brought that scan back from the Trash or answered **Keep both** about it.
+- the scan it would keep has far fewer pixels on any page, is cut off, or lacks a signature (a second one counts), stamp or handwriting the other has;
+- somebody who can see either scan could not see the kept one, or whoever added the new one could not answer the question;
+- somebody new would see the kept scan, and it came by email, was filed out of their sight, has handwriting or a stamp of its own, or has something typed on it;
+- something set by hand on either scan, an emptied detail or a tag included, would read differently on the kept one;
+- you have had your say about the scan that would go: brought it back from the Trash, undone a choice about it, or answered **Keep both**.
 
 | Answer | What happens |
 |---|---|

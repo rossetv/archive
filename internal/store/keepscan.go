@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/authz"
 	"github.com/rossetv/archive/internal/copies"
 )
@@ -110,7 +111,7 @@ func (e *editor) chooseCopy(c copyPair, keep string) error {
 		return err
 	}
 
-	if _, err := e.answerCopy(c, keep); err != nil {
+	if _, err := e.answerCopy(c, keep, onDropped); err != nil {
 		return err
 	}
 	now, err := copies.Viewers(e.ctx, e.tx, kept)
@@ -167,6 +168,42 @@ func (e *editor) byHand(doc int64, fields []string) (map[string]sql.NullString, 
 		out[f] = v
 	}
 	return out, nil
+}
+
+// takeMarks marks as set by hand, and as no guess, each detail of the kept scan
+// that reads what a person had set on the other, so that no later filing changes it.
+func (e *editor) takeMarks(kept int64, onDropped map[string]sql.NullString, rec *copyDoc) error {
+	if len(onDropped) == 0 {
+		return nil
+	}
+	d, err := e.load(kept, authz.Live)
+	if err != nil {
+		return err
+	}
+	for f, was := range onDropped {
+		v, err := e.value(kept, f)
+		if err != nil {
+			return err
+		}
+		if set, err := e.marked(kept, f); err != nil {
+			return err
+		} else if set || !sameValue(v, raw(was)) {
+			continue
+		}
+		key := attributes.KeyOfHistoryField(f)
+		guessed, err := GuessRow(e.ctx, e.tx, kept, key)
+		if err != nil {
+			return err
+		}
+		if err := SetGuessRow(e.ctx, e.tx, kept, key, false); err != nil {
+			return err
+		}
+		if err := e.mark(d, f, true); err != nil {
+			return err
+		}
+		rec.Fields = append(rec.Fields, copyField{Field: f, Was: raw(v), Became: raw(v), Guess: &guessed})
+	}
+	return e.finish(d)
 }
 
 // stillByHand holds the kept scan to what a person had set on either.

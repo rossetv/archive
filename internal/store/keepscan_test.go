@@ -203,6 +203,58 @@ func TestKeepScanChoosesWhereWhatWasSetOnTheOtherReadsTheSame(t *testing.T) {
 	}
 }
 
+func TestKeepScanHoldsTheKeptScanToWhatWasSetOnTheOtherUntilItIsUndone(t *testing.T) {
+	t.Parallel()
+	// Each detail that is set by hand, or guessed and not set, with what is stored of it.
+	details := func(s *Store, id int) string {
+		return one[string](t, s, `SELECT concat_ws('|', set_by_person, title, doc_date, sender_id, type_id, note, collection_id,
+			(SELECT group_concat(attribute_id ORDER BY attribute_id) FROM document_by_hand WHERE document_id = d.id),
+			(SELECT group_concat(key ORDER BY key) FROM document_guessed WHERE document_id = d.id),
+			(SELECT group_concat(concat_ws(' ', attribute_id, value_id, one, printed), ', ' ORDER BY attribute_id, value_id) FROM document_values WHERE document_id = d.id),
+			(SELECT group_concat(tag_id ORDER BY tag_id) FROM document_tags WHERE document_id = d.id)) FROM documents d WHERE id = ?`, id)
+	}
+	setUp := func() *Store {
+		s := copyStore(t)
+		account := attributeID(t, s, "account")
+		run(t, s, "INSERT INTO attribute_values (id, attribute_id, name) VALUES (900, ?, 'AE-20417'), (901, 100, 'Chess')", account)
+		run(t, s, "INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) VALUES (?, 'AE20417', 900, 'AE-20417')", account)
+		run(t, s, "INSERT INTO document_values (document_id, attribute_id, value_id, one, printed) VALUES (1, ?1, 900, 1, 'AE 20417'), (1, 100, 901, 0, '')", account)
+		exec(t, s, "INSERT INTO document_guessed VALUES (1, 'sender'), (1, 'a100')")
+		exec(t, s, "UPDATE documents SET note = 'paid, ask Sam', doc_date = NULL WHERE id = 1")
+		exec(t, s, "INSERT INTO types (id, name) VALUES (40, 'Bill')")
+		exec(t, s, "UPDATE documents SET type_id = 40, doc_date = '2026-01-10', collection_id = 1, set_by_person = 128 WHERE id = 30")
+		do(t, s, newScan, api.PatchRequest{Title: str("beta"), Date: str(""), Sender: &api.SetRef{ID: 10}, Type: &api.SetRef{},
+			AddTags: names("house", "bills"), Note: str("paid"), Attributes: map[string]api.AttributeChange{
+				"a100": {Refs: names("Chess")}, "account": {ID: str("AE-20417")}}})
+		return s
+	}
+
+	s := setUp()
+	before := details(s, oldScan)
+	keepScan(t, s, 7, "old")
+	if pairs(t, s) != "7 answered" {
+		t.Fatal(pairs(t, s))
+	}
+	note := one[int64](t, s, "SELECT set_by_person FROM documents WHERE id = 30") &^ one[int64](t, s, "SELECT set_by_person FROM documents WHERE id = 1")
+	if note != int64(markOf("note")) {
+		t.Errorf("marks the kept scan lacks: %b, want only the note's", note)
+	}
+	if got := one[string](t, s, `SELECT (SELECT COUNT(*) FROM document_by_hand WHERE document_id = 1) || ' by hand, ' ||
+		(SELECT COUNT(*) FROM document_guessed WHERE document_id = 1) || ' guessed'`); got != "2 by hand, 0 guessed" {
+		t.Error(got)
+	}
+	undoKept(t, s, "old")
+	if got := details(s, oldScan); got != before {
+		t.Errorf("after undo\n%s\nwant\n%s", got, before)
+	}
+
+	s = setUp()
+	answerCopy(t, s, 7, "old")
+	if got := details(s, oldScan); got != before {
+		t.Errorf("a person's own answer changed it to\n%s", got)
+	}
+}
+
 func TestKeepScanKeepsTheMarkOfAFolderBothAreIn(t *testing.T) {
 	t.Parallel()
 	s := copyStore(t)

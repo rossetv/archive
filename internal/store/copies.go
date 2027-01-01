@@ -305,7 +305,7 @@ func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, a
 		if answer == "new" && reading {
 			return refusedCopyReading
 		}
-		out, err = s.newEditor(ctx, tx, p, "").answerCopy(c, answer)
+		out, err = s.newEditor(ctx, tx, p, "").answerCopy(c, answer, nil)
 		return err
 	})
 	if err != nil {
@@ -315,7 +315,9 @@ func (s *Store) AnswerCopy(ctx context.Context, p authz.Principal, pair int64, a
 	return out, nil
 }
 
-func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, error) {
+// answerCopy gives the answer. marks is what a person had set on the dropped scan,
+// for the kept one to be held to where it reads the same, nil to leave that.
+func (e *editor) answerCopy(c copyPair, answer string, marks map[string]sql.NullString) (api.CopyAnswerResponse, error) {
 	var none api.CopyAnswerResponse
 	kept, dropped := c.asks, int64(0)
 	switch answer {
@@ -366,6 +368,9 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 		err = e.carryOver(c.neu, c.old, docs[c.old])
 	}
 	if err != nil {
+		return none, err
+	}
+	if err := e.takeMarks(kept, marks, docs[kept]); err != nil {
 		return none, err
 	}
 	if dropped != 0 {

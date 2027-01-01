@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -208,6 +209,37 @@ func TestAGuessedNumberBesideANewOneStillLeavesTheQuestion(t *testing.T) {
 	e.fake.set("account", idAnswer("99887766", "AE 20417"))
 	id := e.file(t, "Account 99887766, reference AE 20417")
 	e.status(t, id, "needs_look")
+}
+
+func TestAGuessedAccountLeavesADoubtAboutTheKnownOneAsItWas(t *testing.T) {
+	t.Parallel()
+	e := newEnv(t, 2)
+	e.on(t, "account")
+	e.account(t, "AE-20417")
+	e.onAGuess(t, testIBAN)
+	e.fake.set("account", idAnswer("12345678", "AE-20417"))
+	id := e.doubted(t, "Account 12345678, reference AE-20417", unsureOf("account"))
+	e.status(t, id, "ready")
+	if got := e.held(t, id, "account"); got != "AE-20417" {
+		t.Errorf("account = %q, want the one known", got)
+	}
+}
+
+func TestOfTwoNewNumbersTheOneGuessedBeforeIsNoSurerTheNextTime(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.on(t, "account")
+	const point, customer = "70012233", "512340981"
+	e.fake.set("account", idAnswer(point, customer))
+	for n := range 2 {
+		id := e.file(t, fmt.Sprintf("Bill %d from Acme Energy. Supply point %s Customer %s", n, point, customer))
+		e.status(t, id, "ready")
+		if got := e.held(t, id, "account"); got != point || e.guesses(t, id) != "account" {
+			t.Errorf("bill %d: account %q, guesses %q", n, got, e.guesses(t, id))
+		}
+	}
+	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'account'`)
+	e.status(t, e.file(t, "Bill 3 from Acme Energy. Supply point "+point+" Customer "+customer), "needs_look")
 }
 
 func TestTheGuessedAccount(t *testing.T) {

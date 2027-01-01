@@ -464,42 +464,69 @@ func TestAGuessedSenderTeachesNoAccountPlaceAndTakesNone(t *testing.T) {
 	}
 }
 
+// accountOf900 makes account 900 with these papers on it.
+func accountOf900(t *testing.T, s *Store, docs ...int64) {
+	t.Helper()
+	exec(t, s, `INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, '512340981' FROM attributes WHERE key = 'account'`)
+	for _, doc := range docs {
+		exec(t, s, fmt.Sprintf(`INSERT INTO document_values (document_id, attribute_id, value_id, one)
+			SELECT %d, id, 900, 1 FROM attributes WHERE key = 'account'`, doc))
+	}
+}
+
+// strange is whether account 900 has only the papers of other senders than doc's.
+func strange(t *testing.T, s *Store, doc int64) (yes bool) {
+	t.Helper()
+	if err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
+		set, err := attributes.Load(context.Background(), tx)
+		if err != nil {
+			return err
+		}
+		a, _ := set.ByKey("account")
+		yes, err = OnlyOthers(context.Background(), tx, a, doc, 900)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return yes
+}
+
 func TestAGuessedSenderNeitherVouchesForAnAccountNorIsVouchedFor(t *testing.T) {
 	s := billed(t)
 	for id := int64(101); id <= 103; id++ {
 		numbered(t, s, id, "Harbour Water")
 	}
 	exec(t, s, `UPDATE documents SET sender_id = 11 WHERE id = 101`)
-	exec(t, s, `INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, '512340981' FROM attributes WHERE key = 'account'`)
-	exec(t, s, `INSERT INTO document_values (document_id, attribute_id, value_id, one)
-		SELECT d.id, a.id, 900, 1 FROM attributes a, documents d WHERE a.key = 'account' AND d.id IN (101, 102)`)
-	strange := func(doc int64) (yes bool) {
-		t.Helper()
-		err := s.db.Write(context.Background(), func(tx *sql.Tx) error {
-			set, err := attributes.Load(context.Background(), tx)
-			if err != nil {
-				return err
-			}
-			a, _ := set.ByKey("account")
-			yes, err = OnlyOthers(context.Background(), tx, a, doc, 900)
-			return err
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return yes
-	}
-	if strange(103) {
+	accountOf900(t, s, 101, 102)
+	if strange(t, s, 103) {
 		t.Error("the sender's own paper did not vouch")
 	}
 	unsure(t, s, 102, Unsure{Guessed: []string{"sender"}})
-	if !strange(103) {
+	if !strange(t, s, 103) {
 		t.Error("a guessed sender vouched")
 	}
 	exec(t, s, fmt.Sprintf(knownSender, 102))
 	unsure(t, s, 103, Unsure{Guessed: []string{"sender"}})
-	if !strange(103) {
+	if !strange(t, s, 103) {
 		t.Error("a guessed sender was vouched for")
+	}
+}
+
+func TestAGuessedAccountNeitherVouchesForTheSenderNorSpeaksAgainstIt(t *testing.T) {
+	s := billed(t)
+	for id := int64(101); id <= 103; id++ {
+		numbered(t, s, id, "Harbour Water")
+	}
+	exec(t, s, `UPDATE documents SET sender_id = 11 WHERE id = 101`)
+	accountOf900(t, s, 101, 102)
+	unsure(t, s, 102, Unsure{Guessed: []string{"account"}})
+	if !strange(t, s, 103) {
+		t.Error("the sender's paper that is only guessed to be on the account vouched")
+	}
+	exec(t, s, `DELETE FROM document_values WHERE document_id = 102`)
+	unsure(t, s, 101, Unsure{Guessed: []string{"account"}})
+	if strange(t, s, 103) {
+		t.Error("another sender's paper that is only guessed to be on the account counted")
 	}
 }
 

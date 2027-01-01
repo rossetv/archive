@@ -352,14 +352,14 @@ func (p places) again(ctx context.Context, tx *sql.Tx, sender, doc int64, id str
 }
 
 // OnlyOthers reports whether papers are on the account and none of them is from
-// the sender of the document.
+// the sender of the document, guesses not counted.
 func OnlyOthers(ctx context.Context, tx *sql.Tx, a attributes.Attribute, doc, value int64) (yes bool, err error) {
 	// A guessed sender vouches for no account, and is vouched for by none.
 	err = tx.QueryRowContext(ctx, `SELECT COALESCE(SUM(o.sender_id = d.sender_id AND NOT `+Guessed("d.id", "'sender'")+`) = 0, 0)
 		FROM documents d, document_values v JOIN documents o ON o.id = v.document_id
 		WHERE d.id = ?1 AND d.sender_id IS NOT NULL AND v.attribute_id = ?2 AND v.value_id = ?3 AND o.id <> ?1 AND o.sender_id IS NOT NULL
-			AND NOT `+Guessed("o.id", "'sender'"),
-		doc, a.ID, value).Scan(&yes)
+			AND NOT `+Guessed("o.id", "'sender'")+` AND NOT `+Guessed("o.id", "?4"),
+		doc, a.ID, value, a.Key).Scan(&yes)
 	return yes, err
 }
 

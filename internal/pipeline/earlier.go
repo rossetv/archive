@@ -87,7 +87,8 @@ func (p *Pipeline) earlier(ctx context.Context, pr authz.Principal, d document, 
 		vis += " AND NOT " + store.Guessed("d.id", key)
 	}
 	//nolint:gosec // the conditions are fixed text and numbers
-	rows, err := p.DB.R.QueryContext(ctx, `WITH own AS (SELECT document_id AS id FROM document_values WHERE value_id IN (SELECT value FROM json_each(?)))
+	rows, err := p.DB.R.QueryContext(ctx, `WITH own AS (SELECT v.document_id AS id FROM document_values v JOIN attributes a ON a.id = v.attribute_id
+			WHERE v.value_id IN (SELECT value FROM json_each(?)) AND NOT `+store.Guessed("v.document_id", "a.key")+`)
 		SELECT d.sender_id, d.type_id, `+alike.Function+`(d.title), d.title, s.name, t.name, d.id IN own
 		FROM documents d JOIN senders s ON s.id = d.sender_id JOIN types t ON t.id = d.type_id
 		WHERE (d.sender_id IN (SELECT value FROM json_each(?)) OR d.id IN own) AND d.id <> ? AND `+query.PileMember("d")+` AND `+vis+`

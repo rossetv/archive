@@ -176,7 +176,7 @@ func (c accountCase) elsewhere(ids []string) bool {
 		return false
 	}
 	fit := c.book.fits(ids[0])
-	return len(fit) == 1 && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
+	return len(fit) == 1 && c.book.known[fit[0].value] && !slices.ContainsFunc(c.known, func(k choice) bool { return k.value == fit[0].value })
 }
 
 // placed is the account the document prints where a person showed it on another
@@ -247,7 +247,7 @@ func (a *applier) account(c accountCase, text docText, v classify.Value, doubted
 		}
 	case main != "":
 		pick = of(main)
-		if pick.value != 0 {
+		if c.book.known[pick.value] {
 			break
 		}
 		near, err := a.near(c, text, main, owner)

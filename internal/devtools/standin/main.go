@@ -140,12 +140,12 @@ func main() {
 // fakes can be given that one.
 func listen(port int, useTLS bool) (ln, tlsLn net.Listener) {
 	for tries := 0; ; tries++ {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-		must(err)
-		if !useTLS {
-			return ln, nil
+		ln, err := loopback(port)
+		if err == nil && useTLS {
+			if tlsLn, err = loopback(ln.Addr().(*net.TCPAddr).Port + 1); err != nil {
+				_ = ln.Close()
+			}
 		}
-		tlsLn, err = net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", ln.Addr().(*net.TCPAddr).Port+1))
 		if err == nil {
 			return ln, tlsLn
 		}
@@ -153,8 +153,23 @@ func listen(port int, useTLS bool) (ln, tlsLn net.Listener) {
 		if port != 0 || tries == 20 {
 			must(err)
 		}
-		_ = ln.Close()
 	}
+}
+
+// loopback takes port on 127.0.0.1, unless another program has it on ::1, as one that
+// listens on every address does. Browsers try localhost there first, and would wait for that program.
+func loopback(port int) (net.Listener, error) {
+	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
+	if err != nil {
+		return nil, err
+	}
+	other := fmt.Sprintf("[::1]:%d", ln.Addr().(*net.TCPAddr).Port)
+	if c, err := net.DialTimeout("tcp", other, time.Second); err == nil {
+		_ = c.Close()
+		_ = ln.Close()
+		return nil, fmt.Errorf("another program listens on %s", other)
+	}
+	return ln, nil
 }
 
 func run(o options) {

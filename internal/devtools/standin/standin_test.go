@@ -384,3 +384,15 @@ func TestOnlyTheFakesAnswerOutgoingRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestAPortThatLocalhostLeadsToAnotherProgramIsNotTaken(t *testing.T) {
+	other, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 here, so localhost leads nowhere else: ", err)
+	}
+	defer func() { _ = other.Close() }()
+	if ln, err := loopback(other.Addr().(*net.TCPAddr).Port); err == nil {
+		_ = ln.Close()
+		t.Error("took a port on which a browser reaches the other program first")
+	}
+}

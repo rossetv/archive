@@ -79,7 +79,7 @@ func SetGuessRow(ctx context.Context, tx *sql.Tx, doc int64, key string, guessed
 // what is a guess.
 func Unguess(ctx context.Context, tx *sql.Tx, batch string, doc int64, key string, wrote, before bool) error {
 	var filed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field IN ('reread', 'reclassify')
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field IN ('reread', 'reclassify', 'unsure')
 		AND id > (SELECT MIN(id) FROM history WHERE batch = ?2 AND document_id = ?1))`, doc, batch).Scan(&filed); err != nil || filed {
 		return err
 	}

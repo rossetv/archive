@@ -427,13 +427,24 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 	}
 	// A merge marks only what was marked on the merged attribute, so any other mark
 	// is from somebody confirming the value since.
+	confirmed := false
 	if merged && !set && !did.marked {
-		if set, err = e.marked(d.id, field); err != nil {
+		if confirmed, err = e.marked(d.id, field); err != nil {
 			return err
 		}
 	}
 	if err := e.restore(d, field, old); err != nil {
 		return err
+	}
+	if confirmed {
+		// It speaks for what is left, not for a detail left empty.
+		a, _, err := e.attr(field)
+		if err != nil {
+			return err
+		}
+		if err := e.tx.QueryRowContext(e.ctx, "SELECT ? IN ("+carriers(a)+")", d.id).Scan(&set); err != nil { //nolint:gosec // conditions are fixed text
+			return err
+		}
 	}
 	if !set {
 		a, ok, err := e.attr(field)
@@ -454,6 +465,10 @@ func (e *editor) revert(d *docState, hid int64, field string, old sql.NullString
 		if err := Unguess(e.ctx, e.tx, did.batch, d.id, attributes.KeyOfHistoryField(field), did.wrote, did.before); err != nil {
 			return err
 		}
+		// The undo of the whole merge has nothing left to take back here.
+		if _, err := e.tx.ExecContext(e.ctx, "DELETE FROM attribute_moves WHERE batch = ? AND document_id = ?", did.batch, d.id); err != nil {
+			return err
+		}
 	}
 	return e.reopen(d.id, field, hid)
 }
@@ -466,12 +481,12 @@ type mergeOf struct {
 	marked, wrote, before bool
 }
 
-// merge is what the entry hid did, if it is of a merge that can still be undone.
+// merge is what the entry hid did, if it is of a merge.
 func (e *editor) merge(hid int64) (m mergeOf, ok bool, err error) {
 	// Merges of earlier releases have it with each value.
 	err = e.tx.QueryRowContext(e.ctx, `SELECT h.batch, `+handMarked("h.document_id", "a.key")+`, COALESCE(v.was ->> 'wrote', 0), COALESCE(v.was ->> 'before', 0)
-		FROM history h JOIN attribute_moves v ON v.batch = h.batch AND v.document_id = h.document_id
-		JOIN attribute_changes c ON c.batch = h.batch JOIN attributes a ON a.id = c.attribute_id
+		FROM history h LEFT JOIN attribute_moves v ON v.batch = h.batch AND v.document_id = h.document_id
+		JOIN attribute_changes c ON c.batch = h.batch AND c.action = 'merge' JOIN attributes a ON a.id = c.attribute_id
 		WHERE h.id = ? ORDER BY v.what = 'value' AND v.value_id IS NULL DESC LIMIT 1`, hid).Scan(&m.batch, &m.marked, &m.wrote, &m.before)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
@@ -526,9 +541,11 @@ func (e *editor) setBefore(doc int64, field string, hid int64) (bool, error) {
 		return true, nil
 	}
 	var set bool
-	// A list change in Settings is an entry too, but chose nothing for the document.
+	// A list change in Settings is an entry too, and so is a merge of attributes, but
+	// they chose nothing for the document.
 	err := e.tx.QueryRowContext(e.ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = ? AND id < ?
-		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0)`, doc, field, hid).Scan(&set)
+		AND undone_at IS NULL AND (user_id IS NOT NULL OR via_claude = 1) AND instr(coalesce(old, ''), '"by_list":true') = 0
+		AND NOT EXISTS (SELECT 1 FROM attribute_changes c WHERE c.batch = history.batch AND c.action = 'merge'))`, doc, field, hid).Scan(&set)
 	return set, err
 }
 
@@ -664,9 +681,11 @@ func (e *editor) restore(d *docState, field string, old sql.NullString) error {
 			return err
 		}
 	case field == "title" || field == "note":
-		var v string
-		if err := json.Unmarshal([]byte(old.String), &v); err != nil {
-			return invalid("bad history entry")
+		var v string // a merge of attributes records an empty note as nothing
+		if old.Valid {
+			if err := json.Unmarshal([]byte(old.String), &v); err != nil {
+				return invalid("bad history entry")
+			}
 		}
 		if err := e.setColumn(d, field, v); err != nil {
 			return err

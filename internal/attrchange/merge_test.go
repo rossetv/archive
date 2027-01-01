@@ -440,27 +440,18 @@ func TestAMergeMarksWhatHoldsTheSameValueOfAnyKind(t *testing.T) {
 	}
 }
 
-func TestEachUndoOfAMergeLeavesWhatAPersonDidSince(t *testing.T) {
-	entry := func(w *world, batch string) { w.undoEntries(batch) }
-	both := func(w *world, batch string) { w.undoEntries(batch); w.undo(batch) }
+func TestEachUndoOfAMergeLeavesWhatWasDoneSince(t *testing.T) {
 	claude := admin
 	claude.ViaClaude = true
-	sure, guessed := detail{value: "Chess"}, detail{value: "Chess", guess: true}
-	byHand := detail{value: "Chess", hand: true}
+	golf, chess, guess := detail{value: "Golf"}, detail{value: "Chess"}, detail{value: "Chess", guess: true}
 	for name, c := range map[string]struct {
+		kind       attributes.Kind
 		from, into detail
 		since      func(w *world, into, batch string)
 		undo       func(w *world, batch string)
 		want       string
 	}{
-		"another value over a mark": {byHand, guessed, func(w *world, into, _ string) { w.set(1, into, one("Rowing")) }, (*world).undo, "Rowing|1|guessed"},
-		"another value, undone": {byHand, guessed, func(w *world, into, _ string) {
-			w.set(1, into, one("Rowing"))
-			w.undoLast(into)
-		}, (*world).undo, "Chess|0|guessed"},
-		"the guess confirmed":                 {guessed, detail{}, func(w *world, into, _ string) { w.set(1, into, one("Chess")) }, entry, "|1|"},
-		"the guess confirmed, the merge next": {guessed, detail{}, func(w *world, into, _ string) { w.set(1, into, one("Chess")) }, both, "|1|"},
-		"the entry undone by Claude, and that undone": {guessed, detail{}, func(w *world, into, batch string) {
+		"the entry undone by Claude, and that undone": {attributes.One, guess, detail{}, func(w *world, into, batch string) {
 			entry, err := strconv.ParseInt(w.rows(`SELECT id FROM history WHERE batch = '`+batch+`'`), 10, 64)
 			if err != nil {
 				w.t.Fatal(err)
@@ -470,18 +461,25 @@ func TestEachUndoOfAMergeLeavesWhatAPersonDidSince(t *testing.T) {
 			}
 			w.undoLast(into)
 		}, func(*world, string) {}, "Chess|0|guessed"},
-		"the same value set again": {sure, detail{}, func(w *world, into, _ string) {
+		"the same value set again": {attributes.One, chess, detail{}, func(w *world, into, _ string) {
 			w.set(1, into, one("Rowing"))
 			w.set(1, into, one("Chess"))
 		}, (*world).undo, "Chess|1|"},
-		"the same value set after the entry was undone": {sure, detail{}, func(w *world, into, batch string) {
+		"the same value set after the entry was undone": {attributes.One, chess, detail{}, func(w *world, into, batch string) {
 			w.undoEntries(batch)
 			w.set(1, into, one("Chess"))
 		}, (*world).undo, "Chess|1|"},
+		"confirmed, and the merge too old to undo": {attributes.Several, guess, golf, func(w *world, into, _ string) {
+			w.set(1, into, api.AttributeChange{Refs: named("Chess", "Golf")})
+			w.clock = noon.Add(31 * 24 * time.Hour)
+			if _, err := w.s.Prune(ctx); err != nil {
+				w.t.Fatal(err)
+			}
+		}, (*world).undoEntries, "Golf|1|guessed"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := newWorld(t)
-			from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+			from, into := w.add("Club", c.kind), w.add("Team", c.kind)
 			w.detail(1, from, c.from)
 			w.detail(1, into, c.into)
 			batch := w.merge(from, into)
@@ -490,6 +488,53 @@ func TestEachUndoOfAMergeLeavesWhatAPersonDidSince(t *testing.T) {
 			if got := w.detailOf(1, into); got != c.want {
 				t.Errorf("%q, want %q", got, c.want)
 			}
+		})
+	}
+}
+
+func TestTheUndoOfAMergeKeepsAMarkOnWhatAnEarlierEntrysUndoBroughtBack(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.One), w.add("Team", attributes.One)
+	w.detail(1, from, detail{value: "Chess", hand: true})
+	w.detail(1, into, detail{value: "Rowing", guess: true})
+	w.set(1, into, one("Chess"))
+	// Archive filed it, not a person.
+	w.exec(`UPDATE history SET user_id = NULL WHERE field = ?`, into)
+	w.exec(`DELETE FROM document_by_hand WHERE attribute_id = (SELECT id FROM attributes WHERE key = ?)`, into)
+	batch := w.merge(from, into)
+	w.undoLast(into)
+	w.set(1, into, one("Rowing"))
+	w.undo(batch)
+	if got := w.detailOf(1, into); got != "Rowing|1|guessed" {
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAMergeIntoOneOfTheFirstFiveIsUndoneInEitherOrderWithAnEdit(t *testing.T) {
+	note := "Rowing"
+	for key, c := range map[string]struct {
+		kind attributes.Kind
+		had  api.AttributeChange
+		edit api.PatchRequest
+	}{
+		"note":   {attributes.Text, text("Chess"), api.PatchRequest{Note: &note}},
+		"sender": {attributes.One, one("Chess"), api.PatchRequest{Sender: &api.SetRef{Name: "Rowing"}}},
+		"tag":    {attributes.One, one("Chess"), api.PatchRequest{AddTags: named("Rowing")}},
+	} {
+		t.Run(key, func(t *testing.T) {
+			w := newWorld(t)
+			from := w.add("Club", c.kind)
+			w.set(1, from, c.had)
+			const detail = `SELECT note, sender_id, set_by_person, (SELECT COUNT(*) FROM document_tags) FROM documents WHERE id = 1`
+			before := w.rows(detail)
+			w.undoEntries(w.merge(from, key))
+			w.want(detail, before)
+			w.undo(w.last())
+			batch := w.merge(from, key)
+			w.edit(1, c.edit)
+			w.undo(batch)
+			w.undoLast(attributes.HistoryField(key))
+			w.want(detail, before)
 		})
 	}
 }
@@ -561,8 +606,10 @@ func TestTheUndoOfAMergeLeavesWhatAPaperFiledSinceSaysOfItsGuesses(t *testing.T)
 	w.detail(1, from, detail{value: "Chess", guess: true})
 	w.detail(2, from, detail{value: "Chess"})
 	w.detail(2, into, detail{guess: true})
+	w.doc(4) // being filed as the merge runs
+	w.detail(4, from, detail{value: "Chess", guess: true})
 	batch := w.merge(from, into)
-	w.exec(`INSERT INTO history (document_id, at, field) VALUES (1, 1, 'reclassify'), (2, 1, 'reread')`)
+	w.exec(`INSERT INTO history (document_id, at, field) VALUES (1, 1, 'reclassify'), (2, 1, 'reread'), (4, 1, 'unsure')`)
 	w.undo(batch)
-	w.want(`SELECT document_id FROM document_guessed WHERE key = '`+into+`' ORDER BY 1`, "1")
+	w.want(`SELECT document_id FROM document_guessed WHERE key = '`+into+`' ORDER BY 1`, "1; 4")
 }

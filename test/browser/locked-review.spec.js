@@ -205,6 +205,54 @@ test('unlocking leaves the keyboard on a next question that is no locked file', 
   await expect(bar(page).locator('.rv-q')).toBeFocused();
 });
 
+test('an ordinary answer given elsewhere while a password is being tried leads to a locked paper that waits for it', async ({ page }) => {
+  const reply = held();
+  const server = await serve(page, () => reply.promise);
+  await open(page, '/#/activity');
+  await field(page).fill('heron');
+  await field(page).press('Enter');
+  await expect(button(bar(page), 'Unlock')).toHaveAttribute('aria-busy', 'true');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+
+  const letter = paper(903, { cause: 'doubt' });
+  server.papers.unshift(letter);
+  await page.route('**/api/documents/903', (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    letter.status = 'ready';
+    return route.fulfill({ json: letter });
+  });
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await ready(page);
+  await bar(page).getByRole('button', { name: 'Looks right' }).click();
+  await expect(field(page)).toHaveAttribute('readonly', '');
+  await expect(page.locator('.toasts')).toContainText('Filed as it is');
+  await expect(field(page)).toHaveAttribute('readonly', '');
+  await expect(button(bar(page), 'Unlock')).toHaveAttribute('aria-busy', 'true');
+  reply.release(answer({ unlocked: true, opened: [902], left: 1 }));
+  await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
+  await expect(field(page)).not.toHaveAttribute('readonly');
+  await expect(bar(page).locator('.btn .spinner')).toHaveCount(0);
+});
+
+test('a paper that a password being tried has opened since the list was read is passed without a word', async ({ page }) => {
+  const reply = held();
+  await serve(page, () => reply.promise);
+  await open(page, '/#/activity');
+  await field(page).fill('heron');
+  await field(page).press('Enter');
+  await expect(button(bar(page), 'Unlock')).toHaveAttribute('aria-busy', 'true');
+  await page.evaluate(() => { location.hash = '#/library'; });
+  await expect(page.getByRole('heading', { level: 1, name: 'Library' })).toBeVisible();
+  await page.route('**/api/documents/902', (route) => route.fulfill({ json: paper(902, { status: 'processing' }) }));
+  await page.evaluate(() => { location.hash = '#/activity'; });
+  await expect(bar(page)).toContainText('Payslip 901');
+  await expect(field(page)).toHaveAttribute('readonly', '');
+  await expect(page.locator('.toast')).toHaveCount(0);
+  reply.release(answer({ unlocked: true, opened: [902], left: 1 }));
+  await expect(page.locator('.toast')).toHaveText(['Unlocked. The other one has another password.']);
+});
+
 // So many newer papers that what is read now lands out of sight, where it would be told of in a message.
 const newer = () => Array.from({ length: 8 }, (_, i) => paper(980 + i, { status: 'ready' }));
 

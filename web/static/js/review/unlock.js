@@ -2,8 +2,9 @@
 //
 // The password is a secret, never an answer to a question. A view reads it from the field and hands it to S.unlock
 // (sitting.js), and keeps it nowhere else: the field is in neither view.field() nor view.fields(), whose values are
-// kept, offered again and quoted on leaving. While it holds something view.started() says yes, and view.busy() makes
-// it read-only. A press on an empty field sends nothing, and a field that has left the page is empty.
+// kept, offered again and quoted on leaving. While it holds something view.started() says yes. While S.trying holds, a
+// view draws the field read-only, a spinner in Unlock and the other answers dimmed, whichever screen sent the password.
+// A press on an empty field sends nothing, and a field that has left the page is empty.
 //
 // S.unlock says the message of a paper that opened, so a view's unlocked(step, result) only moves. Where the paper stays
 // locked, the view's refused(step, result) shows refused(result); a view without one has it said in a message. step is

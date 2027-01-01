@@ -222,7 +222,7 @@ const seen = {
     saving = is;
     if (!box) return;
     for (const input of inputs()) input.readOnly = is;
-    if (lock) lock.input.readOnly = is;
+    drawTrying();
     if (!is) {
       box.removeAttribute('aria-busy');
       box.querySelector('[data-waiting]')?.removeAttribute('data-waiting');
@@ -232,6 +232,7 @@ const seen = {
       if (box.dataset.at === 'view') view.answered?.();
       return;
     }
+    if (sit.trying) return;
     const button = waited;
     waitTimer = setTimeout(() => { box?.setAttribute('aria-busy', 'true'); button?.setAttribute('data-waiting', ''); }, 300);
   },
@@ -362,6 +363,7 @@ function render() {
   // A locked file's refusal, and how many others are locked, are put in without a drawing.
   if (locked) {
     mark();
+    drawTrying();
     const why = whyOf(step, lockedWhy(step));
     const line = box.querySelector('.l-note-why');
     if (line.textContent !== why) line.textContent = why;
@@ -414,6 +416,18 @@ const toBox = (text, step) => other(text, () => { sit.typeNext(); openReview(M.c
 const trash = (step) => can('trash') && other('Trash', () => { sit.moved(); putInTrash(step); }, 'plain');
 
 const refusal = (text) => h('p', { class: 'l-note-refused', role: 'alert' }, text);
+
+// What a password being tried looks like, whichever screen sent it.
+function drawTrying() {
+  const go = lock && box.querySelector('.l-note-unlock ~ .l-note-save');
+  const is = Boolean(go) && sit.trying;
+  if (!go) return;
+  lock.input.readOnly = sit.saving;
+  go.toggleAttribute('data-waiting', is);
+  if (!is) return;
+  box.setAttribute('aria-busy', 'true');
+  saving = true;
+}
 
 // The refusal of a password stands between the field and Unlock.
 function mark() {

@@ -9,7 +9,7 @@
 // view.mark()         the value that is meant, on the page
 // view.field()        the input that is open, or null
 // view.fields()       every input that is open, for a view that shows more than one; it may do without it
-// view.busy(on)       a save is on its way
+// view.busy(on)       a save is on its way, or a password is being tried. Drawn meanwhile, a view asks S.trying instead.
 // view.loading()      the next step is being read, until the next draw
 // view.filed(step, doc, picks)  a paper was filed, before the next one is asked about; it may answer the message for it,
 //                     { text, mark, undone }; undone is called should the filing be taken back.
@@ -35,6 +35,11 @@ import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMa
 
 // The sitting on screen; null once the person has left it.
 let R = null;
+// The password being tried: of which paper, and nothing else of it. It outlasts the sitting it was typed in. The server
+// takes one at a time and tries it on every locked paper, so whichever of them is asked about meanwhile waits for it.
+let trying = null;
+addEventListener('archive:signout', () => { trying = null; });
+const isTried = (step) => !!trying && step?.docs[0]?.cause === 'locked';
 // The message of this sitting now showing: a new one takes its place.
 let message;
 // What leaving would lose, or may not have been kept.
@@ -258,13 +263,15 @@ async function start(mine, { rows, total, asked } = {}) {
   }
   if (R !== mine) return;
   Object.assign(mine, { reading: false, ready: true });
-  lay(rows);
+  // Unlocked while the list was on its way.
+  lay(rows.filter((d) => !(mine.away.get(d.id) > mine.heard)));
   forgetSettled(rows);
   if (!R.steps.length) { finish(); return; }
   const { wanted } = mine;
   // One left with some of its questions answered comes first.
   const first = wanted ? pull(wanted) : R.steps.find((s) => !s.group && !s.key && !s.others && halves.has(s.docs[0].id));
-  if (wanted && !first) mine.ctx.toast('That one was already sorted out');
+  // That a password has just opened it is said once it has been tried on the rest.
+  if (wanted && !first && wanted !== trying?.id) mine.ctx.toast('That one was already sorted out');
   await visit(first || R.steps[0]);
 }
 
@@ -550,7 +557,8 @@ function passOver(step, gone, lost) {
   step.docs.forEach((d) => R.away.set(d.id, step.turned));
   drop([step]);
   if (gone && lost) R.ctx.toast(NO_LONGER, { kind: 'bad' });
-  else R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
+  // What the password being tried has opened is told of once, when it ends.
+  else if (gone || !isTried(step)) R.ctx.toast(gone ? 'That one is no longer here' : `“${nameOf(step)}” was already sorted out`);
   R.ctx.refreshMe();
   return next ? visit(next, 'next') : finish('next');
 }
@@ -925,15 +933,16 @@ function failed(mine, step, text) {
 async function sending(send, not = 'Not saved', about, again) {
   const mine = R;
   const step = cur();
-  mine.saving = true;
+  mine.sending = true;
   mine.about = about ?? step;
   mine.view.busy(true);
   const input = R.view.field();
   if (input) input.readOnly = true;
   const done = () => {
-    mine.saving = false;
+    mine.sending = false;
     mine.about = null;
-    if (R === mine) mine.view.busy(false);
+    // By now a paper may be on show that waits for a password being tried.
+    if (R === mine) mine.view.busy(mine.saving);
   };
   try {
     // Asked once the server has answered: whether the person is still looking at this step.
@@ -1194,31 +1203,40 @@ function tryAgain() {
 }
 
 // Sends the password of the locked paper on show. It is held by nothing that outlasts the request, so there is no
-// trying it again but by typing it.
-function unlock(password) {
-  const step = cur();
-  const mine = R;
-  const { id } = step.docs[0];
-  mine.tried = null;
-  sending(async (stillHere) => {
-    let result;
-    try {
-      result = await tryPassword(mine.ctx.api, id, password);
-    } catch (e) {
-      // Whether it opened anything is for the next list to say.
-      e.said = 'No answer came back, so it may or may not be unlocked.';
-      throw e;
-    }
-    takeUnlock(step, mine, result, stillHere());
-  }, 'Not unlocked');
+// trying it again but by typing it. How it went is told on the screen that is there by then.
+async function unlock(password) {
+  const { ctx } = R;
+  const { id } = cur().docs[0];
+  const mine = trying = { id };
+  R.tried = null;
+  R.view.busy(true);
+  let result, problem;
+  try { result = await tryPassword(ctx.api, id, password); } catch (e) { problem = e; }
+  // Signed out meanwhile.
+  if (trying !== mine) return;
+  // The paper on show that waited for it.
+  const step = R?.trying && !R.loading ? cur() : null;
+  trying = null;
+  R?.view.busy(R.saving);
+  if (result) takeUnlock(id, step, result, R?.ctx ?? ctx);
+  else notUnlocked(step?.docs[0].id === id ? step : null, problem, R?.ctx ?? ctx);
 }
 
-// Takes in what a password did: the papers it opened go, this one last, and those still locked have been tried.
-function takeUnlock(step, mine, result, here) {
-  const { ctx } = mine;
-  const { id } = step.docs[0];
+// step is the paper it was typed for, where that is on show.
+function notUnlocked(step, e, ctx) {
+  if (step && e.status === 404) return passOver(step, true);
+  // Whether it opened anything is for the next list to say.
+  const text = e.unanswered ? 'No answer came back, so it may or may not be unlocked.' : `Not unlocked: ${e.message || 'something went wrong'}`;
+  if (!step || !R.view.wrong?.(text)) ctx.toast(text, { kind: 'bad' });
+  return undefined;
+}
+
+// Takes in what the password typed for the paper id did: the papers it opened go, the one on show last, and those still
+// locked have been tried. step is the locked paper on show, if any, which need not be that one.
+function takeUnlock(id, step, result, ctx) {
   const opened = new Set(result.opened);
-  if (R === mine) {
+  const front = R && cur()?.docs[0]?.id;
+  if (R) {
     const asked = performance.now();
     // Some failed for another reason, and the answer does not say which: none of the others is known to have another.
     const failed = result.this_stuck || result.this_failed;
@@ -1229,19 +1247,22 @@ function takeUnlock(step, mine, result, here) {
     }
     for (const n of opened) {
       // A list asked for before now still has it.
-      mine.away.set(n, asked);
-      if (n !== id) remove(n);
+      R.away.set(n, asked);
+      if (n !== front) remove(n);
     }
-  } else if (opened.size) dispatchEvent(new CustomEvent('archive:uploaded'));
-  if (opened.size) ctx.refreshMe();
-  if (!result.unlocked) {
-    if (here && mine.view.refused) mine.view.refused(step, result);
-    else ctx.toast(refused(result), { kind: 'bad' });
-    return;
   }
-  if (here) mine.view.unlocked?.(step, result);
-  ctx.toast(unlocked(result), { kind: 'ok' });
-  if (R === mine) remove(id);
+  if (opened.size) {
+    // The screen that waited reads itself again; any other is told.
+    if (!step) dispatchEvent(new CustomEvent('archive:uploaded'));
+    ctx.refreshMe();
+  }
+  if (step && opened.has(front)) R.view.unlocked?.(step, result);
+  const here = step && front === id;
+  // Without that paper in sight, only what was opened can be told of.
+  if (result.unlocked || !here && opened.size) ctx.toast(unlocked(result), { kind: 'ok' });
+  else if (here && R.view.refused) R.view.refused(step, result);
+  else ctx.toast(refused(result), { kind: 'bad' });
+  if (opened.has(front)) remove(front);
 }
 
 // Whether something the save named is no longer an attribute that is on.
@@ -1734,13 +1755,17 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     halves.clear();
   }
   R = {
-    ctx: { ...ctx, toast: inTurn }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, saving: false,
+    ctx: { ...ctx, toast: inTurn }, view, wanted, groups, others, alone: new Set(), about: null, away: new Map(), seen: new Map(), heard: 0, off: 0, ready: false, reading: false, steps: [], trail: [], pos: -1, editing: false, ended: false, loading: false, sending: false,
     problem: null, on: null, earlier: groups && earlier.of === whose(ctx) ? earlier.filed.filter((s) => s.undo.length) : [],
     // The question whose answer was sent last, while that can be sent again.
     tried: null,
     // The step whose question is to be typed an answer to in Activity, where the box for it then opens at once.
     toType: null, seq: 0, since: 0, laid: 0,
     get step() { return this.trail[this.pos]; },
+    // Whether the paper on show waits for a password being tried, whichever screen sent it.
+    get trying() { return !this.ended && !this.problem && !this.step?.done && isTried(this.step); },
+    // Nothing is taken while an answer or a password is on its way.
+    get saving() { return this.sending || this.trying; },
     // Those that come after the one on show, in their order.
     get ahead() { return cur() ? ahead(cur()) : waiting(); },
     // What Back leads to, or null.

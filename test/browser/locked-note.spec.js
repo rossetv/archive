@@ -24,6 +24,8 @@ async function read(page) {
   await ready(page);
 }
 
+const trash = (page, id) => page.evaluate(async (n) => (await window.appModule('api.js')).api.post(`/api/documents/${n}/trash`), id);
+
 // The server's part: what each password sent is answered with, the last one over again.
 async function answers(page, ...results) {
   const sent = [];
@@ -94,7 +96,7 @@ test('a wrong password stays, selected, to be typed over', async ({ page, standi
   const held = new Promise((resolve) => { release = resolve; });
   await answers(page, async () => { await held; return nothing(3); }, async (id) => {
     const other = (await locked(page)).find((d) => d.id !== id).id;
-    await page.evaluate(async (n) => (await window.appModule('api.js')).api.post(`/api/documents/${n}/trash`), other);
+    await trash(page, other);
     return { ...nothing(2), opened: [other] };
   });
   await open(page);
@@ -230,7 +232,7 @@ test('beside the large paper the field keeps the keyboard, and the paper stays u
 test('on the desk the opened paper leaves and the next one is asked about', async ({ page, standin }) => {
   await lockedWait(page, standin, 2);
   await answers(page, async (id) => {
-    await page.evaluate(async (n) => (await window.appModule('api.js')).api.post(`/api/documents/${n}/trash`), id);
+    await trash(page, id);
     return { ...nothing(1), unlocked: true, opened: [id] };
   });
   await open(page);
@@ -265,5 +267,109 @@ test.describe('for someone who may only view', () => {
     await expect(page.getByRole('dialog')).toContainText('Locked with a password');
     await expect(page.getByRole('dialog')).not.toContainText('Needs a look');
     await expect(field(page)).toHaveCount(0);
+  });
+});
+
+test.describe('while a password is being tried', () => {
+  const on = (page, screen) => page.locator(screen === 'Library' ? '.l-note' : '.rv-bar');
+  const password = (page, screen) => on(page, screen).getByLabel('Password of this file');
+  const go = async (page, screen) => {
+    await page.evaluate((to) => { location.hash = to; }, screen === 'Library' ? '#/library' : '#/activity');
+    await expect(password(page, screen)).toBeVisible();
+  };
+  const unlockOn = (page, screen) => on(page, screen).getByRole('button', { name: 'Unlock', exact: true });
+
+  const tried = async (page, screen) => {
+    await expect(password(page, screen)).toHaveAttribute('readonly', '');
+    await expect(unlockOn(page, screen)).toHaveAttribute(screen === 'Library' ? 'data-waiting' : 'aria-busy', /^(true)?$/);
+  };
+
+  // A password typed on screen whose answer waits for release. said: every message from then on.
+  async function start(page, standin, count, screen, result) {
+    await lockedWait(page, standin, count);
+    const ids = (await locked(page)).map((d) => d.id).sort((a, b) => b - a);
+    let release;
+    const held = new Promise((resolve) => { release = resolve; });
+    const sent = await answers(page, async () => {
+      await held;
+      const { opened = [] } = result(ids);
+      // One the server has opened before is gone by now.
+      for (const { id } of await locked(page)) if (opened.includes(id)) await trash(page, id);
+      return { ...nothing(count - opened.length), ...result(ids) };
+    });
+    await go(page, screen);
+    await read(page);
+    await page.evaluate(() => {
+      window.messages = [];
+      new MutationObserver((list) => { for (const el of list.flatMap((m) => [...m.addedNodes])) window.messages.push(el.textContent); })
+        .observe(document.querySelector('.toasts + [role="status"]'), { childList: true });
+    });
+    await password(page, screen).fill('heron');
+    await unlockOn(page, screen).click();
+    await expect.poll(() => sent.length).toBe(1);
+    return { ids, sent, release, said: () => page.evaluate(() => window.messages) };
+  }
+
+  for (const [from, to] of [['Library', 'Activity'], ['Activity', 'Library']]) {
+    for (const back of [false, true]) {
+      const seen = back ? from : to;
+      test(`started in the ${from} and looked at ${back ? 'there again' : `in the ${to}`}, it waits for its end, which is told once`, async ({ page, standin }) => {
+        const { sent, release, said } = await start(page, standin, 2, from, ([first]) => ({ unlocked: true, opened: [first] }));
+        await go(page, to);
+        if (back) await go(page, from);
+        await tried(page, seen);
+        await expect(password(page, seen)).toHaveValue('');
+        await ready(page);
+        await unlockOn(page, seen).click();
+        await on(page, seen).getByRole('button', { name: /^(Not now|Skip)$/ }).click();
+        await tried(page, seen);
+
+        release();
+        await expect(password(page, seen)).not.toHaveAttribute('readonly');
+        await expect(on(page, seen)).toContainText('It has another password. Type it,');
+        expect(await said()).toEqual(['Unlocked. The other one has another password.']);
+        expect(sent).toEqual(['heron']);
+      });
+    }
+
+    test(`a wrong one typed in the ${from} is told of in the ${to}`, async ({ page, standin }) => {
+      const { release, said } = await start(page, standin, 2, from, () => ({}));
+      await go(page, to);
+      await tried(page, to);
+      release();
+      await expect(on(page, to).getByRole('alert')).toHaveText('It opens none of them.');
+      await expect(password(page, to)).not.toHaveAttribute('readonly');
+      expect(await said()).toEqual([]);
+    });
+  }
+
+  test('a locked paper behind the one it was typed for waits too, and goes without a word of its own', async ({ page, standin }) => {
+    const { ids: [first, second], release, said } = await start(page, standin, 3, 'Library', (ids) => ({ unlocked: true, opened: ids.slice(0, 2) }));
+    // The server opens them one after the other, and answers after the last.
+    await trash(page, first);
+    await go(page, 'Activity');
+    await tried(page, 'Activity');
+    await go(page, 'Library');
+    await tried(page, 'Library');
+    await expect(page.locator('.l-desk-asked')).toHaveAttribute('data-id', String(second));
+    release();
+    await expect(page.locator('.l-desk-asked')).not.toHaveAttribute('data-id', String(second));
+    await expect(password(page, 'Library')).not.toHaveAttribute('readonly');
+    expect(await said()).toEqual(['Unlocked 2 papers. The other one has another password.']);
+  });
+
+  test('the note keeps its spinner on its way from the large paper to the desk', async ({ page, standin }) => {
+    await lockedWait(page, standin, 1);
+    const [paper] = await locked(page);
+    await answers(page, () => new Promise(() => {}));
+    await page.goto(`/#/library?paper=${paper.id}`);
+    await expect(field(page)).toBeVisible();
+    await read(page);
+    await field(page).fill('heron');
+    await field(page).press('Enter');
+    await tried(page, 'Library');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.l-note')).toHaveAttribute('data-at', 'desk');
+    await tried(page, 'Library');
   });
 });

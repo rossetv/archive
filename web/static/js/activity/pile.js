@@ -460,6 +460,7 @@ function question(how) {
   // What was typed for one paper is not kept for when it is asked about again. Dropped only now, as fill has to find
   // the keyboard still in the field.
   if (V.lock && !V.lock.el.isConnected) V.lock = null;
+  drawTrying();
 }
 
 function fill({ title = '', label, ask: asked, why, warn, told, bad, given, now, chips: offered, extras = [], field, answers, shelf, acts }, how) {
@@ -555,13 +556,26 @@ function dropLock() {
 }
 
 function sendPassword(e) {
-  const { input, button } = V.lock;
+  const { input } = V.lock;
   if (!input.value) input.focus({ preventScroll: true });
-  else if (S.unlock(V.on, input.value, e)) {
+  // Safari gives a button that is pressed no keyboard, and the next question is to have it.
+  else if (S.unlock(V.on, input.value, e) && !byFinger() && !V.box.contains(document.activeElement)) input.focus({ preventScroll: true });
+}
+
+// What a password being tried looks like, whichever screen sent it.
+function drawTrying() {
+  if (!V.lock) return;
+  const { input, button } = V.lock;
+  const is = S.trying;
+  input.readOnly = S.saving;
+  if (is) V.bar.setAttribute('aria-busy', 'true');
+  if (is === button.hasAttribute('aria-busy')) return;
+  if (is) {
     button.setAttribute('aria-busy', 'true');
     button.prepend(h('span', { class: 'spinner', 'aria-hidden': 'true' }));
-    // Safari gives a button that is pressed no keyboard, and the next question is to have it.
-    if (!byFinger() && !V.box.contains(document.activeElement)) input.focus({ preventScroll: true });
+  } else {
+    button.removeAttribute('aria-busy');
+    button.querySelector('.spinner').remove();
   }
 }
 
@@ -1207,11 +1221,7 @@ function busy(on) {
     unsay();
     V.bar.setAttribute('aria-busy', 'true');
   } else V.bar.removeAttribute('aria-busy');
-  if (!V.lock) return;
-  V.lock.input.readOnly = on;
-  if (on) return;
-  V.lock.button.removeAttribute('aria-busy');
-  V.lock.button.querySelector('.spinner')?.remove();
+  drawTrying();
 }
 
 function loading() {

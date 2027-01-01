@@ -90,3 +90,65 @@ func TestADroppedFileIsTakenInWhereTheKeptScanIsNotThereForTheUploader(t *testin
 		}
 	}
 }
+
+// SQLite gives the id of a deleted paper to the next one.
+func TestAPaperThatTakesADroppedScansIdIsNotLedElsewhere(t *testing.T) {
+	for name, gone := range map[string][]string{"once": {"a"}, "twice": {"a", "b"}} {
+		s, d := setup(t)
+		p := principal(1, 1)
+		bill := take(t, s, p, pdf("gas bill"))
+		var last int64
+		for _, file := range gone {
+			last = take(t, s, p, pdf(file)).DocumentID
+			drop(t, d, last, bill.DocumentID)
+			exec(t, d, `DELETE FROM documents WHERE id = ?`, last)
+		}
+		passport := take(t, s, p, pdf("passport"))
+		if passport.DocumentID != last {
+			t.Fatalf("%s: the id was not given again: %d, %d", name, passport.DocumentID, last)
+		}
+		drop(t, d, take(t, s, p, pdf("worse scan")).DocumentID, passport.DocumentID)
+		if got := take(t, s, p, pdf("worse scan")); got.DocumentID != passport.DocumentID {
+			t.Errorf("%s: the worse scan leads to %+v, want %d", name, got, passport.DocumentID)
+		}
+		exec(t, d, `DELETE FROM documents WHERE id = ?`, passport.DocumentID)
+		if got := take(t, s, p, pdf("worse scan")); got.Duplicate {
+			t.Errorf("%s: refused once the passport is gone, %+v", name, got)
+		}
+		for _, file := range gone {
+			if got := take(t, s, p, pdf(file)); got.DocumentID != bill.DocumentID {
+				t.Errorf("%s: %s leads to %+v, want %d", name, file, got, bill.DocumentID)
+			}
+		}
+	}
+}
+
+func TestFillStampsRenewsTheHashOfADroppedScanWithItsPapers(t *testing.T) {
+	for name, own := range map[string]string{"both old": "1:abc", "the paper's own current": ""} {
+		s, d := setup(t)
+		p := principal(1, 1)
+		gone, kept := take(t, s, p, download(1, "Due 1 March")), take(t, s, p, pdf("b"))
+		drop(t, d, gone.DocumentID, kept.DocumentID)
+		exec(t, d, `UPDATE dropped_scans SET stamp_sha = '1:abc'`)
+		if own != "" {
+			exec(t, d, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, own, gone.DocumentID)
+		}
+		s.FillStamps(context.Background())
+		if got := take(t, s, p, download(2, "Due 1 March")); got.DocumentID != kept.DocumentID {
+			t.Errorf("%s: a second download leads to %+v, want %d", name, got, kept.DocumentID)
+		}
+	}
+}
+
+func TestFillStampsRenewsNeitherHashWithoutTheOther(t *testing.T) {
+	s, d := setup(t)
+	p := principal(1, 1)
+	gone, kept := take(t, s, p, download(1, "Due 1 March")), take(t, s, p, pdf("b"))
+	drop(t, d, gone.DocumentID, kept.DocumentID)
+	exec(t, d, `UPDATE documents SET stamp_sha = '1:abc' WHERE id = ?`, gone.DocumentID)
+	exec(t, d, `CREATE TRIGGER stop BEFORE UPDATE ON dropped_scans BEGIN SELECT RAISE(ABORT, 'no'); END`)
+	s.FillStamps(context.Background())
+	if n := count(t, d, `SELECT count(*) FROM documents WHERE stamp_sha = '1:abc'`); n != 1 {
+		t.Error("the paper's hash was renewed alone")
+	}
+}

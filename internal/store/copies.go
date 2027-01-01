@@ -21,7 +21,6 @@ import (
 	"github.com/rossetv/archive/internal/jobs"
 	"github.com/rossetv/archive/internal/limits"
 	"github.com/rossetv/archive/internal/query"
-	"github.com/rossetv/archive/internal/stamps"
 )
 
 // fieldCopy is the history of an answer to which of two scans to keep.
@@ -436,8 +435,8 @@ func (e *editor) answerCopy(c copyPair, answer string) (api.CopyAnswerResponse, 
 // them again leads to the kept one.
 func (e *editor) rememberDropped(dropped, kept int64) error {
 	_, err := e.tx.ExecContext(e.ctx, `INSERT OR REPLACE INTO dropped_scans (dropped_id, kept_id, sha256, stamp_sha)
-		SELECT id, ?1, sha256, NULLIF(stamp_sha, ?2) FROM documents WHERE id = ?3
-		UNION ALL SELECT document_id, ?1, locked_sha, NULL FROM unlocked_papers WHERE document_id = ?3`, kept, stamps.None, dropped)
+		SELECT id, ?1, sha256, IIF(stamp_sha LIKE '%:', NULL, stamp_sha) FROM documents WHERE id = ?2
+		UNION ALL SELECT document_id, ?1, locked_sha, NULL FROM unlocked_papers WHERE document_id = ?2`, kept, dropped)
 	return err
 }
 

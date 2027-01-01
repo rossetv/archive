@@ -53,7 +53,7 @@ func TestWhatLeadsToADeletedScanGoesOnToItsKeptOneOrIsForgotten(t *testing.T) {
 	thirdScan(t, s, 1)
 	exec(t, s, "INSERT INTO dropped_scans VALUES (1, 30, 'a', NULL), (30, 31, 'b', NULL)")
 	exec(t, s, "DELETE FROM documents WHERE id = 30")
-	if got := remembered(t, s); got != "1 31 a, 30 31 b" {
+	if got := remembered(t, s); got != "-1 31 b, 1 31 a" {
 		t.Errorf("after the middle one went: %q", got)
 	}
 	exec(t, s, "DELETE FROM documents WHERE id = 31")

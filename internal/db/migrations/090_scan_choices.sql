@@ -19,12 +19,14 @@ CREATE TABLE dropped_scans (
 CREATE INDEX dropped_scans_sha ON dropped_scans(sha256);
 CREATE INDEX dropped_scans_stamp ON dropped_scans(stamp_sha);
 
--- A deleted paper's id can be given to another, so no row may go on naming it as kept. Where it was itself
--- dropped for a third, those rows lead to that one.
+-- A deleted paper's id can be given to another, so no row may go on naming it. Where it was itself dropped for a
+-- third, the rows that kept it lead to that one. Its own rows get an id below every other, which no paper has.
 CREATE TRIGGER dropped_scans_kept_gone AFTER DELETE ON documents BEGIN
     UPDATE dropped_scans SET kept_id = (SELECT kept_id FROM dropped_scans WHERE dropped_id = OLD.id LIMIT 1)
         WHERE kept_id = OLD.id AND EXISTS (SELECT 1 FROM dropped_scans WHERE dropped_id = OLD.id);
     DELETE FROM dropped_scans WHERE kept_id = OLD.id;
+    UPDATE dropped_scans SET dropped_id = (SELECT min(0, min(dropped_id)) - 1 FROM dropped_scans)
+        WHERE dropped_id = OLD.id;
 END;
 
 -- A stamp that ends in the colon says that the file gives none.

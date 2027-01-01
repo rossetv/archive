@@ -2,6 +2,7 @@ package ingest
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"log/slog"
@@ -24,8 +25,11 @@ func (s *Service) FillStamps(ctx context.Context) {
 }
 
 func (s *Service) fillStamps(ctx context.Context) error {
-	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, sha256 FROM documents
-		WHERE mime = 'application/pdf' AND (stamp_sha IS NULL OR substr(stamp_sha, 1, length(?1)) <> ?1)
+	// A dropped scan's row holds its hash too, which can be old where the paper's own is not.
+	rows, err := s.DB.R.QueryContext(ctx, `SELECT id, sha256 FROM documents d
+		WHERE mime = 'application/pdf' AND (stamp_sha IS NULL OR substr(stamp_sha, 1, length(?1)) <> ?1
+			OR EXISTS (SELECT 1 FROM dropped_scans s WHERE s.dropped_id = d.id AND s.sha256 = d.sha256
+				AND substr(s.stamp_sha, 1, length(?1)) <> ?1))
 		ORDER BY created_at, id`, stamps.None)
 	if err != nil {
 		return err
@@ -54,7 +58,15 @@ func (s *Service) fillStamps(ctx context.Context) error {
 		if sum == "" {
 			continue
 		}
-		if _, err := s.DB.W.ExecContext(ctx, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, sum, d.id); err != nil {
+		err := s.DB.Write(ctx, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, `UPDATE documents SET stamp_sha = ? WHERE id = ?`, sum, d.id); err != nil {
+				return err
+			}
+			_, err := tx.ExecContext(ctx, `UPDATE dropped_scans SET stamp_sha = NULLIF(?, ?) WHERE dropped_id = ? AND sha256 = ?`,
+				sum, stamps.None, d.id, d.sha)
+			return err
+		})
+		if err != nil {
 			return err
 		}
 	}

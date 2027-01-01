@@ -202,7 +202,8 @@ test('the message of what a password opened outlasts their reading, and other pa
   await button(bar(page), 'Unlock').click();
   const message = 'Unlocked 2 papers. The other one has another password.';
   await expect(toasts).toHaveText([message]);
-  await expect(page.locator('.dk-came .dk-box')).toBeVisible();
+  // Both it opened are seen being read, beside the other one.
+  await expect(page.locator('.dk-came .dk-box')).toContainText('2 more');
 
   // One that now needs a look makes the pile longer, which shows that the read has been drawn.
   await turn(page, server, [[901, 'ready'], [902, 'needs']]);
@@ -239,6 +240,32 @@ test('a paper that a password opened and that was read out of sight is announced
   await turn(page, server, [[902, 'ready']]);
   await expect(page.locator('.toast:not(.leaving)')).toHaveText(['Filed: Payslip 902']);
 });
+
+for (const at of ['/#/activity', '/#/review/902']) {
+  test(`at ${at}, how many others are locked follows what waits, around a refusal and what is selected`, async ({ page }) => {
+    const server = await serve(page);
+    await open(page, at);
+    await field(page).fill('tide');
+    await field(page).press('Enter');
+    await expect(bar(page).getByRole('alert')).toHaveText('It opens none of them.');
+    await field(page).evaluate((i) => i.setSelectionRange(1, 3));
+    const stands = async () => {
+      await expect(bar(page).getByRole('alert')).toHaveText('It opens none of them.');
+      await expect(field(page)).toBeFocused();
+      expect(await field(page).evaluate((i) => [i.value, i.selectionStart, i.selectionEnd])).toEqual(['tide', 1, 3]);
+    };
+
+    server.papers.unshift(paper(903));
+    await turn(page, server, []);
+    await expect(bar(page)).toContainText('tried on the other 2 locked papers too');
+    await stands();
+
+    server.papers.shift();
+    await turn(page, server, [[901, 'processing']]);
+    await expect(bar(page)).toContainText('files it. It is remembered for new ones');
+    await stands();
+  });
+}
 
 test('a password that does not reach the server is told of with no offer to send it again', async ({ page, expectError }) => {
   expectError(0, '/api/documents/902/unlock');

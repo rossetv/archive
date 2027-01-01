@@ -58,6 +58,8 @@ export function filedAs(title, picks, doc) {
 
 const nameOf = (d) => d.title || d.file;
 
+export const lockedWhy = (step, lockedOthers) => whyReview(lockedOthers, isAnother(step.docs[0].id));
+
 // A locked file's password and the button that sends it. press gets the event.
 export const unlockBox = (press) => h('div', { class: 'rv-unlock' },
   passwordField({ class: 'field', placeholder: 'Password', 'aria-label': 'Password of this file' }), primary('Unlock', press));
@@ -249,7 +251,7 @@ function shelfOf(buttons, collections) {
   return [find, shelf];
 }
 
-function asked({ step, data, edit, on, me }, q) {
+function asked({ step, data, edit, on, me, lockedOthers }, q) {
   const { doc, review } = data;
   const { field } = q;
   // Doubted, with nothing kept about what: the question is only whether it is right.
@@ -261,7 +263,7 @@ function asked({ step, data, edit, on, me }, q) {
   if (field === 'none' && review.cause === 'locked') {
     return {
       ask: HEADLINE.locked,
-      why: whyReview(review.locked_others, isAnother(step.docs[0].id)),
+      why: lockedWhy(step, lockedOthers),
       answers: [on.lock(), step.accepts && button('File it as it is', on.asIs), button('Open the document', on.open)],
     };
   }

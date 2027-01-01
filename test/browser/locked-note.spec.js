@@ -135,6 +135,60 @@ test('a password half typed outlives an arrival', async ({ page, standin }) => {
   await expect(field(page)).toBeFocused();
 });
 
+// Has the desk read again what waits, as it does after an upload or a move to the Trash.
+const reread = (page) => page.evaluate(() => dispatchEvent(new CustomEvent('archive:uploaded', { detail: [] })));
+
+test('how many others are locked follows what waits, around a refusal and what is selected', async ({ page, standin }) => {
+  await lockedWait(page, standin, 2);
+  await answers(page, nothing(2));
+  await open(page);
+  await expect(note(page)).toContainText('on the other locked paper,');
+  await field(page).fill('tide');
+  await field(page).press('Enter');
+  await expect(refusal(page)).toHaveText('It opens none of them.');
+  await read(page);
+  await field(page).evaluate((el) => el.setSelectionRange(1, 3));
+  const stands = async () => {
+    await expect(refusal(page)).toHaveText('It opens none of them.');
+    await expect(field(page)).toHaveValue('tide');
+    expect(await selected(page)).toBe('id');
+  };
+  const front = Number(await page.locator('.l-desk-asked').getAttribute('data-id'));
+  const other = (await locked(page)).find((d) => d.id !== front).id;
+  const post = (act) => page.evaluate(async (path) => (await window.appModule('api.js')).api.post(path), `/api/documents/${other}/${act}`);
+
+  await standin.control('/mail', { files: ['locked'] });
+  await expect.poll(async () => (await locked(page)).length).toBe(3);
+  await reread(page);
+  await expect(note(page)).toContainText('on the 2 other locked papers,');
+  await stands();
+
+  await post('trash');
+  await reread(page);
+  await expect(note(page)).toContainText('on the other locked paper,');
+  await stands();
+
+  await post('restore');
+  await reread(page);
+  await expect(note(page)).toContainText('on the 2 other locked papers,');
+  await stands();
+});
+
+test('another paper unlocked and back with a question between two reads is no longer counted', async ({ page, standin }) => {
+  await lockedWait(page, standin, 2);
+  await open(page);
+  await expect(note(page)).toContainText('on the other locked paper,');
+  const front = Number(await page.locator('.l-desk-asked').getAttribute('data-id'));
+  await page.route('**/api/arrivals*', async (route) => {
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const d of json.needs_look) if (d.id !== front) d.cause = 'doubt';
+    await route.fulfill({ response, json });
+  });
+  await reread(page);
+  await expect(note(page)).toContainText('Archive takes it off, and keeps it');
+});
+
 test('beside the large paper the field keeps the keyboard, and the paper stays up once it opens', async ({ page, standin }) => {
   await lockedWait(page, standin, 1);
   const [paper] = await locked(page);

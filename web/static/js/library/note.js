@@ -61,7 +61,7 @@ const waiting = () => sit.steps.filter((s) => !s.done && !s.others);
 const inputs = () => [...(box?.querySelectorAll('input:not(.l-note-password)') ?? [])];
 const paperOf = (step) => step.docs[0];
 const isLocked = (step) => !step.done && !step.key && step.data?.review?.cause === 'locked';
-const lockedWhy = (step) => whyNote(step.data.review.locked_others ?? 0, isAnother(paperOf(step).id));
+const lockedWhy = (step) => whyNote(sit.lockedOthers, isAnother(paperOf(step).id));
 
 // The paper in front, which of its questions is asked, its place ("1 of 3") and those behind it, or null. Until what
 // waits has been read, the one the desk was left with, so that nothing moves.
@@ -348,8 +348,7 @@ function render() {
   // The key's note has a way past only while something else waits to be asked.
   const foot = at === 'desk' && (!step.key || (!step.others && waiting().length > 1)) ? footOf() : null;
   const locked = isLocked(step);
-  // A locked file's refusal is put in without a drawing, and why it is asked changes by itself.
-  const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, step.back && step.along, sit.problem?.message, locked ? lockedWhy(step) : refused]);
+  const sig = JSON.stringify([at, step.docs.map((d) => [d.id, d.cause]), step.at, step.done, step.key, step.data ? asAsked(step.data) : null, step.back && step.along, sit.problem?.message, locked || refused]);
   box.hidden = false;
   if (sig !== drawn) {
     drawn = sig;
@@ -358,7 +357,13 @@ function render() {
     paint(step);
     if (onKey) box.querySelector('.l-note-go')?.focus({ preventScroll: true });
   }
-  if (locked) mark();
+  // A locked file's refusal, and how many others are locked, are put in without a drawing.
+  if (locked) {
+    mark();
+    const why = whyOf(step, lockedWhy(step));
+    const line = box.querySelector('.l-note-why');
+    if (line.textContent !== why) line.textContent = why;
+  }
   // The count changes by itself, and the buttons in the foot are not typed into.
   const paper = box.firstElementChild;
   paper.querySelector('.l-note-foot')?.remove();
@@ -451,12 +456,16 @@ function unlock(e) {
   return true;
 }
 
+// What an Undo that brought the question back did with the papers its answer had filed along is said after it.
+function whyOf(step, asks) {
+  const others = step.back && othersBack(step.along, true);
+  return asks && others ? `${asks.replace(/\.?$/, '.')} ${others}` : asks || others;
+}
+
 function paint(step) {
   const typing = lock && document.activeElement === lock.input;
   const { title, why: asks, opts, form, hard } = content(step);
-  // What an Undo that brought the question back did with the papers its answer had filed along.
-  const others = step.back && othersBack(step.along, true);
-  const why = asks && others ? `${asks.replace(/\.?$/, '.')} ${others}` : asks || others;
+  const why = whyOf(step, asks);
   box.classList.toggle('l-note-form', !!form);
   box.classList.toggle('l-note-hard', !!hard);
   box.classList.toggle('l-note-locked', isLocked(step));

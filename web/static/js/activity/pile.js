@@ -7,7 +7,7 @@ import { parse, replace, waiting } from '../router.js';
 import { close, load, redraw } from '../activity.js';
 import { likeliest, placeOfValue } from '../review/answers.js';
 import { clearer } from '../review/clearer.js';
-import { barParts, chips, filedAs, inLibrary, others, unlockBox } from '../review/bar.js';
+import { barParts, chips, filedAs, inLibrary, lockedWhy, others, unlockBox } from '../review/bar.js';
 import { calm, doubtPage, frame, gestures, goTo, mark, pagesOf, placeOf, restore, standing, swap } from '../review/pages.js';
 import { pairView, versus } from '../review/pair.js';
 import { keyless, cameFrom, reviewable } from '../review/pile.js';
@@ -417,7 +417,7 @@ function question(how) {
   V.on = on;
   address();
   fill(barParts({
-    step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by,
+    step, data: step.data, edit: S.editing, me: V.ctx.me(), by: step.by, lockedOthers: S.lockedOthers,
     on: {
       skip: forward,
       undo: () => S.undo(step),
@@ -1082,6 +1082,12 @@ function progress() {
   const answer = V.chips.querySelector('button');
   const lain = answer && rect(answer);
   const foot = V.foot.hidden;
+  // Put in by itself: the question drawn anew would take away a refusal that stands there.
+  if (V.lock?.el.isConnected && V.lock.step === S.step) {
+    const why = lockedWhy(S.step, S.lockedOthers);
+    const line = V.q.querySelector('.rv-why');
+    if (line.textContent !== why) line.textContent = why;
+  }
   lay(next.map((s) => s.docs[0]), S.step && !alone(S.step) ? S.step.docs.slice(1) : []);
   keeping(() => {
     ways();

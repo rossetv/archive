@@ -31,7 +31,7 @@ import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
 import { markAnother, refused, tryPassword, unlocked } from './unlock.js';
 import { dayOf, longDay } from '../trash/words.js';
-import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
+import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read as readPaper, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 
 // The sitting on screen; null once the person has left it.
 let R = null;
@@ -148,6 +148,7 @@ async function forgetSettled(rows) {
 
 const cur = () => R.trail[R.pos];
 const waiting = () => R.steps.filter((s) => !s.done);
+const lockedWaiting = () => waiting().filter((s) => s.docs[0]?.cause === 'locked');
 const docsIn = (steps) => steps.reduce((n, s) => n + s.docs.length, 0);
 const nameOf = (s) => s.docs[0].title || s.docs[0].file;
 const calledOf = (s) => (s.group ? plural(s.docs.length, 'document') : `“${nameOf(s)}”`);
@@ -367,6 +368,13 @@ function stillShown() {
   const mine = R;
   const { seq } = mine;
   return () => R === mine && mine.seq === seq;
+}
+
+// Without the server's count of the other locked papers: it grows old, and a paper read again would look changed by it.
+async function read(id, ctx) {
+  const data = await readPaper(id, ctx);
+  if (data) delete data.review.locked_others;
+  return data;
 }
 
 async function visit(step, how) {
@@ -1217,9 +1225,7 @@ function takeUnlock(step, mine, result, here) {
     // Some failed for another reason, and the answer does not say which: none of the others is known to have another.
     const failed = result.this_stuck || result.this_failed;
     const unsure = result.stuck > (failed ? 1 : 0);
-    for (const locked of waiting().filter((s) => s.docs[0].cause === 'locked')) {
-      if (locked.data?.review) locked.data.review.locked_others = Math.max(0, result.left - 1);
-      const [doc] = locked.docs;
+    for (const { docs: [doc] } of lockedWaiting()) {
       const other = doc.id === id ? !failed : !unsure;
       if (result.opened.length && !opened.has(doc.id) && other) markAnother([doc.id]);
     }
@@ -1741,6 +1747,8 @@ export function open(ctx, view, { rows, total, asked, wanted, groups = false, ot
     get ahead() { return cur() ? ahead(cur()) : waiting(); },
     // What Back leads to, or null.
     get behind() { return behind(); },
+    // How many locked papers wait beside the one on show.
+    get lockedOthers() { return lockedWaiting().filter((s) => s !== cur()).length; },
     get left() { return docsIn(this.steps.filter((s) => !s.done && !s.others)); },
     ...ACTIONS,
   };

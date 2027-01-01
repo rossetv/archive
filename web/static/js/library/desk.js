@@ -548,7 +548,7 @@ function render() {
   ui.bottom.classList.toggle('l-desk-off', failed);
   ui.bottom.inert = failed;
 
-  const needs = JSON.stringify([T.deskArrivals?.needs_look_total, T.deskArrivals?.needs_look.map((p) => p.id)]);
+  const needs = JSON.stringify([T.deskArrivals?.needs_look_total, T.deskArrivals?.needs_look.map((p) => [p.id, p.cause])]);
   // A list kept from before is not one to ask about: what it holds is fed once it has been read.
   if (T.deskAsked != null && needs !== ui.needs) {
     ui.needs = needs;

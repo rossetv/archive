@@ -221,9 +221,9 @@ test.describe('in a sitting', () => {
     await expect.poll(() => page.evaluate(() => w.log.at(-1))).toBe('refused 3');
     const got = await page.evaluate(async () => {
       const { isAnother } = await window.appModule('review/unlock.js');
-      return { show: w.s.step.docs[0].id, order: w.s.steps.map((s) => s.docs[0].id), others: w.s.steps.map((s) => s.data.review.locked_others), another: [3, 2, 1, 9].map(isAnother), leaving: w.s.leaving(), unsaved: w.s.unsaved() };
+      return { show: w.s.step.docs[0].id, order: w.s.steps.map((s) => s.docs[0].id), others: w.s.lockedOthers, another: [3, 2, 1, 9].map(isAnother), leaving: w.s.leaving(), unsaved: w.s.unsaved() };
     });
-    expect(got).toEqual({ show: 3, order: [3, 2], others: [1, 1], another: [true, true, false, false], leaving: true, unsaved: false });
+    expect(got).toEqual({ show: 3, order: [3, 2], others: 1, another: [true, true, false, false], leaving: true, unsaved: false });
     expect(await kept(page)).not.toContain('tide');
   });
 

@@ -17,7 +17,7 @@ func detailed(t *testing.T) *Store {
 		`INSERT INTO people (id, name) VALUES (40, 'Mia')`,
 		`INSERT INTO attributes (id, key, name, kind, position, made_at, enabled) VALUES (50, 'a50', 'Policy', 'text', 50, 0, 1)`,
 		`INSERT INTO attribute_values (id, attribute_id, name) SELECT 900, id, 'AE-20417' FROM attributes WHERE key = 'account'`,
-		`INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) SELECT id, 'ae20417', 900, 'AE-20417' FROM attributes WHERE key = 'account'`,
+		`INSERT INTO attribute_ids (attribute_id, norm, value_id, shown) SELECT id, 'AE20417', 900, 'AE-20417' FROM attributes WHERE key = 'account'`,
 		`UPDATE documents SET type_id = 30, sender_id = 10 WHERE id IN (1, 9)`,
 		`INSERT INTO document_tags VALUES (9, 20), (9, 21)`,
 		`INSERT INTO document_people (person_id, document_id) VALUES (40, 1), (40, 9)`,

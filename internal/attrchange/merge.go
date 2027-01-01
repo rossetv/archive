@@ -32,6 +32,10 @@ type moved struct {
 	Currency string  `json:"currency,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Norm     string  `json:"norm,omitempty"`
+	// The state of the guess row the merge wrote for the kept attribute, and
+	// that of the row it wrote over.
+	Wrote  string `json:"wrote,omitempty"`
+	Before string `json:"before,omitempty"`
 }
 
 // mergeable is the pair of a merge, or why it cannot be made.
@@ -380,6 +384,22 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	if list, ok := before.([]ref); mark && !source && (before == nil || ok && len(list) == 0) {
 		return false, nil
 	}
+	// A value nobody set by hand stays as unsure as it was.
+	var wrote, had string
+	if !source && !mark {
+		if wrote, err = m.guess(doc, m.from.Key); err != nil {
+			return false, err
+		}
+		if had, err = m.guess(doc, m.to.Key); err != nil {
+			return false, err
+		}
+		if wrote == had {
+			wrote = ""
+		}
+		if wrote == "" {
+			had = ""
+		}
+	}
 	got := false
 	for _, c := range held {
 		if m.to.Source() != (attributes.Source{}) {
@@ -394,7 +414,7 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 			if !added {
 				continue
 			}
-			err = m.move(moveValue, doc, value, &moved{Mark: mark})
+			err = m.move(moveValue, doc, value, &moved{Mark: mark, Wrote: wrote, Before: had})
 			if err != nil {
 				return false, err
 			}
@@ -402,7 +422,7 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 			if err := setDetail(m.ctx, m.tx, m.to, c); err != nil {
 				return false, err
 			}
-			was := &moved{Mark: mark, Currency: c.currency}
+			was := &moved{Mark: mark, Currency: c.currency, Wrote: wrote, Before: had}
 			if c.text.Valid {
 				was.Text = &c.text.String
 			}
@@ -423,10 +443,9 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 			return false, err
 		}
 	}
-	// A value nobody set by hand stays as unsure as it was.
-	if !source && !mark {
-		if _, err := m.tx.ExecContext(m.ctx, `INSERT OR REPLACE INTO document_guessed (document_id, key, state)
-			SELECT document_id, ?, state FROM document_guessed WHERE document_id = ? AND key = ?`, m.to.Key, doc, m.from.Key); err != nil {
+	if wrote != "" {
+		if _, err := m.tx.ExecContext(m.ctx, `INSERT OR REPLACE INTO document_guessed (document_id, key, state) VALUES (?, ?, ?)`,
+			doc, m.to.Key, wrote); err != nil {
 			return false, err
 		}
 	}
@@ -435,6 +454,31 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 		return false, err
 	}
 	return true, m.log(doc, mark, before, after)
+}
+
+// guess is the state of the document's guess row for a key, "" for no row.
+func (m *merger) guess(doc int64, key string) (state string, err error) {
+	err = m.tx.QueryRowContext(m.ctx, `SELECT state FROM document_guessed WHERE document_id = ? AND key = ?`, doc, key).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = nil
+	}
+	return state, err
+}
+
+// unguess puts the guess row of a back as it was before the merge wrote it. A
+// paper filed since has its own say in what is a guess.
+func unguess(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch string, doc int64, was moved) error {
+	var filed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ?1 AND field IN ('reread', 'reclassify')
+		AND id > (SELECT MIN(id) FROM history WHERE batch = ?2 AND document_id = ?1))`, doc, batch).Scan(&filed); err != nil || filed {
+		return err
+	}
+	query, args := `DELETE FROM document_guessed WHERE document_id = ? AND key = ? AND state = ?`, []any{doc, a.Key, was.Wrote}
+	if was.Before != "" {
+		query, args = `UPDATE document_guessed SET state = ? WHERE document_id = ? AND key = ? AND state = ?`, append([]any{was.Before}, args...)
+	}
+	_, err := tx.ExecContext(ctx, query, args...)
+	return err
 }
 
 // log writes the history entry of the kept attribute on a document, so that the
@@ -709,6 +753,9 @@ func unmerge(ctx context.Context, tx *sql.Tx, from, to attributes.Attribute, bat
 		if err == nil && taken {
 			docs = append(docs, m.doc)
 			err = unmark(ctx, tx, from, to, batch, m.doc, m.was.Mark)
+			if err == nil && m.was.Wrote != "" {
+				err = unguess(ctx, tx, to, batch, m.doc, m.was)
+			}
 		}
 		if err != nil {
 			return nil, err

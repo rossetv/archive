@@ -300,3 +300,24 @@ func TestAGuessStaysAGuessThroughAMergeAndGoesWithAClearedAttribute(t *testing.T
 	}
 	w.want(`SELECT key FROM document_guessed ORDER BY document_id, key`, into+"; title")
 }
+
+func TestUndoingAMergeTakesBackOnlyTheGuessTheMergeRecorded(t *testing.T) {
+	w := newWorld(t)
+	from, into := w.add("Club", attributes.Several), w.add("Team", attributes.Several)
+	for _, id := range []int64{4, 5, 6} {
+		w.doc(id)
+	}
+	for _, id := range []int64{1, 2, 4, 5, 6} {
+		w.set(id, from, api.AttributeChange{Refs: named("Chess")})
+	}
+	// Paper 2 holds a value of its own where the other goes.
+	w.set(2, into, api.AttributeChange{Refs: named("Golf")})
+	w.exec(`DELETE FROM document_by_hand`)
+	w.exec(`INSERT INTO document_guessed SELECT id, '` + from + `', 'guessed' FROM documents WHERE id <> 3`)
+	w.exec(`INSERT INTO document_guessed VALUES (4, '` + into + `', 'guessed'), (5, '` + into + `', 'empty')`)
+	batch := w.merge(from, into)
+	// Paper 6 is filed again after the merge, which says for itself what is a guess.
+	w.exec(`INSERT INTO history (document_id, at, field) VALUES (6, 1, 'reclassify')`)
+	w.undo(batch)
+	w.want(`SELECT document_id, state FROM document_guessed WHERE key = '`+into+`' ORDER BY 1`, "4|guessed; 5|empty; 6|guessed")
+}

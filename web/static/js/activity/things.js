@@ -2,7 +2,7 @@
 // stranger or a document, so it is only ever set as text.
 import { h, svg } from '../dom.js';
 import { icon } from '../icons.js';
-import { showFirstPage, WAITS } from '../common.js';
+import { fmtDate, showFirstPage, WAITS } from '../common.js';
 import { colour, face as drawnFace, folder as drawnFolder } from '../art.js';
 
 export { colour };
@@ -13,14 +13,15 @@ const OUT = ['62%', '38%', '16%', '3%'];
 // The words for a paper still on its way.
 export const stepSays = (d) => (d.waits ? WAITS : d.queued ? 'Waiting its turn' : STEPS[d.step ?? 1]);
 
-// A time of today, else the day: "Yesterday", a weekday, or the date.
-export function shortWhen(iso, now = new Date()) {
+// A time of today, else the day: "Yesterday", a weekday, or the date, whose month a narrow place has in three letters.
+export function shortWhen(iso, now = new Date(), narrow = false) {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return '';
   if (at.toDateString() === now.toDateString()) return at.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
   const days = Math.round((new Date(now).setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86400000);
   if (days === 1) return 'Yesterday';
   if (days > 1 && days < 7) return at.toLocaleDateString('en-GB', { weekday: 'long' });
+  if (narrow) return fmtDate(at.toLocaleDateString('sv')).replace(` ${now.getFullYear()}`, '');
   return at.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: at.getFullYear() === now.getFullYear() ? undefined : 'numeric' });
 }
 
@@ -52,7 +53,7 @@ export function sheet(doc, { width = 240 } = {}) {
 
 // A paper in a row. Pressing it calls press; without press it is only shown. A paper still being read says its
 // step in place of a folder and a time.
-export function card(doc, press, { when = shortWhen(doc.added_at) } = {}) {
+export function card(doc, press, { when = shortWhen(doc.added_at, undefined, true) } = {}) {
   const coming = doc.status === 'processing';
   const attrs = { class: ['dk-doc', coming && 'coming'], 'data-k': `doc-${doc.id}`, 'data-f': `doc-${doc.id}` };
   const inside = [sheet(doc),

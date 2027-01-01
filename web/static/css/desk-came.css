@@ -6,6 +6,8 @@
    they hang a little lower. */
 .dk-row > .dk-doc { align-self: start; }
 .dk-came.busy .dk-row:not(.dk-row2) > .dk-doc { margin-top: 14px; }
+/* Beside the letterbox a narrow paper has its date's year on a second line, not under the next paper. */
+.dk-row > .dk-doc .dk-cap small { white-space: normal; }
 .dk-came .dk-row.dk-row2 { grid-template-columns: repeat(5, minmax(0, 1fr)); margin-top: 28px; }
 .dk-came:has(.dk-row2) { height: auto; }
 .dk-box:not(.still).bad .dk-cap small { color: var(--colour-accent); }

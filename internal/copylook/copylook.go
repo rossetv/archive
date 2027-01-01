@@ -18,7 +18,12 @@ import (
 	"github.com/rossetv/archive/internal/samepaper"
 )
 
-const timeLimit = 60 * time.Second
+// The call has timeLimit for the pictures of two short scans, and longer by
+// pictureTime for each one more.
+const (
+	timeLimit   = 60 * time.Second
+	pictureTime = 5 * time.Second
+)
 
 // Scan is the file of one of the two papers.
 type Scan struct {
@@ -90,7 +95,8 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 	var raw json.RawMessage
 	err = ask(ctx, len(system)+len(question)+len(schema), func(c *ai.Client, model string) (ai.Usage, error) {
 		// The limit is the call's own: the wait for a turn does not count.
-		call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), timeLimit)
+		limit := timeLimit + time.Duration(max(0, len(pictures)-2*maxShown))*pictureTime
+		call, cancel := context.WithTimeout(ai.WithAskAgain(ctx, func() bool { return false }), limit)
 		defer cancel()
 		answer, u, err := c.Look(call, model, system, question, pictures, schema)
 		raw, used = answer, u
@@ -107,6 +113,7 @@ func (l Looker) Look(ctx context.Context, newer, older Scan, digits []samepaper.
 
 	look.Judged, look.Other, look.Certain = true, !*seen.SameDocument, seen.CertainlySame
 	look.Sharper, look.Better = seen.Sharper.scan(), seen.Better.scan()
+	look.Whole = len(shownA.sheets) == a.pages && len(shownB.sheets) == b.pages
 	// A number on a page that was not shown cannot be called a misread.
 	switch {
 	case len(digits) == 0:

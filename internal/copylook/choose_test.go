@@ -27,8 +27,9 @@ func TestChooseAsksWheneverAnythingIsUnclear(t *testing.T) {
 		"texts not the same":             {func(p *pair) { p.same = false }, ""},
 		"a number reads differently":     {func(p *pair) { p.digits = 1 }, ""},
 		"another page count":             {func(p *pair) { p.look.Old.Pages = 2 }, ""},
-		"four pages":                     {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 4, 4 }, "new"},
-		"five pages":                     {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 5, 5 }, ""},
+		"not every page shown":           {func(p *pair) { p.look.Whole = false }, ""},
+		"five pages":                     {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 5, 5 }, "new"},
+		"twenty pages":                   {func(p *pair) { p.look.New.Pages, p.look.Old.Pages = 20, 20 }, "new"},
 		"no word on which is better":     {func(p *pair) { p.look.Better = "" }, ""},
 		"the better one cut":             {func(p *pair) { p.look.New.Cut = "edge" }, ""},
 		"the other one cut":              {func(p *pair) { p.look.Old.Cut = "edge" }, "new"},
@@ -62,7 +63,7 @@ func TestChooseAsksWheneverAnythingIsUnclear(t *testing.T) {
 		}, ""},
 	} {
 		seen := api.CopySeen{Pages: 1, Pixels: 3000}
-		p := pair{look: api.CopyLook{Judged: true, Certain: true, Better: "new", New: seen, Old: seen}, same: true}
+		p := pair{look: api.CopyLook{Judged: true, Certain: true, Whole: true, Better: "new", New: seen, Old: seen}, same: true}
 		c.change(&p)
 		if got := Choose(p.look, p.same, p.digits, p.newFiled, p.oldFiled); got != c.want {
 			t.Errorf("%s: %q, want %q", name, got, c.want)

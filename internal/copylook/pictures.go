@@ -19,7 +19,8 @@ import (
 const (
 	longSide = 1200 // of a picture sent
 	inkWidth = 200  // of a picture only measured
-	maxShown = 4    // pages of one scan that are sent
+	maxShown = 4    // pages of one scan that are sent, where not every page is
+	maxWhole = 20   // pages of each scan up to which two that could be one are sent whole
 	maxInked = 40   // pages whose ink is compared
 
 	a4LongInches = 297 / 25.4
@@ -172,12 +173,20 @@ func (o *opened) pictures(ctx context.Context, pages []int) (shown, error) {
 	return s, nil
 }
 
+// ShowsEveryPage says whether the AI is shown every page of two scans of so many
+// pages, with digits numbers that differ. Only scans of one length with no such
+// number can be kept without asking, so only they are worth a long look.
+func ShowsEveryPage(newPages, oldPages, digits int) bool {
+	return max(newPages, oldPages) <= maxShown || newPages == oldPages && digits == 0 && newPages <= maxWhole
+}
+
 func choosePages(ctx context.Context, a, b *opened, digits []samepaper.Digit) (pagesA, pagesB []int, err error) {
-	var ranked []int
-	if a.pages > maxShown || b.pages > maxShown {
-		if ranked, err = byInk(ctx, a, b); err != nil {
-			return nil, nil, err
-		}
+	if ShowsEveryPage(a.pages, b.pages, len(digits)) {
+		return every(a.pages), every(b.pages), nil
+	}
+	ranked, err := byInk(ctx, a, b)
+	if err != nil {
+		return nil, nil, err
 	}
 	var ownA, ownB []int
 	for _, d := range digits {
@@ -186,8 +195,17 @@ func choosePages(ctx context.Context, a, b *opened, digits []samepaper.Digit) (p
 	return choose(a.pages, ownA, ranked), choose(b.pages, ownB, ranked), nil
 }
 
-// choose is the pages of a scan of n to send, in order: all of a short one, else
-// the first, the last, those with a differing number and then those ranked.
+func every(n int) []int {
+	pages := make([]int, n)
+	for i := range pages {
+		pages[i] = i + 1
+	}
+	return pages
+}
+
+// choose is maxShown pages of a scan of n to send, or all of a shorter one, in
+// order: the first, the last, those with a differing number and then those
+// ranked.
 func choose(n int, numbered, ranked []int) []int {
 	var out []int
 	add := func(pages ...int) {
@@ -195,11 +213,6 @@ func choose(n int, numbered, ranked []int) []int {
 			if len(out) < maxShown && p >= 1 && p <= n && !slices.Contains(out, p) {
 				out = append(out, p)
 			}
-		}
-	}
-	if n <= maxShown {
-		for p := 1; p <= n; p++ {
-			add(p)
 		}
 	}
 	add(1, n)

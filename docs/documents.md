@@ -74,7 +74,7 @@ Nobody knows the password? **File it as it is**, in **Activity**, keeps the file
 
 ### Two scans of one paper
 
-When a paper has nearly the same words and the same numbers as one you have, AI compares the two in one small look on your AI key (finding them uses none). It sees no more than 4 pages of each.
+When a paper has nearly the same words and the same numbers as one you have, AI compares the two in one small look on your AI key (finding them uses none). It sees every page, up to 20 of each, where the two have as many pages and no number differs; otherwise 4 of each at most.
 
 Where there is no doubt, Archive keeps the better scan itself, or the one already filed if they are equal (the one that came first, if both or neither are filed). The other goes to the Trash, and **Activity** says **Kept one of two scans of …**, with **Undo**: the dropped scan comes back, both papers are as they were, and Archive asks you instead of choosing those two again.
 
@@ -82,7 +82,7 @@ There is no doubt only when the AI is certain they are the very same document, h
 
 Otherwise Archive asks **Which scan do you want to keep?** in **Activity**, shows both, and where it can says what the AI suggests and why. **See both**, on a note on the Library's desk or on either paper's own page, leads there. Press the two scans to see them larger. It also asks, however certain the AI is, when:
 
-- the two differ in page count, or have more than 4 pages (a signature could be missed);
+- the two differ in page count, or have more than 20 pages (a signature could be missed);
 - the scan it would keep has far fewer pixels, is cut off, or lacks a signature, stamp or handwriting the other has;
 - somebody who can see either scan could not see the kept one, or whoever added it could not answer the question;
 - something set by hand on the dropped scan would be left behind;

@@ -13,8 +13,8 @@ func Choose(l api.CopyLook, same bool, digits int, newFiled, oldFiled bool) stri
 	if !l.Judged || l.Other || !l.Certain || !same || digits != 0 {
 		return ""
 	}
-	// The AI sees no more than maxShown pages of a scan.
-	if l.New.Pages != l.Old.Pages || l.New.Pages > maxShown {
+	// A signature could be on a page the AI did not see.
+	if l.New.Pages != l.Old.Pages || !l.Whole {
 		return ""
 	}
 	better := l.Better

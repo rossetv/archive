@@ -399,7 +399,7 @@ func TestLooksFromAFileReplaceTheStoredOnes(t *testing.T) {
 	dbPath, root := answeredPairs(t)
 	looks := filepath.Join(t.TempDir(), "looks.json")
 	const one = `"new":{"pages":1,"dpi":300,"pixels":877},"old":{"pages":1,"dpi":300,"pixels":877}`
-	if err := os.WriteFile(looks, []byte(`{"1":{"judged":true,"better":"old",`+one+`},"4":{"judged":true,"certain":true,"better":"old",`+one+`}}`), 0o600); err != nil {
+	if err := os.WriteFile(looks, []byte(`{"1":{"judged":true,"better":"old",`+one+`},"4":{"judged":true,"certain":true,"whole":true,"better":"old",`+one+`},"10":{"judged":true,"certain":true,"better":"old",`+one+`}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	got := replayed(t, "-db", dbPath, "-files", root, "-choices", "-looks", looks)
@@ -407,6 +407,7 @@ func TestLooksFromAFileReplaceTheStoredOnes(t *testing.T) {
 		"pair 1 answered old: would ask, the AI is not certain\n",
 		"pair 2 answered new: would ask, there is no look\n",
 		"pair 4 answered old: would keep old\n",
+		"pair 10 answered old: would ask, the AI was not shown every page\n",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in:\n%s", want, got)

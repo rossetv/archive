@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/api"
@@ -160,6 +161,7 @@ type fakeAI struct {
 	calls    atomic.Int32
 	request  atomic.Value // the last request's body
 	pictures atomic.Int32 // in the last request
+	limit    atomic.Int64 // the time the last request was given
 }
 
 func newAI(t *testing.T, status int, body string) *fakeAI {
@@ -174,7 +176,14 @@ func newAI(t *testing.T, status int, body string) *fakeAI {
 		_, _ = io.WriteString(w, body)
 	}))
 	t.Cleanup(s.Close)
-	client := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL))
+	client := ai.New(ai.Anthropic, "test-key-not-real", ai.WithBaseURL(s.URL), ai.WithHTTPClient(&http.Client{
+		Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			if by, ok := r.Context().Deadline(); ok {
+				f.limit.Store(int64(time.Until(by)))
+			}
+			return http.DefaultTransport.RoundTrip(r)
+		}),
+	}))
 	f.ask = func(_ context.Context, _ int, call func(*ai.Client, string) (ai.Usage, error)) error {
 		_, err := call(client, "a-model")
 		return err
@@ -490,23 +499,49 @@ func TestWhichPagesAreSent(t *testing.T) {
 		return out
 	}
 	digit := func(a, b int) []samepaper.Digit { return []samepaper.Digit{{A: "7", B: "1", PageA: a, PageB: b}} }
+	// both is "[1 2 … n] [1 2 … n]".
+	both := func(n int) string {
+		var all []int
+		for p := 1; p <= n; p++ {
+			all = append(all, p)
+		}
+		return fmt.Sprint(all, " ", all)
+	}
 	for name, c := range map[string]struct {
 		newer, older []image.Image
 		digits       []samepaper.Digit
 		want         string
+		whole        bool
+		limit        time.Duration
 	}{
-		"one page":     {pages(1), pages(1), nil, "[1] [1]"},
-		"four pages":   {pages(4), pages(4), nil, "[1 2 3 4] [1 2 3 4]"},
-		"thirty pages": {pages(30, 17), pages(30), digit(9, 9), "[1 9 17 30] [1 9 17 30]"},
+		"one page":                {pages(1), pages(1), nil, both(1), true, time.Minute},
+		"four pages":              {pages(4), pages(4), nil, both(4), true, time.Minute},
+		"six pages":               {pages(6), pages(6), nil, both(6), true, 80 * time.Second},
+		"twenty pages":            {pages(20), pages(20), nil, both(20), true, 220 * time.Second},
+		"twenty-one pages":        {pages(21, 7, 11), pages(21), nil, "[1 7 11 21] [1 7 11 21]", false, time.Minute},
+		"six pages and a number":  {pages(6, 5), pages(6), digit(3, 3), "[1 3 5 6] [1 3 5 6]", false, time.Minute},
+		"a page more":             {pages(6, 4), pages(5), nil, "[1 2 4 6] [1 2 4 5]", false, time.Minute},
+		"two and three are short": {pages(2), pages(3), nil, "[1 2] [1 2 3]", true, time.Minute},
 	} {
-		f := newAI(t, 500, `{}`)
-		if _, _, _, err := looker(t).Look(context.Background(), scanned(t, c.newer...), scanned(t, c.older...), c.digits, f.ask); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		first, second := pagesSent(f.asked())
-		if got := fmt.Sprint(first, second); got != c.want || int(f.pictures.Load()) != len(first)+len(second) {
-			t.Errorf("%s: sent %s, %d pictures; want %s", name, got, f.pictures.Load(), c.want)
-		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			numbers := strings.TrimSuffix(strings.Repeat(`"misread",`, len(c.digits)), ",")
+			f := newAI(t, 200, said(bare, bare, numbers, ""))
+			got, _, _, err := looker(t).Look(context.Background(), scanned(t, c.newer...), scanned(t, c.older...), c.digits, f.ask)
+			if err != nil || !got.Judged {
+				t.Fatal(got, err)
+			}
+			first, second := pagesSent(f.asked())
+			if sent := fmt.Sprint(first, " ", second); sent != c.want || int(f.pictures.Load()) != len(first)+len(second) {
+				t.Errorf("sent %s, %d pictures; want %s", sent, f.pictures.Load(), c.want)
+			}
+			if got.Whole != c.whole {
+				t.Errorf("every page shown: %v", got.Whole)
+			}
+			if given := time.Duration(f.limit.Load()); given > c.limit || given < c.limit-8*time.Second {
+				t.Errorf("given %v, want %v", given, c.limit)
+			}
+		})
 	}
 }
 

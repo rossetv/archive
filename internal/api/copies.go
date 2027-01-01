@@ -9,6 +9,7 @@ type CopyLook struct {
 	Numbers string   `json:"numbers,omitempty"` // a digit differs: "misread" or "real"
 	Other   bool     `json:"other,omitempty"`   // the AI takes them for different documents
 	Certain bool     `json:"certain,omitempty"` // the AI is certain they are the very same document, what is filled in by hand included
+	Whole   bool     `json:"whole,omitempty"`   // the AI was shown every page of both
 	New     CopySeen `json:"new"`
 	Old     CopySeen `json:"old"`
 }

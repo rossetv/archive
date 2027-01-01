@@ -325,6 +325,10 @@ func replay(out io.Writer, d *sql.DB, papers []*paper, store *files.Store, looks
 		}
 		if ok {
 			same, digits := samepaper.Same(newer.pages, older.pages)
+			if looks == nil {
+				// A look made now would see this much.
+				look.Whole = copylook.ShowsEveryPage(look.New.Pages, look.Old.Pages, len(digits))
+			}
 			before := a.heldBefore(held)
 			newFiled, oldFiled := !before[a.newer], !before[a.older]
 			keep = copylook.Choose(look, same, len(digits), newFiled, oldFiled)
@@ -459,8 +463,8 @@ func whyAsked(l api.CopyLook, same bool, digits int, newFiled, oldFiled bool) st
 		return "a number differs"
 	case l.New.Pages != l.Old.Pages:
 		return "different page counts"
-	case l.New.Pages > 4:
-		return "more than 4 pages"
+	case !l.Whole:
+		return "the AI was not shown every page"
 	case l.Better != "new" && l.Better != "old" && l.Better != "same":
 		return "neither scan is judged the better"
 	case keep.Cut != "":

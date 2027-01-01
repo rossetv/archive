@@ -46,7 +46,7 @@ func (e *editor) claudeMayTrash(id int64) error {
 	return nil
 }
 
-// claudeMayRestore keeps Claude from overruling a person's choice of scan:
+// claudeMayRestore keeps Claude from overruling which scan was kept:
 // taking the one not kept out of the Trash would turn the answer into "both".
 func (e *editor) claudeMayRestore(id int64) error {
 	if !e.p.ViaClaude {
@@ -69,7 +69,7 @@ func (e *editor) claudeMayRestore(id int64) error {
 	for _, which := range places {
 		switch _, err := e.load(kept, which); {
 		case err == nil:
-			return invalid("a person chose to keep the other scan of this paper, so only a person can put this one back, from the Trash in Archive")
+			return invalid("the other scan of this paper was kept, so only a person can put this one back, from the Trash in Archive")
 		case !errors.Is(err, ErrNotFound):
 			return err
 		}

@@ -30,7 +30,14 @@ test('where its pages would be it has a padlock, its words and the way to Review
   await page.goto(`/#/doc/${id}`);
   await expect(sheet(page)).toContainText('This file is locked with a password');
   expect(await sheet(page).locator('svg').innerHTML()).toBe(await lock(page));
-  await sheet(page).getByRole('button', { name: 'Unlock it' }).click();
+  // Beside the details, which have the same button, the sheet leaves it to them.
+  const unlock = sheet(page).locator('button', { hasText: 'Unlock it' });
+  if (page.viewportSize().width >= 1060) {
+    await expect(page.locator('.doc-side .callout').getByRole('button', { name: 'Unlock it' })).toBeVisible();
+    await expect(unlock).toBeHidden();
+    return;
+  }
+  await unlock.click();
   await expect(page).toHaveURL(new RegExp(`#/review.*\\b${id}\\b`));
 });
 
@@ -54,6 +61,6 @@ test.describe('for someone who may only view', () => {
     await expect(callout).toContainText('Password protected');
     await expect(callout.locator('input, button')).toHaveCount(0);
     await expect(sheet(page)).toContainText('This file is locked with a password');
-    await expect(sheet(page).getByRole('button')).toHaveCount(0);
+    await expect(sheet(page).locator('button')).toHaveCount(0);
   });
 });

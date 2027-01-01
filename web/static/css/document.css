@@ -6,8 +6,8 @@
 /* No page to keep the shape of, and the reason for that is under it. */
 .paper.waiting.none { aspect-ratio: auto; padding-block: var(--space-28); }
 .paper.waiting.none .i.xl { color: var(--colour-text-secondary); }
-/* The details beside the paper offer Download. */
-@media (width >= 1060px) and (height >= 500px) { .paper.waiting .get { display: none; } }
+/* The details beside the paper offer Download and Unlock it. */
+@media (width >= 1060px) and (height >= 500px) { .paper.waiting :is(.get, .primary) { display: none; } }
 .reader { scroll-margin-top: calc(var(--safe-top) + var(--space-96)); }
 .in-trash { flex-wrap: nowrap; gap: var(--space-6); padding: 0 var(--space-8); font-size: var(--font-size-callout); color: var(--colour-text-secondary); white-space: nowrap; }
 /* The usual grey ring is lost on the accent colour. */

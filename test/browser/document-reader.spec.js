@@ -419,7 +419,7 @@ test.describe('a file with no pages', () => {
     await page.goto(`/#/doc/${id}`);
     const sheet = page.locator('.reader');
     await expect(sheet).toContainText('This file is locked with a password');
-    await expect(sheet.getByRole('button')).toHaveText(['Unlock it']);
+    await expect(sheet.locator('button')).toHaveText(['Unlock it']);
     await page.evaluate(async () => (await window.appModule('document/closeup.js')).openCloseup());
     await expect(view(page)).toHaveCount(0);
     // No password opens from here, and there is nothing to switch between.

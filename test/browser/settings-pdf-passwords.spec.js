@@ -43,6 +43,18 @@ test('each password is named after its sender, else a file, and says what it ope
   await noSidewaysScroll(page);
 });
 
+test('a long name is shown whole, not cut', async ({ page }) => {
+  const long = 'Brightwater Building Society of the Northern Shires Mutual Benefit and Provident Association and 12 more';
+  await kept(page, [entry(3, { from: long })]);
+  await open(page);
+  const name = you(page).locator('.opens .item b');
+  await expect(name).toHaveText(long);
+  expect(await name.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await remove(page, long).scrollIntoViewIfNeeded();
+  await expect(remove(page, long)).toBeInViewport({ ratio: 1 });
+  await noSidewaysScroll(page);
+});
+
 test('a password is removed only after the question, and it is the one asked about', async ({ page }) => {
   const sent = await kept(page, TWO);
   await open(page);

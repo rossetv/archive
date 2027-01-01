@@ -316,6 +316,12 @@ function follow() {
     refocus = null;
     return;
   }
+  // The note has left the paper shown large, which takes the keyboard it had.
+  if (box.dataset.at === 'view' && box.hidden) {
+    refocus = null;
+    box.closest('.l-view-box')?.focus({ preventScroll: true });
+    return;
+  }
   const { step, at, keys } = refocus;
   // The same question can be drawn anew under the focus, which then has nowhere to be.
   if (!sit.ended && sit.step === step && step.at === at && document.activeElement !== document.body) return;

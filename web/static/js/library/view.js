@@ -98,7 +98,7 @@ function build(host) {
   v.pager = h('div', { class: 'l-view-pager', hidden: true }, v.up, v.at, v.down);
   v.veil = h('div', { class: 'l-view-veil', onclick: () => closePaper() });
   v.side = h('div', { class: 'l-view-side' }, h('div', { class: 'l-view-top' }, v.count, v.cross), v.title, v.when, v.fee, v.ask, v.facts);
-  v.box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title' },
+  v.box = h('div', { class: 'l-view-box', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'l-view-title', tabindex: '-1' },
     v.veil, h('div', { class: 'l-view-mid' }, v.prev, v.paper, v.next, v.side));
   swipe(v.paper);
   press(v);

@@ -169,6 +169,7 @@ test('beside the large paper the field keeps the keyboard, and the paper stays u
   await field(page).press('Enter');
   await expect(page.locator('.toasts').getByText('Unlocked. Archive is reading it.')).toBeVisible();
   await expect(dialog.getByLabel('Password of this file')).toHaveCount(0);
+  await expect(dialog).toBeFocused();
   await expect(dialog.getByRole('heading', { name: 'Opened letter' })).toBeVisible();
 });
 

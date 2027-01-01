@@ -26,10 +26,10 @@ import { toast } from '../toast.js';
 import { onceSeen } from '../dom.js';
 import { composed, joinable, pressed, settles } from './answers.js';
 import { fetchAhead } from './pages.js';
-import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, whenBack } from './pile.js';
+import { askOn, DOUBT, late, LEFT_IN_DOUBT, needsKey, patiently, ran, tell, telling, whenBack } from './pile.js';
 import { addKey } from './sheets.js';
 import { KEPT, outcome, WENT } from './pair.js';
-import { markAnother, opened, refused, telling, tell, tryPassword, unlocked } from './unlock.js';
+import { markAnother, opened, refused, tryPassword, unlocked } from './unlock.js';
 import { dayOf, longDay } from '../trash/words.js';
 import { arrived, asAsked, asPaper, attributeOf, current, file, filedAlong, isMany, isOn, isOwn, namesIn, offerOthers, onScreen, orderGone, othersBack, plural, read, said, saidWithOthers, settled, shown, takeBack, takeOrder, teaches, undoable } from './step.js';
 

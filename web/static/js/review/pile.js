@@ -1,5 +1,4 @@
 // Which documents a person can go through, and the way into going through them.
-import { telling } from './unlock.js';
 
 // Causes only someone who may change the settings can put right.
 export const KEY = new Set(['no_key', 'key_refused']);
@@ -70,6 +69,11 @@ export function whenBack(read) {
   later();
   return stop;
 }
+
+// The message of how a password went. While it stands, one that nobody asked for holds back: who has one asks telling().
+let told = null;
+export function tell(ctx, text, kind) { told = ctx.toast(text, { kind }); }
+export const telling = () => (told?.shown() ? told : null);
 
 let from = '';
 // The message of a password that stood as Review was last opened, if any.

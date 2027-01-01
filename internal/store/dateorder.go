@@ -75,10 +75,11 @@ func (o orders) has(dayFirst bool) bool { return dayFirst && o.dayFirst || !dayF
 func (o orders) one() (dayFirst, ok bool) { return o.dayFirst, o.dayFirst != o.monthFirst }
 
 // shownBy is what the dates printed in form show, by a part that can be no month.
-// A date in words, or in another form, may be another date.
+// A date in words, or in another form, may be another date, and three pairs of
+// digits are as often a sort code or a reference.
 func shownBy(dates []figureDate, form string) (o orders) {
 	for _, f := range dates {
-		if form != "" && f.form == form {
+		if form != "" && f.form == form && !f.Short {
 			o.dayFirst = o.dayFirst || f.First > 12
 			o.monthFirst = o.monthFirst || f.Second > 12
 		}

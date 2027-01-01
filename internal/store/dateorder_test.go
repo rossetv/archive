@@ -210,13 +210,31 @@ func TestAnAnswerHoldsWhetherTheYearIsPrintedInTwoDigitsOrFour(t *testing.T) {
 		{"Received 4.2.26 by post", "Received 5.3.26 by post", "ready 2026-03-05"},
 		{"Received 4.2.26 by post", "Received 05.03.2026 by post", "ready 2026-03-05"},
 		{"Received 04.02.2026 by post", "Received 5.3.26 by post", "ready 2026-03-05"},
-		{"Received 4.2.26 by post", "Received 5.3.26 by post\nRECEIVED 3.25.26 by post", "needs_look 2026-05-03"},
+		{"Received 4.2.26 by post", "Received 5.3.26 by post\nRECEIVED 3.25.26 by post", "ready 2026-03-05"},
 		{"Received 4.2.26 by post", "Received 5.3.26.17 by post", "needs_look 2026-05-03"},
 	} {
 		s := dated(t)
 		answer(t, s, boss, stamped(t, s, 101, "2026-04-02", c.asked), "2026-02-04")
 		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", c.later)); now != c.want {
 			t.Errorf("%q answered, %q is %q, want %q", c.asked, c.later, now, c.want)
+		}
+	}
+}
+
+func TestAReferenceBesideTheDateIsNoProofOfItsOrder(t *testing.T) {
+	for _, line := range []string{
+		"Statement date 05/03/2026 Sort code 12-20-30",
+		"Statement date 05/03/2026 Ref 11.24.10",
+		"Statement date 05/03/26 Sort code 12-20-30",
+	} {
+		s := dated(t)
+		if now := arrives(t, s, stamped(t, s, 101, "2026-05-03", line)); now != "needs_look 2026-05-03" {
+			t.Errorf("%q, unanswered, is %q", line, now)
+			continue
+		}
+		answer(t, s, boss, 101, "2026-03-05")
+		if now := arrives(t, s, stamped(t, s, 102, "2026-05-03", line)); now != "ready 2026-03-05" {
+			t.Errorf("%q, answered, is %q", line, now)
 		}
 	}
 }

@@ -38,7 +38,8 @@ async function open(page, days, { total, first } = {}) {
   if (first) documents[0].title = first;
   await page.route('**/api/trash', (route) => route.fulfill({ json: { documents, total: total ?? days.length, seen: 's' } }));
   await page.goto('/#/trash');
-  await expect(tray(page)).toBeVisible();
+  // The tray stands, with no papers in it, while the list is read.
+  await expect(page.locator('.td-settled')).toBeVisible();
 }
 
 const left = (locator) => locator.evaluate((el) => el.getBoundingClientRect().left);
@@ -287,9 +288,9 @@ test('a second press where a paper was just put back with the mouse puts no othe
   await expect(paper(page, FIRST)).toHaveCount(0);
   await expect(paper(page, FIRST + 1).locator('.td-back')).toHaveCSS('opacity', '0');
   await page.mouse.click(...at);
-  expect(restored).toBe(1);
   // The press lands on the paper instead, which grows. The button comes back once the pointer has moved.
   await expect(page.getByRole('dialog')).toBeVisible();
+  expect(restored).toBe(1);
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.mouse.move(at[0] + 4, at[1]);

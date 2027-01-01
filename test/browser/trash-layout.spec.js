@@ -76,7 +76,7 @@ test.describe('the frame', () => {
       await page.unrouteAll({ behavior: 'ignoreErrors' });
       await trashAs(page, state);
       await page.goto('/#/trash');
-      await expect(page.getByRole('heading', { level: 1, name: 'Trash' })).toBeVisible();
+      await expect(page.locator(state === 'failed' ? '.td-broken' : '.td-waiting')).toBeVisible();
       await noSidewaysScroll(page);
     }
     await page.goto('about:blank');

@@ -141,6 +141,52 @@ func TestWithNoClueTheDetailIsLeftEmptyAndTheHistorySaysSo(t *testing.T) {
 	}
 }
 
+func TestADoubtedDetailThatThePaperDoesNotPrintIsSaidToBeLeftEmpty(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	keys := []string{"account", "amount", "number", "expires"}
+	e.on(t, keys...)
+	var doubts []anID
+	for _, key := range keys {
+		doubts = append(doubts, unsureOf(key))
+	}
+	id := e.doubted(t, "A letter", doubts...)
+	e.status(t, id, "ready")
+	if got := e.said(t, id); got != note("", "amount number expires account", "") {
+		t.Errorf("history %s", got)
+	}
+
+	// Nothing is said of one a person sets while the model reads, of one that is to
+	// be left empty or of one that does not apply.
+	number := "INV-7"
+	e.fake.duringClassify = func() {
+		e.fake.duringClassify = nil
+		if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{
+			Attributes: map[string]api.AttributeChange{"number": {Text: &number}}}); err != nil {
+			t.Error(err)
+		}
+	}
+	e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'amount'`)
+	e.exec(t, `UPDATE attributes SET everywhere = 0 WHERE key = 'expires'`)
+	e.fileAgain(t, id)
+	if got := e.said(t, id); got != note("", "account", "") || e.held(t, id, "number") != number {
+		t.Errorf("filed again: history %s, number %q", got, e.held(t, id, "number"))
+	}
+}
+
+// The model has no number, and Archive finds the one it knows by itself.
+func TestTheKnownAccountAPaperPrintsIsFiledThoughTheModelDoubtsItAndGivesNone(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.on(t, "account")
+	e.account(t, "1234 5678")
+	id := e.doubted(t, "A letter about 1234 5678", unsureOf("account"))
+	e.status(t, id, "ready")
+	if got := e.held(t, id, "account"); got != "1234 5678" || e.said(t, id) != "" {
+		t.Errorf("account %q, history %s", got, e.said(t, id))
+	}
+}
+
 func TestADetailGuessedOnceAndWithoutAClueTheNextTimeIsEmptied(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
@@ -238,6 +284,34 @@ func TestADateReadTwoWaysIsAskedOnceForASenderAndTheOtherGuessesStay(t *testing.
 	e.fake.set("date", "2026-08-06")
 	third := e.file(t, "Received 08/06/2026 by post, no. 3")
 	e.status(t, third, "needs_look")
+}
+
+func TestTheAnswerForASendersDatesServesOneWhoseOtherReadingTheModelLeftOut(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	e.fake.set("confidence", "low")
+	e.fake.set("sender", "Borealis Grid")
+	file := func(date, printed string) int64 {
+		t.Helper()
+		e.fake.set("date", date)
+		unsure := unsureOf("date")
+		unsure["printed"] = printed
+		return e.doubted(t, "Received "+printed+" by post", unsure)
+	}
+	first, second := file("2026-02-04", "04/02/2026"), file("2026-03-05", "05/03/2026")
+	e.status(t, first, "needs_look")
+	e.status(t, second, "needs_look")
+	date := "2026-04-02"
+	if _, err := store.New(e.db).Edit(context.Background(), e.alex, first, api.PatchRequest{Date: &date, Confirm: true}); err != nil {
+		t.Fatal(err)
+	}
+	third := file("2026-06-07", "07/06/2026")
+	for id, want := range map[int64]string{second: "2026-05-03", third: "2026-07-06"} {
+		e.status(t, id, "ready")
+		if got := e.str(t, `SELECT doc_date FROM documents WHERE id = ?`, id); got != want {
+			t.Errorf("date %s, want %s", got, want)
+		}
+	}
 }
 
 func TestADateThatReadsTwoWaysOnASureReadingIsGuessedAndIsNoAnswer(t *testing.T) {

@@ -186,3 +186,32 @@ func TestAnUnreadablePaperWaitsThoughOnlyItsDateIsSaidToBeMissing(t *testing.T) 
 		t.Errorf("filed: %+v", r)
 	}
 }
+
+// Settled by the best guess, a date would be wrong half the time without a word.
+func TestADatePrintedSoThatItReadsTwoWaysIsAskedThoughTheModelNamesNoOther(t *testing.T) {
+	for name, c := range map[string]struct {
+		date, printed string
+		offered       []string
+		other         string // "" where it is not asked about
+	}{
+		"day first":                    {"2026-02-04", "04/02/2026", nil, "2026-04-02"},
+		"month first":                  {"2026-04-02", "04/02/2026", nil, "2026-02-04"},
+		"among words, with dots":       {"2026-02-04", "Received on 4.2.26.", nil, "2026-04-02"},
+		"beside three other dates":     {"2026-02-04", "04-02-2026", []string{"2026-02-05", "2026-02-06", "2026-02-07"}, "2026-04-02"},
+		"the same day either way":      {"2026-03-03", "03/03/2026", nil, ""},
+		"no month either way":          {"2025-12-25", "25/12/2025", nil, ""},
+		"in words":                     {"2026-02-04", "4 February 2026", nil, ""},
+		"year first":                   {"2026-02-04", "2026-02-04", nil, ""},
+		"words of another date":        {"2026-02-04", "05/06/2026", nil, ""},
+		"no words of the paper quoted": {"2026-02-04", "", nil, ""},
+	} {
+		unsure := doubt("date", "It may be either", c.offered...)
+		unsure["printed"] = c.printed
+		r := filed(t, Input{}, "Dated "+c.printed, map[string]any{"date": c.date, "sender": "Acme Energy", "confidence": "low", "doubts": []any{unsure}})
+		if asks := r.Settle(everywhere, nobody); asks != (c.other != "") {
+			t.Errorf("%s: asks %v, %+v", name, asks, r.Doubts)
+		} else if asks && r.Doubts[0].Others[0].Value != c.other {
+			t.Errorf("%s: offers %+v", name, r.Doubts[0].Others)
+		}
+	}
+}

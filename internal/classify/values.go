@@ -385,6 +385,12 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
+	// There is nothing to ask of these, but History says that they were unsure.
+	for _, d := range r.silent {
+		if a, ok := r.asked.ByKey(d.Field); ok && a.Unsure == attributes.Guess && applies(a.Key) && !byPerson(a.Key) {
+			r.guess(a, true, d)
+		}
+	}
 	overDate := undated && aboutDate(r.Reason, date)
 	if date != nil || overDate {
 		r.NoDate = &DateQuestion{Doubt: date}
@@ -431,12 +437,39 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 // readsTwoWays reports whether the other values of d hold the date read with its
 // day and month exchanged.
 func (r *Result) readsTwoWays(d Doubt) bool {
-	t, err := time.Parse(time.DateOnly, r.Date)
+	other, ok := swapped(r.Date)
+	return ok && d.offers(other)
+}
+
+func (d Doubt) offers(value string) bool {
+	return slices.ContainsFunc(d.Others, func(o Alternative) bool { return o.Value == value })
+}
+
+// swapped is the date with its day and month exchanged, where that is another date.
+func swapped(date string) (string, bool) {
+	t, err := time.Parse(time.DateOnly, date)
 	if err != nil || t.Day() > 12 || t.Day() == int(t.Month()) {
-		return false
+		return "", false
 	}
-	other := time.Date(t.Year(), time.Month(t.Day()), int(t.Month()), 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
-	return slices.ContainsFunc(d.Others, func(o Alternative) bool { return o.Value == other })
+	return time.Date(t.Year(), time.Month(t.Day()), int(t.Month()), 0, 0, 0, 0, time.UTC).Format(time.DateOnly), true
+}
+
+// otherReading is what date would be with its day and month exchanged, where the
+// words of the document it comes from print it in figures that read both ways.
+func otherReading(date, printed string) (string, bool) {
+	other, ok := swapped(date)
+	if !ok || !PlausibleDate(other, time.Now()) {
+		return "", false
+	}
+	for _, s := range strings.FieldsFunc(printed, func(c rune) bool { return !strings.ContainsRune("0123456789/.-", c) }) {
+		s = strings.Trim(strings.NewReplacer(".", "/", "-", "/").Replace(s), "/")
+		for _, layout := range []string{"2/1/2006", "2/1/06"} {
+			if t, err := time.Parse(layout, s); err == nil && slices.Contains([]string{date, other}, t.Format(time.DateOnly)) {
+				return other, true
+			}
+		}
+	}
+	return "", false
 }
 
 // guess settles a doubt that is not to be asked about with the best value there
@@ -729,6 +762,13 @@ func (r reading) cleanDoubts(a answer, in Input, list attributes.Set) (out, sile
 				first[field] = judged
 			}
 			clipped.Others = append(clipped.Others, Alternative{Value: v, Printed: clean(o.Printed, maxNameRunes), AsLikely: o.AsLikely})
+		}
+		if field == "date" {
+			// The model may leave out the other way to read the figures.
+			if other, ok := otherReading(strings.TrimSpace(a.Date), d.Printed); ok && !clipped.offers(other) {
+				rest := clipped.Others[:min(len(clipped.Others), maxAlternatives-1)]
+				clipped.Others = append([]Alternative{{Value: other, Printed: clipped.Printed}}, rest...)
+			}
 		}
 		if isAttribute && in.Attributes != nil {
 			v, ok := r.value(x, g)

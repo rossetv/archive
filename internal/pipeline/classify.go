@@ -519,9 +519,14 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			return res.Holds(key) && !res.Doubted(key)
 		}
-		// What is left empty loses what an earlier reading put there, as History says.
+		// What is left empty loses what an earlier reading was unsure of, as History says.
 		// Before the accounts: a sender left empty no longer counts for them.
-		if err := a.emptyDetails(have, res.Empty); err != nil {
+		open, err := openQuestions(ctx, tx, d.id)
+		if err != nil {
+			return err
+		}
+		left, err := a.emptyDetails(have, res.Empty, slices.Concat(before.Guessed, open))
+		if err != nil {
 			return err
 		}
 		// The accounts go by the sender, which teaches them nothing where it is a guess.
@@ -529,7 +534,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		switch {
 		case slices.Contains(res.Guessed, "sender"):
 			senderRow.Guessed = []string{"sender"}
-		case slices.Contains(res.Empty, "sender"):
+		case slices.Contains(left, "sender"):
 			senderRow.Empty = []string{"sender"}
 		case sure("sender"):
 			senderRow.Sure = []string{"sender"}
@@ -630,7 +635,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 				return err
 			}
 		}
-		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(res.Empty, empty)}
+		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(left, empty)}
 		for _, key := range before.Guessed {
 			if !slices.Contains(u.Guessed, key) && !slices.Contains(u.Empty, key) && sure(key) {
 				u.Sure = append(u.Sure, key)
@@ -722,8 +727,9 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 }
 
 // emptyDetails takes away what the document holds for each of the details, none
-// of which is an ID.
-func (a *applier) emptyDetails(set attributes.Set, keys []string) error {
+// of which is an ID, where that is among unsure. It returns those now empty: a
+// value that Archive was sure of stays.
+func (a *applier) emptyDetails(set attributes.Set, keys, unsure []string) (empty []string, err error) {
 	for _, key := range keys {
 		x, ok := set.ByKey(key)
 		if !ok {
@@ -732,16 +738,41 @@ func (a *applier) emptyDetails(set attributes.Set, keys []string) error {
 		f := filedDoc{current: map[string]any{}}
 		err := a.tx.QueryRowContext(a.ctx, `SELECT note, sender_id, type_id FROM documents WHERE id = ?`, a.id).Scan(&f.note, &f.sender, &f.typ)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if f.current[key], err = filedValue(a.ctx, a.tx, f, x, a.id); err != nil {
-			return err
+			return nil, err
+		}
+		if !isEmpty(f.current[key]) && !slices.Contains(unsure, key) {
+			continue
 		}
 		if err := a.empty(f, x); err != nil {
-			return err
+			return nil, err
 		}
+		empty = append(empty, key)
 	}
-	return nil
+	return empty, nil
+}
+
+// openQuestions are the details that the document was still asked about when it
+// was sent to be filed. It keeps its doubts once a person has answered them.
+func openQuestions(ctx context.Context, tx *sql.Tx, id int64) (keys []string, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT q.value ->> 'field' FROM documents d, json_each(IIF(json_valid(d.doubts), d.doubts, '[]')) q
+		WHERE d.id = ? AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND h.undone_at IS NULL
+			AND (h.user_id IS NOT NULL OR h.via_claude = 1) AND (h.field = 'confirmed'
+				OR EXISTS (SELECT 1 FROM history s WHERE s.document_id = h.document_id AND s.field = 'settled' AND s.new = h.id)))`, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys = append(keys, key)
+	}
+	return keys, rows.Err()
 }
 
 // waitsOn is the step and the reason with which a document waits on res, a

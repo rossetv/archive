@@ -3,6 +3,7 @@ package pipeline
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -210,6 +211,88 @@ func TestADetailGuessedOnceAndWithoutAClueTheNextTimeIsEmptied(t *testing.T) {
 	}
 	if said := e.said(t, id); said != note("", "sender type person tag about", "") || e.guesses(t, id) != "" {
 		t.Errorf("history %s, guesses %q", said, e.guesses(t, id))
+	}
+}
+
+// without is the model giving nothing for the details it was asked about.
+func (e *env) without(keys ...string) {
+	for _, key := range keys {
+		switch key {
+		case "person":
+			e.fake.set("people", []string{})
+		case "tag":
+			e.fake.set("tags", []string{})
+		case "amount":
+			e.fake.set("amount", anID{"figure": "", "currency": ""})
+		default:
+			e.fake.set(key, "")
+		}
+	}
+}
+
+func TestFiledAgainAPaperKeepsWhatArchiveWasSureOfWhereTheModelGivesNone(t *testing.T) {
+	t.Parallel()
+	e := guessing(t)
+	keys := []string{"sender", "type", "person", "tag", "amount", "number", "expires"}
+	e.on(t, "amount", "number", "expires")
+	e.fake.set("amount", anID{"figure": "12.50", "currency": "GBP"})
+	e.fake.set("number", "INV-7")
+	e.fake.set("expires", "2031-05-05")
+	id := e.file(t, "Invoice INV-7 from Acme Energy, £12.50, valid until 5 May 2031")
+	holds := func() string {
+		return strings.Join([]string{e.senderOf(t, id), e.typeOf(t, id), e.people(t, id),
+			e.str(t, `SELECT count(*) FROM document_tags WHERE document_id = ?`, id),
+			e.held(t, id, "amount"), e.held(t, id, "number"), e.held(t, id, "expires")}, "|")
+	}
+	before := holds()
+	if slices.Contains(strings.Split(before, "|"), "") || e.guesses(t, id) != "" {
+		t.Fatalf("filed with %q, guesses %q", before, e.guesses(t, id))
+	}
+	e.without(keys...)
+	var doubts []anID
+	for _, key := range keys {
+		doubts = append(doubts, unsureOf(key))
+	}
+	e.fake.set("doubts", doubts)
+	e.fileAgain(t, id)
+	e.status(t, id, "ready")
+	if got := holds(); got != before {
+		t.Errorf("holds %q, want %q", got, before)
+	}
+	if got := e.said(t, id); got != "" || e.guesses(t, id) != "" {
+		t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
+	}
+}
+
+func TestFiledAgainAPaperLosesAValueOnlyWhileItsQuestionIsOpen(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		answered   bool
+		want, said string
+	}{
+		"still asked":          {false, "", note("", "type", "")},
+		"accepted by a person": {true, "Bill", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := guessing(t)
+			e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'type'`)
+			id := e.doubted(t, "A letter from Acme Energy", unsureOf("type", could("Reminder")))
+			e.status(t, id, "needs_look")
+			if c.answered {
+				if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{Confirm: true}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.exec(t, `UPDATE attributes SET unsure = 'guess' WHERE key = 'type'`)
+			e.without("type")
+			e.fake.set("doubts", []anID{unsureOf("type")})
+			e.fileAgain(t, id)
+			e.status(t, id, "ready")
+			if got := e.typeOf(t, id); got != c.want || e.said(t, id) != c.said {
+				t.Errorf("type %q, want %q, history %s", got, c.want, e.said(t, id))
+			}
+		})
 	}
 }
 

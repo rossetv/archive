@@ -86,6 +86,11 @@ var sweepDocument = []sweepCase{
 	}, Missing: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", missingDocPath(""), nil)
 	}},
+	{Route: "GET /api/documents/{id}/kept", Allow: []int{http.StatusOK}, Call: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", alexDocPath(f, "/kept"), nil)
+	}, Missing: func(f *sweepFixture) *http.Request {
+		return f.as(f.Sam, "GET", missingDocPath("/kept"), nil)
+	}},
 	{Route: "GET /api/documents/{id}/text", Call: func(f *sweepFixture) *http.Request {
 		return f.as(f.Sam, "GET", alexDocPath(f, "/text?page=1&q=bill"), nil)
 	}, Missing: func(f *sweepFixture) *http.Request {

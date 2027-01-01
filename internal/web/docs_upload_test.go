@@ -81,3 +81,24 @@ func TestAnUploadCutShortIsTheSendersFault(t *testing.T) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestDocsUploadSaysThatARefusedFileIsAScanThatWasNotKept(t *testing.T) {
+	e := newDocsEnv(t)
+	send := func(body string) api.UploadResult {
+		t.Helper()
+		rec := upload(e, e.Alex, [2]string{"scan.pdf", body})
+		if rec.Code != 200 {
+			t.Fatalf("upload: %d %s", rec.Code, rec.Body)
+		}
+		return decodeInto[api.UploadResponse](t, rec).Results[0]
+	}
+	kept, dropped := send(pdfBytes+"kept").DocumentID, send(pdfBytes+"dropped").DocumentID
+	e.exec(t, `INSERT INTO dropped_scans (dropped_id, kept_id, sha256) SELECT id, ?, sha256 FROM documents WHERE id = ?`, kept, dropped)
+	e.exec(t, `UPDATE documents SET trashed_at = 1 WHERE id = ?`, dropped)
+	if got := send(pdfBytes + "dropped"); !got.Dropped || !got.Duplicate || got.DocumentID != kept {
+		t.Errorf("the dropped file again: %+v", got)
+	}
+	if got := send(pdfBytes + "kept"); got.Dropped || !got.Duplicate {
+		t.Errorf("a file that is there: %+v", got)
+	}
+}

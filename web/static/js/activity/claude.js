@@ -47,9 +47,11 @@ export function acts(r) {
     const label = price(`${a.do === 'retry' ? 'Try those again' : 'Carry on'}${again.length > 1 ? `: ${a.name}` : ''}`, a);
     els.push(button(label, { class: 'strong', 'data-act': `${a.do}-${a.id}`, 'data-f': `go-${r.id}-${a.do}-${a.id}`, 'aria-label': `${label}: ${r.what}`, onclick: guarded((e) => busy(e.currentTarget, () => carry(r, a))) }));
   }
-  if (r.see || (r.run && (r.documents || !again.length))) {
+  // A choice between scans is seen on the paper kept; its sheet is only for why it can't be undone.
+  if (!(r.scan && r.undo) && (r.see || (r.run && (r.documents || !again.length)))) {
     els.push(button('See changes', { 'data-act': 'see', 'data-f': `s-${r.first}`, 'aria-label': `See what changed: ${r.what}`, onclick: (e) => { const from = e.currentTarget.closest('.dk-note'); return busy(e.currentTarget, () => (r.run ? see(r, from) : seeLine(r, from))); } }));
   }
+  if (r.scan) els.push(h('a', { class: 'dk-nb', href: `#/doc/${r.scan}`, 'data-act': 'scan', 'data-f': `k-${r.first}`, 'aria-label': `See the scan: ${r.what}` }, 'See the scan'));
   if (r.undone) els.push(stays(r, 'Undone'));
   else if (refused && !refused.lost) els.push(stays(r, refused.words, 'dk-stays'));
   else if (unreachable) els.push(stays(r, 'Some papers are not yours to change', 'dk-stays'));
@@ -192,6 +194,7 @@ export function ask(r, impact, from, { then, others = 0, body, failed } = {}) {
 // A list change says for itself what came back; an edit to documents answers with counts.
 export function told(r, out) {
   if (out?.message) return out.message;
+  if (r.scan) return 'Both scans are back, and Archive asks which to keep';
   // One entry of one document's history answers with that document.
   const count = out?.count ?? 1;
   const skipped = (out?.skipped || []).filter((s) => s.why !== 'already restored');

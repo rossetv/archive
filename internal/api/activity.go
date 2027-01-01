@@ -108,6 +108,8 @@ type ChangeLine struct {
 	Undone    bool       `json:"undone"`
 	See       bool       `json:"see"`
 	Undo      string     `json:"undo"`
+	// Scan is the paper Archive kept, on a line of one choice between two scans.
+	Scan int64 `json:"scan,omitempty"`
 }
 
 // Lately is what happened, newest first: the newest ?count= documents and

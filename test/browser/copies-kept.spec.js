@@ -24,7 +24,7 @@ test('the scan Archive dropped is in the Trash in its name, is refused when adde
   for (const { id } of others) expect((await page.request.post(`/api/documents/${id}/restore`, { headers: headers(standin) })).ok()).toBe(true);
   await page.goto('/#/trash');
   const view = await grow(page, dropped);
-  await expect(view.locator('.td-goes')).toContainText('Archive threw it away');
+  await expect(view.locator('.td-goes')).toContainText('Archive kept another scan');
 
   await page.goto('/#/activity');
   const chooser = page.waitForEvent('filechooser');
@@ -32,11 +32,16 @@ test('the scan Archive dropped is in the Trash in its name, is refused when adde
   await page.getByRole('button', { name: /^(Upload|Add)$/ }).first().click();
   await (await chooser).setFiles(path.join(standin.info.samples, DROPPED));
   const tray = page.getByRole('region', { name: 'Files being added' });
-  await expect(tray).toContainText('already in the archive');
-  await expect(tray.getByRole('link', { name: /^Open/ })).toHaveAttribute('href', `#/doc/${kept.id}`);
+  await expect(tray).toContainText(`${DROPPED} wasn’t kept, you already have this paper`);
+  await expect(tray.getByRole('link', { name: 'Open the scan you have' })).toHaveAttribute('href', `#/doc/${kept.id}`);
 
   await ready(page);
+  await line(page).getByRole('link', { name: /^See the scan/ }).click();
+  await expect(page).toHaveURL(new RegExp(`#/doc/${kept.id}$`));
+  await page.goto('/#/activity');
+  await ready(page);
   await line(page).getByRole('button', { name: /^Undo/ }).click();
+  await expect(page.locator('.toasts').getByText('Both scans are back, and Archive asks which to keep')).toBeVisible();
   await expect.poll(async () => (await waiting(page)).filter((d) => d.cause === 'copy').map((d) => d.file)).toContain('window-scan.pdf');
   expect((await trash()).map((d) => d.id)).not.toContain(dropped.id);
   await page.goto(`/#/review/${kept.id}`);

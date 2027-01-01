@@ -63,9 +63,11 @@ export function under(d) {
   return `${movedBy(d)}, ${dayOf(d.moved_at) === local(new Date()) ? 'today' : shortDay(d.moved_at)}`;
 }
 
-// "Alex threw it away", "Claude threw it away for Alex".
-export const threwAway = (d) => (d.by_claude ? `Claude threw it away${d.moved_by_id ? ` for ${d.moved_by}` : ''}`
-  : `${movedBy(d)} threw it away`);
+// "Alex threw it away", "Claude threw it away for Alex", "Archive kept another scan".
+export const threwAway = (d) => {
+  if (d.by_claude) return `Claude threw it away${d.moved_by_id ? ` for ${d.moved_by}` : ''}`;
+  return d.by_archive ? 'Archive kept another scan' : `${movedBy(d)} threw it away`;
+};
 
 export const folderName = (name, count) => `${name}, ${count === 0 ? 'Empty' : papers(count)}`;
 

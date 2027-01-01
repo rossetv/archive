@@ -39,7 +39,7 @@ function ofOne(r) {
       return r.slow ? `${short(r.name)} is still being read` : `Reading ${short(r.name)}…`;
     case 'added': return `${short(r.name)} added`;
     case 'filed': return `Filed: ${short(r.title)}`;
-    case 'same': return `${short(r.name)} is already in the archive`;
+    case 'same': return r.dropped ? `${short(r.name)} wasn’t kept, you already have this paper` : `${short(r.name)} is already in the archive`;
     case 'needs': return `${short(r.title)} needs a look`;
     default: return short(r.name);
   }
@@ -56,7 +56,7 @@ function ofRow(r) {
       return r.slow ? 'Still being read' : 'Being read';
     case 'added': return 'Added';
     case 'filed': return `Filed from ${r.name}`;
-    case 'same': return 'Already in the archive';
+    case 'same': return r.dropped ? 'Not kept, you already have this paper' : 'Already in the archive';
     case 'needs': return 'Needs a look';
     default: return r.reason;
   }

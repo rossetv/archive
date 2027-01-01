@@ -40,7 +40,7 @@ func TestAddingADroppedFileLeadsToTheScanThatWasKept(t *testing.T) {
 	first, second, third := take(t, s, p, pdf("a")), take(t, s, p, pdf("b")), take(t, s, p, pdf("c"))
 	drop(t, d, first.DocumentID, second.DocumentID)
 	drop(t, d, second.DocumentID, third.DocumentID)
-	want := Result{DocumentID: third.DocumentID, Duplicate: true}
+	want := Result{DocumentID: third.DocumentID, Duplicate: true, Dropped: true}
 	if got := take(t, s, p, pdf("a")); got != want {
 		t.Errorf("through two drops: %+v", got)
 	}

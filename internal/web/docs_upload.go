@@ -85,7 +85,7 @@ func (d *Docs) uploadDo(w http.ResponseWriter, r *http.Request) {
 			out.Results = append(out.Results, api.UploadResult{Name: name, Error: failed})
 			continue
 		}
-		out.Results = append(out.Results, api.UploadResult{Name: name, DocumentID: res.DocumentID, Duplicate: res.Duplicate})
+		out.Results = append(out.Results, api.UploadResult{Name: name, DocumentID: res.DocumentID, Duplicate: res.Duplicate, Dropped: res.Dropped})
 	}
 	if len(out.Results) == 0 {
 		Error(w, http.StatusBadRequest, "no files in the upload")

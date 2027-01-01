@@ -136,7 +136,7 @@ function act(r) {
   if (canRetry(r)) return { label: 'Retry', name: `Retry ${r.name}`, fn: () => retry([r]) };
   if (r.lost && can('upload')) return { label: 'Add again', name: `Add ${r.name} again`, fn: openPicker };
   if (r.state === 'needs' && review(r)) return { label: 'Review', name: `Review ${r.title}`, href: `#/review/${r.id}`, fn: () => openReview(navigate, r.id) };
-  if (['filed', 'needs', 'same'].includes(r.state) && can('view')) return { label: 'Open', name: `Open ${r.title || r.name}`, href: `#/doc/${r.id}` };
+  if (['filed', 'needs', 'same'].includes(r.state) && r.id && can('view')) return { label: 'Open', name: r.dropped ? 'Open the scan you have' : `Open ${r.title || r.name}`, href: `#/doc/${r.id}` };
   return null;
 }
 
@@ -227,10 +227,13 @@ const LIST_WAIT = 3000;
 const NEWEST = 100;
 const ALONE = 5;
 
-const one = (id) => api.get(`/api/documents/${id}`).catch((e) => {
-  if (e.status === 404) return { id, unseen: true };
-  throw e;
+// Somebody who can't see the Trash is not shown a paper Archive dropped, only, of their own, which scan it kept.
+const one = (id) => api.get(`/api/documents/${id}`).catch(async (e) => {
+  if (e.status !== 404) throw e;
+  const { dropped, kept } = await api.get(`/api/documents/${id}/kept`);
+  return dropped ? { id, dropped, kept } : { id, unseen: true };
 });
+const droppedByArchive = (d) => d.dropped || d.trash?.by_archive;
 
 const stateOf = (d) => (d.status === 'processing' ? 'read' : d.status === 'needs' ? 'needs' : 'filed');
 // Answered here or elsewhere: an Undo can put its question back.
@@ -262,7 +265,7 @@ async function ask(answered) {
     const found = open.map((r) => [r, docs.find((d) => d.id === r.id)]).filter(([, d]) => d);
     // Turned from waiting its turn to waiting for someone else, or back, with nothing else changed.
     const held = ([r, d]) => Boolean(d.waits) !== Boolean(r.waits);
-    const news = found.filter(([r, d]) => d.in_trash || d.unseen || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued) || held([r, d]));
+    const news = found.filter(([r, d]) => d.in_trash || d.unseen || d.dropped || stateOf(d) !== r.state || Boolean(d.queued) !== Boolean(r.queued) || held([r, d]));
     // Said on the first answer too: a list may have been read while the paper still waited.
     const turned = found.filter(([r, d]) => d.status === 'processing' && r.queued !== Boolean(d.queued));
     for (const [r, d] of turned) r.queued = Boolean(d.queued);
@@ -288,7 +291,9 @@ async function ask(answered) {
     // Nothing is followed once the last one was read, so one put back to be read starts it again.
     const back = news.some(([r, d]) => r.state !== 'read' && !d.in_trash && !d.unseen && stateOf(d) === 'read');
     for (const [r, d] of news) {
-      if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
+      // A scan Archive did not keep ends as a file that was already there, and leads to the one it kept.
+      if (droppedByArchive(d)) Object.assign(r, { state: 'same', dropped: true, id: d.kept, doc: undefined, title: undefined, answered: false, queued: false, waits: false });
+      else if (d.in_trash || (d.unseen && r.state === 'needs')) rows = rows.filter((other) => other !== r);
       // Filed where this person can't see it.
       else if (d.unseen) Object.assign(r, { state: 'added', answered: false });
       else Object.assign(r, { state: stateOf(d), doc: d, answered: r.answered || (r.state === 'needs' && stateOf(d) === 'filed'), title: d.title || r.name, cause: d.cause, queued: Boolean(d.queued), waits: Boolean(d.waits) });
@@ -352,7 +357,7 @@ async function sendOne(row) {
     const result = reply?.results?.[0];
     if (!result) throw new Error('The archive didn’t say what happened to this file.');
     if (result.error) return Object.assign(row, { state: 'failed', reason: sentence(result.error) });
-    return Object.assign(row, { id: result.document_id, state: result.duplicate ? 'same' : can('view') ? 'read' : 'added' });
+    return Object.assign(row, { id: result.document_id, dropped: result.dropped, state: result.duplicate ? 'same' : can('view') ? 'read' : 'added' });
   } catch (e) {
     // Cancelled, which has said so already.
     if (e.name === 'AbortError') return row;

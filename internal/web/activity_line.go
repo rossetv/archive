@@ -1450,6 +1450,9 @@ func (d *Docs) wholeLine(ctx context.Context, f *lineFacts, l *changeLine) (api.
 	if len(l.changes) > 1 {
 		return out, nil
 	}
+	if e := f.papers[newest.row()]; newest.scan && len(e) > 0 {
+		out.Scan = e[0].doc
+	}
 	address, why, err := d.undoAddress(ctx, f, newest)
 	out.Undo = address
 	// Its sheet says why, and a sentence in full that a note cuts short.

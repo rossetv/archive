@@ -47,7 +47,7 @@ func TestAChoiceOfScanIsALineWhoseUndoBringsTheOtherBack(t *testing.T) {
 				t.Fatalf("lines %+v", lines)
 			}
 			l, undo := lines[0], fmt.Sprintf("/api/history/%d/undo", entry)
-			if l.What != choiceWords || l.Who != "Archive" || l.Maker != 0 || l.Claude || l.Undo != undo || l.Documents != 1 {
+			if l.What != choiceWords || l.Who != "Archive" || l.Maker != 0 || l.Claude || l.Undo != undo || l.Documents != 1 || l.Scan != neu {
 				t.Errorf("line %+v", l)
 			}
 			if got := e.activityAnswer(t, e.Alex, "").Changed; len(got) != 1 || got[0].ID != l.ID {
@@ -186,5 +186,35 @@ func TestTheAnswerOfARemovedPersonIsNoChoiceOfArchives(t *testing.T) {
 	e.exec(t, `UPDATE history SET user_id = NULL, user_gone = 1 WHERE field = 'copy'`)
 	if got := e.lines(t, e.Alex); len(got) != 0 {
 		t.Errorf("%+v", got)
+	}
+}
+
+func TestAScanArchiveDroppedLeadsWhoeverAddedItToTheKeptOneOnlyWhereTheySeeIt(t *testing.T) {
+	e := newDocsEnv(t)
+	old, neu, _ := e.chooseScan(t, 7, deskNoon, "Acme Energy contract")
+	// Without the right to see the Trash the paper itself is not shown.
+	e.exec(t, `UPDATE groups SET perms = perms & ~? WHERE name = 'Robin group'`, int64(authz.Trash|authz.Restore|authz.EmptyTrash))
+	// chooseScan dates its entries, and a choice is Archive’s where its entry is of the time of the move.
+	e.exec(t, `UPDATE documents SET owner_id = ?, trashed_at = ? WHERE id = ?`, e.Robin, deskNoon, old)
+	ask := func(id int64) api.KeptScan {
+		rec := e.call(e.Robin, "GET", docPath(id, "/kept"), nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("kept: %d %s", rec.Code, rec.Body)
+		}
+		return decodeInto[api.KeptScan](t, rec)
+	}
+	if got := ask(old); got != (api.KeptScan{Dropped: true, Kept: neu}) {
+		t.Fatalf("own dropped scan: %+v", got)
+	}
+	if got := ask(neu); got != (api.KeptScan{}) {
+		t.Errorf("a paper that was not dropped: %+v", got)
+	}
+	e.exec(t, `UPDATE documents SET owner_id = ?, collection_id = ? WHERE id = ?`, e.Sam, e.SamCol, neu)
+	if got := ask(old); got != (api.KeptScan{Dropped: true}) {
+		t.Errorf("kept scan out of sight: %+v", got)
+	}
+	e.exec(t, `UPDATE documents SET owner_id = ? WHERE id = ?`, e.Alex, old)
+	if got := ask(old); got != (api.KeptScan{}) {
+		t.Errorf("somebody else's dropped scan: %+v", got)
 	}
 }

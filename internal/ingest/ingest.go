@@ -96,6 +96,9 @@ type Result struct {
 	// Repeat is true when an earlier call with the same ingest key made the
 	// document, as opposed to a copy being found.
 	Repeat bool
+	// Dropped is true when the file is a scan that was not kept, and DocumentID
+	// the one kept instead.
+	Dropped bool
 }
 
 // Service ingests files. All fields are required.
@@ -299,7 +302,7 @@ func (s *Service) create(ctx context.Context, tx *sql.Tx, p authz.Principal, in 
 	var kept int64
 	err := tx.QueryRowContext(ctx, keptScan+` AND `+vis+` ORDER BY d.id LIMIT 1`, append([]any{sha, printed}, args...)...).Scan(&kept)
 	if err == nil {
-		return Result{DocumentID: kept, Duplicate: true}, nil
+		return Result{DocumentID: kept, Duplicate: true, Dropped: true}, nil
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
 		return Result{}, err

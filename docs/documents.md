@@ -41,7 +41,7 @@ The details are beside the page; on a phone, press the line under the title. Ope
 
 ## Check
 
-When Archive is unsure of a detail, it files the paper with its best guess: nothing waits, and no mark says it was a guess. The paper's **History** says so, such as "Wasn’t sure of sender and type, so used its best guess".
+When Archive is unsure of a detail, it files the paper with its best guess: nothing waits, and nothing marks the value as a guess. If one is wrong, set it.
 
 - An attribute that holds one value gets one guess. For People, Tags and your own attributes that hold several names, two or more values about as likely are all added.
 - With no good guess, the detail is left empty. So is an account number that looks misread or like somebody else's. Filing a paper again doesn't empty what Archive was sure of, apart from an account number that now looks misread or like somebody else's.

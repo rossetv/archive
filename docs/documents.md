@@ -59,7 +59,7 @@ Or open the document: its questions are with its details, and where Archive know
 
 ### Locked PDFs
 
-A PDF that needs a password to open waits for it. Type the password on its note on the Library's desk or in **Activity** (**Unlock it** on the paper's page leads there) and press **Unlock**. Archive takes the password off, reads and files the paper, and tries the password on the other locked papers you may edit. It remembers it for locked PDFs you add or email in later; **Settings, You** lists the passwords, where you can remove them.
+A PDF that needs a password to open waits for it. Type the password on its note on the Library's desk or in **Activity** (**Unlock it** on the paper's page leads there) and press **Unlock**. Archive takes the password off, reads and files the paper, and tries the password on the other locked papers you may edit. It remembers it for locked PDFs you add later, and for those you email in where Archive is [sure who sent them](email.md). **Settings, You** lists what it remembers, never the passwords themselves, and you can remove any of them there.
 
 The file Archive keeps, and **Download** gives, is the unlocked one, so a digital signature in it is no longer valid. The locked file is set aside in `orphans/`, as a deleted document's is, and goes after about 30 days.
 

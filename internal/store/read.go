@@ -1183,14 +1183,6 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		if attribute && !a.On() {
 			continue
 		}
-		var unsure string
-		if h.field == fieldUnsure {
-			var note unsureNote
-			_ = json.Unmarshal([]byte(h.new.String), &note)
-			if unsure = unsureWords(log.attrs, note); unsure == "" {
-				continue
-			}
-		}
 		e := api.HistoryEntry{ID: h.id, Kind: "edit", Who: h.who, ByClaude: h.via, At: stamp(h.at), Undone: h.undone.Valid,
 			CanUndo: log.refuse(p, h) == nil}
 		if h.field == "created" || h.field == "reread" || h.field == "reclassify" {
@@ -1201,9 +1193,7 @@ func (s *Store) history(ctx context.Context, p authz.Principal, id int64) ([]api
 		if !h.uid.Valid && !h.via {
 			e.Who = "Archive"
 		}
-		if h.field == fieldUnsure {
-			e.What = unsure
-		} else if h.field == fieldSplit {
+		if h.field == fieldSplit {
 			e.What = "Its " + log.attrs.Word(of) + " was split off another"
 		} else if attribute {
 			e.What = describeAttribute(log.attrs.Word(h.field), a, h.old, h.new)

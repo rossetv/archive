@@ -33,15 +33,9 @@ test('a guessed sender entered again counts as the person’s, and one only left
   expect((await saved).ok()).toBe(true);
   expect(sent).toEqual([{ sender: { id: sender.id } }]);
   await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
-
-  // Filed again under the same doubt, it is no longer Archive's guess to report.
-  const rerun = await page.request.post(`/api/documents/${id}/rerun`, { headers, data: { what: 'classify' } });
-  expect(rerun.ok(), await rerun.text()).toBe(true);
-  const { history } = await filed(page, id);
-  expect(history.filter((e) => e.what.includes('Wasn’t sure of sender'))).toHaveLength(1);
 });
 
-test('a doubted paper is filed and its History says so, while an unreadable one waits, as does one with a detail on Ask me', async ({ page, standin }) => {
+test('a doubted paper is filed and nothing shown says it was unsure, while an unreadable one waits, as does one with a detail on Ask me', async ({ page, standin }) => {
   const headers = { 'X-Archive': '1', Origin: standin.url };
   const add = async (mode, file = newPDF(standin)) => {
     await standin.control('/ai', { mode });
@@ -50,15 +44,19 @@ test('a doubted paper is filed and its History says so, while an unreadable one 
     return { id, ...await filed(page, id) };
   };
 
+  const told = /guess|\bunsure|sure of/i;
   const guessed = await add('doubt');
   expect(guessed.status).toBe('ready');
   await page.goto(`/#/doc/${guessed.id}`);
   const details = await openDetails(page);
   await details.getByRole('button', { name: 'History' }).click();
-  // Said without unfolding what Archive filed, and not counted among it.
-  await expect(page.getByText('Wasn’t sure of sender, so used its best guess')).toBeVisible();
-  const filing = guessed.history.filter((e) => e.who === 'Archive' && e.field !== 'unsure').length;
-  await expect(page.getByRole('button', { name: /Filed by Archive/ })).toContainText(`${filing} details`);
+  await page.getByRole('button', { name: /Filed by Archive/ }).click();
+  await expect(page.locator('.history .ev').filter({ hasText: 'sender' }).first()).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(told);
+  expect(JSON.stringify(guessed)).not.toMatch(told);
+  await page.goto('/#/activity');
+  await ready(page);
+  await expect(page.locator('body')).not.toContainText(told);
 
   const unread = await add('unreadable');
   expect(unread.status).toBe('needs');

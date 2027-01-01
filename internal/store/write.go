@@ -146,8 +146,6 @@ type editor struct {
 	trashed bool
 	// stayed is the document that the undo of an answer about two scans left in the other one's collection.
 	stayed int64
-	// filed is the document that markReady last filed, whose guesses finish has still to name.
-	filed int64
 }
 
 func (s *Store) newEditor(ctx context.Context, tx *sql.Tx, p authz.Principal, batch string) *editor {
@@ -428,12 +426,6 @@ func (e *editor) setList(d *docState, l ListField, list []nameRef) error {
 func (e *editor) finish(d *docState) error {
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET set_by_person = ?, updated_at = ? WHERE id = ?", int64(d.bits), e.now, d.id); err != nil {
 		return err
-	}
-	if e.filed == d.id {
-		e.filed = 0
-		if err := e.nameGuesses(d.id); err != nil {
-			return err
-		}
 	}
 	set, err := e.attrs()
 	if err != nil {
@@ -839,7 +831,6 @@ func (e *editor) corrected(id int64, viaClaude bool) error {
 }
 
 func (e *editor) markReady(id int64) error {
-	e.filed = id
 	if _, err := e.tx.ExecContext(e.ctx, "UPDATE documents SET status = 'ready', step = '', reason = '' WHERE id = ?", id); err != nil {
 		return err
 	}

@@ -295,9 +295,6 @@ func (e *editor) undoRow(hid int64) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := e.unnameGuesses(doc, hid); err != nil {
-		return 0, err
-	}
 	if account {
 		if err := e.unjoin(a, hid, left.ID); err != nil {
 			return 0, err
@@ -716,15 +713,10 @@ func (e *editor) settleAgain(doc int64, field string, hid int64) error {
 			return err
 		}
 	}
-	if err := e.corrected(doc, viaClaude); err != nil {
+	if err := e.corrected(doc, viaClaude); err != nil || !answer.Valid {
 		return err
 	}
-	if answer.Valid {
-		if err := e.remark(doc, answer.Int64, true); err != nil {
-			return err
-		}
-	}
-	return e.nameGuesses(doc)
+	return e.remark(doc, answer.Int64, true)
 }
 
 // restore puts the old value of a history entry back.

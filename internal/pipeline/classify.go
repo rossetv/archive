@@ -9,7 +9,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/rossetv/archive/internal/ai"
 	"github.com/rossetv/archive/internal/attributes"
@@ -520,7 +519,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			return res.Holds(key) && !res.Doubted(key)
 		}
-		// What is left empty loses what an earlier reading guessed, as History says.
+		// What is left empty loses what an earlier reading guessed.
 		// Before the accounts: a sender left empty no longer counts for them.
 		left, err := a.emptyDetails(have, res.Empty, before.Guessed)
 		if err != nil {
@@ -674,16 +673,13 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 		}
 		u := store.Unsure{Guessed: slices.Concat(res.Guessed, guessed), Empty: slices.Concat(left, empty)}
 		// What the document asks about is no guess: accepted, it is confirmed.
-		var rest store.Unsure
 		for _, key := range before.Guessed {
 			switch {
 			case slices.Contains(u.Guessed, key) || slices.Contains(u.Empty, key):
-			case all || slices.Contains(asked, key):
-				rest.Sure = append(rest.Sure, key)
-			case !res.Poor() && sure(key):
+			case all || slices.Contains(asked, key) || !res.Poor() && sure(key):
 				u.Sure = append(u.Sure, key)
 			default:
-				rest.Guessed = append(rest.Guessed, key)
+				u.Guessed = append(u.Guessed, key)
 			}
 		}
 		// A poor reading is sure of nothing it put there.
@@ -694,29 +690,12 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			}
 			for _, key := range keys {
 				if a.put[key] && !slices.Contains(asked, key) {
-					rest.Guessed = append(rest.Guessed, key)
-				}
-			}
-		}
-		// Before the date order is settled, which goes by these rows.
-		for _, rows := range []store.Unsure{u, rest} {
-			if err := store.SetUnsure(ctx, tx, d.id, rows); err != nil {
-				return err
-			}
-		}
-		// Filed, its History names every guess there is, also an earlier reading's.
-		if status != "needs_look" {
-			guesses, err := store.Guesses(ctx, tx, d.id)
-			if err != nil {
-				return err
-			}
-			for _, key := range guesses {
-				if !slices.Contains(u.Guessed, key) {
 					u.Guessed = append(u.Guessed, key)
 				}
 			}
 		}
-		if err := store.LogUnsure(ctx, tx, d.id, u, a.now); err != nil {
+		// Before the date order is settled, which goes by these rows.
+		if err := store.SetUnsure(ctx, tx, d.id, u); err != nil {
 			return err
 		}
 		// Once the collection is settled: Origin may apply only in some.
@@ -749,7 +728,7 @@ func (p *Pipeline) applyClassification(ctx context.Context, d document, set coll
 			return err
 		}
 		if inDoubt {
-			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, time.Unix(a.now, 0)); err != nil {
+			if err := store.SettleDateOrder(ctx, tx, system.Principal(), d.id, p.Now()); err != nil {
 				return err
 			}
 		}

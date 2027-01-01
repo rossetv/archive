@@ -40,22 +40,6 @@ func (e *env) guesses(t *testing.T, id int64) string {
 	return strings.Join(u.Guessed, " ")
 }
 
-// said is what the latest entry about being unsure recorded, "" for none.
-func (e *env) said(t *testing.T, id int64) string {
-	t.Helper()
-	return e.str(t, `SELECT COALESCE((SELECT new FROM history WHERE document_id = ? AND field = 'unsure' AND user_id IS NULL ORDER BY id DESC LIMIT 1), '')`, id)
-}
-
-func note(guessed, empty, sure string) string {
-	list := func(keys string) string {
-		if keys == "" {
-			return "[]"
-		}
-		return `["` + strings.ReplaceAll(keys, " ", `","`) + `"]`
-	}
-	return fmt.Sprintf(`{"guessed":%s,"empty":%s,"sure":%s}`, list(guessed), list(empty), list(sure))
-}
-
 func (e *env) typeOf(t *testing.T, id int64) string {
 	t.Helper()
 	return e.str(t, `SELECT coalesce((SELECT name FROM types WHERE id = d.type_id), '') FROM documents d WHERE d.id = ?`, id)
@@ -74,7 +58,7 @@ func (e *env) doubted(t *testing.T, text string, doubts ...anID) int64 {
 	return e.file(t, text)
 }
 
-func TestAnUnsureTypeIsFiledAsTheLikelierAndTheHistorySaysSo(t *testing.T) {
+func TestAnUnsureTypeIsFiledAsTheLikelierAndNothingShownSaysSo(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
 	e.fake.set("confidence", "low")
@@ -84,8 +68,17 @@ func TestAnUnsureTypeIsFiledAsTheLikelierAndTheHistorySaysSo(t *testing.T) {
 	if got := e.typeOf(t, id); got != "Bill" {
 		t.Errorf("type %q", got)
 	}
-	if got := e.said(t, id); got != note("type", "", "") || e.guesses(t, id) != "type" {
-		t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
+	if got := e.guesses(t, id); got != "type" {
+		t.Errorf("guesses %q", got)
+	}
+	doc, err := store.New(e.db).Get(context.Background(), e.alex, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range doc.History {
+		if says := strings.ToLower(h.What); strings.Contains(says, "guess") || strings.Contains(says, "sure") {
+			t.Errorf("history says %q", h.What)
+		}
 	}
 	if got := e.str(t, `SELECT set_by_person || ' ' || doubt || ' ' || doubts || reason FROM documents WHERE id = ?`, id); got != "0 0 " {
 		t.Errorf("a guess left a mark: %q", got)
@@ -129,7 +122,7 @@ func TestOfTwoSendersAsLikelyOneIsFiled(t *testing.T) {
 	}
 }
 
-func TestWithNoClueTheDetailIsLeftEmptyAndTheHistorySaysSo(t *testing.T) {
+func TestWithNoClueTheDetailIsLeftEmpty(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
 	e.fake.set("sender", "")
@@ -138,41 +131,8 @@ func TestWithNoClueTheDetailIsLeftEmptyAndTheHistorySaysSo(t *testing.T) {
 	if got := e.senderOf(t, id); got != "" {
 		t.Errorf("sender %q", got)
 	}
-	if got := e.said(t, id); got != note("", "sender", "") || e.guesses(t, id) != "" {
-		t.Errorf("history %s", got)
-	}
-}
-
-func TestADoubtedDetailThatThePaperDoesNotPrintIsSaidToBeLeftEmpty(t *testing.T) {
-	t.Parallel()
-	e := guessing(t)
-	keys := []string{"account", "amount", "number", "expires"}
-	e.on(t, keys...)
-	var doubts []anID
-	for _, key := range keys {
-		doubts = append(doubts, unsureOf(key))
-	}
-	id := e.doubted(t, "A letter", doubts...)
-	e.status(t, id, "ready")
-	if got := e.said(t, id); got != note("", "amount number expires account", "") {
-		t.Errorf("history %s", got)
-	}
-
-	// Nothing is said of one a person sets while the model reads, of one that is to
-	// be left empty or of one that does not apply.
-	number := "INV-7"
-	e.fake.duringClassify = func() {
-		e.fake.duringClassify = nil
-		if _, err := store.New(e.db).Edit(context.Background(), e.alex, id, api.PatchRequest{
-			Attributes: map[string]api.AttributeChange{"number": {Text: &number}}}); err != nil {
-			t.Error(err)
-		}
-	}
-	e.exec(t, `UPDATE attributes SET unsure = 'leave' WHERE key = 'amount'`)
-	e.exec(t, `UPDATE attributes SET everywhere = 0 WHERE key = 'expires'`)
-	e.fileAgain(t, id)
-	if got := e.said(t, id); got != note("", "account", "") || e.held(t, id, "number") != number {
-		t.Errorf("filed again: history %s, number %q", got, e.held(t, id, "number"))
+	if got := e.guesses(t, id); got != "" {
+		t.Errorf("guesses %q", got)
 	}
 }
 
@@ -184,18 +144,19 @@ func TestTheKnownAccountAPaperPrintsIsFiledThoughTheModelDoubtsItAndGivesNone(t 
 	e.account(t, "1234 5678")
 	id := e.doubted(t, "A letter about 1234 5678", unsureOf("account"))
 	e.status(t, id, "ready")
-	if got := e.held(t, id, "account"); got != "1234 5678" || e.said(t, id) != "" {
-		t.Errorf("account %q, history %s", got, e.said(t, id))
+	if got := e.held(t, id, "account"); got != "1234 5678" || e.guesses(t, id) != "" {
+		t.Errorf("account %q, guesses %q", got, e.guesses(t, id))
 	}
 }
 
 func TestADetailGuessedOnceAndWithoutAClueTheNextTimeIsEmptied(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
-	e.on(t, "about")
+	e.on(t, "about", "number")
 	e.fake.set("about", "The flat")
-	id := e.doubted(t, "A letter", unsureOf("sender"), unsureOf("type"), unsureOf("person"), unsureOf("tag"), unsureOf("about"))
-	if got := e.guesses(t, id); got != "about person sender tag type" {
+	e.fake.set("number", "INV-7")
+	id := e.doubted(t, "A letter, INV-7", unsureOf("sender"), unsureOf("type"), unsureOf("person"), unsureOf("tag"), unsureOf("about"), unsureOf("number"))
+	if got := e.guesses(t, id); got != "about number person sender tag type" {
 		t.Fatalf("guesses %q", got)
 	}
 	e.fake.set("sender", "")
@@ -203,14 +164,15 @@ func TestADetailGuessedOnceAndWithoutAClueTheNextTimeIsEmptied(t *testing.T) {
 	e.fake.set("people", []string{})
 	e.fake.set("tags", []string{})
 	e.fake.set("about", "")
+	e.fake.set("number", "")
 	e.fileAgain(t, id)
-	got := e.senderOf(t, id) + e.typeOf(t, id) + e.people(t, id) + e.held(t, id, "about") +
+	got := e.senderOf(t, id) + e.typeOf(t, id) + e.people(t, id) + e.held(t, id, "about") + e.held(t, id, "number") +
 		e.str(t, `SELECT count(*) FROM document_tags WHERE document_id = ?`, id)
 	if got != "0" {
 		t.Errorf("still holds %q", got)
 	}
-	if said := e.said(t, id); said != note("", "sender type person tag about", "") || e.guesses(t, id) != "" {
-		t.Errorf("history %s, guesses %q", said, e.guesses(t, id))
+	if got := e.guesses(t, id); got != "" {
+		t.Errorf("guesses %q", got)
 	}
 }
 
@@ -259,8 +221,8 @@ func TestFiledAgainAPaperKeepsWhatArchiveWasSureOfWhereTheModelGivesNone(t *test
 	if got := holds(); got != before {
 		t.Errorf("holds %q, want %q", got, before)
 	}
-	if got := e.said(t, id); got != "" || e.guesses(t, id) != "" {
-		t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
+	if got := e.guesses(t, id); got != "" {
+		t.Errorf("guesses %q", got)
 	}
 }
 
@@ -275,13 +237,13 @@ func (e *env) accept(t *testing.T, id int64) {
 func TestFiledAgainAPaperLosesAValueThatItsLastQuestionLeftOpen(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		accepted   []bool // each time it was asked about
-		want, said string
+		accepted []bool // each time it was asked about
+		want     string
 	}{
-		"never accepted":                 {[]bool{false}, "", note("", "type", "")},
-		"accepted":                       {[]bool{true}, "Bill", ""},
-		"accepted before it asked again": {[]bool{true, false}, "", note("", "type", "")},
-		"accepted once it asked again":   {[]bool{false, true}, "Bill", ""},
+		"never accepted":                 {[]bool{false}, ""},
+		"accepted":                       {[]bool{true}, "Bill"},
+		"accepted before it asked again": {[]bool{true, false}, ""},
+		"accepted once it asked again":   {[]bool{false, true}, "Bill"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -304,8 +266,8 @@ func TestFiledAgainAPaperLosesAValueThatItsLastQuestionLeftOpen(t *testing.T) {
 			e.fake.set("doubts", []anID{unsureOf("type")})
 			e.fileAgain(t, id)
 			e.status(t, id, "ready")
-			if got := e.typeOf(t, id); got != c.want || e.said(t, id) != c.said {
-				t.Errorf("type %q, want %q, history %s", got, c.want, e.said(t, id))
+			if got := e.typeOf(t, id); got != c.want || e.guesses(t, id) != "" {
+				t.Errorf("type %q, want %q, guesses %q", got, c.want, e.guesses(t, id))
 			}
 		})
 	}
@@ -420,25 +382,23 @@ func TestFiledAgainAPaperLosesWhatItsLastReadingLeftUnconfirmed(t *testing.T) {
 			}
 			e.clearly(t, id)
 			if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != c.keeps {
-				t.Errorf("keeps %q, want %q, history %s", got, c.keeps, e.said(t, id))
+				t.Errorf("keeps %q, want %q", got, c.keeps)
 			}
 		})
 	}
 }
 
-func TestTheHistoryNamesAGuessThatTheNextReadingSaysNothingOfOnceThePaperIsFiled(t *testing.T) {
+func TestAGuessThatTheNextReadingSaysNothingOfStaysOne(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
 		first  faint
 		guess  string
 		again  []anID // the details that the next reading asks about
 		status string
-		said   string
 	}{
-		"the date":                      {faint{twoWays: true}, "date", nil, "ready", note("date", "", "")},
-		"the type":                      {faint{askType: true}, "type", nil, "ready", note("type", "", "")},
-		"the date, still to settle":     {faint{twoWays: true}, "date", []anID{unsureOf("sender", could("Borealis Grid"))}, "needs_look", ""},
-		"the type, no longer kept here": {faint{twoWays: true, doubtsType: true}, "type", nil, "ready", note("", "", "date")},
+		"the date":                  {faint{twoWays: true}, "date", nil, "ready"},
+		"the type":                  {faint{askType: true}, "type", nil, "ready"},
+		"the date, still to settle": {faint{twoWays: true}, "date", []anID{unsureOf("sender", could("Borealis Grid"))}, "needs_look"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -446,22 +406,19 @@ func TestTheHistoryNamesAGuessThatTheNextReadingSaysNothingOfOnceThePaperIsFiled
 			id := e.faintly(t, c.first)
 			e.status(t, id, "needs_look")
 			e.exec(t, `UPDATE attributes SET unsure = iif(key = 'sender', 'ask', 'guess')`)
-			if strings.HasSuffix(name, "no longer kept here") {
-				e.exec(t, `UPDATE attributes SET everywhere = 0 WHERE key = 'type'`)
-			}
 			e.fake.set("confidence", "high")
 			e.without(c.guess)
 			e.fake.set("doubts", append([]anID{}, c.again...))
 			e.fileAgain(t, id)
 			e.status(t, id, c.status)
-			if got := e.said(t, id); got != c.said || e.guesses(t, id) != c.guess {
-				t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
+			if got := e.guesses(t, id); got != c.guess {
+				t.Errorf("guesses %q", got)
 			}
 		})
 	}
 }
 
-func TestTheHistoryNamesWhatAnUnreadablePaperThatAsksNothingFills(t *testing.T) {
+func TestWhatAnUnreadablePaperThatAsksNothingFillsIsAGuess(t *testing.T) {
 	t.Parallel()
 	e := guessing(t)
 	id := e.file(t, "A letter from Acme Energy")
@@ -474,30 +431,8 @@ func TestTheHistoryNamesWhatAnUnreadablePaperThatAsksNothingFills(t *testing.T) 
 	e.fake.set("doubts", []anID{unsureOf("type", could("Reminder"))})
 	e.fileAgain(t, id)
 	e.status(t, id, "ready")
-	if got := e.said(t, id); got != note("sender", "", "") || e.guesses(t, id) != "sender" {
-		t.Errorf("history %s, guesses %q", got, e.guesses(t, id))
-	}
-}
-
-func TestUndoingWhatAnEarlierFilingSetLeavesItsLineAboutGuesses(t *testing.T) {
-	t.Parallel()
-	e := guessing(t)
-	id := e.doubted(t, "A letter from Acme Energy", unsureOf("sender", could("Borealis Grid")))
-	e.status(t, id, "ready")
-	tag, err := strconv.ParseInt(e.str(t, `SELECT MAX(id) FROM history WHERE document_id = ? AND field = 'tags'`, id), 10, 64)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e.exec(t, `UPDATE attributes SET unsure = 'ask' WHERE key = 'type'`)
-	e.without("sender")
-	e.fake.set("doubts", []anID{unsureOf("type", could("Reminder"))})
-	e.fileAgain(t, id)
-	e.status(t, id, "needs_look")
-	if _, err := store.New(e.db).Undo(context.Background(), e.alex, tag); err != nil {
-		t.Fatal(err)
-	}
-	if n := e.str(t, `SELECT count(*) FROM history WHERE document_id = ? AND field = 'unsure' AND undone_at IS NULL`, id); n != "1" || e.guesses(t, id) != "sender" {
-		t.Errorf("%s lines stand, guesses %q", n, e.guesses(t, id))
+	if got := e.guesses(t, id); got != "sender" {
+		t.Errorf("guesses %q", got)
 	}
 }
 
@@ -530,9 +465,6 @@ func TestAnAnswerAboutOneDetailOfAnUnreadablePaperConfirmsThatOneAlone(t *testin
 	e := guessing(t)
 	id := e.faintly(t, faint{unreadable: true, askType: true})
 	e.accept(t, id)
-	if got := e.said(t, id); got != note(e.guesses(t, id), "", "") || !strings.Contains(got, "sender") {
-		t.Errorf("accepted, history %s, guesses %q", got, e.guesses(t, id))
-	}
 	e.clearly(t, id)
 	if got := e.senderOf(t, id) + " " + e.typeOf(t, id); got != " Bill" {
 		t.Errorf("keeps %q", got)
@@ -587,9 +519,6 @@ func TestAPoorReadingAfterAnotherMakesNothingSureUntilItIsAccepted(t *testing.T)
 	id := e.doubted(t, "A faint letter from Acme Energy")
 	e.fileAgain(t, id)
 	e.status(t, id, "needs_look")
-	if got := e.said(t, id); got != "" {
-		t.Errorf("history %s", got)
-	}
 	e.accept(t, id)
 	e.clueless()
 	e.fileAgain(t, id)
@@ -650,8 +579,8 @@ func TestAMisreadAccountNumberIsLeftEmpty(t *testing.T) {
 			if got := e.held(t, id, "account"); got != "" || e.accounts(t) != "1" {
 				t.Errorf("account %q of %s", got, e.accounts(t))
 			}
-			if got := e.said(t, id); got != note("", "account", "") {
-				t.Errorf("history %s", got)
+			if got := e.guesses(t, id); got != "" {
+				t.Errorf("guesses %q", got)
 			}
 		})
 	}
@@ -754,13 +683,6 @@ func TestTheAnswerForASendersDatesServesOneThatMayHaveAThirdDate(t *testing.T) {
 			t.Errorf("date %s, guesses %q", got, e.guesses(t, id))
 		}
 	}
-	// Filed as it is read, its one line names the date beside the other guess.
-	e.fake.set("doubts", []anID{unsureOf("date", could("2026-05-03"), could("2026-06-15")), unsureOf("type", could("Reminder"))})
-	both := e.file(t, "Letter of 05/03/2026\nPay by 15 June 2026, no. 4")
-	e.status(t, both, "ready")
-	if got := e.str(t, `SELECT group_concat(new) FROM history WHERE document_id = ? AND field = 'unsure'`, both); got != note("type date", "", "") {
-		t.Errorf("history %s", got)
-	}
 	// A guess, it gives way to a reading that is sure.
 	e.fake.set("confidence", "high")
 	e.fake.set("date", "2026-06-15")
@@ -818,7 +740,7 @@ func TestAGuessedAccountDoesNotMakeTheNextOneSure(t *testing.T) {
 	e.fake.set("doubts", []anID{})
 	id := e.file(t, "Bill 3 from Acme Energy. Supply point "+point)
 	e.status(t, id, "ready")
-	if got := e.held(t, id, "account"); got != point || e.guesses(t, id) != "" || e.said(t, id) != "" || e.accounts(t) != "1" {
+	if got := e.held(t, id, "account"); got != point || e.guesses(t, id) != "" || e.accounts(t) != "1" {
 		t.Errorf("account %q, guesses %q, %s accounts", got, e.guesses(t, id), e.accounts(t))
 	}
 }
@@ -867,13 +789,13 @@ func TestAGuessFiledAgainStaysOneUntilTheModelIsSure(t *testing.T) {
 	e := guessing(t)
 	id := e.doubted(t, "A letter from Acme Energy", unsureOf("type"), unsureOf("sender"))
 	e.fileAgain(t, id)
-	if got := e.said(t, id); got != note("type sender", "", "") || e.guesses(t, id) != "sender type" {
-		t.Errorf("with the same doubt: %s, guesses %q", got, e.guesses(t, id))
+	if got := e.guesses(t, id); got != "sender type" {
+		t.Errorf("with the same doubt, guesses %q", got)
 	}
 	e.fake.set("doubts", []anID{})
 	e.fileAgain(t, id)
-	if got := e.said(t, id); got != note("", "", "sender type") || e.guesses(t, id) != "" {
-		t.Errorf("without it: %s, guesses %q", got, e.guesses(t, id))
+	if got := e.guesses(t, id); got != "" {
+		t.Errorf("without it, guesses %q", got)
 	}
 }
 
@@ -936,7 +858,6 @@ func TestADetailAPersonSetIsLeftAloneByEveryGuess(t *testing.T) {
 	// The person sets them while the model is reading the paper again, having
 	// been asked about all of them.
 	var before string
-	entries := e.str(t, `SELECT count(*) FROM history WHERE document_id = ? AND field = 'unsure'`, id)
 	title, date, account := "Mine", "2023-01-02", "AE-20417"
 	e.fake.duringClassify = func() {
 		e.fake.duringClassify = nil
@@ -949,14 +870,11 @@ func TestADetailAPersonSetIsLeftAloneByEveryGuess(t *testing.T) {
 		before = holds()
 	}
 	e.fileAgain(t, id)
-	// And sure of all of it, Archive has nothing to say of what is the person's.
+	// And once more, sure of all of it.
 	e.fake.set("doubts", []anID{})
 	e.fileAgain(t, id)
 	if got := holds(); got != before {
 		t.Errorf("holds %q, want %q", got, before)
-	}
-	if got := e.str(t, `SELECT count(*) FROM history WHERE document_id = ? AND field = 'unsure'`, id); got != entries {
-		t.Errorf("%s entries about being unsure, want %s", got, entries)
 	}
 }
 
@@ -966,8 +884,8 @@ func TestARunOverFiledPapersLeavesWhatWasGuessed(t *testing.T) {
 	id := e.doubted(t, "A letter from Acme Energy", unsureOf("type"))
 	r := e.run(t, "redo", "", true, "type")
 	e.use(t, r, id, e.sent(t, r, id), answerTo(map[string]any{"type": "Contract"}, "type"))
-	if got := e.typeOf(t, id); got != "Contract" || e.guesses(t, id) != "type" || e.said(t, id) != note("type", "", "") {
-		t.Errorf("type %q, guesses %q, %s", got, e.guesses(t, id), e.said(t, id))
+	if got := e.typeOf(t, id); got != "Contract" || e.guesses(t, id) != "type" {
+		t.Errorf("type %q, guesses %q", got, e.guesses(t, id))
 	}
 }
 

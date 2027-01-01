@@ -449,7 +449,7 @@ func TestAnAnswerAboutTheOrderPassesBetweenPapersThatOfferAThirdDateWhichStaysAG
 			if err != nil {
 				t.Fatal(err)
 			}
-			if h := doc.History; guesses(t, s, 102) != "date" || len(h) != 2 || h[0].What != "Wasn’t sure of date, so used its best guess" || !strings.HasSuffix(h[1].What, "as answered for this sender") {
+			if h := doc.History; guesses(t, s, 102) != "date" || len(h) != 1 || !strings.HasSuffix(h[0].What, "as answered for this sender") {
 				t.Errorf("guesses %q, history %+v", guesses(t, s, 102), h)
 			}
 			if _, err := s.UndoBatch(context.Background(), boss, got.FiledAlong.Batch); err != nil {

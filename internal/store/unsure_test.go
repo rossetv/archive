@@ -134,9 +134,8 @@ func TestAcceptingWhatClaudesUndoneCorrectionLeftConfirmsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const names = `SELECT COALESCE(group_concat(new), '') FROM history WHERE document_id = 1 AND field = 'unsure' AND undone_at IS NULL`
-	if got := one[string](t, s, names); got != `{"guessed":["date","sender","tag"],"empty":[],"sure":[]}` {
-		t.Errorf("corrected, history %s", got)
+	if got := guesses(t, s, 1); got != "date sender tag" {
+		t.Errorf("corrected, guesses %q", got)
 	}
 	if _, err := s.Undo(ctx, boss, doc.Wrote[0]); err != nil {
 		t.Fatal(err)
@@ -146,9 +145,6 @@ func TestAcceptingWhatClaudesUndoneCorrectionLeftConfirmsIt(t *testing.T) {
 	}
 	if got := guesses(t, s, 1); got != "" {
 		t.Errorf("accepted, guesses %q", got)
-	}
-	if got := one[string](t, s, names); got != "" {
-		t.Errorf("accepted, history %s", got)
 	}
 }
 
@@ -243,41 +239,5 @@ func TestSettingWhatIsUnsureForgetsTheGuessOfWhatIsEmptyOrSure(t *testing.T) {
 	}
 	if !slices.Equal(u.Guessed, []string{"title", "type"}) || u.Empty != nil {
 		t.Errorf("read %+v", u)
-	}
-}
-
-func TestTheHistorySaysWhatArchiveWasUnsureOfByTheNamesOfNowAndCannotUndoIt(t *testing.T) {
-	ctx := context.Background()
-	s := newStore(t)
-	exec(t, s, "UPDATE attributes SET enabled = 0 WHERE key = 'person'")
-	exec(t, s, "UPDATE attributes SET name = 'Issuer' WHERE key = 'sender'")
-	for i, u := range []Unsure{
-		{Guessed: []string{"sender", "type", "person"}, Empty: []string{"account"}, Sure: []string{"date"}},
-		{Empty: []string{"type", "title"}},
-		{Guessed: []string{"person"}},
-		{},
-	} {
-		if err := s.db.Write(ctx, func(tx *sql.Tx) error { return LogUnsure(ctx, tx, 2, u, int64(100+i)) }); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exec(t, s, "UPDATE attributes SET enabled = 1 WHERE key = 'account'")
-	doc, err := s.Get(ctx, boss, 2)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []string
-	for _, h := range doc.History {
-		if h.Who != "Archive" || h.CanUndo {
-			t.Errorf("entry %+v", h)
-		}
-		got = append(got, h.What)
-	}
-	want := []string{
-		"Wasn’t sure of type and title, so left them empty",
-		"Wasn’t sure of Issuer and type, so used its best guess. Wasn’t sure of Account, so left it empty. Is now sure of date",
-	}
-	if !slices.Equal(got, want) {
-		t.Errorf("history %q, want %q", got, want)
 	}
 }

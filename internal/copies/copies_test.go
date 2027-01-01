@@ -156,7 +156,6 @@ func TestAPaperThatWasFiledIsToldFromOneThatNeverWas(t *testing.T) {
 		4: `'confirmed', 1, 0, 5`,
 		5: `'copy', NULL, 0, NULL`,
 		6: `'title', 1, 0, NULL`,
-		7: `'unsure', NULL, 0, NULL`,
 	} {
 		if id == 0 {
 			continue
@@ -176,7 +175,7 @@ func TestAPaperThatWasFiledIsToldFromOneThatNeverWas(t *testing.T) {
 		a.exec(`UPDATE documents SET status = 'needs_look' WHERE id = ?`, id)
 		a.exec(`UPDATE documents SET `+set+` WHERE id = ?`, id)
 	}
-	for id, want := range map[int64]bool{1: false, 2: true, 3: true, 4: false, 5: false, 6: false, 7: false, 13: true, 8: true, 9: true, 10: false, 11: false} {
+	for id, want := range map[int64]bool{1: false, 2: true, 3: true, 4: false, 5: false, 6: false, 13: true, 8: true, 9: true, 10: false, 11: false} {
 		got, err := Filed(context.Background(), a.d.R, id)
 		if err != nil || got != want {
 			t.Errorf("paper %d: %v (%v), want %v", id, got, err, want)

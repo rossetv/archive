@@ -702,11 +702,7 @@ function together(history) {
     if (last && byArchive(e) && byArchive(last[0]) && Date.parse(last[0].at) - Date.parse(e.at) <= 60_000) last.push(e);
     else groups.push([e]);
   }
-  // What Archive was unsure of is said above the row it was filed in, not folded into it.
-  return groups.flatMap((group) => {
-    const rest = group.filter((e) => e.field !== 'unsure');
-    return [...group.filter((e) => e.field === 'unsure').map((e) => [e]), ...(rest.length ? [rest] : [])];
-  });
+  return groups;
 }
 
 // What the file is and how it got here.

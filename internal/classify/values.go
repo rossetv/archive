@@ -385,7 +385,7 @@ func (r *Result) Settle(applies, byPerson func(key string) bool) bool {
 		kept = append(kept, d)
 	}
 	r.Doubts = kept
-	// There is nothing to ask of these, but History says that they were unsure.
+	// There is nothing to ask of these, but what an earlier reading guessed of them goes.
 	for _, d := range r.silent {
 		if a, ok := r.asked.ByKey(d.Field); ok && a.Unsure == attributes.Guess && applies(a.Key) && !byPerson(a.Key) {
 			r.guess(a, true, d)

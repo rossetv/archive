@@ -34,7 +34,7 @@ const (
 	// ByAI is true of a history entry h that Archive wrote as it filed or
 	// reprocessed the paper. One by a person whose account is gone has no user either.
 	ByAI = `(h.user_id IS NULL AND h.user_gone = 0 AND h.via_claude = 0
-		AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy', 'unsure'))`
+		AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))`
 	// filing is true of a history entry h with which its paper was filed: by the
 	// AI, by a person who confirmed it, or by an answer that gave it what was filed
 	// on another scan.

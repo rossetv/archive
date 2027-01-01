@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/rossetv/archive/internal/attributes"
 	"github.com/rossetv/archive/internal/classify"
@@ -23,8 +22,6 @@ import (
 // or "date": those it holds as a guess, those left empty for want of being sure,
 // and those Archive is sure of now.
 type Unsure struct{ Guessed, Empty, Sure []string }
-
-const fieldUnsure = "unsure"
 
 // handMarked is the SQL condition that a person set the detail key of the paper
 // doc, both SQL expressions.
@@ -184,112 +181,12 @@ func UnconfirmedAsked(ctx context.Context, tx *sql.Tx, doc int64) ([]string, err
 	return slices.DeleteFunc(keys, func(key string) bool { return !slices.Contains(asked, key) }), err
 }
 
-// Guesses are, of the Unconfirmed, those on record as a guess.
-func Guesses(ctx context.Context, tx *sql.Tx, doc int64) ([]string, error) {
-	u, err := ReadUnsure(ctx, tx, doc)
-	if err != nil || len(u.Guessed) == 0 {
-		return nil, err
-	}
-	keys, err := Unconfirmed(ctx, tx, doc)
-	return slices.DeleteFunc(keys, func(key string) bool { return !slices.Contains(u.Guessed, key) }), err
-}
-
 // DateEdited reports whether the history holds a person's edit of the date. One
 // with a note is Archive's, by what a person answered about another document.
 func DateEdited(ctx context.Context, q db.Queryer, doc int64) (edited bool, err error) {
 	err = q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM history WHERE document_id = ? AND field = 'date' AND undone_at IS NULL
 		AND note IS NULL AND (user_id IS NOT NULL OR via_claude = 1))`, doc).Scan(&edited)
 	return edited, err
-}
-
-// unsureNote is the history value of an "unsure" entry.
-type unsureNote struct {
-	Guessed []string `json:"guessed"`
-	Empty   []string `json:"empty"`
-	Sure    []string `json:"sure"`
-}
-
-// LogUnsure records in the History of a paper, as Archive, what u names. It is
-// for the reader: nothing acts on it.
-func LogUnsure(ctx context.Context, tx *sql.Tx, doc int64, u Unsure, at int64) error {
-	if len(u.Guessed)+len(u.Empty)+len(u.Sure) == 0 {
-		return nil
-	}
-	note := unsureNote{append([]string{}, u.Guessed...), append([]string{}, u.Empty...), append([]string{}, u.Sure...)}
-	_, err := tx.ExecContext(ctx, "INSERT INTO history (document_id, at, field, new) VALUES (?, ?, ?, ?)",
-		doc, at, fieldUnsure, marshal(note).String)
-	return err
-}
-
-// nameGuesses records in the History of a paper that an answer filed what it
-// holds as a guess, unless the latest entry names it all. What Archive settles by
-// itself as it files the paper goes in the entry of that filing.
-func (e *editor) nameGuesses(doc int64) error {
-	keys, err := Guesses(e.ctx, e.tx, doc)
-	if err != nil || len(keys) == 0 {
-		return err
-	}
-	var filed bool
-	if err := e.tx.QueryRowContext(e.ctx, "SELECT "+reopenable+" FROM documents WHERE id = ?", doc).Scan(&filed); err != nil || !filed {
-		return err
-	}
-	var last, at int64
-	var said string
-	var note unsureNote
-	err = e.tx.QueryRowContext(e.ctx, "SELECT id, at, new FROM history WHERE document_id = ? AND field = ? AND undone_at IS NULL ORDER BY id DESC LIMIT 1", doc, fieldUnsure).
-		Scan(&last, &at, &said)
-	if err == nil {
-		err = json.Unmarshal([]byte(said), &note)
-	}
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return err
-	}
-	unnamed := slices.DeleteFunc(slices.Clone(keys), func(key string) bool { return slices.Contains(note.Guessed, key) })
-	if len(unnamed) == 0 {
-		return nil
-	}
-	if last != 0 && at == e.now && e.p.UserID == 0 {
-		note.Guessed = append(note.Guessed, unnamed...)
-		_, err := e.tx.ExecContext(e.ctx, "UPDATE history SET new = ? WHERE id = ?", marshal(note).String, last)
-		return err
-	}
-	return LogUnsure(e.ctx, e.tx, doc, Unsure{Guessed: keys}, e.now)
-}
-
-// unnameGuesses takes back what nameGuesses recorded with the answer hid, where
-// undoing that has the paper wait again. What a filing wrote is no answer, and its
-// line stands.
-func (e *editor) unnameGuesses(doc, hid int64) error {
-	_, err := e.tx.ExecContext(e.ctx, `UPDATE history SET undone_at = ?1 WHERE document_id = ?2 AND field = ?3 AND undone_at IS NULL
-		AND id > ?4 AND at = (SELECT at FROM history WHERE id = ?4 AND (user_id IS NOT NULL OR via_claude = 1 OR note IS NOT NULL))
-		AND EXISTS (SELECT 1 FROM documents WHERE id = ?2 AND NOT `+reopenable+")", e.now, doc, fieldUnsure, hid)
-	return err
-}
-
-// unsureWords says what an "unsure" entry recorded, by the names the attributes
-// have now, without those that are off. It is "" where that leaves nothing.
-func unsureWords(set attributes.Set, note unsureNote) string {
-	var sentences []string
-	say := func(keys []string, before, one, several string) {
-		var names []string
-		for _, key := range keys {
-			if a, ok := set.ByKey(key); !ok || a.On() {
-				names = append(names, set.Word(attributes.HistoryField(key)))
-			}
-		}
-		if len(names) == 0 {
-			return
-		}
-		after := one
-		if len(names) > 1 {
-			after = several
-		}
-		sentences = append(sentences, before+joined(names)+after)
-	}
-	say(note.Guessed, "Wasn’t sure of ", ", so used its best guess", ", so used its best guess")
-	say(note.Empty, "Wasn’t sure of ", ", so left it empty", ", so left them empty")
-	say(note.Sure, "Is now sure of ", "", "")
-	return strings.Join(sentences, ". ")
 }
 
 // guessed reports whether the detail key of the paper is a guess.

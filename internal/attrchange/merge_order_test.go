@@ -458,10 +458,7 @@ func (w *world) files(tx *sql.Tx, p *walked, step rune) error {
 	} else if len(to.values) == 0 {
 		u = store.Unsure{Empty: []string{p.key}}
 	}
-	if err := store.SetUnsure(ctx, tx, p.doc, u); err != nil {
-		return err
-	}
-	return store.LogUnsure(ctx, tx, p.doc, u, noon.Unix())
+	return store.SetUnsure(ctx, tx, p.doc, u)
 }
 
 // details is how every detail is that a merge keeps.

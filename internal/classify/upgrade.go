@@ -32,7 +32,7 @@ func FileUnread(ctx context.Context, d *db.DB, now time.Time) error {
 		rows, err := tx.QueryContext(ctx, `SELECT d.id, d.collection_id, d.received_at_address, d.owner_id FROM documents d
 			WHERE d.awaiting_rules = 0 AND d.set_by_person & ? = 0 AND d.status <> 'ready' AND d.step NOT IN ('filing', 'date', 'sender')
 				AND NOT EXISTS (SELECT 1 FROM history h WHERE h.document_id = d.id AND (h.field = 'collection'
-					OR (h.user_id IS NULL AND h.via_claude = 0 AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy', 'unsure'))))`,
+					OR (h.user_id IS NULL AND h.via_claude = 0 AND h.field NOT IN ('created', 'reread', 'reclassify', 'settled', 'copy'))))`,
 			int64(FieldCollection))
 		if err != nil {
 			return err

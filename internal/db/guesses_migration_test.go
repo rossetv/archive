@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestTheUpgradeForGuessesMarksNoPaperOfBeforeAndTakesNoOtherState(t *testing.T) {
+func TestTheUpgradeForGuessesMarksNoPaperOfBefore(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "archive.db")
 	w, err := sql.Open("sqlite", dsn(path, false))
 	if err != nil {
@@ -30,9 +30,5 @@ func TestTheUpgradeForGuessesMarksNoPaperOfBeforeAndTakesNoOtherState(t *testing
 
 	if n := one[int](t, d, `SELECT COUNT(*) FROM document_guessed`); n != 0 {
 		t.Errorf("%d guesses from before", n)
-	}
-	exec(t, d, `INSERT INTO document_guessed VALUES (1, 'sender', 'guessed'), (1, 'type', 'empty')`)
-	if _, err := d.W.Exec(`INSERT INTO document_guessed VALUES (1, 'date', 'sure')`); err == nil {
-		t.Error("another state was taken")
 	}
 }

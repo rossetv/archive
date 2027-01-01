@@ -81,10 +81,10 @@ func TestUndoingWhatArchiveFiledLeavesTheDetailAGuess(t *testing.T) {
 	}
 }
 
-func TestSettingWhatIsUnsureReplacesAStateAndForgetsWhatIsSure(t *testing.T) {
+func TestSettingWhatIsUnsureForgetsTheGuessOfWhatIsEmptyOrSure(t *testing.T) {
 	s := newStore(t)
-	unsure(t, s, 1, Unsure{Guessed: []string{"title", "date"}, Empty: []string{"type"}})
-	unsure(t, s, 1, Unsure{Guessed: []string{"type"}, Sure: []string{"date"}})
+	unsure(t, s, 1, Unsure{Guessed: []string{"title", "date", "sender"}, Empty: []string{"type"}})
+	unsure(t, s, 1, Unsure{Guessed: []string{"type"}, Empty: []string{"sender"}, Sure: []string{"date"}})
 	u, err := ReadUnsure(context.Background(), s.db.R, 1)
 	if err != nil {
 		t.Fatal(err)

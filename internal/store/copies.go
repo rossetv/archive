@@ -524,7 +524,7 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 		if err != nil {
 			return err
 		}
-		var row *string // what was said of a guess before it was replaced
+		var guess *bool // whether it was a guess, where that was replaced
 		from, err := e.value(old, field)
 		if err != nil {
 			return err
@@ -542,7 +542,7 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 		switch {
 		case take:
 			// A guess goes with its value, and stays a guess.
-			if row, err = e.takeGuess(old, neu, attributes.KeyOfHistoryField(field)); err == nil {
+			if guess, err = e.takeGuess(old, neu, attributes.KeyOfHistoryField(field)); err == nil {
 				err = e.copyValue(d, old, field)
 			}
 		case mine && field == "tags":
@@ -561,8 +561,8 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 			return err
 		}
 		changed := was != became || mine != mark
-		if changed || row != nil {
-			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine, Row: row, RowOnly: !changed})
+		if changed || guess != nil {
+			rec.Fields = append(rec.Fields, copyField{Field: field, Was: raw(was), Became: raw(became), Mark: mine, Guess: guess, GuessOnly: !changed})
 		}
 	}
 	if filed {
@@ -591,38 +591,18 @@ func (e *editor) takeFields(old, neu int64, rec *copyDoc, fields []string, filed
 	return err
 }
 
-// takeGuess gives neu what old's paper says of the detail key being unsure, and
+// takeGuess gives neu what old's paper says of the detail key being a guess, and
 // returns what neu said before, nil where that is the same.
-func (e *editor) takeGuess(old, neu int64, key string) (*string, error) {
-	theirs, err := e.guessState(old, key)
+func (e *editor) takeGuess(old, neu int64, key string) (*bool, error) {
+	theirs, err := GuessRow(e.ctx, e.tx, old, key)
 	if err != nil {
 		return nil, err
 	}
-	had, err := e.guessState(neu, key)
+	had, err := GuessRow(e.ctx, e.tx, neu, key)
 	if err != nil || had == theirs {
 		return nil, err
 	}
-	return &had, e.setGuessState(neu, key, theirs)
-}
-
-// guessState is "guessed", "empty" or "" for a detail nothing is recorded of.
-func (e *editor) guessState(doc int64, key string) (state string, err error) {
-	err = e.tx.QueryRowContext(e.ctx, "SELECT state FROM document_guessed WHERE document_id = ? AND key = ?", doc, key).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return state, err
-}
-
-func (e *editor) setGuessState(doc int64, key, state string) error {
-	u := Unsure{Sure: []string{key}}
-	switch state {
-	case "guessed":
-		u = Unsure{Guessed: []string{key}}
-	case "empty":
-		u = Unsure{Empty: []string{key}}
-	}
-	return SetUnsure(e.ctx, e.tx, doc, u)
+	return &had, SetGuessRow(e.ctx, e.tx, neu, key, theirs)
 }
 
 // copyValue puts the old paper's value of a field on d.

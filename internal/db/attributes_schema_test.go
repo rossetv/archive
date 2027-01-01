@@ -198,7 +198,7 @@ func TestADeletedDocumentLeavesNoRowBehind(t *testing.T) {
 		`INSERT INTO attribute_moves (batch, what, document_id) VALUES ('b', 'value', 1)`,
 		`INSERT INTO attribute_fills (attribute_id, document_id) VALUES (20, 1)`,
 		`INSERT INTO held_questions VALUES (1, 'retry', 'r', '[]', 1, 1)`,
-		`INSERT INTO document_guessed VALUES (1, 'a20', 'guessed')`,
+		`INSERT INTO document_guessed VALUES (1, 'a20')`,
 		`DELETE FROM documents`,
 	} {
 		exec(t, d, q)

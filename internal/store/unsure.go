@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/rossetv/archive/internal/attributes"
@@ -36,47 +37,57 @@ func handMarked(doc, key string) string {
 // Guessed is the SQL condition that the detail key of the paper doc is a guess,
 // both SQL expressions.
 func Guessed(doc, key string) string {
-	return fmt.Sprintf(`EXISTS (SELECT 1 FROM document_guessed gg WHERE gg.document_id = %s AND gg.key = %s AND gg.state = 'guessed' AND NOT %s)`,
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM document_guessed gg WHERE gg.document_id = %s AND gg.key = %s AND NOT %s)`,
 		doc, key, handMarked("gg.document_id", "gg.key"))
 }
 
-// SetUnsure records what Archive was unsure of on a paper, and forgets what it
-// is sure of. Details that u does not name stay as they are.
+// SetUnsure records what Archive guessed on a paper, and forgets it of what it
+// left empty or is sure of. Details that u does not name stay as they are.
 func SetUnsure(ctx context.Context, tx *sql.Tx, doc int64, u Unsure) error {
-	for state, keys := range map[string][]string{"guessed": u.Guessed, "empty": u.Empty} {
-		for _, key := range keys {
-			if _, err := tx.ExecContext(ctx, "INSERT OR REPLACE INTO document_guessed (document_id, key, state) VALUES (?, ?, ?)", doc, key, state); err != nil {
-				return err
-			}
+	for _, key := range u.Guessed {
+		if err := SetGuessRow(ctx, tx, doc, key, true); err != nil {
+			return err
 		}
 	}
-	for _, key := range u.Sure {
-		if _, err := tx.ExecContext(ctx, "DELETE FROM document_guessed WHERE document_id = ? AND key = ?", doc, key); err != nil {
+	for _, key := range slices.Concat(u.Empty, u.Sure) {
+		if err := SetGuessRow(ctx, tx, doc, key, false); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// ReadUnsure is what is guessed or left empty on a paper, by key, without what a
-// person has set.
+// GuessRow reports whether Archive guessed the detail key of a paper, also where
+// a person has set it since.
+func GuessRow(ctx context.Context, tx *sql.Tx, doc int64, key string) (yes bool, err error) {
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM document_guessed WHERE document_id = ? AND key = ?)", doc, key).Scan(&yes)
+	return yes, err
+}
+
+// SetGuessRow records that Archive guessed the detail key of a paper, or forgets it.
+func SetGuessRow(ctx context.Context, tx *sql.Tx, doc int64, key string, guessed bool) error {
+	q := "INSERT OR IGNORE INTO document_guessed (document_id, key) VALUES (?, ?)"
+	if !guessed {
+		q = "DELETE FROM document_guessed WHERE document_id = ? AND key = ?"
+	}
+	_, err := tx.ExecContext(ctx, q, doc, key)
+	return err
+}
+
+// ReadUnsure is what is guessed on a paper, by key, without what a person has set.
 func ReadUnsure(ctx context.Context, q db.Queryer, doc int64) (u Unsure, err error) {
-	rows, err := q.QueryContext(ctx, `SELECT gg.key, gg.state FROM document_guessed gg WHERE gg.document_id = ? AND NOT `+ //nolint:gosec // the condition is fixed text
+	rows, err := q.QueryContext(ctx, `SELECT gg.key FROM document_guessed gg WHERE gg.document_id = ? AND NOT `+ //nolint:gosec // the condition is fixed text
 		handMarked("gg.document_id", "gg.key")+` ORDER BY gg.key`, doc)
 	if err != nil {
 		return u, err
 	}
 	defer func() { _ = rows.Close() }()
 	for rows.Next() {
-		var key, state string
-		if err := rows.Scan(&key, &state); err != nil {
+		var key string
+		if err := rows.Scan(&key); err != nil {
 			return u, err
 		}
-		if state == "guessed" {
-			u.Guessed = append(u.Guessed, key)
-		} else {
-			u.Empty = append(u.Empty, key)
-		}
+		u.Guessed = append(u.Guessed, key)
 	}
 	return u, errors.Join(rows.Err(), rows.Close())
 }

@@ -11,17 +11,17 @@ import (
 func senderOf(t *testing.T, s *Store, id int) string {
 	t.Helper()
 	return one[string](t, s, `SELECT concat_ws('|', COALESCE((SELECT name FROM senders WHERE id = d.sender_id), '-'),
-		COALESCE((SELECT state FROM document_guessed WHERE document_id = d.id AND key = 'sender'), '-'),
+		IIF(EXISTS (SELECT 1 FROM document_guessed WHERE document_id = d.id AND key = 'sender'), 'guessed', '-'),
 		set_by_person <> 0) FROM documents d WHERE id = ?`, id)
 }
 
 // filedBy gives a paper a sender as filing does, guessed or not.
-func filedBy(t *testing.T, s *Store, id int, name, state string) {
+func filedBy(t *testing.T, s *Store, id int, name, guessed string) {
 	t.Helper()
 	exec(t, s, "INSERT OR IGNORE INTO senders (name) VALUES ('"+name+"')")
 	run(t, s, "UPDATE documents SET sender_id = (SELECT id FROM senders WHERE name = ?) WHERE id = ?", name, id)
-	if state != "" {
-		run(t, s, "INSERT INTO document_guessed VALUES (?, 'sender', ?)", id, state)
+	if guessed != "" {
+		run(t, s, "INSERT INTO document_guessed VALUES (?, 'sender')", id)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestAnUndoThatOnlyPutsTheGuessBackTouchesNothingElse(t *testing.T) {
 		do(t, s, int64(id), api.PatchRequest{Attributes: map[string]api.AttributeChange{"a100": {Refs: names("Chess")}}})
 	}
 	run(t, s, "DELETE FROM document_by_hand")
-	run(t, s, "INSERT INTO document_guessed VALUES (?, 'a100', 'guessed')", oldScan)
+	run(t, s, "INSERT INTO document_guessed VALUES (?, 'a100')", oldScan)
 	answerCopy(t, s, 7, "new")
 	// A person says the guess is right.
 	if _, err := s.Edit(ctx, answerer, newScan, api.PatchRequest{Attributes: map[string]api.AttributeChange{"a100": {Refs: names("Chess")}}}); err != nil {

@@ -713,7 +713,7 @@ func TestADateAcceptedAlongWithAnotherCorrectionIsUndoneWithIt(t *testing.T) {
 	accept(t, s)
 }
 
-const guessedSender = `INSERT INTO document_guessed VALUES (?1, 'sender', 'guessed')`
+const guessedSender = `INSERT INTO document_guessed VALUES (?1, 'sender')`
 
 // knownSender is the person saying that the sender of a paper is right.
 const knownSender = `UPDATE documents SET set_by_person = set_by_person | 4 WHERE id = %d`

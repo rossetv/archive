@@ -32,10 +32,9 @@ type moved struct {
 	Currency string  `json:"currency,omitempty"`
 	Name     string  `json:"name,omitempty"`
 	Norm     string  `json:"norm,omitempty"`
-	// The state of the kept attribute's guess row after the merge and before it,
-	// "" for no row.
-	Wrote  string `json:"wrote,omitempty"`
-	Before string `json:"before,omitempty"`
+	// Whether the kept attribute was on record as guessed after the merge and before it.
+	Wrote  bool `json:"wrote,omitempty"`
+	Before bool `json:"before,omitempty"`
 }
 
 // mergeable is the pair of a merge, or why it cannot be made.
@@ -386,19 +385,16 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 	if mark && !source && empty {
 		return false, nil
 	}
-	had, err := guess(m.ctx, m.tx, doc, m.to.Key)
+	had, err := store.GuessRow(m.ctx, m.tx, doc, m.to.Key)
 	if err != nil {
 		return false, err
 	}
-	theirs, err := guess(m.ctx, m.tx, doc, m.from.Key)
+	theirs, err := store.GuessRow(m.ctx, m.tx, doc, m.from.Key)
 	if err != nil {
 		return false, err
 	}
 	// One guess among the values makes the detail a guess, unless a person set it.
-	wrote := ""
-	if had == "guessed" && !empty || theirs == "guessed" && !source && !mark {
-		wrote = "guessed"
-	}
+	wrote := had && !empty || theirs && !source && !mark
 	got := false
 	for _, c := range held {
 		if m.to.Source() != (attributes.Source{}) {
@@ -442,7 +438,7 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 			return false, err
 		}
 	}
-	if err := setGuess(m.ctx, m.tx, doc, m.to.Key, wrote); err != nil {
+	if err := store.SetGuessRow(m.ctx, m.tx, doc, m.to.Key, wrote); err != nil {
 		return false, err
 	}
 	after, err := state(m.ctx, m.tx, m.to, doc)
@@ -450,24 +446,6 @@ func (m *merger) copy(doc int64, held []carried, values map[int64]int64) (bool, 
 		return false, err
 	}
 	return true, m.log(doc, mark, before, after)
-}
-
-// guess is the state of the document's guess row for a key, "" for no row.
-func guess(ctx context.Context, tx *sql.Tx, doc int64, key string) (state string, err error) {
-	err = tx.QueryRowContext(ctx, `SELECT state FROM document_guessed WHERE document_id = ? AND key = ?`, doc, key).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		err = nil
-	}
-	return state, err
-}
-
-func setGuess(ctx context.Context, tx *sql.Tx, doc int64, key, state string) error {
-	query, args := `DELETE FROM document_guessed WHERE document_id = ? AND key = ?`, []any{doc, key}
-	if state != "" {
-		query, args = `INSERT OR REPLACE INTO document_guessed (document_id, key, state) VALUES (?, ?, ?)`, append(args, state)
-	}
-	_, err := tx.ExecContext(ctx, query, args...)
-	return err
 }
 
 // unguess puts the guess row of a back as it was before the merge. A
@@ -478,10 +456,10 @@ func unguess(ctx context.Context, tx *sql.Tx, a attributes.Attribute, batch stri
 		AND id > (SELECT MIN(id) FROM history WHERE batch = ?2 AND document_id = ?1))`, doc, batch).Scan(&filed); err != nil || filed {
 		return err
 	}
-	if state, err := guess(ctx, tx, doc, a.Key); err != nil || state != was.Wrote {
+	if guessed, err := store.GuessRow(ctx, tx, doc, a.Key); err != nil || guessed != was.Wrote {
 		return err
 	}
-	return setGuess(ctx, tx, doc, a.Key, was.Before)
+	return store.SetGuessRow(ctx, tx, doc, a.Key, was.Before)
 }
 
 // log writes the history entry of the kept attribute on a document, so that the

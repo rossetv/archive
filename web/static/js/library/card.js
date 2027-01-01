@@ -1,6 +1,6 @@
 // One paper as it lies on the desk or in what is open.
 import { h, svg, mark } from '../dom.js';
-import { fold, reasonText, showFirstPage, viaText } from '../common.js';
+import { fold, padlock, reasonText, showFirstPage, viaText } from '../common.js';
 import { amountText, attributes, valueText } from '../attributes.js';
 import { S, T, M, title, stepLabel, layer, piled, opened } from './state.js';
 import { openPaper } from './view.js';
@@ -74,14 +74,12 @@ addEventListener('online', () => {
   for (const box of document.querySelectorAll('.l-card-page[data-lost]')) showFirstPage(box, box.doc);
 });
 
-const LOCK = 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2';
-
 // The first page, or the blank sheet where there is no picture to be had.
 function sheet(d, lead, lines) {
   const busy = d.status === 'processing';
   const locked = d.cause === 'locked';
   const page = h('span', { class: ['l-card-page', (busy || locked) && 'l-card-blank', busy && 'l-card-reading'], 'aria-hidden': 'true' });
-  if (locked) page.append(svg('svg', { class: 'l-card-lock', viewBox: '0 0 24 24' }, svg('path', { d: LOCK })));
+  if (locked) page.append(padlock('l-card-lock'));
   else if (busy) page.append(...Array.from({ length: 6 }, () => h('i')));
   else {
     page.doc = d;

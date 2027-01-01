@@ -1,5 +1,5 @@
 // Dates, processing steps and paper thumbnails, used by the document, activity and trash screens.
-import { h } from './dom.js';
+import { h, svg } from './dom.js';
 import { icon } from './icons.js';
 import { loadStyles } from './shell.js';
 
@@ -132,10 +132,14 @@ export function fadeOver(soft, page) {
   return true;
 }
 
+// A page's own padlock, finer than the icon; name is the class that sizes it.
+export const padlock = (name = 'page-lock') => svg('svg', { class: name, viewBox: '0 0 24 24' }, svg('path', { d: 'M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6zM12 14.5v2' }));
+
 // Lays the first page over a drawn thumbnail once it has loaded; until then, and where there is none, the drawing stays.
 export function showFirstPage(el, d, width = Number(el.dataset.width) || 480) {
   const path = `/api/documents/${d.id}/thumb`;
-  // A locked file has no picture to give.
+  // A locked file has no picture to give, only a padlock, which some boxes are made with.
+  if (d.cause === 'locked' && !el.querySelector('svg')) el.append(padlock());
   if (!d.id || d.status === 'processing' || d.cause === 'locked' || none.has(path)) return el;
   const src = width === 240 ? path + '?w=240' : path;
   el.dataset.width = width;

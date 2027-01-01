@@ -328,8 +328,10 @@ function build() {
 // The last four picked, as a small hand.
 function drawHand() {
   const last = [...T.picked].slice(-4);
-  if (parts.held === String(last)) return;
-  parts.held = String(last);
+  // A paper unlocked or read since is drawn anew.
+  const held = JSON.stringify(last.map((id) => [id, seen.get(id)?.status, seen.get(id)?.cause]));
+  if (parts.held === held) return;
+  parts.held = held;
   put(parts.hand, last.map((id) => {
     const page = h('span');
     showFirstPage(page, seen.get(id) || { id }, 240);

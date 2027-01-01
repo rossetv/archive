@@ -61,7 +61,7 @@ Or open the document: its questions are with its details, and where Archive know
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/review-dark.webp">
-  <img alt="A paper grown large in Activity: the pointer rests on the answer Form, so the paper shows page 3 with the words Booking form marked; beside it the question what kind of paper it is, the answers as buttons, the paper’s details, Back and Skip" src="images/review-light.webp">
+  <img alt="A paper grown large in Activity: on the page the date 12/04/2022 is marked; beside it the question what date it should be filed under, as its date can be read two ways, the answers 4 December 2022, 12 April 2022, No date and Another date, the paper’s details, Back and Skip" src="images/review-light.webp">
 </picture>
 
 ### Locked PDFs

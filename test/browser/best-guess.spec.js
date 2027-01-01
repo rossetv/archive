@@ -6,6 +6,41 @@ const { openDetails, ready } = require('./support/helpers');
 
 test.use({ standinFlags: ['-guess'], ownStandin: true });
 
+test('a guessed sender entered again counts as the person’s, and one only left sends nothing', async ({ page, standin }) => {
+  const headers = { 'X-Archive': '1', Origin: standin.url };
+  await standin.control('/ai', { mode: 'doubt' });
+  const added = await page.request.post('/api/documents', { headers, multipart: { files: newPDF(standin) } });
+  const [{ document_id: id }] = (await added.json()).results;
+  const { sender } = await filed(page, id);
+  const sent = [];
+  page.on('request', (r) => { if (r.method() === 'PATCH') sent.push(r.postDataJSON()); });
+  await page.goto(`/#/doc/${id}`);
+  const details = await openDetails(page);
+  const row = details.locator('.drow[data-key="sender"]');
+  const open = row.getByRole('button', { name: /^Sender:/ });
+  const box = row.getByRole('combobox');
+
+  await open.click();
+  await box.press('Escape');
+  await open.click();
+  await box.blur();
+  await expect(open).toBeVisible();
+  expect(sent).toEqual([]);
+
+  await open.click();
+  const saved = page.waitForResponse((r) => r.request().method() === 'PATCH');
+  await box.press('Enter');
+  expect((await saved).ok()).toBe(true);
+  expect(sent).toEqual([{ sender: { id: sender.id } }]);
+  await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+
+  // Filed again under the same doubt, it is no longer Archive's guess to report.
+  const rerun = await page.request.post(`/api/documents/${id}/rerun`, { headers, data: { what: 'classify' } });
+  expect(rerun.ok(), await rerun.text()).toBe(true);
+  const { history } = await filed(page, id);
+  expect(history.filter((e) => e.what.includes('Wasn’t sure of sender'))).toHaveLength(1);
+});
+
 test('a doubted paper is filed and its History says so, while an unreadable one waits, as does one with a detail on Ask me', async ({ page, standin }) => {
   const headers = { 'X-Archive': '1', Origin: standin.url };
   const add = async (mode, file = newPDF(standin)) => {

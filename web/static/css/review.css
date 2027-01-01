@@ -131,6 +131,8 @@
 .rv-hint { flex: 1 0 100%; font-size: var(--font-size-footnote); color: var(--colour-text-secondary); }
 /* A locked file's password, in the answers' row or column. */
 .rv-unlock { display: contents; }
+/* The plain spinner's greys are lost on the button's amber. */
+.rv-unlock .spinner { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
 .rv-unlock .field { flex: 1 0 100%; min-width: 0; height: 40px; }
 .dk-col .rv-unlock .field { flex: none; width: 100%; height: 48px; }
 @media (width < 900px) {
@@ -151,7 +153,8 @@
 .dk-grown .rv-over { top: auto; bottom: 16px; flex-direction: column-reverse; }
 .dk-grown .rv-pageno { height: 44px; padding: 0 4px; border-radius: 22px; }
 .dk-grown .rv-pageno .icon-btn { width: 36px; height: 36px; }
-.rv-bar[aria-busy='true'] .rv-answers, .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
+/* A password may be tried for many seconds: dimmed, its spinner would not show that Archive is at work. */
+.rv-bar[aria-busy='true'] .rv-answers:not(:has(.rv-unlock > .btn[aria-busy])), .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
 /* Asked before what is typed is lost. */
 .rv-leave { margin-top: 20px; padding: 16px; border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
 .rv-leave b { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }

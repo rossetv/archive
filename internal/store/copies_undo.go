@@ -66,6 +66,10 @@ type copyField struct {
 	Was    json.RawMessage `json:"was,omitempty"`
 	Became json.RawMessage `json:"became,omitempty"`
 	Mark   bool            `json:"mark,omitempty"`
+	// Row is what was recorded of the detail being unsure, nil where the answer
+	// left that alone. RowOnly says it changed neither the value nor the mark.
+	Row     *string `json:"row,omitempty"`
+	RowOnly bool    `json:"row_only,omitempty"`
 }
 
 // copyMoved is why the answer of the entry hid can no longer be undone, nil
@@ -353,7 +357,19 @@ func (e *editor) undoField(doc int64, f copyField) error {
 	if err != nil {
 		return err
 	}
-	if !sameValue(cur, f.Became) {
+	// A value changed since keeps what is recorded of it now.
+	same := sameValue(cur, f.Became)
+	putRow := func() error {
+		if !same || f.Row == nil {
+			return nil
+		}
+		return e.setGuessState(doc, attributes.KeyOfHistoryField(f.Field), *f.Row)
+	}
+	// Saving the value again would take off a mark a person has made since.
+	if f.RowOnly {
+		return putRow()
+	}
+	if !same {
 		// A list changed since still loses what the answer added, and nothing else does.
 		if _, list, err := e.listField(f.Field); err != nil || !list {
 			return err
@@ -394,7 +410,10 @@ func (e *editor) undoField(doc int64, f copyField) error {
 			return err
 		}
 	}
-	return e.finish(d)
+	if err := e.finish(d); err != nil {
+		return err
+	}
+	return putRow()
 }
 
 // listBefore is f for a list that was changed since the answer: what to put back is

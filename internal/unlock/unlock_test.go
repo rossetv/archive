@@ -626,38 +626,33 @@ func TestARememberedPasswordOpensItsOwnersArrivingPaperOnly(t *testing.T) {
 	again := e.arriving(alex.UserID, pdftest.Locked("heron", "read again"))
 	e.exec(`INSERT INTO history (document_id, at, field) VALUES (?, 1, 'reread')`, again)
 	waiting := e.paper(alex.UserID, pdftest.Locked("heron", "waiting"))
-	unproven := e.arriving(alex.UserID, pdftest.Locked("heron", "from anybody"))
-	e.exec(`UPDATE documents SET source = 'email' WHERE id = ?`, unproven)
+	mailed := e.arriving(alex.UserID, pdftest.Locked("heron", "mailed"))
+	e.exec(`UPDATE documents SET source = 'email', verified_from = 'alex@example.com' WHERE id = ?`, mailed)
+	held := e.arriving(alex.UserID, pdftest.Locked("heron", "held and filed"))
+	e.exec(`UPDATE documents SET source = 'email' WHERE id = ?`, held)
 	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: false}); err != nil {
 		t.Fatal(err)
 	}
-	for what, id := range map[string]int64{"another's": sams, "read again": again, "already waiting": waiting, "unproven sender": unproven} {
+	for what, id := range map[string]int64{"another's": sams, "read again": again, "already waiting": waiting,
+		"mailed with the sender check off": mailed, "held and filed with it off": held} {
 		before := e.state(id)
 		if ok, err := e.s.Arrived(ctx, id); ok || err != nil || e.state(id) != before {
 			t.Errorf("%s: opened %v, %v", what, ok, err)
 		}
 	}
 
-	proven := func(what string) {
-		t.Helper()
-		if ok, err := e.s.Arrived(ctx, unproven); !ok || err != nil {
-			t.Errorf("%s: %v %v", what, ok, err)
-		}
-	}
-	e.exec(`UPDATE documents SET verified_from = 'alex@example.com' WHERE id = ?`, unproven)
-	proven("a proven sender")
-	got := e.str(`SELECT status || '|' || (SELECT COUNT(*) FROM jobs WHERE document_id = d.id) FROM documents d WHERE id = ?`, unproven)
-	if got != "processing|0" || e.stored(unproven) || e.passwords() != "1/2" {
-		t.Errorf("paper %q, passwords %s", got, e.passwords())
-	}
-
-	held := e.arriving(alex.UserID, pdftest.Locked("heron", "held and filed"))
-	e.exec(`UPDATE documents SET source = 'email' WHERE id = ?`, held)
 	if err := e.s.Settings.Put(ctx, settings.KeyMail, settings.Mail{RequireAuthenticated: true}); err != nil {
 		t.Fatal(err)
 	}
-	unproven = held
-	proven("with the sender check on")
+	for what, id := range map[string]int64{"mailed": mailed, "held and filed": held} {
+		if ok, err := e.s.Arrived(ctx, id); !ok || err != nil {
+			t.Errorf("%s with the sender check on: %v %v", what, ok, err)
+		}
+	}
+	got := e.str(`SELECT status || '|' || (SELECT COUNT(*) FROM jobs WHERE document_id = d.id) FROM documents d WHERE id = ?`, mailed)
+	if got != "processing|0" || e.stored(mailed) || e.passwords() != "1/3" {
+		t.Errorf("paper %q, passwords %s", got, e.passwords())
+	}
 }
 
 func TestAnArrivingPaperThatGetsNoCopyStaysAsItIs(t *testing.T) {

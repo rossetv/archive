@@ -361,7 +361,7 @@ func TestUnlockOpensHeldMailFiledByAnAdminForItsOwner(t *testing.T) {
 	}
 }
 
-func TestUnlockedPasswordIsNotTriedOnAnUnprovenEmail(t *testing.T) {
+func TestUnlockedPasswordIsNotTriedOnEmailWhileSendersAreNotChecked(t *testing.T) {
 	t.Parallel()
 	r, alex, web := lockedRig(t)
 	mb := newMailbox(t)
@@ -374,11 +374,14 @@ func TestUnlockedPasswordIsNotTriedOnAnUnprovenEmail(t *testing.T) {
 	web.unlock(t, first.ID, "heron")
 	web.settled(t, first.ID)
 
-	// Without the mail server's word for it, the From line may be anybody's.
-	_, unproven, _ := bytes.Cut(forward("alex@example.org", archiveAddr, "slip-2@example.org", "A payslip", map[string][]byte{"february.pdf": february}), []byte("\r\n"))
-	d := r.emailed(t, web, mb, unproven)
+	withResults := forward("alex@example.org", archiveAddr, "slip-2@example.org", "A payslip", map[string][]byte{"february.pdf": february})
+	_, without, _ := bytes.Cut(forward("alex@example.org", archiveAddr, "slip-3@example.org", "A payslip", map[string][]byte{"march.pdf": march}), []byte("\r\n"))
+	d := r.emailed(t, web, mb, withResults)
 	wantLocked(t, d)
 	wantSameFile(t, web, d.ID, february)
+	d = r.emailed(t, web, mb, without)
+	wantLocked(t, d)
+	wantSameFile(t, web, d.ID, march)
 }
 
 func TestUnlockedEmailedFileIsConfirmedAsFiledAndALockedOneAsWaiting(t *testing.T) {

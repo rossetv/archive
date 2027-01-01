@@ -832,11 +832,11 @@ func TestAPairOpenAtTheUpdateIsLookedAtOnceMore(t *testing.T) {
 		want   string
 		judged string // of the look that is kept
 	}{
-		"it qualifies":           {func(w *world) { w.answers(true, true) }, "answered old 0 trashed 2", "1"},
-		"it does not":            {func(w *world) { w.answers(true, false) }, "open - 0 trashed -", "1"},
-		"now told to be two":     {func(w *world) { w.answers(false, true) }, "open - 0 trashed -", "0"},
-		"no AI to be had":        {func(*world) {}, "open - 0 trashed -", "0"},
-		"a file cannot be drawn": {func(w *world) { w.exec(`UPDATE documents SET sha256 = ? WHERE id = 1`, strings.Repeat("ab", 32)) }, "open - 0 trashed -", "0"},
+		"it qualifies":            {func(w *world) { w.answers(true, true) }, "answered old 0 trashed 2", "1"},
+		"it does not":             {func(w *world) { w.answers(true, false) }, "open - 0 trashed -", "1"},
+		"now told to be two":      {func(w *world) { w.answers(false, true) }, "open - 0 trashed -", "0"},
+		"no AI to be had":         {func(*world) {}, "open - 0 trashed -", "0"},
+		"a file cannot be drawn":  {func(w *world) { w.exec(`UPDATE documents SET sha256 = ? WHERE id = 1`, strings.Repeat("ab", 32)) }, "open - 0 trashed -", "0"},
 		"one of them is read now": {func(w *world) { w.exec(`UPDATE documents SET status = 'processing' WHERE id = 1`) }, "open - 2 trashed -", "0"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -873,7 +873,7 @@ func (w *world) full() {
 func TestALookThatCannotBeSavedIsNotPaidForAgain(t *testing.T) {
 	t.Parallel()
 	for name, world := range map[string]func(*testing.T) *world{
-		"a new pair":              stopped,
+		"a new pair":             stopped,
 		"one open at the update": openAtTheUpdate,
 	} {
 		t.Run(name, func(t *testing.T) {

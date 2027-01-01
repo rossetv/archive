@@ -408,9 +408,9 @@ func TestAPaperFiledAsItIsIsShownAsLockedAndWaitsForNothing(t *testing.T) {
 	web.send("POST", path+"/restore", nil).want(t, 204)
 	shown("putting it back", "ready", "locked")
 
-	// Filing it again does not open the file, so it still is a locked one.
+	// With no page to file from, filing it again reads it, which does not open it.
 	rerun("classify")
-	shown("filing it again", "needs", "no_text")
+	shown("filing it again", "needs", "locked")
 	file(kept)
 	shown("filing that as it is", "ready", "locked")
 

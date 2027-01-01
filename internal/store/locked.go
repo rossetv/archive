@@ -18,7 +18,7 @@ func Locked(alias string) string {
 
 // filedLocked is true of a PDF (alias d) that waited for its password when somebody
 // filed it as it is, and whose file is still that one. What was accepted stands in the
-// history. Only reading the file again can find otherwise: filing it again does not open it.
+// history. A later reading ends that, since it finds for itself whether the file opens.
 const filedLocked = `(d.status = 'ready' AND d.pages = 0 AND d.mime = 'application/pdf' AND EXISTS (SELECT 1 FROM history h
 	WHERE h.document_id = d.id AND h.field = 'confirmed' AND h.old ->> '$.reason' = '` + ReasonLocked + `'
 	AND NOT EXISTS (SELECT 1 FROM history r WHERE r.document_id = d.id AND r.field = 'reread' AND r.id > h.id))

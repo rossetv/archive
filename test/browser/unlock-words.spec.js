@@ -243,6 +243,17 @@ test.describe('the field', () => {
     expect(await back()).toMatchObject({ same: true, now: ['password', 'new-password', 'heron'] });
   });
 
+  test('is a new one once it is emptied, and a password before the next key', async ({ page }) => {
+    await asInFirefox(page);
+    await page.keyboard.insertText('tide');
+    await page.evaluate(() => { window.seen = []; window.was = window.form.elements[0]; window.was.select(); });
+    await page.keyboard.press('Backspace');
+    expect(await page.evaluate(() => ({ same: window.form.elements[0] === window.was, seen: window.seen, focused: document.activeElement === window.form.elements[0], now: window.now() })))
+      .toEqual({ same: false, seen: [['text', 'off', '']], focused: true, now: ['password', 'new-password', ''] });
+    await page.keyboard.type('heron');
+    expect(await page.evaluate(() => window.now())).toEqual(['password', 'new-password', 'heron']);
+  });
+
   test('keeps what it holds as it is drawn anew, and nothing once it has left the page', async ({ page }) => {
     await field(page).fill('heron');
     const input = await field(page).elementHandle();

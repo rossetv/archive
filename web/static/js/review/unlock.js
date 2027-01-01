@@ -94,18 +94,20 @@ export const markAnother = (ids) => ids.forEach((id) => another.add(id));
 const isFirefox = () => CSS.supports('-moz-orient', 'inline');
 
 function keepFirefoxOut(input, attrs) {
+  const renew = () => {
+    const fresh = passwordField(attrs);
+    fresh.readOnly = input.readOnly;
+    input.replaceWith(fresh);
+    fresh.focus({ preventScroll: true });
+  };
   // It looks before the page hears of the focus, and finds a text field. A screen reader says aloud what is typed in one,
   // so this is a password before the first key. Firefox never forgets that it was one, so an empty one that gets the focus
-  // again makes way for a new one.
+  // again, or is emptied under it, makes way for a new one.
   input.addEventListener('focusin', () => {
     if (input.type === 'text') Object.assign(input, { autocomplete: 'new-password', type: 'password' });
-    else if (!input.value) {
-      const fresh = passwordField(attrs);
-      fresh.readOnly = input.readOnly;
-      input.replaceWith(fresh);
-      fresh.focus({ preventScroll: true });
-    }
+    else if (!input.value) renew();
   });
+  input.addEventListener('input', () => { if (!input.value) renew(); });
   // Empty while the router rewrites the address, and as it was again where the screen stays.
   const hide = () => {
     const { value, selectionStart, selectionEnd } = input;

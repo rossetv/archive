@@ -280,7 +280,7 @@ func TestAnEmailThroughTheFakeAmazonIsFiledAndConfirmed(t *testing.T) {
 		}
 	}
 	s.send("POST", s.info.Control+"/mail", `{"files":["text-pdf","text-pdf","locked"]}`, nil)
-	if got := sent(2)[1]; got.Subject != "Filed 2 of 3: one file could not be read" {
+	if got := sent(2)[1]; got.Subject != "Filed 2 of 3: one file waits for its password" {
 		t.Errorf("partly filed: %q\n%s", got.Subject, got.Text)
 	}
 	s.send("POST", s.info.Control+"/mail", `{"again":true}`, nil)

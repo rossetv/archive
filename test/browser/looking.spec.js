@@ -1,5 +1,5 @@
 // Looking before answering: where each answer was read, the pages of the paper, and where the keyboard ends up.
-// The stand-in's boiler letter has three pages, with a date on each.
+// The stand-in's boiler letter has three pages, and an answer read on each of the first two.
 const { test, expect } = require('./support/fixtures');
 const { bar, rows } = require('./support/pile');
 const { ready } = require('./support/helpers');
@@ -7,28 +7,35 @@ const { ready } = require('./support/helpers');
 test.use({ standinFlags: ['-desk'] });
 
 const PAPER = 'Boiler cover renewal';
-const DATE = 'What date should it be filed under?';
-const SUGGESTED = '4 December 2026';
-const ON_THREE = '12 January 2027';
-const ON_TWO = '20 November 2026';
+const ASKED = 'What kind of paper is it?';
+const SUGGESTED = 'Letter'; // read on page 1
+const OTHER = 'Contract'; // read on page 2
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const label = (page) => page.locator('.rv-pageno span');
 const marked = (page) => page.locator('.rv-sheet .rv-page:has(.rv-mark.cur)');
 const asks = (page) => bar(page).getByRole('heading');
-const see = (page, date, n) => button(bar(page), `Show ${date} on page ${n}`);
+const see = (page, answer, n) => button(bar(page), `Show ${answer} on page ${n}`);
 
 // The pile on its paper, on the desk or grown over it. alone: no other paper waits.
 async function open(page, { grown = false, alone = false } = {}) {
   if (alone) await rows(page, (docs) => docs.filter((d) => d.title === PAPER));
   await page.goto('/#/activity');
-  await expect(asks(page)).toHaveText(DATE);
+  await expect(asks(page)).toHaveText(ASKED);
   if (grown) {
     // Not by the paper, most of which the card covers on a phone.
     await bar(page).locator('.rv-left').click();
     await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toBeVisible();
   }
   await expect(label(page)).toHaveText('Page 1 of 3');
+}
+
+// Turns to the page no answer was read on, so that a look has somewhere else to come back to.
+async function toThree(page) {
+  for (const n of [2, 3]) {
+    await button(page, 'Next page').click();
+    await expect(label(page)).toHaveText(`Page ${n} of 3`);
+  }
 }
 
 // Every request from here on that could change something.
@@ -43,7 +50,7 @@ async function openClub(page) {
   await open(page, { grown: true });
   await ready(page);
   await button(page, 'Skip').click();
-  await expect(asks(page)).toHaveText('What kind of paper is it?');
+  await expect(asks(page)).toHaveText(ASKED);
   await expect(label(page)).toHaveText('Page 1 of 4');
 }
 
@@ -67,19 +74,18 @@ for (const grown of [false, true]) {
     test.skip(isMobile, 'a finger has its own part to look with');
     await open(page, { grown });
     const sent = writes(page);
-    await button(page, 'Next page').click();
-    await expect(label(page)).toHaveText('Page 2 of 3');
+    await toThree(page);
 
-    await button(bar(page), ON_THREE).hover();
-    await expect(button(bar(page), ON_THREE)).toContainText('p. 3');
-    await expect(label(page)).toHaveText('Page 3 of 3');
-    await expect(marked(page)).toHaveAttribute('data-page', '3');
+    await button(bar(page), OTHER).hover();
+    await expect(button(bar(page), OTHER)).toContainText('p. 2');
+    await expect(label(page)).toHaveText('Page 2 of 3');
+    await expect(marked(page)).toHaveAttribute('data-page', '2');
 
     await page.mouse.move(2, 2);
-    await expect(label(page)).toHaveText('Page 2 of 3');
+    await expect(label(page)).toHaveText('Page 3 of 3');
     // The suggestion is the one marked again, on a page not on show.
     await expect(marked(page)).toHaveAttribute('data-page', '1');
-    await expect(asks(page)).toHaveText(DATE);
+    await expect(asks(page)).toHaveText(ASKED);
     expect(sent).toEqual([]);
   });
 
@@ -148,21 +154,23 @@ test('a page’s picture that comes while the pages glide does not stop them on 
 test('the keyboard on an answer shows where it was read, and gives the page back when it leaves the answers', async ({ page, browserName }) => {
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await open(page);
+  await toThree(page);
   const sent = writes(page);
   await bar(page).locator('.rv-q').focus();
   const reach = async (answer, key) => {
     for (let i = 0; i < 8 && !await answer.evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(key);
     await expect(answer).toBeFocused();
   };
-  await reach(button(bar(page), ON_THREE), tab);
-  await expect(label(page)).toHaveText('Page 3 of 3');
-  await expect(marked(page)).toHaveAttribute('data-page', '3');
-  await reach(button(bar(page), ON_TWO), tab);
+  await reach(button(bar(page), SUGGESTED), tab);
+  await expect(label(page)).toHaveText('Page 1 of 3');
+  await expect(marked(page)).toHaveAttribute('data-page', '1');
+  await reach(button(bar(page), OTHER), tab);
   await expect(label(page)).toHaveText('Page 2 of 3');
+  await expect(marked(page)).toHaveAttribute('data-page', '2');
   // Past the last answer.
   await reach(button(bar(page), 'Skip'), tab);
-  await expect(label(page)).toHaveText('Page 1 of 3');
-  await expect(asks(page)).toHaveText(DATE);
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await expect(asks(page)).toHaveText(ASKED);
   expect(sent).toEqual([]);
 });
 
@@ -170,7 +178,8 @@ test('a look the mouse began ends as the keyboard leaves the answer both were on
   test.skip(isMobile, 'for a mouse');
   const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
   await open(page);
-  const answer = button(bar(page), ON_TWO); // the last of them
+  await toThree(page);
+  const answer = button(bar(page), OTHER); // the last of them
   await answer.hover();
   await expect(label(page)).toHaveText('Page 2 of 3');
   // From below, past no other answer.
@@ -182,50 +191,49 @@ test('a look the mouse began ends as the keyboard leaves the answer both were on
   await page.waitForTimeout(400);
   await expect(label(page)).toHaveText('Page 2 of 3');
   for (let i = 0; i < 8 && !await button(bar(page), 'Skip').evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(tab);
-  await expect(label(page)).toHaveText('Page 1 of 3');
+  await expect(label(page)).toHaveText('Page 3 of 3');
 });
 
 test('a finger looks with the part beside an answer, and pressed again goes back', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'for a finger');
   await open(page);
   const sent = writes(page);
-  await button(page, 'Next page').tap();
-  await expect(label(page)).toHaveText('Page 2 of 3');
+  await toThree(page);
 
-  const look = see(page, ON_THREE, 3);
+  const look = see(page, OTHER, 2);
   await look.tap();
   await expect(look).toHaveAttribute('aria-pressed', 'true');
-  await expect(label(page)).toHaveText('Page 3 of 3');
-  await expect(marked(page)).toHaveAttribute('data-page', '3');
+  await expect(label(page)).toHaveText('Page 2 of 3');
+  await expect(marked(page)).toHaveAttribute('data-page', '2');
 
   await look.tap();
   await expect(look).toHaveAttribute('aria-pressed', 'false');
-  await expect(label(page)).toHaveText('Page 2 of 3');
-  await expect(asks(page)).toHaveText(DATE);
+  await expect(label(page)).toHaveText('Page 3 of 3');
+  await expect(asks(page)).toHaveText(ASKED);
   expect(sent).toEqual([]);
 });
 
 test('looked at on the desk, the place an answer was read stays in sight as the paper is opened larger', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'a mouse leaves the answer on its way to the paper');
   await open(page);
-  await see(page, ON_THREE, 3).tap();
-  await expect(label(page)).toHaveText('Page 3 of 3');
+  await see(page, OTHER, 2).tap();
+  await expect(label(page)).toHaveText('Page 2 of 3');
   await page.locator('.rv-look span').tap();
   await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toBeVisible();
-  await expect(marked(page)).toHaveAttribute('data-page', '3');
+  await expect(marked(page)).toHaveAttribute('data-page', '2');
   await expect(page.locator('.rv-mark.cur')).toBeInViewport({ ratio: 1 });
-  await expect(label(page)).toHaveText('Page 3 of 3');
-  await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'true');
+  await expect(label(page)).toHaveText('Page 2 of 3');
+  await expect(see(page, OTHER, 2)).toHaveAttribute('aria-pressed', 'true');
   // One tap ends it, wherever the keyboard was.
-  await see(page, ON_THREE, 3).tap();
-  await expect(see(page, ON_THREE, 3)).toHaveAttribute('aria-pressed', 'false');
+  await see(page, OTHER, 2).tap();
+  await expect(see(page, OTHER, 2)).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('opened by its address on a phone, a paper is shown close on what is asked, and no answer is looked at', async ({ page, isMobile }) => {
   test.skip(!isMobile, 'a laptop shows the page whole');
   const { documents } = await (await page.request.get('/api/documents?status=needs&limit=100')).json();
   await page.goto(`/#/review/${documents.find((d) => d.title === PAPER).id}`);
-  await expect(asks(page)).toHaveText(DATE);
+  await expect(asks(page)).toHaveText(ASKED);
   await expect(page.locator('.rv-sheet')).toHaveClass(/\bclose\b/);
   await expect(page.locator('.rv-mark.cur')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('.rv-see[aria-pressed="true"]')).toHaveCount(0);
@@ -234,8 +242,8 @@ test('opened by its address on a phone, a paper is shown close on what is asked,
 test('closed while an answer is pointed at, the paper is on the page being read', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a finger does not point');
   await open(page, { grown: true });
-  await button(bar(page), ON_THREE).hover();
-  await expect(label(page)).toHaveText('Page 3 of 3');
+  await button(bar(page), OTHER).hover();
+  await expect(label(page)).toHaveText('Page 2 of 3');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Papers that need you' })).toHaveCount(0);
   await expect(label(page)).toHaveCount(1);
@@ -257,7 +265,7 @@ for (const [how, close] of Object.entries(closings)) {
     await expect(label(page)).toHaveText('Page 2 of 3');
     await expect(page.locator('.rv-page[data-big]')).toHaveAttribute('data-page', '2');
     await ready(page);
-    await button(bar(page), 'Another date…').click();
+    await button(bar(page), 'Something else…').click();
     await expect(bar(page).locator('#rv-input')).toBeVisible();
   });
 }
@@ -265,14 +273,13 @@ for (const [how, close] of Object.entries(closings)) {
 test('closed while an answer is pointed at, the paper is on the page turned to before', async ({ page, isMobile }) => {
   test.skip(isMobile, 'a finger does not point');
   await open(page, { grown: true });
-  await button(page, 'Next page').click();
+  await toThree(page);
+  await button(bar(page), OTHER).hover();
   await expect(label(page)).toHaveText('Page 2 of 3');
-  await button(bar(page), ON_THREE).hover();
-  await expect(label(page)).toHaveText('Page 3 of 3');
   await page.keyboard.press('Escape');
   await expect(page.locator('.dk-dim, .dk-grown')).toHaveCount(0);
   await expect(label(page)).toHaveCount(1);
-  await expect(label(page)).toHaveText('Page 2 of 3');
+  await expect(label(page)).toHaveText('Page 3 of 3');
 });
 
 // Where on its page the suggested answer was read, in place of where it was.
@@ -318,10 +325,10 @@ test('an answer whose place is not known turns to its page and says so', async (
     await route.fulfill({ response, json });
   });
   await open(page);
-  await expect(button(bar(page), ON_THREE)).toHaveAccessibleDescription('Read on page 3, the exact place isn’t known.');
-  if (isMobile) await see(page, ON_THREE, 3).tap();
-  else await button(bar(page), ON_THREE).hover();
-  await expect(label(page)).toHaveText('Page 3 of 3');
+  await expect(button(bar(page), OTHER)).toHaveAccessibleDescription('Read on page 2, the exact place isn’t known.');
+  if (isMobile) await see(page, OTHER, 2).tap();
+  else await button(bar(page), OTHER).hover();
+  await expect(label(page)).toHaveText('Page 2 of 3');
   await expect(page.locator('.rv-unsure')).toHaveText('Read on this page. The exact place isn’t known.');
   await expect(page.locator('.rv-unsure')).toBeVisible();
   await expect(marked(page)).toHaveCount(0);
@@ -338,16 +345,16 @@ test('an answer read on a scan shows its page and says that its place there is n
     await route.fulfill({ response, json });
   });
   await open(page);
-  const answer = button(bar(page), ON_THREE);
-  await expect(answer).toHaveAccessibleDescription('Read on page 3, the exact place isn’t known.');
+  const answer = button(bar(page), OTHER);
+  await expect(answer).toHaveAccessibleDescription('Read on page 2, the exact place isn’t known.');
   await expect(bar(page)).not.toContainText('ot printed on the paper');
-  if (isMobile) await see(page, ON_THREE, 3).tap();
+  if (isMobile) await see(page, OTHER, 2).tap();
   else {
     await bar(page).locator('.rv-q').focus();
     const tab = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab';
     for (let i = 0; i < 8 && !await answer.evaluate((el) => el === document.activeElement); i++) await page.keyboard.press(tab);
   }
-  await expect(label(page)).toHaveText('Page 3 of 3');
+  await expect(label(page)).toHaveText('Page 2 of 3');
   await expect(page.locator('.rv-unsure')).toBeVisible();
   await expect(marked(page)).toHaveCount(0);
 });
@@ -358,7 +365,7 @@ const WORKED_OUT = 'Not printed on the paper: worked out from the whole of it.';
 test('an answer that is not printed says so, shows no place, and leaves the page alone', async ({ page, isMobile }) => {
   await rows(page, (docs) => docs.filter((d) => d.title.startsWith('Garage receipt')));
   await page.goto('/#/activity');
-  await expect(asks(page)).toHaveText('What kind of paper is it?');
+  await expect(asks(page)).toHaveText(ASKED);
   await ready(page);
   const [printed, worked] = [button(bar(page), 'Receipt'), button(bar(page), 'Invoice')];
   await expect(bar(page)).toContainText('“Invoice” is not printed on the paper: worked out from the whole of it.');
@@ -391,7 +398,7 @@ test('where no answer has a page to show, why is said once', async ({ page }) =>
   await expect(bar(page).getByText(WORKED_OUT, { exact: true }).and(page.locator('.rv-now'))).toBeVisible();
   place = '';
   await page.reload();
-  await expect(asks(page)).toHaveText('What kind of paper is it?');
+  await expect(asks(page)).toHaveText(ASKED);
   await expect(page.locator('.rv-now')).toHaveText('Archive can’t show where it read this.');
   await expect(bar(page)).not.toContainText('ot printed');
   await expect(button(bar(page), 'Invoice')).toHaveAccessibleDescription('Archive can’t show where it read this.');
@@ -413,7 +420,7 @@ test('a page shown close on a phone is dragged sideways without turning to anoth
   await drag(-width / 2);
   await expect.poll(across).toBeGreaterThan(left);
   expect(await page.evaluate(() => location.hash)).toBe(at);
-  await expect(asks(page)).toHaveText(DATE);
+  await expect(asks(page)).toHaveText(ASKED);
 });
 
 test('pointed from one answer to another while the page is still on its way, the mark ends in sight', async ({ page, isMobile }) => {
@@ -468,10 +475,12 @@ test.describe('where the keyboard goes', () => {
     await open(page);
     await press(page, button(bar(page), SUGGESTED));
     const undo = page.locator('.toasts').getByRole('button', { name: 'Undo', exact: true });
-    await expect(asks(page)).not.toHaveText(DATE);
+    // The next paper asks about its type too; its pages tell them apart.
+    await expect(label(page)).toHaveText('Page 1 of 4');
     await press(page, undo);
     await expect(bar(page)).toContainText(`Taken back, so it waits again. You had answered “${SUGGESTED}”.`);
-    await expect(asks(page)).toHaveText(DATE);
+    await expect(asks(page)).toHaveText(ASKED);
+    await expect(label(page)).toHaveText('Page 1 of 3');
     await expect(bar(page).locator('.rv-q')).toBeFocused();
   });
 
@@ -484,7 +493,7 @@ test.describe('where the keyboard goes', () => {
     const held = new Promise((done) => { read = done; });
     await page.route(/\/api\/activity(\?|$)/, async (route) => { await held; await route.fallback(); });
     await press(page, page.locator('.toasts').getByRole('button', { name: 'Undo', exact: true }));
-    await expect(asks(page)).toHaveText(DATE);
+    await expect(asks(page)).toHaveText(ASKED);
     await expect(bar(page).locator('.rv-q')).toBeFocused();
     read();
   });

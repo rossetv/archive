@@ -23,6 +23,14 @@ async function open(page, state, hash = '#/trash') {
   return made;
 }
 
+test('a scan Archive dropped is named Archive, on the tray and grown', async ({ page }) => {
+  await open(page, 'archive');
+  const scan = { id: 90008, title: 'The plot in June' };
+  await expect(nameOf(page, scan)).toHaveAccessibleName(/^The plot in June, Archive, /);
+  await expect(tray(page).locator(`.td-cap:has([data-for="${scan.id}"]) i`)).toHaveText(/^Archive, ?\d/);
+  await expect((await grow(page, scan)).locator('.td-goes')).toContainText('Archive threw it away');
+});
+
 test('turning stops at the ends, and closing gives the focus to the paper shown last', async ({ page }) => {
   await open(page);
   const car = await grow(page, CAR);
@@ -280,6 +288,7 @@ test('a paper Claude moved says who it did it for and when it goes, and asks not
 for (const [who, d, line] of [
   ['a person', { moved_by: 'Alex', moved_by_id: 1 }, 'Alex threw it away'],
   ['a removed user', { moved_by: 'a removed user' }, 'A removed user threw it away'],
+  ['Archive', { moved_by: 'Archive', by_archive: true }, 'Archive threw it away'],
   ['Claude for a person', { moved_by: 'Sam', moved_by_id: 2, by_claude: true }, 'Claude threw it away for Sam'],
   ['Claude for a removed user', { moved_by: 'a removed user', by_claude: true }, 'Claude threw it away'],
 ]) {

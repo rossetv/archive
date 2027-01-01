@@ -87,10 +87,19 @@ test.describe('changing', () => {
 
   test('what is chosen is saved as it is pressed, and a collection always has to be left', async ({ page, expectError }) => {
     const key = await open(page, 'Team');
-    await page.getByRole('button', { name: 'Ask me' }).click();
+    const choices = page.getByRole('group', { name: 'When it isn’t sure' }).getByRole('button');
+    await expect(choices).toHaveText(['Use its best guess', 'Ask me', 'Leave it empty']);
+    // Each of the three, starting from another than the detail had.
+    for (const [name, unsure] of [['Use its best guess', 'guess'], ['Leave it empty', 'leave'], ['Ask me', 'ask']]) {
+      await page.getByRole('button', { name }).click();
+      await expect.poll(async () => (await byName(page, 'Team')).unsure).toBe(unsure);
+      await expect(page.getByRole('button', { name })).toHaveAttribute('aria-pressed', 'true');
+    }
+    await page.reload();
+    await expect(page.getByRole('button', { name: 'Ask me' })).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('switch', { name: 'Show it in the Library list' }).click();
     await page.getByRole('button', { name: 'Car', exact: true }).click();
-    await expect.poll(async () => { const a = await byName(page, 'Team'); return [a.ask, a.on_rows, a.collections.length]; }).toEqual([true, true, 2]);
+    await expect.poll(async () => { const a = await byName(page, 'Team'); return [a.unsure, a.on_rows, a.collections.length]; }).toEqual(['ask', true, 2]);
 
     await page.getByRole('button', { name: 'Car', exact: true }).click();
     await expect.poll(async () => (await byName(page, 'Team')).collections.length).toBe(1);
@@ -162,7 +171,7 @@ test.describe('changing', () => {
     const { rule: was } = await byName(page, 'Team');
     await rule(page).fill('The sports team the document is about.');
     await page.getByRole('button', { name: 'Ask me' }).click();
-    await expect.poll(async () => (await byName(page, 'Team')).ask).toBe(true);
+    await expect.poll(async () => (await byName(page, 'Team')).unsure).toBe('ask');
     await expect(page.locator('.saved-mark.on:not(.busy)')).toBeVisible();
     expect((await byName(page, 'Team')).rule).toBe(was);
     await expect(rule(page)).toHaveValue('The sports team the document is about.');
@@ -444,12 +453,12 @@ test.describe('a detail\'s page', () => {
   test('added again after somebody else deleted it, a detail is set as it was', async ({ page }) => {
     const key = await open(page, 'Team');
     await page.getByRole('button', { name: 'Ask me' }).click();
-    await expect.poll(async () => (await byName(page, 'Team')).ask).toBe(true);
+    await expect.poll(async () => (await byName(page, 'Team')).unsure).toBe('ask');
     await rule(page).fill('Mine.');
     await api(page, 'del', `/api/attributes/${key}?confirm=1`);
     await rule(page).press('Enter');
     await expect(panel(page).getByRole('alert')).toContainText('deleted');
     await panel(page).locator('.sb-typed').getByRole('button', { name: 'Save', exact: true }).click();
-    await expect.poll(async () => (await byName(page, 'Team'))?.ask).toBe(true);
+    await expect.poll(async () => (await byName(page, 'Team'))?.unsure).toBe('ask');
   });
 });

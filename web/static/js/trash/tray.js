@@ -189,7 +189,7 @@ function byLeft() {
   return by;
 }
 
-const byName = (d) => (d.by_claude ? 'Claude' : d.moved_by_id ? d.moved_by : 'A removed user');
+const byName = (d) => (d.by_claude ? 'Claude' : words.movedBy(d));
 const movedOn = (d) => (words.dayOf(d.moved_at) === words.dayOf(new Date().toISOString()) ? 'today' : words.shortDay(d.moved_at));
 
 function pileLine(list) {

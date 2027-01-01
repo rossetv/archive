@@ -561,9 +561,10 @@ function sendPassword(e) {
   }
 }
 
-// The page holds no password once it has done its work.
+// The page holds no password once it has done its work, and the paper goes without its padlock.
 function unlocked() {
   if (V.lock) V.lock.input.value = '';
+  V.stage.querySelector('.rv-page.blank svg')?.remove();
 }
 
 function refused(step, result) {

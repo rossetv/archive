@@ -235,12 +235,22 @@ test('on the desk the opened paper leaves and the next one is asked about', asyn
   });
   await open(page);
   const front = await page.locator('.l-desk-asked').getAttribute('data-id');
+  // The sheet on its way to its folder is a copy, straight under the body.
+  await page.evaluate(() => {
+    window.flown = [];
+    new MutationObserver((list) => {
+      for (const el of list.flatMap((m) => [...m.addedNodes])) if (el.matches?.('.l-desk-page')) window.flown.push(Boolean(el.querySelector('.l-desk-lock')));
+    }).observe(document.body, { childList: true });
+  });
   await field(page).fill('heron');
   await field(page).press('Enter');
   await expect(page.locator('.toasts').getByText('Unlocked. The other one has another password.')).toBeVisible();
   await expect(page.locator('.l-desk-asked')).not.toHaveAttribute('data-id', front);
   await expect(note(page)).toContainText('This one has another password.');
   await expect(field(page)).toHaveValue('');
+  // No padlock on the one that is open; the next one is still locked.
+  expect(await page.evaluate(() => window.flown)).toEqual([false]);
+  await expect(page.locator('.l-desk-asked .l-desk-lock')).toBeVisible();
 });
 
 test.describe('for someone who may only view', () => {

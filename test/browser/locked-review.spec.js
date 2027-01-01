@@ -158,11 +158,21 @@ test('a password for the others says so, and the one shown is asked about anew w
 test('a password that opens it moves on, and says how many it unlocked', async ({ page }) => {
   await serve(page, () => answer({ unlocked: true, opened: [902], left: 1 }));
   await open(page);
+  // The page on its way out is a copy of the one that stood there.
+  await page.evaluate(() => {
+    window.left = [];
+    new MutationObserver((list) => {
+      for (const el of list.flatMap((m) => [...m.addedNodes])) if (el.matches?.('.rv-page') && !el.closest('.rv-stage')) window.left.push(Boolean(el.querySelector('svg')));
+    }).observe(document.body, { childList: true, subtree: true });
+  });
   await field(page).fill('heron');
   await button(bar(page), 'Unlock').click();
   await expect(page.locator('.toasts')).toContainText('Unlocked. The other one has another password.');
   await expect(bar(page).locator('.rv-left')).toHaveText('1 left');
   await expect(field(page)).toHaveValue('');
+  // No padlock on the one that is open; the next one is still locked.
+  expect(await page.evaluate(() => window.left)).toEqual([false]);
+  await expect(page.locator('.rv-stage .rv-page.blank svg')).toBeVisible();
 });
 
 test('unlocking by Enter on the card leaves the keyboard on the next question', async ({ page }) => {

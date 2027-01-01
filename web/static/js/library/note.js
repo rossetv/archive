@@ -245,6 +245,8 @@ const seen = {
     return { text: `Filed${folder}${said(picks)}` };
   },
   unlocked(step) {
+    // Open now, it goes as a plain page.
+    T.deskEl?.querySelector(`.l-desk-asked[data-id="${paperOf(step).id}"] .l-desk-lock`)?.remove();
     fileAway(step.data.doc);
     pressed = null;
   },

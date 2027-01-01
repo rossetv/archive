@@ -153,8 +153,10 @@
 .dk-grown .rv-over { top: auto; bottom: 16px; flex-direction: column-reverse; }
 .dk-grown .rv-pageno { height: 44px; padding: 0 4px; border-radius: 22px; }
 .dk-grown .rv-pageno .icon-btn { width: 36px; height: 36px; }
-/* A password may be tried for many seconds: dimmed, its spinner would not show that Archive is at work. */
+/* A password may be tried for many seconds: dimmed, its spinner would not show that Archive is at work. What takes no
+   press meanwhile is. */
 .rv-bar[aria-busy='true'] .rv-answers:not(:has(.rv-unlock > .btn[aria-busy])), .rv-skip[aria-busy] { opacity: var(--opacity-disabled); }
+.rv-bar:has(.rv-unlock > .btn[aria-busy]) :is(.rv-answers .btn:not([aria-busy]), .rv-back, .rv-skip) { opacity: var(--opacity-disabled); }
 /* Asked before what is typed is lost. */
 .rv-leave { margin-top: 20px; padding: 16px; border-radius: 16px; background: var(--colour-accent-wash); font-size: var(--font-size-callout); line-height: 20px; }
 .rv-leave b { font-size: var(--font-size-body); font-weight: var(--font-weight-semibold); }

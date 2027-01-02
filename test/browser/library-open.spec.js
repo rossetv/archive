@@ -1,5 +1,6 @@
 // What is open where it stands: the heading, the year tabs, the one-offs, the piles and the orders.
 const { test, expect } = require('./support/fixtures');
+const { pressToFocus } = require('./support/helpers');
 
 const get = async (page, path) => (await page.request.get(path)).json();
 const household = async (page) => (await get(page, '/api/me')).collections.find((c) => c.name === 'Household').id;
@@ -28,7 +29,7 @@ test('the piles stand under their own names, and a press brings one out', async 
   await expect(piles(page)).toHaveCount(answer.piles.length);
   const [first] = answer.piles;
   await expect(piles(page).first()).toHaveAccessibleName(`${first.name}, pile of ${first.count}`);
-  await piles(page).first().click();
+  await pressToFocus(piles(page).first());
   await expect(heading(page)).toHaveText(first.name);
   await expect(heading(page)).toBeFocused();
   await expect(cards(page)).toHaveCount(first.count);

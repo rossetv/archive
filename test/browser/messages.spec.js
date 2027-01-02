@@ -2,7 +2,7 @@
 const fs = require('node:fs');
 const { test, expect } = require('./support/fixtures');
 const { addDocument } = require('./support/documents');
-const { openDetails, settled, SOON } = require('./support/helpers');
+const { openDetails, settled, SOON, pressToFocus } = require('./support/helpers');
 const { account, answerFirstPages, endsSession, signOutFromMenu } = require('./support/session');
 
 test.describe.configure({ mode: 'parallel' });
@@ -118,7 +118,7 @@ test('a second Undo pressed while the first still works is done too', async ({ p
     window.offer('first');
   });
   const undo = page.locator('.toast:not(.leaving)').getByRole('button', { name: 'Undo' });
-  await undo.click();
+  await pressToFocus(undo);
   await page.evaluate(() => window.offer('second'));
   await expect(undo).toBeFocused();
   await undo.click();

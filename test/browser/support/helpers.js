@@ -133,4 +133,10 @@ async function ready(page) {
   await pastMoment(page);
 }
 
-module.exports = { pastMoment, ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };
+// WebKit on a Mac moves to buttons and links only with Option+Tab, and a click there gives a button no focus.
+const macWebkit = (page) => process.platform === 'darwin' && page.context().browser().browserType().name() === 'webkit';
+const tabKey = (page) => (macWebkit(page) ? 'Alt+Tab' : 'Tab');
+// A press that leaves the focus on the button: by the keyboard where a click would not.
+const pressToFocus = (button) => (macWebkit(button.page()) ? button.press('Enter') : button.click());
+
+module.exports = { tabKey, pressToFocus, pastMoment, ready, SOON, openQuestion, closeQuestion, keepAnswers, noSidewaysScroll, settled, showText, searchBox, openChoices, openPaper, openPage, besidePaper, openDetails, closeDetails, saveSaid };

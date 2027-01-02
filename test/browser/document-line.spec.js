@@ -99,6 +99,18 @@ test.describe('on a wide window', () => {
     await expect.poll(lit).toBeLessThan(0.2);
     await press(page, 24, 48);
     await expect.poll(async () => Math.abs(await lit() - 23)).toBeLessThan(0.1);
+    // A turn of the wheel is lost while the press's smooth scroll still runs.
+    await page.evaluate(() => new Promise((rested) => {
+      let last;
+      let still = 0;
+      const look = () => {
+        still = scrollY === last ? still + 1 : 0;
+        last = scrollY;
+        if (still < 10) requestAnimationFrame(look);
+        else rested();
+      };
+      look();
+    }));
     await page.mouse.move(600, 400);
     await page.mouse.wheel(0, 4000);
     await expect.poll(lit).toBeGreaterThan(24);

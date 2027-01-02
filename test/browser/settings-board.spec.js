@@ -1,7 +1,7 @@
 // The board with all ten real areas on it, over the made-up household Settings is looked at with. The frame is tested
 // with made-up areas, and each area has a spec of its own.
 const { test, expect } = require('./support/fixtures');
-const { noSidewaysScroll, settled } = require('./support/helpers');
+const { noSidewaysScroll, settled, tabKey } = require('./support/helpers');
 
 test.describe.configure({ mode: 'parallel' });
 test.use({ standinFlags: ['-board'] });
@@ -169,7 +169,7 @@ test('every tile opens, is moved through and closes by the keyboard, and the boa
       const stops = await dialog(page).locator('button:visible, input:visible, select:visible, textarea:visible, summary:visible, a[href]:visible').count();
       // Once round, and past where it began.
       for (let i = 0; i < stops + 2; i++) {
-        await page.keyboard.press('Tab');
+        await page.keyboard.press(tabKey(page));
         expect(await dialog(page).evaluate((el) => el.contains(document.activeElement)), `${area}, Tab ${i + 1}`).toBe(true);
       }
       await page.keyboard.press('Escape');
@@ -639,7 +639,7 @@ test('an instruction added on the tile can be asked of the filed documents, with
   await field.press('Enter');
   const also = filing.getByRole('button', { name: /^Also the \d+ filed\?$/ });
   await filing.getByRole('button', { name: 'Undo' }).focus();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press(tabKey(page));
   await expect(also).toBeFocused();
   await also.press('Enter');
   const question = dialog(page).getByRole('group', { name: /^Check the \d+ documents already filed\?$/ });
